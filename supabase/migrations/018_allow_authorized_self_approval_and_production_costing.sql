@@ -110,14 +110,22 @@ CREATE OR REPLACE FUNCTION public.expense_lookups(p_include_archived boolean DEF
                'name_ar', c.name_ar,
                'is_active', c.is_active,
                'sort_order', c.sort_order,
+               'production_cost_eligible', COALESCE(c.production_cost_eligible, false),
                'usage_count', (SELECT count(*) FROM public.expense_lines l WHERE l.category_id = c.id),
                'account_id', c.account_id,
-               'account_code', a.code,
-               'account_name_ar', a.name_ar
+               'account_code', c.account_code,
+               'account_name_ar', c.account_name_ar
              ) ORDER BY c.sort_order, c.name)
-      FROM public.expense_categories c
-      LEFT JOIN public.accounts a ON a.id = c.account_id
-      WHERE p_include_archived OR c.is_active
+      FROM (
+        SELECT DISTINCT ON (LOWER(TRIM(COALESCE(cat.name_ar, cat.name))))
+          cat.*,
+          acc.code AS account_code,
+          acc.name_ar AS account_name_ar
+        FROM public.expense_categories cat
+        LEFT JOIN public.accounts acc ON acc.id = cat.account_id
+        WHERE p_include_archived OR cat.is_active
+        ORDER BY LOWER(TRIM(COALESCE(cat.name_ar, cat.name))), (cat.account_id IS NOT NULL) DESC, cat.sort_order, cat.id
+      ) c
     ), '[]'::jsonb),
     'warehouses', COALESCE((
       SELECT jsonb_agg(jsonb_build_object(

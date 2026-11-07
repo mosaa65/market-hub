@@ -241,6 +241,29 @@ export function ExpenseFormDialog({
       ? roundMoney(enteredAmount * (1 + enteredTaxRate.value / 100))
       : enteredAmount;
 
+  const availableCategories = useMemo(() => {
+    const raw = (lookups?.categories ?? []).filter(
+      (cat) => !initialCostCenterId || cat.production_cost_eligible,
+    );
+    const sorted = [...raw].sort((a, b) => {
+      if (Boolean(a.account_id) !== Boolean(b.account_id)) {
+        return a.account_id ? -1 : 1;
+      }
+      return 0;
+    });
+    const seen = new Set<string>();
+    const result: typeof raw = [];
+    for (const cat of sorted) {
+      const label = (ar ? cat.name_ar || cat.name : cat.name || "").trim().toLowerCase();
+      const key = label || cat.id;
+      if (!seen.has(key) || cat.id === primaryLine.category_id) {
+        seen.add(key);
+        result.push(cat);
+      }
+    }
+    return result;
+  }, [lookups?.categories, initialCostCenterId, ar, primaryLine.category_id]);
+
   const selectedCategory = useMemo(() => {
     return lookups?.categories?.find((c) => c.id === primaryLine.category_id);
   }, [lookups?.categories, primaryLine.category_id]);
@@ -787,14 +810,12 @@ export function ExpenseFormDialog({
                         ? "اختر تصنيف المصروف…"
                         : "Choose an expense category…"}
                 </option>
-                {(lookups?.categories ?? [])
-                  .filter((cat) => !initialCostCenterId || cat.production_cost_eligible)
-                  .map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.account_code ? `[${cat.account_code}] ` : ""}
-                      {ar ? cat.name_ar || cat.name : cat.name}
-                    </option>
-                  ))}
+                {availableCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.account_code ? `[${cat.account_code}] ` : ""}
+                    {ar ? cat.name_ar || cat.name : cat.name}
+                  </option>
+                ))}
               </select>
               {lookupsError ? (
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">

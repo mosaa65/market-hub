@@ -203,7 +203,18 @@ export function ExpenseFilterSheet({
           >
             {t("common.all")}
           </button>
-          {(lookups?.categories ?? []).map((category) => (
+          {(() => {
+            const seen = new Set<string>();
+            return (lookups?.categories ?? []).filter((category) => {
+              const label = (ar ? category.name_ar || category.name : category.name || "")
+                .trim()
+                .toLowerCase();
+              const key = label || category.id;
+              if (seen.has(key) && draft.categoryId !== category.id) return false;
+              seen.add(key);
+              return true;
+            });
+          })().map((category) => (
             <button
               key={category.id}
               type="button"
