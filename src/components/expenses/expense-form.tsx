@@ -132,8 +132,9 @@ export function ExpenseFormDialog({
 }) {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
-  const { hasRole } = useAuth();
+  const { hasRole, isPlatformSuperadmin } = useAuth();
   const mutations = useExpenseMutations();
+  const canDirectApproveAndPost = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
 
   // وضع العملية: جديد = سند صرف دائماً (المصروف الآجل فورم منفصل). تعديل = حسب المستند.
   const [opMode, setOpMode] = useState<ExpenseOperationMode>("CASH_PAYMENT");
@@ -224,6 +225,7 @@ export function ExpenseFormDialog({
       setAccountId("");
       setAccountLabel("");
       setShowAdvanced(Boolean(initialCostCenterId));
+      // يبقى الاعتماد والترحيل المباشر اختياراً صريحاً ولا يُفعّل تلقائياً.
     }
 
     setDirty(false);
@@ -238,6 +240,29 @@ export function ExpenseFormDialog({
     header.tax_mode === "EXCLUSIVE" && enteredTaxRate.ok
       ? roundMoney(enteredAmount * (1 + enteredTaxRate.value / 100))
       : enteredAmount;
+
+  const availableCategories = useMemo(() => {
+    const raw = (lookups?.categories ?? []).filter(
+      (cat) => !initialCostCenterId || cat.production_cost_eligible,
+    );
+    const sorted = [...raw].sort((a, b) => {
+      if (Boolean(a.account_id) !== Boolean(b.account_id)) {
+        return a.account_id ? -1 : 1;
+      }
+      return 0;
+    });
+    const seen = new Set<string>();
+    const result: typeof raw = [];
+    for (const cat of sorted) {
+      const label = (ar ? cat.name_ar || cat.name : cat.name || "").trim().toLowerCase();
+      const key = label || cat.id;
+      if (!seen.has(key) || cat.id === primaryLine.category_id) {
+        seen.add(key);
+        result.push(cat);
+      }
+    }
+    return result;
+  }, [lookups?.categories, initialCostCenterId, ar, primaryLine.category_id]);
 
   const selectedCategory = useMemo(() => {
     return lookups?.categories?.find((c) => c.id === primaryLine.category_id);
@@ -421,20 +446,22 @@ export function ExpenseFormDialog({
     }
 
     const isCashPayment = opMode === "CASH_PAYMENT";
-    const canApproveNow = hasRole("owner") || hasRole("manager");
-    const canPostNow = hasRole("owner") || hasRole("manager") || hasRole("accountant");
+    const canApproveNow = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
+    const canPostNow =
+      hasRole("owner") || hasRole("manager") || hasRole("accountant") || isPlatformSuperadmin;
     const directDraftPost =
-      isCashPayment && submit && !editing && canPostNow && hasRole("owner") && ownerDraftOverride;
+      isCashPayment &&
+      submit &&
+      !editing &&
+      canPostNow &&
+      canDirectApproveAndPost &&
+      ownerDraftOverride;
     const submitForApproval = submit && !directDraftPost;
-
-    if (directDraftPost && ownerDraftReason.trim().length < 10) {
-      toast.error(
-        ar
-          ? "اكتب سبباً واضحاً (١٠ أحرف على الأقل) لترحيل السند دون اعتماد مسبق"
-          : "Write a clear reason (at least 10 characters) to post without prior approval",
-      );
-      return;
-    }
+    const effectiveReason =
+      ownerDraftReason.trim() ||
+      (ar
+        ? "اعتماد وترحيل مباشر بتفويض الإدارة"
+        : "Direct approval and posting by authorized management");
 
     if (isCashPayment && submit) {
       const unmappedCategory = payloadLines.some((line) => {
@@ -495,15 +522,14 @@ export function ExpenseFormDialog({
           idempotency_key: idempotencyKeyRef.current,
         });
 
-        // التدفق الإلزامي: إرسال → اعتماد (بشخص آخر أو المالك) → ترحيل.
-        // التجاوز الوحيد: مالك وقّع سبباً صريحاً فيُعتمد المستند اعتماداً مباشراً
-        // مسجّلاً ثم يُرحَّل ويُسدد. المحاسب والمدير لا يمرران قرار الاعتماد.
+        // التدفق المعتاد: إرسال للاعتماد ثم الترحيل. المدير أو المالك المخول
+        // يستطيع اختيار الاعتماد والترحيل المباشر مع توثيق ذلك في سجل التدقيق.
         if (directDraftPost && created?.id && created.status === "DRAFT") {
           const approved = await mutations.decide.mutateAsync({
             id: created.id,
             approve: true,
             version: created.version,
-            reason: ownerDraftReason.trim(),
+            reason: effectiveReason,
           });
           await mutations.post.mutateAsync({
             id: created.id,
@@ -570,35 +596,36 @@ export function ExpenseFormDialog({
           : "Direct disbursement from cashbox or bank"
       }
       footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2">
-            <span className="text-xs text-muted-foreground">
-              {ar ? "إجمالي المبلغ:" : "Total Amount:"}
+        <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <span className="text-xs text-muted-foreground">{ar ? "الإجمالي:" : "Total:"}</span>
+            <span className="font-mono text-lg sm:text-xl font-black text-primary">
+              {money(numAmount)}
             </span>
-            <span className="font-mono text-xl font-black text-primary">{money(numAmount)}</span>
           </div>
-
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2">
             <Button
               type="button"
               variant="ghost"
+              size="sm"
               onClick={() => onOpenChange(false)}
               disabled={saving}
-              className="rounded-xl"
+              className="rounded-xl px-2.5 text-xs"
             >
               {t("common.cancel")}
             </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void save(false)}
-              loading={saving}
-              className="rounded-xl border-border/80 hover:bg-muted"
-            >
-              {ar ? "حفظ كمسودة" : "Save as Draft"}
-            </Button>
-
+            {!isEditing && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void save(false)}
+                loading={saving}
+                className="rounded-xl text-xs"
+              >
+                {ar ? "مسودة" : "Draft"}
+              </Button>
+            )}
             <Button
               type="button"
               onClick={() => void save(true)}
@@ -609,7 +636,7 @@ export function ExpenseFormDialog({
                 Boolean(lookupsError) ||
                 !(lookups?.categories?.length ?? 0)
               }
-              className="rounded-xl bg-primary px-5 font-bold shadow-md shadow-primary/20 hover:bg-primary/90"
+              className="flex-1 sm:flex-none rounded-xl px-4 sm:px-5 font-bold shadow-md shadow-primary/20"
             >
               <Sparkles className="size-4 me-1.5" />
               {isEditing
@@ -617,11 +644,15 @@ export function ExpenseFormDialog({
                   ? "حفظ التعديلات"
                   : "Save Changes"
                 : opMode === "CASH_PAYMENT"
-                  ? ar
-                    ? "تسجيل السند وصرف المبلغ"
-                    : "Record & Disburse"
+                  ? ownerDraftOverride && canDirectApproveAndPost
+                    ? ar
+                      ? "اعتماد وصرف مباشر"
+                      : "Approve & Post Now"
+                    : ar
+                      ? "تسجيل السند وصرف المبلغ"
+                      : "Record & Disburse"
                   : ar
-                    ? "إثبات استحقاق المصروف الآجل"
+                    ? "إثبات استحقاق المصروف"
                     : "Record Accrual Bill"}
             </Button>
           </div>
@@ -632,8 +663,8 @@ export function ExpenseFormDialog({
         {/* ─── فورم «سند صرف» منفصل: بلا تبويبات — المصروف الآجل فورم مستقل ─── */}
 
         {/* ─── بطاقة المعاينة الفخمة العلوية (Live Preview Card) ─── */}
-        <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-br from-card via-card/90 to-primary/5 p-4 shadow-xs sm:p-5 transition-all">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative overflow-hidden rounded-2xl border border-border/60 bg-gradient-to-br from-card via-card/90 to-primary/5 p-3 sm:p-5 shadow-xs transition-all">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0 flex-1 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 {selectedCategoryName ? (
@@ -746,7 +777,7 @@ export function ExpenseFormDialog({
                 placeholder="0.00"
                 aria-label={ar ? "مبلغ المصروف المطلوب صرفه" : "Expense amount"}
                 wordsClassName="text-xs"
-                containerClassName="[&_input]:h-14 [&_input]:rounded-xl [&_input]:px-4 [&_input]:text-2xl [&_input]:font-black"
+                containerClassName="[&_input]:h-12 sm:[&_input]:h-14 [&_input]:rounded-xl [&_input]:px-3 sm:[&_input]:px-4 [&_input]:text-xl sm:[&_input]:text-2xl [&_input]:font-black"
               />
               <span className="absolute end-4 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">
                 {ar ? "ريال" : "YER"}
@@ -779,7 +810,7 @@ export function ExpenseFormDialog({
                         ? "اختر تصنيف المصروف…"
                         : "Choose an expense category…"}
                 </option>
-                {(lookups?.categories ?? []).map((cat) => (
+                {availableCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.account_code ? `[${cat.account_code}] ` : ""}
                     {ar ? cat.name_ar || cat.name : cat.name}
@@ -1157,43 +1188,37 @@ export function ExpenseFormDialog({
           </div>
         )}
 
-        {/*
-          الترحيل لا يتخطى الاعتماد: التدفق الإلزامي هو إرسال ← اعتماد ← ترحيل.
-          التجاوز متاح للمالك فقط، ويتطلب سبباً مكتوباً يُحفظ في المستند وسجل التدقيق.
-        */}
-        {opMode === "CASH_PAYMENT" && hasRole("owner") && !isEditing ? (
-          <div className="rounded-2xl border border-border/70 bg-surface/50 p-4 sm:p-5 space-y-3">
-            <label className="flex items-start gap-2 text-xs font-semibold text-foreground">
+        {/* اعتماد وترحيل مباشر لمن يملك صلاحية الإدارة، مع توثيق الإجراء */}
+        {opMode === "CASH_PAYMENT" && canDirectApproveAndPost && !isEditing ? (
+          <div className="rounded-2xl border border-primary/25 bg-primary/5 p-3.5 sm:p-4 space-y-2.5">
+            <label className="flex items-start gap-2.5 text-xs font-semibold text-foreground cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={ownerDraftOverride}
                 onChange={(event) => setOwnerDraftOverride(event.target.checked)}
-                className="mt-0.5 size-4 rounded border-border"
+                className="mt-0.5 size-4 rounded border-border text-primary"
               />
-              <span>
-                {ar
-                  ? "توقيع المالك: اعتماد مباشر ثم ترحيل وسداد دون انتظار شخص آخر (يسجّل في سجل الاعتماد)"
-                  : "Owner override: approve and post this voucher in one step without a second approver (recorded in the approval log)"}
-              </span>
+              <div>
+                <span className="font-bold">
+                  {ar
+                    ? "اعتماد وترحيل مباشر دون انتظار موافقة شخص آخر"
+                    : "Direct approval and posting without waiting for another approver"}
+                </span>
+                <p className="mt-0.5 text-[11px] font-normal leading-4 text-muted-foreground">
+                  {ar
+                    ? "متاح للأدوار المخولة، ويُسجل في سجل التدقيق."
+                    : "Available to authorized roles; recorded in the audit log."}
+                </p>
+              </div>
             </label>
-            {ownerDraftOverride ? (
-              <textarea
+            {ownerDraftOverride && (
+              <input
+                type="text"
                 value={ownerDraftReason}
                 onChange={(event) => setOwnerDraftReason(event.target.value)}
-                rows={2}
-                placeholder={
-                  ar
-                    ? "سبب التجاوز (١٠ أحرف على الأقل)، مثلاً: سداد فوري لفاتورة طارئة"
-                    : "Override reason (at least 10 characters)"
-                }
-                className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-foreground"
+                placeholder={ar ? "ملاحظة الاعتماد (اختيارية)" : "Approval note (optional)"}
+                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
               />
-            ) : (
-              <p className="text-[11px] leading-5 text-muted-foreground">
-                {ar
-                  ? "بدون تفعيل هذا الخيار يُرسل السند للاعتماد، ثم يرحّله المحاسب أو المدير بعد الموافقة."
-                  : "Without this, the voucher is submitted for approval and posted after it is approved."}
-              </p>
             )}
           </div>
         ) : null}
