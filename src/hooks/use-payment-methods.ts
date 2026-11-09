@@ -31,6 +31,13 @@ import { useCallback, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  createPaymentMethodFn,
+  paymentMethodLinkageFn,
+  removePaymentMethodFn,
+  setPaymentMethodDefaultAccountFn,
+  updatePaymentMethodIdentityFn,
+} from "@/functions/treasury/payment-methods";
+import {
   PAYMENT_METHOD_CATALOG,
   CORE_PAYMENT_METHOD_IDS,
   PAYMENT_CONTEXTS,
@@ -447,11 +454,9 @@ export function usePaymentAccountLinkage() {
   const query = useQuery({
     queryKey: ["payment-account-linkage"] as const,
     queryFn: async (): Promise<PaymentAccountLinkageRow[]> => {
-      // الدالة مضافة بالهجرة 68 ولم تُولَّد في أنواع العميل بعد؛ `any` هنا
-      // لأن العقد معروف ومكتوب أعلاه، وليس لأن القيمة مجهولة.
-      const { data, error } = await (supabase as any).rpc("payment_method_account_linkage");
-      if (error) throw error;
-      return (data ?? []) as PaymentAccountLinkageRow[];
+      // المرحلة 13.2: القراءة عبر الباك اند (كانت RPC payment_method_account_linkage).
+      const rows = await paymentMethodLinkageFn();
+      return (rows ?? []) as PaymentAccountLinkageRow[];
     },
     staleTime: 5 * 60 * 1000,
     retry: 0,
@@ -559,12 +564,10 @@ export function useSetPaymentMethodDefaultAccount() {
 
   const mutation = useMutation({
     mutationFn: async ({ methodId, accountId }: { methodId: string; accountId: string | null }) => {
-      const { data, error } = await db.rpc("set_payment_method_default_account", {
-        p_method_id: methodId,
-        p_account_id: accountId,
+      const row = await setPaymentMethodDefaultAccountFn({
+        data: { methodId, accountId },
       });
-      if (error) throw error;
-      return data as Array<{ payment_method_id: string; default_account_id: string | null }>;
+      return [row] as Array<{ payment_method_id: string; default_account_id: string | null }>;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PAYMENT_METHODS_QUERY_KEY });
@@ -631,14 +634,15 @@ export function useUpdatePaymentMethodIdentity() {
 
   const mutation = useMutation({
     mutationFn: async (input: PaymentMethodIdentityInput) => {
-      const { data, error } = await db.rpc("update_payment_method_identity", {
-        p_id: input.id,
-        p_name_ar: input.nameAr,
-        p_name_en: input.nameEn ?? null,
-        p_icon_key: input.iconKey,
+      const row = await updatePaymentMethodIdentityFn({
+        data: {
+          id: input.id,
+          nameAr: input.nameAr,
+          nameEn: input.nameEn ?? null,
+          iconKey: input.iconKey,
+        },
       });
-      if (error) throw error;
-      return (data ?? []) as Array<{
+      return [row] as Array<{
         id: string;
         name_ar: string;
         name_en: string | null;
@@ -677,18 +681,18 @@ export function useCreateTenantPaymentMethod() {
 
   const mutation = useMutation({
     mutationFn: async (input: TenantPaymentMethodInput) => {
-      const { data, error } = await db.rpc("create_tenant_payment_method", {
-        p_name_ar: input.nameAr,
-        p_name_en: input.nameEn ?? null,
-        p_icon_key: input.iconKey,
-        p_legacy_id: input.legacyValue,
-        // Sent as NULL when not chosen, so the database's own default applies.
-        p_ledger_kind: null,
-        p_contexts: input.contexts ?? null,
-        p_requires_reference: input.requiresReference ?? true,
+      const { id } = await createPaymentMethodFn({
+        data: {
+          nameAr: input.nameAr,
+          nameEn: input.nameEn ?? null,
+          iconKey: input.iconKey,
+          legacyId: input.legacyValue as "cash" | "bank_transfer" | "mobile_money",
+          // Sent as NULL when not chosen, so the backend's own default applies.
+          contexts: input.contexts ?? null,
+          requiresReference: input.requiresReference ?? true,
+        },
       });
-      if (error) throw error;
-      return data as string;
+      return id;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PAYMENT_METHODS_QUERY_KEY });
@@ -719,8 +723,7 @@ export function useRemoveTenantPaymentMethod() {
 
   const mutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.rpc("remove_tenant_payment_method", { p_id: id });
-      if (error) throw error;
+      await removePaymentMethodFn({ data: { id } });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PAYMENT_METHODS_QUERY_KEY });

@@ -38,6 +38,10 @@ import {
   submitExpenseFn,
   updateExpenseFn,
 } from "@/functions/expenses/expense-transitions";
+import {
+  deleteExpenseCategoryFn,
+  saveExpenseCategoryFn,
+} from "@/functions/expenses/expense-settings";
 import { useI18n } from "@/lib/i18n";
 import { toLegacyPaymentValue } from "@/lib/payments/payment-methods";
 import { toast } from "sonner";
@@ -733,16 +737,16 @@ export function useExpenseCategoryMutations() {
       notes?: string | null;
       is_active?: boolean;
     }) => {
-      const { data, error } = await (supabase as any).rpc("save_expense_category", {
-        p_id: input.id ?? null,
-        p_name: input.name ?? null,
-        p_name_ar: input.name_ar ?? null,
-        p_sort_order: input.sort_order ?? null,
-        p_notes: input.notes ?? null,
-        p_is_active: input.is_active ?? null,
+      return saveExpenseCategoryFn({
+        data: {
+          id: input.id ?? null,
+          name: input.name ?? null,
+          nameAr: input.name_ar ?? null,
+          sortOrder: input.sort_order ?? null,
+          notes: input.notes ?? null,
+          isActive: input.is_active ?? null,
+        },
       });
-      if (error) throw error;
-      return data;
     },
     onSuccess: (_data, variables) => {
       void client.invalidateQueries({ queryKey: expenseKeys.lookups() });
@@ -762,11 +766,7 @@ export function useExpenseCategoryMutations() {
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { data, error } = await (supabase as any).rpc("delete_expense_category", {
-        p_id: id,
-      });
-      if (error) throw error;
-      return data as { is_active: boolean; name: string };
+      return deleteExpenseCategoryFn({ data: { id } });
     },
     onSuccess: (row) => {
       void client.invalidateQueries({ queryKey: expenseKeys.lookups() });

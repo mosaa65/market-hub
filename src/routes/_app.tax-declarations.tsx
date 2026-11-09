@@ -4,6 +4,11 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  payTaxSettlementFn,
+  settleTaxPeriodFn,
+  taxDeclarationFn,
+} from "@/functions/accounting/tax-and-year-close";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -105,20 +110,17 @@ function TaxDeclarationsPage() {
   const fetchDeclaration = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const { data, error: rpcErr } = await supabase.rpc(
-      "generate_tax_declaration" as never,
-      {
-        p_start_date: startDate,
-        p_end_date: endDate,
-      } as never,
-    );
-    setLoading(false);
-    if (rpcErr) {
-      setError(rpcErr.message);
+    try {
+      const data = await taxDeclarationFn({
+        data: { startDate, endDate },
+      });
+      setDeclaration(data as unknown as DeclarationData);
+    } catch (e) {
+      setError((e as Error).message);
       setDeclaration(null);
-      return;
+    } finally {
+      setLoading(false);
     }
-    setDeclaration(data as unknown as DeclarationData);
   }, [startDate, endDate]);
 
   const loadHistory = useCallback(async () => {
@@ -140,20 +142,21 @@ function TaxDeclarationsPage() {
     if (!periodCode) return;
     setActing(true);
     setError(null);
-    const { error: rpcErr } = await supabase.rpc(
-      "settle_tax_period" as never,
-      {
-        p_start_date: startDate,
-        p_end_date: endDate,
-        p_period_number: periodCode.trim(),
-        p_settlement_date: settleDate,
-      } as never,
-    );
-    setActing(false);
-    if (rpcErr) {
-      setError(rpcErr.message);
+    try {
+      await settleTaxPeriodFn({
+        data: {
+          startDate,
+          endDate,
+          periodNumber: periodCode.trim(),
+          settlementDate: settleDate,
+        },
+      });
+    } catch (e) {
+      setError((e as Error).message);
+      setActing(false);
       return;
     }
+    setActing(false);
     setSettleOpen(false);
     setNotice("تمت تسوية الفترة الضريبية وترحيل القيد بنجاح (2311 ↔ 1316 → 2321)");
     await fetchDeclaration();
@@ -164,19 +167,20 @@ function TaxDeclarationsPage() {
     if (!payingSettlement) return;
     setActing(true);
     setError(null);
-    const { error: rpcErr } = await supabase.rpc(
-      "pay_tax_settlement" as never,
-      {
-        p_settlement_id: payingSettlement.id,
-        p_payment_date: payDate,
-        p_payment_account: payAccount,
-      } as never,
-    );
-    setActing(false);
-    if (rpcErr) {
-      setError(rpcErr.message);
+    try {
+      await payTaxSettlementFn({
+        data: {
+          settlementId: payingSettlement.id,
+          paymentDate: payDate,
+          paymentAccount: payAccount,
+        },
+      });
+    } catch (e) {
+      setError((e as Error).message);
+      setActing(false);
       return;
     }
+    setActing(false);
     setPayOpen(false);
     setNotice("تم سداد الالتزام الضريبي لهيئة الضرائب بنجاح");
     await loadHistory();

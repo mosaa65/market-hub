@@ -5,25 +5,25 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldInput } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  deleteExpenseApprovalRuleFn,
+  expenseApprovalRulesFn,
+  saveExpenseApprovalRuleFn,
+} from "@/functions/expenses/expense-settings";
 import { parseAmount } from "@/lib/expenses/query-keys";
 
 type ApprovalRule = { id: string; min_amount: number | string; required_role_rank: 40 | 50 };
 
 export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
   const isAr = lang === "ar";
-  const db = supabase as any;
   const client = useQueryClient();
   const [minimumAmount, setMinimumAmount] = useState("");
   const [requiredRoleRank, setRequiredRoleRank] = useState<40 | 50>(40);
   const query = useQuery({
     queryKey: ["expense-approval-rules"],
     enabled: canEdit,
-    queryFn: async (): Promise<ApprovalRule[]> => {
-      const { data, error } = await db.rpc("expense_approval_rule_management");
-      if (error) throw error;
-      return (data ?? []) as ApprovalRule[];
-    },
+    queryFn: async (): Promise<ApprovalRule[]> =>
+      (await expenseApprovalRulesFn()) as unknown as ApprovalRule[],
   });
   const refresh = () => void client.invalidateQueries({ queryKey: ["expense-approval-rules"] });
   const save = useMutation({
@@ -31,11 +31,9 @@ export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
       const parsed = parseAmount(minimumAmount);
       if (!parsed.ok)
         throw new Error(isAr ? "أدخل حدًا ماليًا صحيحًا" : "Enter a valid amount threshold");
-      const { error } = await db.rpc("save_expense_approval_rule", {
-        p_min_amount: parsed.value,
-        p_required_role_rank: requiredRoleRank,
+      await saveExpenseApprovalRuleFn({
+        data: { minAmount: parsed.value, requiredRoleRank },
       });
-      if (error) throw error;
     },
     onSuccess: () => {
       setMinimumAmount("");
@@ -47,8 +45,7 @@ export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
   });
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await db.rpc("delete_expense_approval_rule", { p_rule_id: id });
-      if (error) throw error;
+      await deleteExpenseApprovalRuleFn({ data: { ruleId: id } });
     },
     onSuccess: () => {
       refresh();

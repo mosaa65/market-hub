@@ -31,7 +31,7 @@
 
 ## المرحلة 1 — حذف الدوال الميتة (2026-11-07)
 
-- ترحيل `018_drop_dead_functions.sql` (25 اسمًا، يُسقط كل overloads ديناميكيًا عبر pg_proc).
+- ترحيل `0181_drop_dead_functions.sql` (25 اسمًا، يُسقط كل overloads ديناميكيًا عبر pg_proc).
 - **تدقيق قبل الحذف:** grep شامل (src + tests + seeds + functions + apply_to_cloud).
   - استُثنيت لوجود مستدعين: `customer_balance_reconciliation_report` (اختبار قبول)،
     `platform_admin_audit_self` (اختبار قبول)، `grain_types_output_map_ratio_is_valid`
@@ -628,3 +628,78 @@ productionOrderCostDetailFn/smartManufactureFn/convertStockFn` مع الحفاظ
   قد يبدأ زميل العمل فيها بالتوازي (payment-method-select بين ملفاته
   الجارية) — التنسيق مطلوب قبل اللمس.
 - 9b المتبقي (أصول/ضرائب/إقفال): بلا نداءات واجهة حية — إسقاطها جزء إقفال.
+
+## المرحلة 13.2 (جزء 2-ب): إعدادات المصاريف + طرق الدفع + 9ب + ترحيل 031 (2026-11-09)
+
+### المنقول (39 دالة → Backend، مُسقطة بترحيل 031)
+
+| الفئة | الدوال | الموقع الجديد |
+| --- | --- | --- |
+| إعدادات المصاريف (010/011) | `expense_category_management`, `expense_category_postable_accounts`, `expense_ledger_account_management`, `expense_approval_rule_management`, `save_expense_category`, `delete_expense_category`, `set_expense_category_account`, `set_expense_ledger_account`, `set_production_expense_category_eligibility`, `save_expense_approval_rule`, `delete_expense_approval_rule` | `expenses/infrastructure/expense-settings.repository.ts` + `expenses/application/expense-settings.usecases.ts` |
+| طرق الدفع (011) | `create_tenant_payment_method`, `update_payment_method_identity`, `remove_tenant_payment_method`, `payment_method_account_linkage`, `set_payment_method_default_account` | `treasury/infrastructure/payment-methods.repository.ts` + `treasury/application/payment-methods.usecases.ts` |
+| 9ب — أصول/عقود | `activate_fixed_asset`, `dispose_fixed_asset`, `run_depreciation`, `run_batch_depreciation`, `activate_prepaid_contract`, `run_contract_amortization`, `run_batch_amortization` | `accounting/infrastructure/assets.repository.ts` + `accounting/application/assets.usecases.ts` |
+| 9ب — ضرائب/إقفال | `generate_tax_declaration`, `settle_tax_period`, `pay_tax_settlement`, `open_fiscal_year`, `close_fiscal_year` | `accounting/application/tax-and-year-close.usecases.ts` |
+| قراءة تقارير | `sales_line_cost` — **بقيت في القاعدة** (VIEW) مع طلب واحد بدل N نداء | `functions/reports/sales-line-costs.ts` |
+| بلا نداء واجهة | `approve_item_policy_change`, `save_product_uom_settings`, `search_products`, `item_stock_effect`, `item_has_stock_history`, `resolve_unit_cost` | مسقطة — الباك اند لا يحتاجها (تحقق grep) |
+
+**Transport جديد**: `functions/expenses/expense-settings.ts`، `functions/treasury/payment-methods.ts`،
+`functions/accounting/assets.ts`، `functions/accounting/tax-and-year-close.ts`،
+`functions/reports/sales-line-costs.ts`.
+
+**تحويل الواجهة**: `hooks/use-expenses.ts` (تصنيفات)، `hooks/use-payment-methods.ts`
+(linkage/إنشاء/تسمية/حذف/حساب افتراضي)،
+`components/settings/sections/expense-{categories,ledger-accounts,approval-rules}-section.tsx`،
+`components/statements/profit-sales-report.tsx`،
+`routes/_app.{fixed-assets,prepayments,tax-declarations,fiscal-periods,fiscal-year-close}.tsx`.
+النتيجة: **صفر `supabase.rpc` لغير نطاق الطحن/العهدة** (تحقق آلي).
+
+### قرارات معمارية
+
+1. **`sales_line_cost` و`item_line_type` لا تُسقطان ولا يُسحب منهما EXECUTE** —
+   `sales_register` و`service_revenue` Viewان يقرآنهما في SELECT المستخدم، وView
+   يُنفَّذ بصلاحية المستدعي. اكتُشف حيًا: محاولة إسقاط `sales_line_cost` في 031
+   أوقفت الترحيل (`cannot drop function … other objects depend on it`)، فصُحّح النص.
+2. **`item_effective_policy` مستبعدة من الإسقاط** — سياسات RLS تستدعيها (تحقق pg_depend).
+3. **معاملة طرق الدفع تُحقن claims**: المشغّلات `payment_methods_authoring_guard`
+   و`payment_methods_delete_guard` تبقى في القاعدة وتقرأ `auth.uid()`؛ لذلك
+   `withAuthorSession` تضبط `request.jwt.claims` داخل معاملة service_role — نفس
+   دلالات SECURITY DEFINER حرفيًا.
+4. **قيود 9ب عبر محرك المرحلة 9** (`createJournalEntryInner`) — لا اعتماد خلفي.
+   إقفال السنة يستخدم `isReversal: true` (يعادل `p_allow_closed_period = true`
+   في الأصل: يُسمح بالكتابة داخل فترة مقفلة للسنة المراد إقفالها).
+5. **الإهلاك/الاستهلاك الجماعي عبر SAVEPOINT** — فشل أصلٍ واحد يُتخطّى دون كل
+   الدفعة، مطابقًا لـ `EXCEPTION WHEN others` في الأصل.
+6. **الترحيل 031 يصلح ثغرة 030**: السحب في 030 كان `REVOKE … FROM PUBLIC, anon`
+   فقط، فمنح `authenticated` الصريح ظل قائمًا. 031 يسحب من `authenticated` لكل
+   ما خرج من القائمة، ويجعل `anon` صفرًا على كل دوال public (تحقق حي: 0).
+
+### اكتشافات حية أثناء التنفيذ
+
+- **انهيار اتصال المضيف بالمنفذ 5433** أثناء الجولة: الاتصال عبر Docker يعمل
+  والاتصال من Windows عبر loopback يُغلق بعد المصافحة. الحل: `docker restart
+  supabase-db` (البيانات في حجم ثابت) — المنفذ عاد والترحيلات سليمة (33 إصدارًا).
+- **`guard_four_payment_method_catalogue`** يمنع تفعيل أي معرّف خارج الأربعة
+  النظامية. لذلك طريقة الدفع التي تنشئها المنشأة تُنشأ `is_active = false`
+  (لا تفعيل ممكن)، و`set_payment_method_default_account` يقبل الطرق الموجودة
+  غير الموقوفة. اختبار 13.2-ب يوثّق الرفض حيًا.
+- **`set_payment_method_default_account`** يتطلب كود العائلة (1101/1111/1131)؛
+  الحساب الافتراضي من البذور يُمرَّر كما هو من `payment_method_ledger_account`.
+
+### بوابات 13.2-ب (خضراء)
+
+- `tsc --noEmit`: صفر أخطاء. `eslint`: نظيف. `npm run build`: ناجح (عميل + سيرفر + نيترو).
+- اختبار تكافؤ جديد `npm run test:server:phase13b`: **9/9** على القاعدة الحية
+  (إعدادات المصاريف، الحوكمة، طرق الدفع، الإهلاك، الإقفال، الإقرار الضريبي، فتح سنة).
+- كل المجموعات السابقة: phases 2,3,4,5,7,8,9,10,10b,11,12 خضراء (fail=0).
+- ترحيل 031 مطبق ومسجل حيًا (33 إصدارًا في `schema_migrations`).
+- السطح: 163 دالة public، **0** متاحة لـ anon، و35 فقط لـ authenticated — كلها
+  في `rpc_allowlist` (تحقق آلي صفري).
+
+### المتبقي (الدفعة الأخيرة قبل الإقفال)
+
+- **الطحن/العهدة (012)**: آخر نطاق حي في القائمة (17 دالة تُستدعى من الشاشات).
+  بعد نقله: سحب ما تبقى من authenticated، وإسقاط جسور `post_stock_delta`،
+  `create_journal_entry`، `assert_period_open`، `apply_cost_movement`،
+  ومساعدات 010 المتبقية، ثم تقليم نهائي للقائمة.
+- `sync_apply_operation` و`customer_balance_reconciliation_report`: بلا نداء واجهة —
+  تدقيق حي نهائي قبل الإسقاط (قرار المرحلة 1).

@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { closeFiscalYearFn, openFiscalYearFn } from "@/functions/accounting/tax-and-year-close";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,13 +106,7 @@ function FiscalYearClosePage() {
     setError(null);
     setNotice(null);
     try {
-      const { error: fnErr } = await supabase.rpc(
-        "close_fiscal_year" as never,
-        {
-          p_year: selectedYear,
-        } as never,
-      );
-      if (fnErr) throw fnErr;
+      await closeFiscalYearFn({ data: { year: selectedYear } });
       setNotice(`تم إقفال السنة المالية ${selectedYear} بنجاح`);
       setConfirmOpen(false);
       setConfirmText("");
@@ -130,13 +125,7 @@ function FiscalYearClosePage() {
     setError(null);
     setNotice(null);
     try {
-      const { error: fnErr } = await supabase.rpc(
-        "open_fiscal_year" as never,
-        {
-          p_year: selectedYear,
-        } as never,
-      );
-      if (fnErr) throw fnErr;
+      await openFiscalYearFn({ data: { year: selectedYear } });
       setNotice(`تم فتح السنة المالية ${selectedYear}`);
       await qc.invalidateQueries();
       await load();

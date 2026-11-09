@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  activatePrepaidContractFn,
+  runBatchAmortizationFn,
+  runContractAmortizationFn,
+} from "@/functions/accounting/assets";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -170,10 +175,12 @@ function PrepaymentsPage() {
   const handleActivate = async (id: string) => {
     setActing(true);
     setError(null);
-    const { error: actErr } = await supabase.rpc(
-      "activate_prepaid_contract" as never,
-      { p_contract_id: id } as never,
-    );
+    let actErr: Error | null = null;
+    try {
+      await activatePrepaidContractFn({ data: { contractId: id } });
+    } catch (e) {
+      actErr = e as Error;
+    }
     setActing(false);
     if (actErr) {
       setError(actErr.message);
@@ -187,13 +194,14 @@ function PrepaymentsPage() {
     setActing(true);
     setError(null);
     if (selectedContractId) {
-      const { error: rpcErr } = await supabase.rpc(
-        "run_contract_amortization" as never,
-        {
-          p_contract_id: selectedContractId,
-          p_date: amortDate,
-        } as never,
-      );
+      let rpcErr: Error | null = null;
+      try {
+        await runContractAmortizationFn({
+          data: { contractId: selectedContractId, date: amortDate },
+        });
+      } catch (e) {
+        rpcErr = e as Error;
+      }
       if (rpcErr) {
         setError(rpcErr.message);
         setActing(false);
@@ -201,10 +209,12 @@ function PrepaymentsPage() {
       }
       setNotice("تم ترحيل قسط التوزيع الزمني بنجاح");
     } else {
-      const { error: rpcErr } = await supabase.rpc(
-        "run_batch_amortization" as never,
-        { p_date: amortDate } as never,
-      );
+      let rpcErr: Error | null = null;
+      try {
+        await runBatchAmortizationFn({ data: { date: amortDate } });
+      } catch (e) {
+        rpcErr = e as Error;
+      }
       if (rpcErr) {
         setError(rpcErr.message);
         setActing(false);

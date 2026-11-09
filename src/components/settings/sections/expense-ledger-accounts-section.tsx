@@ -3,7 +3,10 @@ import { Landmark } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  expenseLedgerAccountsFn,
+  setExpenseLedgerAccountFn,
+} from "@/functions/expenses/expense-settings";
 
 type ExpenseLedgerRole = "INPUT_TAX" | "SUPPLIER_PAYABLE" | "EMPLOYEE_PAYABLE" | "OTHER_PAYABLE";
 type ExpenseLedgerAccount = {
@@ -37,23 +40,15 @@ const ROLE_LABELS: Record<
 export function ExpenseLedgerAccountsSection({ canEdit = false, lang = "ar" }) {
   const isAr = lang === "ar";
   const client = useQueryClient();
-  const db = supabase as any;
   const query = useQuery({
     queryKey: ["expense-ledger-account-management"],
     enabled: canEdit,
-    queryFn: async (): Promise<ExpenseLedgerManagement> => {
-      const { data, error } = await db.rpc("expense_ledger_account_management");
-      if (error) throw error;
-      return (data ?? { roles: [], accounts: [] }) as ExpenseLedgerManagement;
-    },
+    queryFn: async (): Promise<ExpenseLedgerManagement> =>
+      (await expenseLedgerAccountsFn()) as unknown as ExpenseLedgerManagement,
   });
   const save = useMutation({
     mutationFn: async ({ role, accountId }: { role: ExpenseLedgerRole; accountId: string }) => {
-      const { error } = await db.rpc("set_expense_ledger_account", {
-        p_role: role,
-        p_account_id: accountId,
-      });
-      if (error) throw error;
+      await setExpenseLedgerAccountFn({ data: { role, accountId } });
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["expense-ledger-account-management"] });

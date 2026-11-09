@@ -4,6 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  activateFixedAssetFn,
+  disposeFixedAssetFn,
+  runBatchDepreciationFn,
+  runDepreciationFn,
+} from "@/functions/accounting/assets";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -178,12 +184,12 @@ function FixedAssetsPage() {
   const handleActivate = async (id: string) => {
     setActing(true);
     setError(null);
-    const { error: actErr } = await supabase.rpc(
-      "activate_fixed_asset" as never,
-      {
-        p_asset_id: id,
-      } as never,
-    );
+    let actErr: Error | null = null;
+    try {
+      await activateFixedAssetFn({ data: { assetId: id } });
+    } catch (e) {
+      actErr = e as Error;
+    }
     setActing(false);
     if (actErr) {
       setError(actErr.message);
@@ -198,13 +204,12 @@ function FixedAssetsPage() {
     setError(null);
     if (deprAssetId) {
       // إهلاك فردي
-      const { error: rpcErr } = await supabase.rpc(
-        "run_depreciation" as never,
-        {
-          p_asset_id: deprAssetId,
-          p_date: deprDate,
-        } as never,
-      );
+      let rpcErr: Error | null = null;
+      try {
+        await runDepreciationFn({ data: { assetId: deprAssetId, date: deprDate } });
+      } catch (e) {
+        rpcErr = e as Error;
+      }
       if (rpcErr) {
         setError(rpcErr.message);
         setActing(false);
@@ -213,10 +218,12 @@ function FixedAssetsPage() {
       setNotice("تم ترحيل قيد الإهلاك بنجاح (Dr 5611 / Cr 1491)");
     } else {
       // إهلاك جماعي
-      const { error: rpcErr } = await supabase.rpc(
-        "run_batch_depreciation" as never,
-        { p_date: deprDate } as never,
-      );
+      let rpcErr: Error | null = null;
+      try {
+        await runBatchDepreciationFn({ data: { date: deprDate } });
+      } catch (e) {
+        rpcErr = e as Error;
+      }
       if (rpcErr) {
         setError(rpcErr.message);
         setActing(false);
@@ -233,15 +240,19 @@ function FixedAssetsPage() {
     if (!disposeAsset) return;
     setActing(true);
     setError(null);
-    const { error: rpcErr } = await supabase.rpc(
-      "dispose_fixed_asset" as never,
-      {
-        p_asset_id: disposeAsset.id,
-        p_disposal_date: disposeDate,
-        p_proceeds: Number(disposeProceeds) || 0,
-        p_proceeds_account: disposeAccount,
-      } as never,
-    );
+    let rpcErr: Error | null = null;
+    try {
+      await disposeFixedAssetFn({
+        data: {
+          assetId: disposeAsset.id,
+          disposalDate: disposeDate,
+          proceeds: Number(disposeProceeds) || 0,
+          proceedsAccount: disposeAccount,
+        },
+      });
+    } catch (e) {
+      rpcErr = e as Error;
+    }
     setActing(false);
     if (rpcErr) {
       setError(rpcErr.message);

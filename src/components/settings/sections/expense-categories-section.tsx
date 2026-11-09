@@ -7,7 +7,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import {
+  expenseCategoriesFn,
+  expenseCategoryAccountsFn,
+  saveExpenseCategoryFn,
+  setExpenseCategoryAccountFn,
+  setProductionExpenseEligibilityFn,
+} from "@/functions/expenses/expense-settings";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 
 interface ExpenseCategory {
@@ -46,24 +52,15 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
   const isAr = lang === "ar";
   const client = useQueryClient();
   const [form, setForm] = useState<FormState>(emptyForm);
-  const db = supabase as any;
   const categories = useQuery({
     queryKey: ["expense-category-management"],
     enabled: canEdit,
-    queryFn: async () => {
-      const { data, error } = await db.rpc("expense_category_management");
-      if (error) throw error;
-      return (data ?? []) as ExpenseCategory[];
-    },
+    queryFn: async () => (await expenseCategoriesFn()) as unknown as ExpenseCategory[],
   });
   const accounts = useQuery({
     queryKey: ["expense-category-accounts"],
     enabled: canEdit,
-    queryFn: async () => {
-      const { data, error } = await db.rpc("expense_category_postable_accounts");
-      if (error) throw error;
-      return (data ?? []) as ExpenseAccount[];
-    },
+    queryFn: async () => (await expenseCategoryAccountsFn()) as unknown as ExpenseAccount[],
   });
 
   useEffect(() => {
@@ -82,24 +79,22 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
 
   const save = useMutation({
     mutationFn: async (input: FormState) => {
-      const { data, error } = await db.rpc("save_expense_category", {
-        p_id: input.id,
-        p_name: input.name.trim(),
-        p_name_ar: input.name_ar.trim(),
-        p_sort_order: null,
-        p_notes: input.notes.trim(),
-        p_is_active: true,
+      const saved = await saveExpenseCategoryFn({
+        data: {
+          id: input.id,
+          name: input.name.trim(),
+          nameAr: input.name_ar.trim(),
+          sortOrder: null,
+          notes: input.notes.trim(),
+          isActive: true,
+        },
       });
-      if (error) throw error;
-      const saved = Array.isArray(data) ? data[0] : data;
       const categoryId = input.id ?? saved?.id;
       if (!categoryId) throw new Error("لم يتم إرجاع معرّف تصنيف المصروف");
 
-      const { error: accountError } = await db.rpc("set_expense_category_account", {
-        p_category_id: categoryId,
-        p_account_id: input.account_id || null,
+      await setExpenseCategoryAccountFn({
+        data: { categoryId, accountId: input.account_id || null },
       });
-      if (accountError) throw accountError;
       return categoryId as string;
     },
     onSuccess: async () => {
@@ -118,11 +113,9 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
 
   const eligibility = useMutation({
     mutationFn: async (input: { id: string; eligible: boolean }) => {
-      const { error } = await db.rpc("set_production_expense_category_eligibility", {
-        p_category_id: input.id,
-        p_eligible: input.eligible,
+      await setProductionExpenseEligibilityFn({
+        data: { categoryId: input.id, eligible: input.eligible },
       });
-      if (error) throw error;
     },
     onSuccess: async () => {
       await Promise.all([
@@ -139,15 +132,16 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
 
   const setActive = useMutation({
     mutationFn: async (category: ExpenseCategory) => {
-      const { error } = await db.rpc("save_expense_category", {
-        p_id: category.id,
-        p_name: category.name,
-        p_name_ar: category.name_ar,
-        p_sort_order: null,
-        p_notes: category.notes,
-        p_is_active: !category.is_active,
+      await saveExpenseCategoryFn({
+        data: {
+          id: category.id,
+          name: category.name,
+          nameAr: category.name_ar,
+          sortOrder: null,
+          notes: category.notes,
+          isActive: !category.is_active,
+        },
       });
-      if (error) throw error;
     },
     onSuccess: () => client.invalidateQueries({ queryKey: ["expense-category-management"] }),
     onError: (error: any) => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { salesLineCostsFn } from "@/functions/reports/sales-line-costs";
 import { Button } from "@/components/ui/button";
 import {
   ReportFilterMenu,
@@ -124,20 +125,17 @@ export function ProfitSalesReport({
         invoice_id: string;
       }>;
 
-      const lineCosts = await Promise.all(
-        soldLines.map(async (line) => {
-          const { data } = await supabase.rpc(
-            "sales_line_cost" as never,
-            {
-              p_item_id: line.product_id,
-              p_invoice_id: line.invoice_id,
-              p_quantity: Number(line.quantity ?? 0),
-              p_line_type: null,
-            } as never,
-          );
-          return data as number | null;
-        }),
-      );
+      // المرحلة 13.2: طلب واحد بدل نداء RPC لكل سطر.
+      const { costs: lineCosts } = await salesLineCostsFn({
+        data: {
+          lines: soldLines.map((line) => ({
+            productId: line.product_id,
+            invoiceId: line.invoice_id,
+            quantity: Number(line.quantity ?? 0),
+            lineType: null,
+          })),
+        },
+      });
 
       let missingCostItems = 0;
       let cost = 0;

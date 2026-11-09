@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { setPeriodStatusFn } from "@/functions/accounting/set-period-status";
+import { closeFiscalYearFn, openFiscalYearFn } from "@/functions/accounting/tax-and-year-close";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -154,17 +155,14 @@ function FiscalPeriodsPage() {
     setBusy(true);
     setActionError(null);
     const year = Number(openYearValue);
-    const { error: rpcErr } = await supabase.rpc(
-      "open_fiscal_year" as never,
-      {
-        p_year: year,
-      } as never,
-    );
-    setBusy(false);
-    if (rpcErr) {
-      setActionError(rpcErr.message);
+    try {
+      await openFiscalYearFn({ data: { year } });
+    } catch (e) {
+      setBusy(false);
+      setActionError((e as Error).message);
       return;
     }
+    setBusy(false);
     setOpenYearOpen(false);
     await loadPeriods();
   };
@@ -190,18 +188,16 @@ function FiscalPeriodsPage() {
     if (closeYear == null) return;
     setBusy(true);
     setActionError(null);
-    const { error: rpcErr } = await supabase.rpc(
-      "close_fiscal_year" as never,
-      {
-        p_year: closeYear,
-      } as never,
-    );
-    setBusy(false);
-    setCloseConfirm(false);
-    if (rpcErr) {
-      setActionError(rpcErr.message);
+    try {
+      await closeFiscalYearFn({ data: { year: closeYear } });
+    } catch (e) {
+      setBusy(false);
+      setCloseConfirm(false);
+      setActionError((e as Error).message);
       return;
     }
+    setBusy(false);
+    setCloseConfirm(false);
     setCloseYear(null);
     await loadPeriods();
   };
