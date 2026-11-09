@@ -885,9 +885,15 @@ productionOrderCostDetailFn/smartManufactureFn/convertStockFn` مع الحفاظ
    ولا ينتج عمليات. بقية المسارات جدولية مباشرة. يلزم إعادة تقييم قبل الاعتماد
    على مزامنة RPC مستقبلاً.
 6. **`_app.users.tsx` تحول من RPC `is_platform_admin` إلى قراءة
-   `platform_admins` مباشرة تحت RLS** — كل من يدخل الشاشة (owner/manager أو
-   superadmin) يمر عبر سياسة القراءة القائمة، فلم تعد هناك حاجة لدالة RPC
-   تُنادى مرة لكل مستخدم.
+   `platform_admins` مباشرة تحت RLS.**
+   **تصحيح بعد المراجعة:** القراءة الجماعية من `platform_admins` مسموحة تحت
+   RLS لفئة واحدة فقط — من هو نفسه platform admin (`platform_admins_read`)؛
+   غير ذلك يُرى صفّه هو فقط (`platform_admins_self_read`). لذلك الضبط الآن:
+   superadmin يقرأ القائمة كاملة، وغير superadmin يحصل على قائمة فارغة (نفس
+   نتيجة RPC القديمة له)، لا قراءة جزئية مضللة. أثر جانبي قائم منذ قبل هذا
+   التغيير ولم يتغير: owner/manager لا يرى في هذه الشاشة من هو platform admin
+   فيُعرض ضمن الموظفين — إن أردت إخفاءهم له أيضاً فالحل توسيع سياسة
+   `platform_admins_read` لا إعادة RPC.
 
 ### ما بقي في القاعدة ولماذا
 
@@ -1023,3 +1029,56 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
 إعادة `supabase db reset --linked`، ثم تشغيل
 `scripts/audit-baseline-idempotency.sql` على القاعدة الناتجة. لم أستطع تنفيذ
 البناء هنا: لا `docker`/`supabase`/`psql` على هذا الجهاز.
+
+## التحقق الحي للبناء الأول (2026-11-09) — السحابة والكود
+
+### السحابة: `db reset --linked` نجح
+
+`scripts/audit-baseline-idempotency.sql` على المشروع المستضاف أعاد **17 صف
+`migration-row` فقط** بلا أي صف مشكلة:
+
+| الفحص | النتيجة |
+|---|---|
+| سجل الترحيلات | `001..017` كاملة ومتسلسلة بلا فجوة |
+| `sequence-needs-if-not-exists` | صفر |
+| `function-without-service-role` | صفر |
+| `anon-executable-function` | صفر |
+| `trigger-function-missing` | صفر |
+
+هذا يغلق عطل `42P07` نهائياً: `CREATE SEQUENCE IF NOT EXISTS` في `004`/`006`
+حلّ البقايا التي أوقفت المحاولة السابقة.
+
+### الكود: `tsc` و`npm run build` خضراوان
+
+- `tsc --noEmit` على المشروع كاملاً: صفر أخطاء.
+- `eslint src/routes/_app.users.tsx`: صفر أخطاء (تحذير `exhaustive-deps` قديم
+  في مصفوفة `useEffect` موجود قبل هذا العمل).
+- `npm run build`: نجاح كامل (عميل + سيرفر + نيترو + PWA).
+
+### تصحيح جوهري في `_app.users.tsx` (خطأ في تعديلي السابق)
+
+النسخة الأولى من التعديل كانت تقرأ `platform_admins` مباشرة لكل مستخدم وتعلّق
+بأن الجدول «مقروء تحت RLS للمالكين والمديرين». **الادعاء خاطئ:** سياسة
+`platform_admins_read` تسمح بالقراءة الجماعية لمن هو platform admin فقط؛ غير
+ذلك يرى صفّه وحده بـ `platform_admins_self_read`. النتيجة العملية كانت ستكون
+قائمة جزئية مضللة.
+
+الإصلاح النهائي: `isSuper ? قراءة الجدول : قائمة فارغة`. غير الـ superadmin
+يحصل على نفس ما كان RPC القديم يعطيه (لا استعلام لكل مستخدم)، ولا يظهر له
+مستخدم على أنه platform admin عن طريق مقطع ناقص.
+
+### أثر جانبي قائم (لم يُغيّر)
+
+في شاشة المستخدمين، owner/manager لا يعرف من هو platform admin، فيظهر هؤلاء
+ضمن الموظفين العاديين. هذا كان قائماً قبل هذا العمل أيضاً (الـ RPC القديم
+كان يُنادى ويكشف الحقيقة فقط لو كانت RLS تسمح). الحل إن أردت إخفاءهم له:
+توسيع `platform_admins_read` لتشمل أدوار المتجر، أو دالة backend جديدة —
+لا إعادة RPC.
+
+### ما بقي غير منفّذ
+
+- البناء على قاعدة Docker الإنتاجية (`npm run db:selfhosted:push:local`)**لم
+  يُشغّل** — الأمر يتطلب تأكيداً صريحاً بإدخال `APPLY SELF-HOSTED MIGRATIONS`
+  مع بيئة `SUPABASE_TARGET=docker`. السكربت صار الآن ينفّذ فحصاً بعد البناء
+  (17 ترحيلاً، anon مغلق، service_role كامل) ويرفع استثناءً إن اختلف شيء.
+- اختبارات التكافؤ الحي (`phase*-equivalence`) لم تُشغّل في هذه الجلسة.

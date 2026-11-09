@@ -187,13 +187,17 @@ function UsersPage() {
           .from("profiles")
           .select("id, full_name, avatar_url, phone, language, created_at, is_active"),
         supabase.from("user_roles").select("id, user_id, role"),
-        // public.is_platform_admin is no longer an RPC (backend owns it). The
-        // platform_admins table is readable under RLS for owners/managers, so
-        // we read it directly for every staff viewer instead of one RPC per user.
-        (supabase as any)
-          .from("platform_admins")
-          .select("user_id")
-          .eq("is_active", true),
+        // public.is_platform_admin is no longer an RPC (the backend owns it).
+        // Under RLS, platform_admins is readable in bulk only by a platform
+        // admin (`platform_admins_read`); a normal staff viewer sees just their
+        // own row (`platform_admins_self_read`). Ask for the list only when the
+        // viewer is a superadmin, otherwise the rows we get back would be a
+        // misleading subset — a store owner would still see platform admins as
+        // ordinary staff. Non-superadmin viewers get an empty list, which is the
+        // same outcome the old per-user RPC produced for them.
+        isSuper
+          ? (supabase as any).from("platform_admins").select("user_id").eq("is_active", true)
+          : Promise.resolve({ data: [] as any[], error: null }),
       ]);
 
       const profiles = profilesRes.data;

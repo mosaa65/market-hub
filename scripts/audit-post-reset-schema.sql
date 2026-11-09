@@ -88,9 +88,9 @@ SELECT 'table-without-rls' AS issue, c.relname AS object
 
 -- (4) سطح PostgREST: القائمة يجب أن تكون مصفوفة فارغة.
 SELECT 'rpc-allowlist-not-empty' AS issue,
-       coalesce(array_length(public.rpc_allowlist(), 1), 0)::text AS object
-  FROM public.rpc_allowlist()
- WHERE array_length(public.rpc_allowlist(), 1) IS NOT NULL;
+       array_to_string(s.x, ', ') AS object
+  FROM (SELECT public.rpc_allowlist() AS x) s
+ WHERE array_length(s.x, 1) IS NOT NULL;
 
 -- (5) الأعمدة التي تعتمد عليها الواجهة مباشرة: يجب أن تكون موجودة.
 SELECT 'missing-column' AS issue, t || '.' || col AS object

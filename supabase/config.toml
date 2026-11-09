@@ -22,20 +22,41 @@ sql_paths = [
 [functions.admin-create-user]
 verify_jwt = true
 
-[auth]
-enable_signup = true
+# ---------------------------------------------------------------------------
+# المصادقة
+# ---------------------------------------------------------------------------
+# ملاحظة: هذا الملف يخص البيئة المحلية (Supabase CLI / Docker).
+# المشروع السحابي لا يقرأه — إعداداته تُضبط من Dashboard → Authentication.
+# القيم أدناه هي العقد المرجعي لما يجب أن يكون عليه السحابة أيضاً.
 
-[auth.sms]
+[auth.email]
 enable_signup = true
 enable_confirmations = false
 
-# رمز اختبار محلي فقط؛ لا تستخدمه لحساب حقيقي أو في الإنتاج.
+# ---------------------------------------------------------------------------
+# تسجيل الدخول بالجوال (SMS OTP)
+# ---------------------------------------------------------------------------
+[auth.sms]
+enable_signup = true
+# التأكيد الفوري: الجوال يُعتبر مؤكداً بمجرد نجاح رمز OTP.
+# فعّلها (true) إن أردت تأكيداً منفصلاً بعد التسجيل.
+enable_confirmations = false
+
+# رقم اختبار محلي فقط: يرسل رمزاً ثابتاً بدل SMS حقيقية، وصفر تكلفة.
+# لا تنشر هذا الرقم لحساب حقيقي. أضف أرقام اختبار أخرى هنا عند الحاجة.
 [auth.sms.test_otp]
 "+967772217218" = "123456"
 
-[auth.external.phone]
-# قيم محلية بديلة؛ استبدلها بإعداد مزوّد فعلي قبل تفعيل الهاتف على السحابة.
-enabled = true
-client_id = "local-dev-placeholder"
-secret = "local-dev-placeholder-not-a-real-secret"
+# مزوّد SMS الحقيقي — معطّل حتى تُدخل بياناتك.
+# عند التفعيل: انزع # عن السطرين داخل القسم وضع قيمك، أو استخدم متغيرات بيئة:
+#   account_sid         = env(SUPABASE_AUTH_SMS_TWILIO_ACCOUNT_SID)
+#   message_service_sid = env(SUPABASE_AUTH_SMS_TWILIO_MESSAGE_SERVICE_SID)
+#   auth_token          = env(SUPABASE_AUTH_SMS_TWILIO_AUTH_TOKEN)
+# على السحابة: Dashboard → Authentication → Providers → Phone → Twilio.
+#
+# [auth.sms.twilio]
+# enabled = true
+# account_sid = ""
+# message_service_sid = ""
+# auth_token = ""
 

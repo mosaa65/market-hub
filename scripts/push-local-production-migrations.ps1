@@ -131,6 +131,45 @@ SELECT
         if ($LASTEXITCODE -ne 0) {
             throw "System seed application failed with exit code $LASTEXITCODE."
         }
+
+        # Verification after the build: the 17 files must be recorded in order,
+        # no anon-executable function may remain, and every public function must
+        # be executable by service_role (the invariant enforced by 017).
+        $verifySql = @'
+SELECT 'ledger' AS check, count(*)::text || ' rows, latest ' || coalesce(max(version), 'none') AS result
+  FROM supabase_migrations.schema_migrations;
+SELECT 'anon-executable' AS check, count(*)::text AS result
+  FROM pg_proc p
+ WHERE p.pronamespace = 'public'::regnamespace
+   AND p.prokind = 'f'
+   AND has_function_privilege('anon', p.oid, 'EXECUTE');
+SELECT 'without-service-role' AS check, count(*)::text AS result
+  FROM pg_proc p
+ WHERE p.pronamespace = 'public'::regnamespace
+   AND p.prokind = 'f'
+   AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE');
+SELECT 'tables' AS check, count(*)::text AS result
+  FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind = 'r';
+'@
+        Write-Host "Verifying the built schema..." -ForegroundColor Cyan
+        $verifyRows = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc $verifySql)
+        if ($LASTEXITCODE -ne 0) {
+            throw "Post-build verification query failed."
+        }
+        $verifyRows | ForEach-Object { Write-Host "  $_" }
+
+        $ledgerRows = ($verifyRows | Where-Object { $_ -like 'ledger|*' })
+        if ($ledgerRows -notmatch '^ledger\|17 rows, latest 017') {
+            throw "Post-build verification failed: expected 17 applied migrations ending at 017. Got: $ledgerRows"
+        }
+        if (($verifyRows | Where-Object { $_ -like 'anon-executable|*' }) -notmatch '\|0$') {
+            throw "Post-build verification failed: anon can still execute a public function."
+        }
+        if (($verifyRows | Where-Object { $_ -like 'without-service-role|*' }) -notmatch '\|0$') {
+            throw "Post-build verification failed: a public function lacks service_role EXECUTE."
+        }
+        Write-Host "[OK] Schema verified: 17 migrations, anon sealed, service_role complete." -ForegroundColor Green
     }
     finally {
         Pop-Location
