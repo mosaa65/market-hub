@@ -17,6 +17,18 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import {
+  createMillingServiceDocumentFn,
+  custodyAdjustmentFn,
+  custodyDeliveryFn,
+  custodyIntakeFn,
+  custodyIntakeMultiFn,
+  custodyLinkInvoiceFn,
+  custodyMillingFn,
+  custodyMillingMultiFn,
+  millingDocumentDeliveryFn,
+  millingDocumentProcessFn,
+} from "@/functions/milling/custody";
 import { convertStockFn, smartManufactureFn } from "@/functions/production/smart-manufacture";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { formatFormalDateTime } from "@/lib/format-preferences";
@@ -148,7 +160,7 @@ export interface MillingServiceDocumentCreated {
   document_number: string;
   invoice_id: string;
   invoice_number: string;
-  billing_basis?: "PER_BAG" | "PER_KG" | null;
+  billing_basis?: string | null;
   fee_per_unit?: number | null;
   fee_quantity?: number | null;
 }
@@ -238,20 +250,16 @@ export function translateCustodyError(msg: string): string {
  * `is_custody_item = true` (بغضّ النظر عن ملكيتها للشركة أو لعملاء الأمانات).
  */
 export async function fetchGrainItems(): Promise<ProductOption[]> {
-  const { data, error } = await db.rpc("custody_grain_items");
-  if (error) {
-    // Fallback مؤقت قبل ترحيل الـ RPC: نفس المنطق محلياً.
-    const { data: fallback, error: fbErr } = await db
-      .from("products")
-      .select("id, sku, name, name_ar, item_class, sale_price, cost_price, package_weight_kg")
-      .eq("item_class", "RAW_MATERIAL")
-      .eq("is_custody_item", true)
-      .eq("is_active", true)
-      .order("name_ar", { ascending: true, nullsFirst: false })
-      .order("name");
-    if (fbErr) throw fbErr;
-    return (fallback ?? []) as ProductOption[];
-  }
+  // المرحلة 13.2-ج: قراءة مباشرة بنفس شرط custody_grain_items حرفياً (بلا RPC).
+  const { data, error } = await db
+    .from("products")
+    .select("id, sku, name, name_ar, item_class, sale_price, cost_price, package_weight_kg")
+    .eq("item_class", "RAW_MATERIAL")
+    .eq("is_custody_item", true)
+    .eq("is_active", true)
+    .order("name_ar", { ascending: true, nullsFirst: false })
+    .order("name");
+  if (error) throw error;
   return (data ?? []) as ProductOption[];
 }
 
@@ -311,17 +319,16 @@ export async function fetchGrainType(id: string): Promise<GrainType | null> {
 
 /** نواتج الأمانات فقط — من RPC `custody_output_items` المعزول. */
 export async function fetchOutputItems(): Promise<ProductOption[]> {
-  const { data, error } = await db.rpc("custody_output_items");
-  if (error) {
-    const { data: fallback, error: fbErr } = await db
-      .from("products")
-      .select("id, sku, name, name_ar, item_class, sale_price, cost_price, package_weight_kg")
-      .in("item_class", ["FINISHED_GOOD", "BY_PRODUCT"])
-      .eq("is_active", true)
-      .order("name_ar");
-    if (fbErr) throw fbErr;
-    return (fallback ?? []) as ProductOption[];
-  }
+  // المرحلة 13.2-ج: قراءة مباشرة بنفس شرط custody_output_items حرفياً.
+  const { data, error } = await db
+    .from("products")
+    .select("id, sku, name, name_ar, item_class, sale_price, cost_price, package_weight_kg")
+    .in("item_class", ["FINISHED_GOOD", "BY_PRODUCT"])
+    .eq("is_active", true)
+    .eq("is_custody_item", true)
+    .order("name_ar", { ascending: true, nullsFirst: false })
+    .order("name");
+  if (error) throw error;
   return (data ?? []) as ProductOption[];
 }
 
@@ -417,16 +424,21 @@ export async function custodyIntake(input: CustodyIntakeInput): Promise<OpResult
     return { ok: false, message: "سجّل عدد الأكياس أو الوزن على الأقل." };
   }
 
-  const { data, error } = await db.rpc("custody_intake", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _item_id: input.itemId,
-    _bags: input.bags ?? 0,
-    _kg: input.kg ?? 0,
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, id: data as string };
+  try {
+    const { id } = await custodyIntakeFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        itemId: input.itemId,
+        bags: input.bags ?? 0,
+        kg: input.kg ?? 0,
+        notes: input.notes ?? null,
+      },
+    });
+    return { ok: true, id };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 /**
@@ -455,14 +467,19 @@ export async function custodyIntakeMulti(input: {
     return { ok: false, message: "سجّل صنف حبوب واحد على الأقل مع كميته." };
   }
 
-  const { error } = await db.rpc("custody_intake_multi", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _lines: valid.map((l) => ({ item_id: l.itemId, bags: l.bags, kg: l.kg })),
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true };
+  try {
+    await custodyIntakeMultiFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        lines: valid.map((l) => ({ itemId: l.itemId, bags: l.bags ?? 0, kg: l.kg ?? 0 })),
+        notes: input.notes ?? null,
+      },
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 /**
@@ -496,22 +513,28 @@ export async function createMillingServiceDocument(input: {
     return { ok: false, message: "السعر والخصم والمدفوع لا يمكن أن تكون سالبة." };
   }
 
-  const { data, error } = await db.rpc("create_milling_service_document", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _grain_item_id: input.grainItemId,
-    _bags: input.bags ?? 0,
-    _kg: input.kg ?? 0,
-    _service_item_id: input.serviceItemId,
-    _service_unit_price: input.serviceUnitPrice ?? 0,
-    _discount: input.discount ?? 0,
-    _payment_method: input.paymentMethod,
-    _paid: input.paid ?? 0,
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-
-  const created = data as MillingServiceDocumentCreated;
+  let created: MillingServiceDocumentCreated;
+  try {
+    created = await createMillingServiceDocumentFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        grains: [
+          { itemId: input.grainItemId, bags: input.bags ?? 0, kg: input.kg ?? 0 },
+        ],
+        serviceItemId: input.serviceItemId,
+        serviceTotal: input.serviceUnitPrice ?? 0,
+        discount: input.discount ?? 0,
+        paymentMethod: input.paymentMethod,
+        paid: input.paid ?? 0,
+        notes: input.notes ?? null,
+        billingBasis: (input.bags ?? 0) > 0 ? "PER_BAG" : "PER_KG",
+        feeQuantity: Number((input.bags ?? 0) > 0 ? input.bags : input.kg) || 0,
+      },
+    });
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
   if (
     created?.invoice_id &&
     (input.cashboxId || input.bankAccountId || input.paymentMethodId || input.paymentReference)
@@ -598,12 +621,34 @@ export async function createMillingServiceDocumentMulti(input: {
     p_fee_quantity: input.feeQuantity,
   };
 
-  const { data, error } = await (db.rpc as any)(
-    "create_milling_service_document_multi_priced",
-    rpcArgs,
-  );
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, data: data as MillingServiceDocumentCreated };
+  try {
+    const created = await createMillingServiceDocumentFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        grains: valid.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
+        serviceItemId: input.serviceItemId,
+        serviceTotal: input.serviceTotal ?? 0,
+        discount: input.discount ?? 0,
+        paymentMethod: (rpcArgs.p_payment_method as string) ?? input.paymentMethod,
+        paid: Number(rpcArgs.p_paid ?? 0),
+        paymentSplits: paymentSplits.length > 1
+          ? paymentSplits.map((p) => ({
+              method: p.method,
+              amount: Number(p.amount),
+              payment_method_id: p.payment_method_id ?? null,
+              reference: p.reference ?? null,
+            }))
+          : null,
+        notes: input.notes ?? null,
+        billingBasis: input.billingBasis,
+        feeQuantity: input.feeQuantity,
+      },
+    });
+    return { ok: true, data: created };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 export async function fetchMillingServiceDocument(
@@ -983,22 +1028,23 @@ export async function custodyMilling(input: CustodyMillingInput): Promise<OpResu
     return { ok: false, message: "أضف ناتجاً واحداً على الأقل (صنف + كمية)." };
   }
 
-  const { data, error } = await db.rpc("custody_milling", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _grain_item_id: input.grainItemId,
-    _bags_out: input.bagsOut ?? 0,
-    _kg_out: input.kgOut ?? 0,
-    _outputs: validOutputs.map((o) => ({
-      item_id: o.itemId,
-      bags: o.bags ?? 0,
-      kg: o.kg ?? 0,
-    })),
-    _notes: input.notes ?? null,
-    _grain_type_id: input.grainTypeId ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, data: data as string };
+  try {
+    const { id: docNumber } = await custodyMillingFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        grainItemId: input.grainItemId,
+        bagsOut: input.bagsOut ?? 0,
+        kgOut: input.kgOut ?? 0,
+        outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
+        notes: input.notes ?? null,
+        grainTypeId: input.grainTypeId ?? null,
+      },
+    });
+    return { ok: true, data: docNumber };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 /**
@@ -1028,19 +1074,20 @@ export async function custodyMillingMulti(input: {
     return { ok: false, message: "أضف ناتجاً واحداً على الأقل (صنف + كمية)." };
   }
 
-  const { data, error } = await db.rpc("custody_milling_multi", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _grains: validGrains.map((g) => ({ item_id: g.itemId, bags: g.bags, kg: g.kg })),
-    _outputs: validOutputs.map((o) => ({
-      item_id: o.itemId,
-      bags: o.bags ?? 0,
-      kg: o.kg ?? 0,
-    })),
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, data: data as string };
+  try {
+    const { id: docNumber } = await custodyMillingMultiFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        grains: validGrains.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
+        outputs: validOutputs.map((o) => ({ itemId: o.itemId, bags: o.bags ?? 0, kg: o.kg ?? 0 })),
+        notes: input.notes ?? null,
+      },
+    });
+    return { ok: true, data: docNumber };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 export async function processMillingServiceDocument(input: {
@@ -1057,20 +1104,25 @@ export async function processMillingServiceDocument(input: {
   if (!input.documentId || !input.grainItemId || validOutputs.length === 0) {
     return { ok: false, message: "اختر المستند والحبوب وأضف ناتجاً واحداً على الأقل." };
   }
-  const { data, error } = await db.rpc("milling_document_process", {
-    _document_id: input.documentId,
-    _grain_item_id: input.grainItemId,
-    _bags_out: input.bagsOut ?? 0,
-    _kg_out: input.kgOut ?? 0,
-    _outputs: validOutputs.map((line) => ({
-      item_id: line.itemId,
-      bags: line.bags ?? 0,
-      kg: line.kg ?? 0,
-    })),
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, data: data as string };
+  try {
+    const { id } = await millingDocumentProcessFn({
+      data: {
+        documentId: input.documentId,
+        grainItemId: input.grainItemId,
+        bagsOut: input.bagsOut ?? 0,
+        kgOut: input.kgOut ?? 0,
+        outputs: validOutputs.map((line) => ({
+          itemId: line.itemId,
+          bags: line.bags ?? 0,
+          kg: line.kg ?? 0,
+        })),
+        notes: input.notes ?? null,
+      },
+    });
+    return { ok: true, data: id };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 export interface CustodyDeliveryInput {
@@ -1090,18 +1142,19 @@ export async function custodyDelivery(input: CustodyDeliveryInput): Promise<OpRe
     return { ok: false, message: "أضف سطر تسليم واحداً على الأقل." };
   }
 
-  const { data, error } = await db.rpc("custody_delivery", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _lines: validLines.map((l) => ({
-      item_id: l.itemId,
-      bags: l.bags ?? 0,
-      kg: l.kg ?? 0,
-    })),
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, data: data as string };
+  try {
+    const { id } = await custodyDeliveryFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        lines: validLines.map((l) => ({ itemId: l.itemId, bags: l.bags ?? 0, kg: l.kg ?? 0 })),
+        notes: input.notes ?? null,
+      },
+    });
+    return { ok: true, data: id };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 export async function deliverMillingServiceDocument(input: {
@@ -1115,17 +1168,22 @@ export async function deliverMillingServiceDocument(input: {
   if (!input.documentId || validLines.length === 0) {
     return { ok: false, message: "اختر المستند وأضف سطر تسليم واحداً على الأقل." };
   }
-  const { data, error } = await db.rpc("milling_document_delivery", {
-    _document_id: input.documentId,
-    _lines: validLines.map((line) => ({
-      item_id: line.itemId,
-      bags: line.bags ?? 0,
-      kg: line.kg ?? 0,
-    })),
-    _notes: input.notes ?? null,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, data: data as string };
+  try {
+    const { id } = await millingDocumentDeliveryFn({
+      data: {
+        documentId: input.documentId,
+        lines: validLines.map((line) => ({
+          itemId: line.itemId,
+          bags: line.bags ?? 0,
+          kg: line.kg ?? 0,
+        })),
+        notes: input.notes ?? null,
+      },
+    });
+    return { ok: true, data: id };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 export interface CustodyAdjustmentInput {
@@ -1146,16 +1204,21 @@ export async function custodyAdjustment(input: CustodyAdjustmentInput): Promise<
     return { ok: false, message: "التعديل يحتاج فرقاً غير صفري في الأكياس أو الكجم." };
   }
 
-  const { data, error } = await db.rpc("custody_adjustment", {
-    _customer_id: input.customerId,
-    _warehouse_id: input.warehouseId,
-    _item_id: input.itemId,
-    _bags_delta: input.bagsDelta ?? 0,
-    _kg_delta: input.kgDelta ?? 0,
-    _reason: input.reason.trim(),
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true, id: data as string };
+  try {
+    const { id } = await custodyAdjustmentFn({
+      data: {
+        customerId: input.customerId,
+        warehouseId: input.warehouseId,
+        itemId: input.itemId,
+        bagsDelta: input.bagsDelta ?? 0,
+        kgDelta: input.kgDelta ?? 0,
+        reason: input.reason.trim(),
+      },
+    });
+    return { ok: true, id };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 /* ------------------------------------------------------- the statement */
@@ -1241,12 +1304,12 @@ export async function linkCustodyInvoice(
   if (!custodyEntryId || !invoiceId) {
     return { ok: false, message: "سطر الأمانة والفاتورة مطلوبان." };
   }
-  const { error } = await db.rpc("custody_link_invoice", {
-    _custody_entry_id: custodyEntryId,
-    _invoice_id: invoiceId,
-  });
-  if (error) return { ok: false, message: translateCustodyError(error.message) };
-  return { ok: true };
+  try {
+    await custodyLinkInvoiceFn({ data: { entryId: custodyEntryId, invoiceId } });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
 }
 
 /** الفاقد المكتشف — يُكتشف لا يُدخل (ق2). تنبيه ولا يمنع. */
