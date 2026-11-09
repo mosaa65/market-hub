@@ -274,7 +274,7 @@ describe("Communication Engine — Template Engine", () => {
       },
     });
     const rendered = renderMessage(ctx);
-    assert.ok(rendered.text.includes("سند تسليم نواتج الأمانة"));
+    assert.ok(rendered.text.includes("إشعار تسليم نواتج الطحن"));
     assert.ok(rendered.text.includes("DEL-104"));
     assert.ok(rendered.text.includes("دقيق بر"));
     assert.ok(rendered.text.includes("المتبقي طرفنا"));

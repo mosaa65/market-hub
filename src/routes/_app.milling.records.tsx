@@ -63,6 +63,7 @@ import {
 import {
   buildMillingDocumentUnifiedDoc,
   buildCustodyDeliveryDoc,
+  fetchCustodyBalances,
   fetchMillingDocumentDetails,
 } from "@/lib/milling/custody";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
@@ -558,18 +559,24 @@ export function MillingRecordsPage() {
   };
 
   // WhatsApp Share trigger
-  const shareWhatsApp = (record: UnifiedMillingRecord) => {
+  const shareWhatsApp = async (record: UnifiedMillingRecord) => {
     if (!record.customer_phone || !isValidWhatsAppPhone(record.customer_phone)) {
       toast.warning(isRtl ? "لا يوجد رقم هاتف صالح للعميل" : "No valid phone number for customer");
       return;
     }
 
+    const whatsappWindow = window.open("about:blank", "_blank");
+    if (!whatsappWindow) {
+      toast.warning(isRtl ? "اسمح بفتح النوافذ المنبثقة لمشاركة الرسالة" : "Allow pop-ups to share this message");
+      return;
+    }
+
     const typeTitle =
       record.record_type === "INTAKE"
-        ? "سند استلام حبوب وأجور"
+        ? "إشعار استلام حبوب وأجور طحن"
         : record.record_type === "DELIVERY"
-          ? "سند تسليم حبوب ونواتج"
-          : "سند استلام وتسليم موحد";
+          ? "إشعار تسليم حبوب ونواتج الطحن"
+          : "ملخص استلام وتسليم حبوب وطحن";
 
     const linesSummary = record.lines
       .map((l) => {
@@ -581,16 +588,40 @@ export function MillingRecordsPage() {
       })
       .join("\n");
 
+    let grainBalanceSummary = "";
+    if (record.customer_id) {
+      try {
+        const balances = await fetchCustodyBalances(record.customer_id);
+        const activeBalances = balances.filter((balance) =>
+          Number(balance.bags_balance) > 0 || Number(balance.kg_balance) > 0,
+        );
+        grainBalanceSummary = activeBalances.length
+          ? `\n\n🌾 *الحبوب المتبقية لدى المطحنة*\n${activeBalances
+              .map((balance) => `• ${balance.name_ar}: ${Number(balance.bags_balance).toLocaleString("ar-EG")} كيس / ${Number(balance.kg_balance).toLocaleString("ar-EG")} كجم`)
+              .join("\n")}`
+          : "\n\n🌾 *الحبوب المتبقية لدى المطحنة:* لا يوجد رصيد حالي.";
+      } catch (error) {
+        console.warn("Could not fetch current customer grain balance for WhatsApp:", error);
+      }
+    }
+
     const financialSummary =
       record.total > 0
-        ? `\n💰 قيمة الأجور: ${money(record.total)}\n✅ المدفوع: ${money(record.paid)}\n⏳ المتبقي: ${money(record.remaining)}`
+        ? `\n\n💳 *فاتورة أجور الطحن*\n• إجمالي الفاتورة: ${money(record.total)}\n• المدفوع: ${money(record.paid)}\n• المتبقي على هذه الفاتورة: ${money(record.remaining)}`
         : "";
 
-    const message = `السلام عليكم ورحمة الله،\nعزيزنا العميل: *${record.customer_name}*\n\nنحيطكم علماً بتفاصيل *${typeTitle}* رقم: *${record.document_number}*\nبتاريخ: ${new Date(record.created_at).toLocaleDateString("ar-EG")}\n\n📦 *تفاصيل الأصناف والكميات:*\n${linesSummary}${financialSummary}\n\nشكراً لتعاملكم معنا.`;
+    const customerBalance = Number(record.customer_balance);
+    const customerBalanceSummary = Number.isFinite(customerBalance)
+      ? `\n• الرصيد الإجمالي على حسابكم: ${money(customerBalance)}`
+      : "";
+
+    const message = `السلام عليكم ورحمة الله وبركاته\nالأخ/ ${record.customer_name} المحترم،\n\nنشارككم تفاصيل *${typeTitle}* رقم *${record.document_number}*\n📅 التاريخ: ${new Date(record.created_at).toLocaleDateString("ar-EG")}\n\n📦 *تفاصيل الحركة*\n${linesSummary || "• لا توجد تفاصيل أصناف مسجلة"}${grainBalanceSummary}${financialSummary}${customerBalanceSummary}\n\nنشكركم على ثقتكم، ونسعد بخدمتكم دائماً.`;
 
     const url = buildWhatsAppLink(record.customer_phone, message);
     if (url) {
-      window.open(url, "_blank", "noopener,noreferrer");
+      whatsappWindow.location.href = url;
+    } else {
+      whatsappWindow.close();
     }
   };
 

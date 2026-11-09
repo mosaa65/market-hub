@@ -727,7 +727,7 @@ export function renderMillingThermalTemplate(
     ${
       isMillingIntake
         ? `<section class="grain-section">
-          <div class="grain-heading"><h1>تفاصيل الحبوب المستلمة:</h1><span class="custody-badge">أمانة عينية</span></div>
+          <div class="grain-heading"><h1>تفاصيل الحبوب المستلمة:</h1><span class="custody-badge">حبوب العميل</span></div>
           ${grainCards}
         </section>`
         : `<section class="invoice-items-section"><div class="receipt-section-heading">تفاصيل البنود:</div>${invoiceItemCards || `<div class="grain-card">لا توجد بنود</div>`}</section>`

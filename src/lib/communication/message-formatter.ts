@@ -219,10 +219,10 @@ function getEventContent(
       const isMilled = milling?.stage === "milled";
       const title = ar
         ? isDelivery
-          ? "سند تسليم نواتج الأمانة"
+          ? "إشعار تسليم نواتج الطحن"
           : isMilled
-            ? "سند طحن أمانة"
-            : "سند استلام أمانة وفاتورة أجور"
+            ? "إشعار طحن حبوب العميل"
+            : "إشعار استلام حبوب وفاتورة أجور طحن"
         : isDelivery
           ? "Custody output delivery"
           : isMilled
@@ -283,7 +283,7 @@ function getEventContent(
               .join("، ");
             const remaining =
               item.remainingBags != null
-                ? ` · ${ar ? "المتبقي طرفنا" : "Remaining in custody"}: ${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"}`
+                ? ` · ${ar ? "المتبقي لدى المطحنة" : "Remaining at the mill"}: ${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"}`
                 : "";
             return field(
               safeLine(item.name) || (ar ? "الناتج" : "Output"),
@@ -294,20 +294,23 @@ function getEventContent(
       const financeRows = [
         moneyField(ar ? "إجمالي الأجور" : "Total service fees", milling?.grandTotal),
         moneyField(ar ? "المدفوع" : "Paid", milling?.paidAmount),
-        balanceField(ar ? "المتبقي" : "Balance due", milling?.remainingAmount),
+        balanceField(ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due", milling?.remainingAmount),
+      ];
+      const accountRows = [
+        balanceField(ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance", context.customer?.balance),
       ];
       return {
         title,
         introduction: isDelivery
           ? ar
-            ? "تم تسجيل تسليم النواتج الموضحة أدناه من أمانتكم."
+            ? "تم تسجيل تسليم النواتج الموضحة أدناه إليكم."
             : "The outputs listed below have been recorded as delivered from your custody."
           : isMilled
             ? ar
-              ? "تم تسجيل عملية الطحن وإثبات النواتج في أمانتكم."
+              ? "تم تسجيل عملية الطحن والنواتج ضمن رصيدكم."
               : "The milling operation is recorded and its outputs are assigned to your custody."
             : ar
-              ? "تم تسجيل استلام الأمانة وتفاصيل أجور الخدمة."
+              ? "تم تسجيل استلام الحبوب وتفاصيل أجور الطحن."
               : "The custody intake and service-fee details have been recorded.",
         sections: [
           section(ar ? "بيانات السند" : "Document details", documentRows),
@@ -322,6 +325,7 @@ function getEventContent(
             isDelivery ? outputRows : grainRows,
           ),
           isDelivery ? null : section(ar ? "تفاصيل الأجور" : "Service fees", financeRows),
+          section(ar ? "ملخص الحساب" : "Account summary", accountRows),
         ].filter((item): item is MessageSection => Boolean(item)),
       };
     }
