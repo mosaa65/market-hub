@@ -23,6 +23,7 @@ import {
   applyLoyaltyPoints,
   applyReturnCreditToInvoice,
   balanceAndPostReturn,
+  companyAllowsNegativeSales,
   customerCreditLimitAllows,
   customerBalanceLock,
   insertAdHocServiceLine,
@@ -176,6 +177,10 @@ async function validatePayment(tx: PoolClient, input: CreateSaleInput): Promise<
  *  السماح يعالجه مُشغّل الدفعات لا هذه الدالة). النصوص تُنسق من القاعدة نفسها
  *  لضمان تطابق رسالة الرفض حرفيًا مع طبع numeric في PostgreSQL. */
 async function assertStockAvailable(tx: PoolClient, input: CreateSaleInput): Promise<void> {
+  // The database stock engine permits negative stock only for posted company
+  // sales when this company setting is enabled. Keep this early guard aligned.
+  if (await companyAllowsNegativeSales(tx)) return;
+
   const normalized = input.items.map((l) => ({
     product_id: l.productId ?? null,
     quantity: l.quantity,
@@ -188,10 +193,15 @@ async function assertStockAvailable(tx: PoolClient, input: CreateSaleInput): Pro
     uom_id: l.uomId ?? null,
   }));
   const rows = await saleStockAvailability(tx, input.warehouseId, normalized);
+  const formatQuantity = (value: string) => {
+    const quantity = Number(value);
+    if (!Number.isFinite(quantity)) return value;
+    return quantity.toFixed(3).replace(/\.?0+$/, "");
+  };
   for (const r of rows) {
     if (Number(r.availText) < Number(r.qtyText)) {
       throw new BusinessRuleError(
-        `Insufficient stock for item ${r.productId}: available ${r.availText}, requested ${r.qtyText}`,
+        `Insufficient stock for item ${r.productId}: available ${formatQuantity(r.availText)}, requested ${formatQuantity(r.qtyText)}`,
       );
     }
   }

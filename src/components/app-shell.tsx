@@ -1,7 +1,6 @@
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { HeaderNavArrows } from "@/components/header-nav-arrows";
-import { Link, useRouterState, useNavigate, useRouter } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
@@ -422,7 +421,6 @@ const SidebarContents = memo(function SidebarContents({
                               ? "h-10 w-10 mx-auto justify-center rounded-xl p-0"
                               : cn(
                                   "gap-3 ps-3 pe-3 py-2 rounded-lg text-[13px] font-medium",
-                                  dir === "rtl" && "flex-row-reverse",
                                 ),
                             collapsed
                               ? "text-muted-foreground hover:bg-surface-2 hover:text-foreground hover:scale-105"
@@ -564,8 +562,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useCommunicationSettings();
 
   const navigate = useNavigate();
-  const router = useRouter();
-  const queryClient = useQueryClient();
 
   const pathname = useRouterState({
     select: (s) => s.location.pathname,
@@ -580,7 +576,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
 
   // لا يتم تحميل قائمة التنبيهات كاملة داخل الغلاف؛ صفحة التنبيهات هي المسؤولة عن ذلك.
@@ -744,26 +739,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* زر تحديث الصفحة الحالية في نفس المكان بدون انتقال */}
             <button
               type="button"
-              onClick={async () => {
-                setIsRefreshing(true);
-                try {
-                  // Refetch active data queries as well as reloading the route.
-                  await queryClient.refetchQueries({ type: "active" });
-                  await router.invalidate({ sync: true });
-                } finally {
-                  setTimeout(() => setIsRefreshing(false), 500);
-                }
-              }}
+              onClick={() => window.location.reload()}
               className="grid h-10 w-10 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary transition-all hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:cursor-wait disabled:opacity-60"
               title={dir === "rtl" ? "تحديث الصفحة الحالية" : "Refresh page"}
               aria-label={dir === "rtl" ? "تحديث الصفحة" : "Refresh"}
             >
-              <RotateCw
-                className={cn(
-                  "h-4 w-4 transition-all duration-300",
-                  isRefreshing && "animate-spin text-primary",
-                )}
-              />
+              <RotateCw className="h-4 w-4 transition-all duration-300" />
             </button>
 
             {/* زر اختيار ثيم ولون النظام السريع */}
