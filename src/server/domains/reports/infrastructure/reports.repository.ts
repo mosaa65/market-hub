@@ -178,6 +178,22 @@ export async function listExpenses(
 // ── تفاصيل المصروف (010 expense_detail حرفيًا — jsonb واحد) ────────────────
 
 export async function expenseDetail(tx: PoolClient, entryId: string): Promise<unknown> {
+  // أعلام القدرة تُحسب في TypeScript: `expense_can` سُحبت من القاعدة في 13.2-ب
+  // (نُقلت إلى expenses.repository.expenseCan بنفس جدول الرتب حرفيًا).
+  const { expenseCan } =
+    await import("@/server/domains/expenses/infrastructure/expenses.repository");
+  const { rows: who } = await tx.query<{ uid: string }>("SELECT auth.uid()::text AS uid");
+  const uid = who[0]?.uid ?? "";
+  const caps: Record<string, boolean> = {};
+  for (const c of [
+    "expense.approve",
+    "expense.post",
+    "expense.pay",
+    "expense.cancel",
+    "expense.reverse",
+  ]) {
+    caps[c] = uid ? await expenseCan(tx, uid, c) : false;
+  }
   const { rows } = await tx.query<{ d: unknown }>(
     `SELECT public_json AS d FROM (
        SELECT jsonb_build_object(
@@ -194,13 +210,11 @@ export async function expenseDetail(tx: PoolClient, entryId: string): Promise<un
                           AND (e.created_by = auth.uid() OR public.expense_role_rank(auth.uid()) >= 30),
            'can_submit',  (e.status IN ('DRAFT','REJECTED'))
                           AND (e.created_by = auth.uid() OR public.expense_role_rank(auth.uid()) >= 30),
-           'can_approve', (e.status = 'SUBMITTED') AND public.expense_can(auth.uid(), 'expense.approve'),
-           'can_post',    (e.status IN ('APPROVED','DRAFT')) AND public.expense_can(auth.uid(), 'expense.post'),
-           'can_pay',     (e.status IN ('POSTED','PARTIALLY_PAID')) AND public.expense_can(auth.uid(), 'expense.pay'),
-           'can_cancel',  (e.status IN ('DRAFT','REJECTED','SUBMITTED','APPROVED'))
-                          AND public.expense_can(auth.uid(), 'expense.cancel'),
-           'can_reverse', (e.status IN ('POSTED','PARTIALLY_PAID','PAID'))
-                          AND public.expense_can(auth.uid(), 'expense.reverse')
+           'can_approve', (e.status = 'SUBMITTED') AND $2::boolean,
+           'can_post',    (e.status IN ('APPROVED','DRAFT')) AND $3::boolean,
+           'can_pay',     (e.status IN ('POSTED','PARTIALLY_PAID')) AND $4::boolean,
+           'can_cancel',  (e.status IN ('DRAFT','REJECTED','SUBMITTED','APPROVED')) AND $5::boolean,
+           'can_reverse', (e.status IN ('POSTED','PARTIALLY_PAID','PAID')) AND $6::boolean
          ),
          'lines', COALESCE((
            SELECT jsonb_agg(
@@ -250,7 +264,14 @@ export async function expenseDetail(tx: PoolClient, entryId: string): Promise<un
        LEFT JOIN public.expense_projects pj      ON pj.id = e.project_id
        WHERE e.id = $1::uuid
      ) t`,
-    [entryId],
+    [
+      entryId,
+      caps["expense.approve"] ?? false,
+      caps["expense.post"] ?? false,
+      caps["expense.pay"] ?? false,
+      caps["expense.cancel"] ?? false,
+      caps["expense.reverse"] ?? false,
+    ],
   );
   return rows[0]?.d ?? null;
 }
