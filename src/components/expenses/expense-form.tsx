@@ -1203,9 +1203,7 @@ export function ExpenseFormDialog({
                     : "Direct approval and posting for authorized users"}
                 </span>
                 <p className="mt-0.5 text-[11px] font-normal leading-4 text-muted-foreground">
-                  {ar
-                    ? "يسجل الإجراء في سجل التدقيق."
-                    : "The action is recorded in the audit log."}
+                  {ar ? "يسجل الإجراء في سجل التدقيق." : "The action is recorded in the audit log."}
                 </p>
               </div>
             </label>

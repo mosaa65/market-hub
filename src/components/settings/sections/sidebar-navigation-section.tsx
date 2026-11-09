@@ -38,11 +38,16 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
     ["explorer", "مستكشف الوحدات", "Module explorer"],
   ];
   const focusGroups: Array<[string, string, string]> = [
-    ["sales", "المبيعات", "Sales"], ["customers", "العملاء والتحصيل", "Customers & collections"],
-    ["inventory", "المخزون", "Inventory"], ["procurement", "المشتريات", "Purchases"],
-    ["suppliers", "الموردون", "Suppliers"], ["expenses", "المصروفات", "Expenses"],
-    ["finance", "المالية", "Finance"], ["reports", "التقارير", "Reports"],
-    ["statements", "الكشوفات", "Statements"], ["admin", "الإدارة", "Administration"],
+    ["sales", "المبيعات", "Sales"],
+    ["customers", "العملاء والتحصيل", "Customers & collections"],
+    ["inventory", "المخزون", "Inventory"],
+    ["procurement", "المشتريات", "Purchases"],
+    ["suppliers", "الموردون", "Suppliers"],
+    ["expenses", "المصروفات", "Expenses"],
+    ["finance", "المالية", "Finance"],
+    ["reports", "التقارير", "Reports"],
+    ["statements", "الكشوفات", "Statements"],
+    ["admin", "الإدارة", "Administration"],
     ["milling", "المطحنة", "Milling"],
   ];
 
@@ -55,11 +60,11 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
               <PanelsTopLeft className="size-4" />
             </span>
             <span>
-              <span className="block">
-                {isAr ? "القائمة الجانبية" : "Sidebar"}
-              </span>
+              <span className="block">{isAr ? "القائمة الجانبية" : "Sidebar"}</span>
               <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                {isAr ? "اختر شكل عرض الوحدات وطريقة فتح أقسام القائمة." : "Choose how modules and navigation sections appear."}
+                {isAr
+                  ? "اختر شكل عرض الوحدات وطريقة فتح أقسام القائمة."
+                  : "Choose how modules and navigation sections appear."}
               </span>
             </span>
             <AutoSaveBadge lang={isAr ? "ar" : "en"} trigger={savePulse} className="ms-auto" />
@@ -71,9 +76,19 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
             <h3 className="text-sm font-semibold">{isAr ? "طريقة عرض القائمة" : "Sidebar view"}</h3>
             <div className="grid gap-2 sm:grid-cols-2">
               {viewOptions.map(([value, ar, en]) => (
-                <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.mode === value}
-                  onClick={() => update({ mode: value, explorerGroup: value === "explorer" ? null : preferences.explorerGroup })}
-                  className={`min-h-11 rounded-lg border px-3 text-start text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50 ${preferences.mode === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                <button
+                  key={value}
+                  type="button"
+                  disabled={!canEdit}
+                  aria-pressed={preferences.mode === value}
+                  onClick={() =>
+                    update({
+                      mode: value,
+                      explorerGroup: value === "explorer" ? null : preferences.explorerGroup,
+                    })
+                  }
+                  className={`min-h-11 rounded-lg border px-3 text-start text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50 ${preferences.mode === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}
+                >
                   {isAr ? ar : en}
                 </button>
               ))}
@@ -82,12 +97,19 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
 
           {preferences.mode === "focus" && (
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">{isAr ? "الوحدة المركّز عليها" : "Focused module"}</h3>
+              <h3 className="text-sm font-semibold">
+                {isAr ? "الوحدة المركّز عليها" : "Focused module"}
+              </h3>
               <div className="grid gap-2 sm:grid-cols-3">
                 {focusGroups.map(([value, ar, en]) => (
-                  <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.focusGroup === value}
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-pressed={preferences.focusGroup === value}
                     onClick={() => update({ focusGroup: value })}
-                    className={`min-h-10 rounded-lg border px-2 text-xs font-semibold transition-colors disabled:opacity-50 ${preferences.focusGroup === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                    className={`min-h-10 rounded-lg border px-2 text-xs font-semibold transition-colors disabled:opacity-50 ${preferences.focusGroup === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}
+                  >
                     {isAr ? ar : en}
                   </button>
                 ))}
@@ -99,10 +121,20 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
             <div className="space-y-2">
               <h3 className="text-sm font-semibold">{isAr ? "شكل الأيقونات" : "Icon shape"}</h3>
               <div className="flex gap-2">
-                {([["rounded", "مربعة ناعمة", "Rounded"], ["circle", "دائرية", "Circular"]] as const).map(([value, ar, en]) => (
-                  <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.iconShape === value}
+                {(
+                  [
+                    ["rounded", "مربعة ناعمة", "Rounded"],
+                    ["circle", "دائرية", "Circular"],
+                  ] as const
+                ).map(([value, ar, en]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-pressed={preferences.iconShape === value}
                     onClick={() => update({ iconShape: value })}
-                    className={`min-h-10 flex-1 rounded-lg border px-2 text-xs font-semibold disabled:opacity-50 ${preferences.iconShape === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                    className={`min-h-10 flex-1 rounded-lg border px-2 text-xs font-semibold disabled:opacity-50 ${preferences.iconShape === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}
+                  >
                     {isAr ? ar : en}
                   </button>
                 ))}
@@ -111,10 +143,21 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
             <div className="space-y-2">
               <h3 className="text-sm font-semibold">{isAr ? "ألوان الأيقونات" : "Icon colors"}</h3>
               <div className="flex flex-wrap gap-2">
-                {([["activity", "حسب الوحدة", "By module"], ["system", "لون النظام", "System color"], ["custom", "مخصصة", "Custom"]] as const).map(([value, ar, en]) => (
-                  <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.iconColorMode === value}
+                {(
+                  [
+                    ["activity", "حسب الوحدة", "By module"],
+                    ["system", "لون النظام", "System color"],
+                    ["custom", "مخصصة", "Custom"],
+                  ] as const
+                ).map(([value, ar, en]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-pressed={preferences.iconColorMode === value}
                     onClick={() => update({ iconColorMode: value })}
-                    className={`min-h-10 rounded-lg border px-3 text-xs font-semibold disabled:opacity-50 ${preferences.iconColorMode === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                    className={`min-h-10 rounded-lg border px-3 text-xs font-semibold disabled:opacity-50 ${preferences.iconColorMode === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}
+                  >
                     {isAr ? ar : en}
                   </button>
                 ))}

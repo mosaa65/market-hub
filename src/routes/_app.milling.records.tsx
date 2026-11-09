@@ -567,7 +567,11 @@ export function MillingRecordsPage() {
 
     const whatsappWindow = window.open("about:blank", "_blank");
     if (!whatsappWindow) {
-      toast.warning(isRtl ? "اسمح بفتح النوافذ المنبثقة لمشاركة الرسالة" : "Allow pop-ups to share this message");
+      toast.warning(
+        isRtl
+          ? "اسمح بفتح النوافذ المنبثقة لمشاركة الرسالة"
+          : "Allow pop-ups to share this message",
+      );
       return;
     }
 
@@ -592,12 +596,15 @@ export function MillingRecordsPage() {
     if (record.customer_id) {
       try {
         const balances = await fetchCustodyBalances(record.customer_id);
-        const activeBalances = balances.filter((balance) =>
-          Number(balance.bags_balance) > 0 || Number(balance.kg_balance) > 0,
+        const activeBalances = balances.filter(
+          (balance) => Number(balance.bags_balance) > 0 || Number(balance.kg_balance) > 0,
         );
         grainBalanceSummary = activeBalances.length
           ? `\n\n🌾 *الحبوب المتبقية لدى المطحنة*\n${activeBalances
-              .map((balance) => `• ${balance.name_ar}: ${Number(balance.bags_balance).toLocaleString("ar-EG")} كيس / ${Number(balance.kg_balance).toLocaleString("ar-EG")} كجم`)
+              .map(
+                (balance) =>
+                  `• ${balance.name_ar}: ${Number(balance.bags_balance).toLocaleString("ar-EG")} كيس / ${Number(balance.kg_balance).toLocaleString("ar-EG")} كجم`,
+              )
               .join("\n")}`
           : "\n\n🌾 *الحبوب المتبقية لدى المطحنة:* لا يوجد رصيد حالي.";
       } catch (error) {

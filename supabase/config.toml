@@ -10,6 +10,7 @@ sql_paths = [
   "./seeds/01_system/03_chart_of_accounts.sql",
   "./seeds/01_system/04_units.sql",
   "./seeds/01_system/05_expense_categories.sql",
+  "./seeds/01_system/06_platform_admins.sql",
   "./seeds/01_system/07_document_numbering.sql",
   "./seeds/01_system/08_payment_methods.sql",
   "./seeds/01_system/09_essential_partners.sql",

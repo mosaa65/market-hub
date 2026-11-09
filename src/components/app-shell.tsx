@@ -261,19 +261,36 @@ const SidebarContents = memo(function SidebarContents({
 
   const explorerGroup = preferences.explorerGroup;
   const selectedExplorerGroup = availableFocusGroups.find((group) => group.key === explorerGroup);
-  const displayGroups: SidebarViewGroup[] = preferences.mode === "explorer"
-    ? selectedExplorerGroup ? [selectedExplorerGroup] : []
-    : viewGroups;
+  const displayGroups: SidebarViewGroup[] =
+    preferences.mode === "explorer"
+      ? selectedExplorerGroup
+        ? [selectedExplorerGroup]
+        : []
+      : viewGroups;
 
   const groupIcons: Record<string, string> = {
-    command_center: "dashboard", milling: "milling-intake", sales: "sales", customers: "customers",
-    inventory: "inventory", procurement: "purchases", suppliers: "suppliers", expenses: "expenses",
-    finance: "finance", reports: "reports", statements: "statement-cash", admin: "users", settings: "settings",
+    command_center: "dashboard",
+    milling: "milling-intake",
+    sales: "sales",
+    customers: "customers",
+    inventory: "inventory",
+    procurement: "purchases",
+    suppliers: "suppliers",
+    expenses: "expenses",
+    finance: "finance",
+    reports: "reports",
+    statements: "statement-cash",
+    admin: "users",
+    settings: "settings",
   };
 
   const sidebarTitle = (group: SidebarViewGroup) => {
     const translated = t(`nav.view.group.${group.key}`);
-    return translated === `nav.view.group.${group.key}` ? (isAr ? group.titleAr : group.titleEn) : translated;
+    return translated === `nav.view.group.${group.key}`
+      ? isAr
+        ? group.titleAr
+        : group.titleEn
+      : translated;
   };
 
   const { isOpen: isSectionOpen, toggle: toggleSection } = useSidebarSections({
@@ -329,49 +346,82 @@ const SidebarContents = memo(function SidebarContents({
           collapsed ? "px-2 py-3 space-y-2" : "px-3 py-3.5 space-y-2.5",
         )}
       >
-        {preferences.mode === "explorer" && (
-          explorerGroup ? (
+        {preferences.mode === "explorer" &&
+          (explorerGroup ? (
             <>
               <button
                 type="button"
                 onClick={() => update({ explorerGroup: null })}
                 className="mb-2 flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               >
-                {dir === "rtl" ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
+                {dir === "rtl" ? (
+                  <ArrowRight className="size-4" />
+                ) : (
+                  <ArrowLeft className="size-4" />
+                )}
                 {!collapsed && <span>{isAr ? "رجوع إلى الوحدات" : "Back to modules"}</span>}
               </button>
               {!collapsed && selectedExplorerGroup && (
                 <div className="mb-2 flex items-center gap-2 border-b border-sidebar-border/60 px-2 pb-3 text-sm font-bold">
-                  {(() => { const Icon = routeIcon(groupIcons[selectedExplorerGroup.key] ?? "dashboard"); return <Icon className="size-4 text-primary" />; })()}
+                  {(() => {
+                    const Icon = routeIcon(groupIcons[selectedExplorerGroup.key] ?? "dashboard");
+                    return <Icon className="size-4 text-primary" />;
+                  })()}
                   <span>{sidebarTitle(selectedExplorerGroup)}</span>
                 </div>
               )}
             </>
           ) : (
             <div className="space-y-1.5">
-              {!collapsed && <p className="px-2 pb-1 text-xs font-semibold text-muted-foreground">{isAr ? "اختر وحدة" : "Choose a module"}</p>}
+              {!collapsed && (
+                <p className="px-2 pb-1 text-xs font-semibold text-muted-foreground">
+                  {isAr ? "اختر وحدة" : "Choose a module"}
+                </p>
+              )}
               {availableFocusGroups.map((group) => {
                 const Icon = routeIcon(groupIcons[group.key] ?? "dashboard");
                 return (
-                  <Hint key={group.key} label={collapsed ? sidebarTitle(group) : undefined} side={dir === "rtl" ? "left" : "right"}>
+                  <Hint
+                    key={group.key}
+                    label={collapsed ? sidebarTitle(group) : undefined}
+                    side={dir === "rtl" ? "left" : "right"}
+                  >
                     <button
                       type="button"
                       onClick={() => update({ explorerGroup: group.key })}
                       aria-label={sidebarTitle(group)}
-                      className={cn("group flex min-h-11 w-full items-center rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50", collapsed ? "justify-center" : "gap-3 px-3")}
+                      className={cn(
+                        "group flex min-h-11 w-full items-center rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                        collapsed ? "justify-center" : "gap-3 px-3",
+                      )}
                     >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-4" /></span>
-                      {!collapsed && <><span className="min-w-0 flex-1 truncate text-start">{sidebarTitle(group)}</span><span className="text-muted-foreground">{dir === "rtl" ? <ArrowLeft className="size-4" /> : <ArrowRight className="size-4" />}</span></>}
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                        <Icon className="size-4" />
+                      </span>
+                      {!collapsed && (
+                        <>
+                          <span className="min-w-0 flex-1 truncate text-start">
+                            {sidebarTitle(group)}
+                          </span>
+                          <span className="text-muted-foreground">
+                            {dir === "rtl" ? (
+                              <ArrowLeft className="size-4" />
+                            ) : (
+                              <ArrowRight className="size-4" />
+                            )}
+                          </span>
+                        </>
+                      )}
                     </button>
                   </Hint>
                 );
               })}
             </div>
-          )
-        )}
+          ))}
         {displayGroups.map((sec, secIdx) => {
           const sectionKey = sec.key;
-          const sectionOpen = preferences.mode === "explorer" || collapsed ? true : isSectionOpen(sectionKey);
+          const sectionOpen =
+            preferences.mode === "explorer" || collapsed ? true : isSectionOpen(sectionKey);
           const GroupIcon = routeIcon(groupIcons[sec.key] ?? sec.entries[0]?.id ?? "dashboard");
           const isGroupActive = activeGroupKey === sectionKey;
           return (
@@ -388,7 +438,12 @@ const SidebarContents = memo(function SidebarContents({
                     "text-muted-foreground/80 hover:bg-sidebar-accent/40 hover:text-foreground",
                   )}
                 >
-                  <GroupIcon className={cn("size-4 shrink-0", isGroupActive ? "text-primary" : "text-muted-foreground")} />
+                  <GroupIcon
+                    className={cn(
+                      "size-4 shrink-0",
+                      isGroupActive ? "text-primary" : "text-muted-foreground",
+                    )}
+                  />
                   <span className="min-w-0 flex-1 truncate text-start">
                     {t(`nav.view.group.${sec.key}`)}
                   </span>
@@ -471,9 +526,7 @@ const SidebarContents = memo(function SidebarContents({
                             "group relative flex items-center transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
                             collapsed
                               ? "h-10 w-10 mx-auto justify-center rounded-xl p-0"
-                              : cn(
-                                  "gap-3 ps-3 pe-3 py-2 rounded-lg text-[13px] font-medium",
-                                ),
+                              : cn("gap-3 ps-3 pe-3 py-2 rounded-lg text-[13px] font-medium"),
                             collapsed
                               ? "text-muted-foreground hover:bg-surface-2 hover:text-foreground hover:scale-105"
                               : "text-muted-foreground hover:bg-sidebar-accent/40 hover:text-foreground",
@@ -487,7 +540,9 @@ const SidebarContents = memo(function SidebarContents({
                                 : cn(
                                     cn(
                                       "h-7 w-7",
-                                      preferences.iconShape === "circle" ? "rounded-full" : "rounded-lg",
+                                      preferences.iconShape === "circle"
+                                        ? "rounded-full"
+                                        : "rounded-lg",
                                     ),
                                     active ? catStyle.iconBoxActive : catStyle.iconBoxInactive,
                                   ),
@@ -870,8 +925,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {isPosRoute ? (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-0">{children}</div>
           ) : (
-            <div className={cn("flex min-h-full w-full flex-col", isSettingsRoute && "h-full min-h-0 overflow-hidden")}>
-              <div className={cn("mx-auto w-full max-w-[1400px] flex-1 px-2 pt-3 pb-app-safe sm:px-1 sm:py-4 lg:px-1 lg:py-6", isSettingsRoute && "h-full min-h-0 max-w-none p-0")}>
+            <div
+              className={cn(
+                "flex min-h-full w-full flex-col",
+                isSettingsRoute && "h-full min-h-0 overflow-hidden",
+              )}
+            >
+              <div
+                className={cn(
+                  "mx-auto w-full max-w-[1400px] flex-1 px-2 pt-3 pb-app-safe sm:px-1 sm:py-4 lg:px-1 lg:py-6",
+                  isSettingsRoute && "h-full min-h-0 max-w-none p-0",
+                )}
+              >
                 {children}
               </div>
               {/* Company identity (name, address, contacts, tax number) read from

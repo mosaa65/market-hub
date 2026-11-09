@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+  type ReactNode,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Search as SearchIcon, Settings2 } from "lucide-react";
 import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-input";
@@ -85,7 +92,9 @@ export function SettingsLayout({
       >
         <div className="border-b border-sidebar-border/60 px-4 py-4">
           <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary"><Settings2 className="size-4" /></span>
+            <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
+              <Settings2 className="size-4" />
+            </span>
             <span className="text-sm font-bold">{isAr ? "الإعدادات" : "Settings"}</span>
           </div>
           <VortexSearchInput
@@ -98,8 +107,17 @@ export function SettingsLayout({
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 custom-scrollbar">
-          <SettingsSidebar sections={filteredSections} activeSectionId={activeSectionId} onSelectSection={selectSection} lang={lang} />
-          {filteredSections.length === 0 && <div className="px-3 py-8 text-center text-sm text-muted-foreground">{isAr ? "لا توجد أقسام تطابق البحث." : "No settings match your search."}</div>}
+          <SettingsSidebar
+            sections={filteredSections}
+            activeSectionId={activeSectionId}
+            onSelectSection={selectSection}
+            lang={lang}
+          />
+          {filteredSections.length === 0 && (
+            <div className="px-3 py-8 text-center text-sm text-muted-foreground">
+              {isAr ? "لا توجد أقسام تطابق البحث." : "No settings match your search."}
+            </div>
+          )}
         </div>
       </aside>
 
@@ -108,99 +126,111 @@ export function SettingsLayout({
           <div className="mx-auto w-full max-w-[1400px] space-y-4 p-3 pb-app-safe sm:p-5 lg:p-6">
             {header}
             <div className="lg:hidden">
-              <VortexSearchInput value={search} onValueChange={setSearch} enableSlashShortcut={false}
+              <VortexSearchInput
+                value={search}
+                onValueChange={setSearch}
+                enableSlashShortcut={false}
                 placeholder={isAr ? "ابحث في أقسام الإعدادات..." : "Search settings sections..."}
-                aria-label={isAr ? "ابحث في الإعدادات" : "Search settings"} className="w-full" />
+                aria-label={isAr ? "ابحث في الإعدادات" : "Search settings"}
+                className="w-full"
+              />
               <div className="mt-3 flex gap-2 overflow-x-auto pb-2">
                 {filteredSections.map((section) => {
                   const Icon = section.icon;
-                  return <button key={section.id} type="button" onClick={() => selectSection(section.id)}
-                    aria-current={activeSectionId === section.id ? "page" : undefined}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-semibold ${activeSectionId === section.id ? "border-primary/50 bg-primary/10 text-primary" : "border-border/70 bg-card text-muted-foreground"}`}>
-                    <Icon className="size-4" />{isAr ? section.titleAr : section.titleEn}
-                  </button>;
+                  return (
+                    <button
+                      key={section.id}
+                      type="button"
+                      onClick={() => selectSection(section.id)}
+                      aria-current={activeSectionId === section.id ? "page" : undefined}
+                      className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-semibold ${activeSectionId === section.id ? "border-primary/50 bg-primary/10 text-primary" : "border-border/70 bg-card text-muted-foreground"}`}
+                    >
+                      <Icon className="size-4" />
+                      {isAr ? section.titleAr : section.titleEn}
+                    </button>
+                  );
                 })}
               </div>
             </div>
-      {activeMeta ? (
-        <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/70 p-3 sm:p-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
-              <activeMeta.icon className="size-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-foreground">
-                {isAr ? activeMeta.titleAr : activeMeta.titleEn}
-              </p>
-              <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                {isAr ? activeMeta.descriptionAr : activeMeta.descriptionEn}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={returnToHub}
-            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-          >
-            {isAr ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
-            <span className="hidden sm:inline">{isAr ? "كل الإعدادات" : "All settings"}</span>
-          </button>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-border/70 bg-card/70 p-4 sm:p-5">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
-              <Settings2 className="size-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-foreground">
-                {isAr ? "مركز الإعدادات" : "Settings center"}
-              </h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {isAr
-                  ? "ابحث عن الإعداد الذي تريد تغييره أو اختر قسمًا."
-                  : "Search for a setting or choose a category."}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <main className="min-h-64 min-w-0" aria-live="polite">
-          {SectionComponent ? (
-            <div className="min-w-0 space-y-4">
-              <SectionComponent
-                form={form}
-                setForm={setForm}
-                enablePosServiceFee={enablePosServiceFee}
-                setEnablePosServiceFee={setEnablePosServiceFee}
-                printMode={printMode}
-                setPrintMode={setPrintMode}
-                defaultPrintTemplate={defaultPrintTemplate}
-                setDefaultPrintTemplate={setDefaultPrintTemplate}
-                canEdit={canEdit}
-                lang={lang}
-              />
-            </div>
-          ) : (
-            <div className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-border/70 bg-card/30 p-6 text-center text-muted-foreground">
-              <div>
-                <SearchIcon className="mx-auto mb-3 size-8 opacity-40" aria-hidden="true" />
-                <p className="mb-1 text-sm font-bold text-foreground">
-                  {isAr ? "اختر قسمًا لعرض إعداداته" : "Choose a category to view its settings"}
-                </p>
-                <p className="text-xs">
-                  {isAr
-                    ? "يمكنك البحث باسم القسم أو جزء من وصفه."
-                    : "Search by category name or description."}
-                </p>
+            {activeMeta ? (
+              <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/70 p-3 sm:p-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
+                    <activeMeta.icon className="size-5" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-foreground">
+                      {isAr ? activeMeta.titleAr : activeMeta.titleEn}
+                    </p>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {isAr ? activeMeta.descriptionAr : activeMeta.descriptionEn}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={returnToHub}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  {isAr ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
+                  <span className="hidden sm:inline">{isAr ? "كل الإعدادات" : "All settings"}</span>
+                </button>
               </div>
-            </div>
-          )}
-      </main>
+            ) : (
+              <div className="rounded-2xl border border-border/70 bg-card/70 p-4 sm:p-5">
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="rounded-xl bg-primary/10 p-2.5 text-primary">
+                    <Settings2 className="size-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-foreground">
+                      {isAr ? "مركز الإعدادات" : "Settings center"}
+                    </h2>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {isAr
+                        ? "ابحث عن الإعداد الذي تريد تغييره أو اختر قسمًا."
+                        : "Search for a setting or choose a category."}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <main className="min-h-64 min-w-0" aria-live="polite">
+              {SectionComponent ? (
+                <div className="min-w-0 space-y-4">
+                  <SectionComponent
+                    form={form}
+                    setForm={setForm}
+                    enablePosServiceFee={enablePosServiceFee}
+                    setEnablePosServiceFee={setEnablePosServiceFee}
+                    printMode={printMode}
+                    setPrintMode={setPrintMode}
+                    defaultPrintTemplate={defaultPrintTemplate}
+                    setDefaultPrintTemplate={setDefaultPrintTemplate}
+                    canEdit={canEdit}
+                    lang={lang}
+                  />
+                </div>
+              ) : (
+                <div className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-border/70 bg-card/30 p-6 text-center text-muted-foreground">
+                  <div>
+                    <SearchIcon className="mx-auto mb-3 size-8 opacity-40" aria-hidden="true" />
+                    <p className="mb-1 text-sm font-bold text-foreground">
+                      {isAr ? "اختر قسمًا لعرض إعداداته" : "Choose a category to view its settings"}
+                    </p>
+                    <p className="text-xs">
+                      {isAr
+                        ? "يمكنك البحث باسم القسم أو جزء من وصفه."
+                        : "Search by category name or description."}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </main>
           </div>
         </div>
       </section>
-      </div>
+    </div>
   );
 }

@@ -294,10 +294,16 @@ function getEventContent(
       const financeRows = [
         moneyField(ar ? "إجمالي الأجور" : "Total service fees", milling?.grandTotal),
         moneyField(ar ? "المدفوع" : "Paid", milling?.paidAmount),
-        balanceField(ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due", milling?.remainingAmount),
+        balanceField(
+          ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due",
+          milling?.remainingAmount,
+        ),
       ];
       const accountRows = [
-        balanceField(ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance", context.customer?.balance),
+        balanceField(
+          ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance",
+          context.customer?.balance,
+        ),
       ];
       return {
         title,

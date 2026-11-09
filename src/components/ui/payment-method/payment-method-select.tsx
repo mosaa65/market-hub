@@ -543,7 +543,9 @@ export function PaymentMethodSelect({
                   <button
                     key={method.id}
                     data-index={index}
-                    ref={(element) => { optionRefs.current[index] = element; }}
+                    ref={(element) => {
+                      optionRefs.current[index] = element;
+                    }}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
