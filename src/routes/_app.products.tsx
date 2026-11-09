@@ -111,6 +111,7 @@ import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import { registerRealtimeRowPatcher } from "@/lib/realtime";
 import { productKeys } from "@/lib/query-keys";
+import { saveProductUomSettingsFn } from "@/functions/inventory/save-product-uom-settings";
 import { getStockSettings } from "@/lib/stock-settings";
 import {
   DEFAULT_USER_ITEM_POLICY_PREFERENCES,
@@ -3027,18 +3028,44 @@ function ProductDialog({
               : [],
           ),
         ];
-        const { error: uomError } = await (supabase as any).rpc("save_product_uom_settings", {
-          _product_id: savedProduct.id,
-          _units: unitPayload,
-          _barcodes: barcodePayload,
-          _company_id: 1,
-        });
-        if (uomError) {
+        try {
+          await saveProductUomSettingsFn({
+            data: {
+              productId: savedProduct.id,
+              units: unitPayload.map((row) => ({
+                unitId: row.unit_id,
+                factorToBase: Number(row.factor_to_base),
+                conversionBasis: row.conversion_basis ?? null,
+                conversionNote: row.conversion_note ?? null,
+                quantityIncrement: Number(row.quantity_increment),
+                canSell: Boolean(row.can_sell),
+                canPurchase: Boolean(row.can_purchase),
+                defaultSale: Boolean(row.default_sale),
+                defaultPurchase: Boolean(row.default_purchase),
+                isBase: Boolean(row.is_base),
+                salePrice:
+                  row.sale_price === null || row.sale_price === undefined
+                    ? null
+                    : Number(row.sale_price),
+                purchasePrice:
+                  row.purchase_price === null || row.purchase_price === undefined
+                    ? null
+                    : Number(row.purchase_price),
+              })),
+              barcodes: barcodePayload.map((row) => ({
+                unitId: row.unit_id,
+                barcode: row.barcode,
+                isPrimary: Boolean(row.is_primary),
+              })),
+              companyId: 1,
+            },
+          });
+        } catch (uomError) {
           console.error("[products] item unit settings save failed", uomError);
           toast.error(
             lang === "ar"
-              ? `حُفظت بيانات الصنف، لكن تعذر حفظ وحداته: ${uomError.message}`
-              : `The item was saved, but its units were not: ${uomError.message}`,
+              ? `حُفظت بيانات الصنف، لكن تعذر حفظ وحداته: ${(uomError as Error).message}`
+              : `The item was saved, but its units were not: ${(uomError as Error).message}`,
           );
           onSaved();
           return;

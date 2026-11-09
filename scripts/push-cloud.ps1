@@ -5,7 +5,6 @@
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$cloudDbUrlOverride = $env:SUPABASE_CLOUD_DB_URL
 
 function Invoke-Supabase {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
@@ -53,18 +52,9 @@ try {
         $parts = $trimmed -split '=', 2
         $name = $parts[0].Trim()
         $value = $parts[1].Trim().Trim('"').Trim("'")
-        if ($cloudDbUrlOverride -and $name -in @("SUPABASE_DB_URL", "SUPABASE_DB_PASSWORD")) {
-          continue
-        }
         [Environment]::SetEnvironmentVariable($name, $value, "Process")
       }
     }
-  }
-
-  # Keep the app's local .env target intact while allowing a one-process cloud
-  # connection override. The URI is validated below and is never printed.
-  if ($cloudDbUrlOverride) {
-    $env:SUPABASE_DB_URL = $cloudDbUrlOverride
   }
 
   $linkedRefPath = Join-Path $repoRoot "supabase\.temp\project-ref"
@@ -83,7 +73,7 @@ try {
   }
 
   if (-not $env:SUPABASE_DB_URL) {
-    throw "Set SUPABASE_DB_URL in .env or SUPABASE_CLOUD_DB_URL in this process to this project's direct database URL. Its value is never printed or stored by this script."
+    throw "Set SUPABASE_DB_URL in .env to this project's direct database URL. Its value is never printed or stored by this script."
   }
 
   # A hosted `db reset` leaves orphan sequences behind when it fails midway
@@ -104,8 +94,7 @@ try {
   }
 
   $directConnection = $databaseHost -eq "db.$linkedRef.supabase.co" -and $databaseCredentials[0] -eq "postgres"
-  $poolerConnection = $databaseHost -match '^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$' -and $databaseCredentials[0] -eq "postgres.$linkedRef"
-  if (-not ($directConnection -or $poolerConnection)) {
+  if (-not $directConnection) {
     throw "SUPABASE_DB_URL host/user does not identify linked project $linkedRef."
   }
   $env:SUPABASE_DB_PASSWORD = $databaseCredentials[1]
@@ -168,9 +157,7 @@ FROM migration_state CROSS JOIN public_state;
     throw "Cloud deployment cancelled. No database changes were made."
   }
 
-  # Use the validated direct connection URI from SUPABASE_DB_URL. `--linked`
-  # can select a pooler endpoint independently and fail even when this URI is
-  # valid; this also keeps schema deployment on the exact verified target.
+  # Use the validated direct connection URI from SUPABASE_DB_URL.
   Invoke-Supabase db push --db-url $env:SUPABASE_DB_URL
 
   if ($IncludeDemoData) {

@@ -1,5 +1,4 @@
-// Cloud database rebuild — replicates `supabase db reset --linked` over a
-// single stable session-pooler connection (the CLI path fails on this network).
+// Cloud database rebuild — connects directly using SUPABASE_DB_URL.
 //
 // What it does, in order:
 //   1. Drops and recreates the `public` schema (all app data + objects).

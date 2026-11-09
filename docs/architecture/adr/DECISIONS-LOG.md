@@ -1082,3 +1082,38 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
   مع بيئة `SUPABASE_TARGET=docker`. السكربت صار الآن ينفّذ فحصاً بعد البناء
   (17 ترحيلاً، anon مغلق، service_role كامل) ويرفع استثناءً إن اختلف شيء.
 - اختبارات التكافؤ الحي (`phase*-equivalence`) لم تُشغّل في هذه الجلسة.
+
+## المرحلة 14: نقل approve_item_policy_change و save_product_uom_settings إلى الباك اند (2026-11-09)
+### القرار
+أخرج الدالتان التشغيليتان المتبقيتان على سطح الواجهة من القاعدة إلى
+`src/server/domains/inventory/application/`:
+- `approve_item_policy_change` (005) → `approve-policy-change.usecase.ts`
+  + `src/functions/inventory/approve-item-policy-change.ts`.
+- `save_product_uom_settings` (008) → `product-uom-settings.usecase.ts`
+  + `src/functions/inventory/save-product-uom-settings.ts`.
+
+### السبب
+كانت الدالتان بند "عمليات الواجهة الحية" في 017 بينما السطح مغلق (`rpc_allowlist`
+فارغة): الواجهة كانت تنادي `save_product_uom_settings` مباشرة من
+`_app.products.tsx` و`approve_item_policy_change` من `lib/items/safety.ts` عبر
+`supabase.rpc(...)` — نداء كان سيفشل بعد إغلاق السطح. النقل يكمل مبدأ ADR-002
+(لا منطق أعمال في القاعدة) ويوحّد مسار الكتابة عبر `createServerFn`.
+
+### التطابق
+ترجمة مباشرة بلا انحراف: نفس الفحوص والرسائل وترتيب التنفيذ ونفس القيم
+الافتراضية لخطوة الكمية (COUNT/PACKAGING ⇒ 1، غيره 0.001) ونفس دلالات الأمان
+(فحص الدور صراحة ثم كتابة بـ service_role — مكافئ SECURITY DEFINER). لقطة
+التدقيق تُكتب بـ INSERT مباشر في `audit_logs` (actor_id nullable) بنفس حقول
+`audit_item_policy_snapshot` التي كان مستهلكها الوحيد هذه العملية.
+
+### إزالة من المجرى
+حُذف تعريف كل دالة وكتلة ACL الخاصة بها من `005` و`008` (لا DROP)، وأزيل
+الاسمان من قائمة منح `017_backend_rpc_surface.sql`. الدوال المساعدة المتبقية
+(`item_has_stock_history` و`item_effective_policy` وقراءات الترقيم/الوقت) بقيت
+كما هي — يقرأها الباك اند.
+
+### الأدلة
+- `npm run test:server:phase13d` (سكربت جديد): مقارنة حالة الصنف بعد التنفيذ
+  القديم مقابل الجديد في منتج اختبار منسوخ يُنظَّف كليًا، مع سيناريوهات رفض
+  (SERVICE غير UNTRACKED، سبب فارغ، تكرار الوحدة/أساس مزدوج، سياق منشأة ≠ 1).
+- بقي غير منفَّذ: تشغيل الاختبار الحي يتطلب قاعدة 5433 العاملة على هذا الجهاز.

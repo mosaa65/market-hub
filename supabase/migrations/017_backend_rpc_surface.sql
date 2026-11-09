@@ -31,8 +31,9 @@
 --      post_stock_delta، recalculate_customer_balance (وما تستدعيه).
 --   5. قراءات يستدعيها الباك اند تحت authenticated: item_*، product_uom_*،
 --      business_*، next_journal_number، ومصلحات ترقيم المستندات.
---   6. السياسات التشغيلية التي بقيت: approve_item_policy_change و
---      save_product_uom_settings (نداء واجهة حي من شاشة المنتجات).
+--   6. (أُزيل البند) السياسات التشغيلية approve_item_policy_change و
+--      save_product_uom_settings نُقلتا إلى الباك اند
+--      (src/server/domains/inventory/application/) — راجع DECISIONS-LOG.
 -- ============================================================================
 
 BEGIN;
@@ -66,9 +67,7 @@ DECLARE
   v_item_fns text[] := ARRAY[
     'item_stock_effect', 'item_effective_policy', 'item_has_stock_history',
     'item_line_type', 'product_quantity_in_base', 'product_uom_price',
-    'product_uom_factor', 'resolve_unit_cost',
-    -- عمليات الواجهة الحية المتبقية (شاشة المنتجات):
-    'approve_item_policy_change', 'save_product_uom_settings'
+    'product_uom_factor', 'resolve_unit_cost'
   ];
 
   v_time_fns text[] := ARRAY[

@@ -18,9 +18,8 @@ if (!connectionString) {
 const databaseUrl = new URL(connectionString);
 const databaseUser = decodeURIComponent(databaseUrl.username);
 const directConnection = databaseUrl.hostname === `db.${projectRef}.supabase.co` && databaseUser === "postgres";
-const poolerConnection = /^aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com$/.test(databaseUrl.hostname) && databaseUser === `postgres.${projectRef}`;
-if (!directConnection && !poolerConnection) {
-  throw new Error(`Database URL host/user does not identify linked project ${projectRef}. Use its direct host or pooler username postgres.<project-ref>.`);
+if (!directConnection) {
+  throw new Error(`Database URL host/user does not identify linked project ${projectRef}. Use its direct database host.`);
 }
 
 const repoRoot = process.cwd();

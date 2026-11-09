@@ -24,12 +24,8 @@
 # SUPABASE_JWKS_URL=https://your-project-ref.supabase.co/auth/v1/.well-known/jwks.json
 #
 # ── قاعدة البيانات السحابية ─────────────────────────────────────────────────
-# ⚠️ العنوان أدناه (`db.<ref>.supabase.co`) يعمل على **IPv6 فقط**، وكثير من
-# الشبكات المحلية لا تدعمه فيفشل الاتصال بلا سبب واضح. إن حدث ذلك، استخدم
-# Connection Pooler بدلاً منه (IPv4):
-# Host: aws-0-<المنطقة>.pooler.supabase.com
-# User: postgres.<project-ref>
-# المنطقة في: لوحة التحكم ← Project Settings ← General ← Region.
+# عنوان قاعدة البيانات المباشر هو مصدر الاتصال الوحيد للتطبيق وأدواته.
+# يجب أن تدعم الشبكة DNS وIPv6 للوصول إلى مضيف Supabase المباشر.
 #
 # SUPABASE_DB_HOST=db.your-project-ref.supabase.co
 # SUPABASE_DB_PORT=5432

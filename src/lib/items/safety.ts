@@ -8,11 +8,12 @@
  * governed path instead.
  *
  * It is read-only: it inspects, it never writes. The governed write goes
- * through `approve_item_policy_change()` / `save_item_policy()`.
+ * through backend use cases (`saveItemPolicyFn` / `approveItemPolicyChangeFn`).
  */
 
 import { supabase } from "@/integrations/supabase/client";
 import { saveItemPolicyFn } from "@/functions/inventory/save-item-policy";
+import { approveItemPolicyChangeFn } from "@/functions/inventory/approve-item-policy-change";
 import type {
   CostingMethod,
   InventoryPolicy,
@@ -150,17 +151,21 @@ export async function approvePolicyChange(input: {
   tracking: ItemTracking;
   reason: string;
 }): Promise<SaveItemPolicyResult> {
-  const { error } = await db.rpc("approve_item_policy_change", {
-    _item_id: input.itemId,
-    _new_nature: input.nature,
-    _new_policy: input.inventoryPolicy,
-    _new_costing: input.costingMethod,
-    _new_tracking: input.tracking,
-    _reason: input.reason,
-  });
-
-  if (error) return { ok: false, message: error.message };
-  return { ok: true };
+  try {
+    await approveItemPolicyChangeFn({
+      data: {
+        itemId: input.itemId,
+        itemNature: input.nature,
+        inventoryPolicy: input.inventoryPolicy,
+        costingMethod: input.costingMethod,
+        tracking: input.tracking,
+        reason: input.reason,
+      },
+    });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, message: (err as Error).message };
+  }
 }
 
 /** Reads the effective policy the server will use, including any company override. */

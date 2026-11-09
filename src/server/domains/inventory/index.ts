@@ -13,6 +13,17 @@ export {
   countProductReferences,
   deleteProductGuarded,
 } from "./application/product-delete-guard.usecase";
+export { approveItemPolicyChange } from "./application/approve-policy-change.usecase";
+export { saveProductUomSettings } from "./application/product-uom-settings.usecase";
+export type {
+  ApprovePolicyChangeInput,
+  ApprovePolicyChangeResult,
+} from "./application/approve-policy-change.usecase";
+export type {
+  SaveProductUomSettingsInput,
+  UomUnitInput,
+  UomBarcodeInput,
+} from "./application/product-uom-settings.usecase";
 export type { BatchSettingsPayload } from "./application/save-batch-settings.usecase";
 export type { SaveBatchInput } from "./application/batches.usecase";
 export type {

@@ -55,6 +55,7 @@
     "test:server:phase12": "npx tsx src/server/__tests__/phase12-equivalence.test.ts",
     "test:server:phase13b": "npx tsx src/server/__tests__/phase13b-equivalence.test.ts",
     "test:server:phase13c": "npx tsx src/server/__tests__/phase13c-equivalence.test.ts",
+    "test:server:phase13d": "npx tsx src/server/__tests__/phase13d-equivalence.test.ts",
     "audit:customer-balances": "node scripts/audit-customer-balances.mjs"
   },
   "dependencies": {
