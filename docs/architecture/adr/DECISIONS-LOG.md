@@ -703,3 +703,92 @@ productionOrderCostDetailFn/smartManufactureFn/convertStockFn` مع الحفاظ
   ومساعدات 010 المتبقية، ثم تقليم نهائي للقائمة.
 - `sync_apply_operation` و`customer_balance_reconciliation_report`: بلا نداء واجهة —
   تدقيق حي نهائي قبل الإسقاط (قرار المرحلة 1).
+
+## المرحلة 13.2 (جزء 2-ج): الطحن والعهدة + الإقفال النهائي — صفر سطح RPC (2026-11-09)
+
+### المنقول (17 دالة → Backend، مُسقطة بترحيل 032)
+
+| الدالة القديمة | الموقع الجديد | ملاحظات |
+| --- | --- | --- |
+| `custody_intake`, `custody_intake_multi` | `milling/application/custody.usecases.ts` | أرقام CI، تحقق RAW_MATERIAL/is_custody_item، تدقيق `stock_impact: NONE` |
+| `custody_milling` (×2 overloads), `custody_milling_multi` | نفس الملف | صادر حبوب + وارد نواتج، رفض تجاوز الرصيد بنفس نص الأصل، نوع الحبة في الملاحظات |
+| `custody_delivery`, `custody_adjustment` | نفس الملف | `allow_negative_custody_delivery`، قفل استشاري لكل مفتاح، سبب إلزامي |
+| `custody_link_invoice` | نفس الملف | منع ربط فاتورة بسطرين |
+| `milling_document_process`, `milling_document_delivery` | نفس الملف | قفل المستند، التحقق أن الصنف ناتج للمستند، تحديث الحالة PROCESSED/DELIVERED |
+| `create_milling_service_document_multi_priced` (والصيغتان القديمتان) | نفس الملف | الفاتورة عبر **محرك المبيعات** `createSaleInner`، ثم تصحيح مقادير التسعير و`estimated_cost_*` |
+| `custody_grain_items`, `custody_output_items` | `lib/milling/custody.ts` | تحوّلت لقراءة جدول مباشرة بنفس الشرط (كان لها fallback مطابق أصلاً) |
+| `custody_balance` | `milling/infrastructure/custody.repository.ts` | نفس الاستعلام (تلخيص الحركات) |
+
+**Transport**: `functions/milling/custody.ts` (10 نقلولات).
+**تحويل الواجهة**: `lib/milling/custody.ts` بالكامل. النتيجة: **`supabase.rpc` = 0 في كل `src/`** (تحقق آلي).
+
+### قرارات معمارية
+
+1. **مستند أجور الطحن يعيد استخدام محرك المبيعات** (`createSaleInner`) بدل تكرار
+   منطق `create_milling_service_document_*` — نفس التحقق (عميل نشط/مخزن/حد ائتمان/
+   تجزئة/قيد/دفتر) في معاملة واحدة. بعده تُطبَّع رأس الفاتورة وسطر الخدمة إلى
+   مقادير التسعير الحقيقية (gross/discount/rate/qty) وتُحدَّث حقول المستند.
+   الواجهة كانت تمرر `_grain_item_id` للصيغة المفردة، والصيغة الحية تتعامل مع
+   مصفوفة `p_grains` — عُدِّل العقد على النقلول ليطابق الصيغة الحية.
+2. **`rpc_allowlist` أصبحت فارغة** (032): لا اسم يُدعى عبر PostgREST إطلاقاً.
+   الحائط الحقيقي الآن موضعان: (أ) حاجز RPC في الواجهة = صفر استدعاء،
+   (ب) سحب EXECUTE من anon/PUBLIC — و(ج) منح authenticated لقائمة مغلقة فقط.
+
+### اكتشاف حي خطير (وأُصلح): شرط الإسقاط في 032 كان معكوساً
+
+- الشرط كتب `NOT EXISTS (… pg_depend … WHERE refobjid = p.oid AND objid <> p.oid)`،
+  أي أنه يستثني من الإسقاط الدوالَ التي **تعتمد** على غيرها، بينما المطلوب
+  استثناء الدوال التي **تعتمد عليها** كائنات أخرى. النتيجة: 30 دالة مساعدة
+  يحتاجها الباك اند أُسقطت فعلياً (منها `recalculate_customer_balance` المستدعاة
+  من مشغّل دفتر العميل، و`post_stock_delta`، و`item_stock_effect`).
+- كشفها **اختبار 13.2-ج** فوراً (`recalculate_customer_balance does not exist`)،
+  قبل أي استخدام في الإنتاج المحلي.
+- **الإصلاح**: `035_restore_backend_helpers.sql` يعيد بناء كل دالة من تعريفها
+  التاريخي (آخر تعريف في `migrations_legacy`) + منح صريح للباك اند.
+- **درس موثق**: قبل إسقاط أي دالة، افحص الاتجاهين: من يستدعيها (pg_proc/الـ views/
+  policies نصياً) **وماذا تعتمد عليه** (`pg_depend.refobjid`). الأسلم: لا تُسقط
+  دالة مساعدة للباك اند ضمن "تقليم سطح PostgREST" — السطح هو ACL، والدالة تبقى
+  عبر منح صريح.
+
+### اكتشاف ثانٍ وأُصلح: DEFAULT PRIVILEGES
+
+- الدوال المستعادة تُنشأ بصلاحية `postgres`، وسمة PG الافتراضية تمنح `PUBLIC`
+  EXECUTE تلقائياً — فأعاد استرجاع 035 فتح **5 دوال لـ anon** رغم إغلاق 032.
+- **الإصلاح**: `036` يفك `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE … FROM PUBLIC`
+  على المخطط، ثم يسحب من PUBLIC/anon على **كل** دوال public، ويعيد منح قائمة
+  الباك اند المغلقة فقط. النتيجة المقاسة: **anon = 0**.
+
+### اكتشاف ثالث (قاعدة الأصل لم تُكسر)
+
+- `allow_negative_custody_delivery = true` في هذه المنشأة، فسلوك التسليم فوق
+  الرصيد **مسموح** — واختباري الأول افترض الرفض خطأً. الاختبار الآن يقرأ الإعداد
+  ويغطي الفرعين. و`custody_intake_multi` يشترط `is_custody_item` كما الأصل
+  (اختباري كان يمرر حبوباً غير مُعلَّمة).
+
+### الترحيلات (كلها مطبقة ومسجلة حياً — 37 إصداراً حتى 036)
+
+| # | الغرض |
+| --- | --- |
+| 032 | قائمة فارغة + سحب authenticated/anon/PUBLIC + إسقاط دوال الطحن (بشرط معيب) |
+| 033 | استرجاع منح مساعدات الباك اند على authenticated |
+| 034 | استرجاع `item_stock_effect` |
+| 035 | استرجاع 30 دالة مساعدة من تعريفاتها التاريخية + منح |
+| 036 | قفل anon نهائياً (DEFAULT PRIVILEGES + سحب شامل + قائمة منح مغلقة) |
+
+### بوابات المرحلة (كلها خضراء)
+
+- `test:server:phase13c`: **7/7** — استلام/متعدد/طحن/تسليم/تعديل/مستند أجور/سطح مقفل.
+- كل المراحل: **37 نجاحاً وصفر فشل** (2,3,4,5,7,8,9,10,10b,11,12,13b,13c).
+- `tsc --noEmit`: صفر أخطاء · `eslint`: نظيف · `npm run build`: ناجح.
+- تحقق آلي: `grep "\.rpc("` في `src/**` = **صفر**.
+- السطح: `rpc_allowlist()` = `{}` · `anon` = **0** دالة · authenticated = قائمة مغلقة.
+
+### الإغلاق — ما استقر عليه المعمار
+
+هذا يُنهي مسار Architecture v2: لا منطق أعمال في القاعدة يُستدعى من الواجهة.
+القاعدة تحتفظ بـ: مخطط البيانات، RLS، المشغّلات، ومساعدات تنفيذ يعتمد عليها
+الباك اند (بمنح صريح). كل مسار مستخدم يمر عبر server function مُصادق عليه
+(`requireSupabaseAuth`) ثم Use Case داخل معاملة واحدة.
+
+**مؤجل بقرار:** `sync_apply_operation` و`customer_balance_reconciliation_report`
+بلا مستدعٍ — تُحذف في تدقيق لاحق منفصل بدل إسقاطها ضمن هذه المرحلة.

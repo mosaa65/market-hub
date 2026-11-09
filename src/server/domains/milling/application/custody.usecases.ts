@@ -179,7 +179,12 @@ export async function custodyIntakeMultiInner(
     }
     if (negativeLine(l)) throw new BusinessRuleError("Quantities cannot be negative");
     const facts = await productTypeFacts(tx, l.item_id);
-    if (!facts || facts.item_class !== "RAW_MATERIAL" || !facts.is_active || !facts.is_custody_item) {
+    if (
+      !facts ||
+      facts.item_class !== "RAW_MATERIAL" ||
+      !facts.is_active ||
+      !facts.is_custody_item
+    ) {
       throw new BusinessRuleError(
         "Intake items must be active custody grain products (is_custody_item)",
       );
@@ -293,11 +298,7 @@ export async function custodyMillingInner(
     }
     if (negativeLine(o)) throw new BusinessRuleError("Output quantities cannot be negative");
     const facts = await productTypeFacts(tx, o.item_id);
-    if (
-      !facts ||
-      !["FINISHED_GOOD", "BY_PRODUCT"].includes(facts.item_class) ||
-      !facts.is_active
-    ) {
+    if (!facts || !["FINISHED_GOOD", "BY_PRODUCT"].includes(facts.item_class) || !facts.is_active) {
       throw new BusinessRuleError("Milling outputs must be FINISHED_GOOD or BY_PRODUCT items");
     }
   }
@@ -403,7 +404,12 @@ export async function custodyMillingMultiInner(
     }
     if (negativeLine(g)) throw new BusinessRuleError("Quantities cannot be negative");
     const facts = await productTypeFacts(tx, g.item_id);
-    if (!facts || facts.item_class !== "RAW_MATERIAL" || !facts.is_active || !facts.is_custody_item) {
+    if (
+      !facts ||
+      facts.item_class !== "RAW_MATERIAL" ||
+      !facts.is_active ||
+      !facts.is_custody_item
+    ) {
       throw new BusinessRuleError(
         "Milling input must be active custody grain products (is_custody_item)",
       );
@@ -692,12 +698,13 @@ export async function custodyLinkInvoiceInner(
       WHERE service_invoice_id = $1::uuid AND id <> $2::uuid LIMIT 1`,
     [invoiceId, custodyEntryId],
   );
-  if (clash[0]) throw new BusinessRuleError("This invoice is already linked to another custody entry");
+  if (clash[0])
+    throw new BusinessRuleError("This invoice is already linked to another custody entry");
 
-  await tx.query("UPDATE public.custody_ledger SET service_invoice_id = $2::uuid WHERE id = $1::uuid", [
-    custodyEntryId,
-    invoiceId,
-  ]);
+  await tx.query(
+    "UPDATE public.custody_ledger SET service_invoice_id = $2::uuid WHERE id = $1::uuid",
+    [custodyEntryId, invoiceId],
+  );
 
   await auditLog(tx, {
     actorId: session.userId,
@@ -814,7 +821,9 @@ export async function millingDocumentDeliveryInner(
     throw new BusinessRuleError("At least one delivery line is required");
   }
   if (
-    input.lines.some((l) => !l.item_id || (!positiveLine(l) && !(l.bags === 0 && l.kg === 0)) || negativeLine(l))
+    input.lines.some(
+      (l) => !l.item_id || (!positiveLine(l) && !(l.bags === 0 && l.kg === 0)) || negativeLine(l),
+    )
   ) {
     throw new BusinessRuleError(
       "Every delivery line needs an item and positive non-negative quantities",
@@ -911,7 +920,14 @@ export interface MillingServiceDocumentCreated {
   fee_quantity: number;
 }
 
-const MILLING_PAYMENT_METHODS = ["cash", "card", "bank_transfer", "credit", "mobile_money", "split"];
+const MILLING_PAYMENT_METHODS = [
+  "cash",
+  "card",
+  "bank_transfer",
+  "credit",
+  "mobile_money",
+  "split",
+];
 
 /** round(x, 2) بنفس دلالات numeric في PostgreSQL (نصف للأعلى). */
 function round2(x: number): number {
@@ -925,7 +941,9 @@ function round3(x: number): number {
 /** to_char(FM999999990.###) — حذف الأصفار اللاحقة بعد الفاصلة. */
 function fmtQty(x: number): string {
   const rounded = round3(x);
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/0+$/, "").replace(/\.$/, "");
+  return Number.isInteger(rounded)
+    ? String(rounded)
+    : String(rounded).replace(/0+$/, "").replace(/\.$/, "");
 }
 
 /** to_char(FM999999990.######) — حتى ٦ منازل بلا أصفار لاحقة. */
@@ -957,16 +975,12 @@ export async function createMillingServiceDocumentInner(
     throw new BusinessRuleError("The billed bag or kilogram quantity must be positive");
   }
   if (gross <= 0 || discount < 0 || discount >= gross) {
-    throw new BusinessRuleError(
-      "The net milling service fee must remain positive after discount",
-    );
+    throw new BusinessRuleError("The net milling service fee must remain positive after discount");
   }
   if (!Array.isArray(input.grains) || input.grains.length === 0) {
     throw new BusinessRuleError("At least one grain line is required");
   }
-  if (
-    !MILLING_PAYMENT_METHODS.includes(input.paymentMethod)
-  ) {
+  if (!MILLING_PAYMENT_METHODS.includes(input.paymentMethod)) {
     throw new BusinessRuleError("Unsupported payment method");
   }
 
@@ -1005,7 +1019,8 @@ export async function createMillingServiceDocumentInner(
     throw new BusinessRuleError("Milling service must be an active sellable service item");
   }
 
-  const unitText = `${svc.short_name ?? ""} ${svc.uom_name_ar ?? ""} ${svc.uom_name ?? ""}`.toLowerCase();
+  const unitText =
+    `${svc.short_name ?? ""} ${svc.uom_name_ar ?? ""} ${svc.uom_name ?? ""}`.toLowerCase();
   const unitBasis = /(bag|sack|كيس|جوال)/.test(unitText)
     ? "PER_BAG"
     : /(kg|كجم|كغ|كيلو|kilogram)/.test(unitText)
@@ -1167,9 +1182,5 @@ export function createMillingServiceDocument(
   return withTransaction((tx) => createMillingServiceDocumentInner(tx, session, input));
 }
 
-export {
-  insertMillingDocument,
-  nextMillingDocumentNumber,
-  millingEntriesForUpdate,
-};
+export { insertMillingDocument, nextMillingDocumentNumber, millingEntriesForUpdate };
 export type { CustodyLine };

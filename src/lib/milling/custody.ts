@@ -519,9 +519,7 @@ export async function createMillingServiceDocument(input: {
       data: {
         customerId: input.customerId,
         warehouseId: input.warehouseId,
-        grains: [
-          { itemId: input.grainItemId, bags: input.bags ?? 0, kg: input.kg ?? 0 },
-        ],
+        grains: [{ itemId: input.grainItemId, bags: input.bags ?? 0, kg: input.kg ?? 0 }],
         serviceItemId: input.serviceItemId,
         serviceTotal: input.serviceUnitPrice ?? 0,
         discount: input.discount ?? 0,
@@ -632,14 +630,15 @@ export async function createMillingServiceDocumentMulti(input: {
         discount: input.discount ?? 0,
         paymentMethod: (rpcArgs.p_payment_method as string) ?? input.paymentMethod,
         paid: Number(rpcArgs.p_paid ?? 0),
-        paymentSplits: paymentSplits.length > 1
-          ? paymentSplits.map((p) => ({
-              method: p.method,
-              amount: Number(p.amount),
-              payment_method_id: p.payment_method_id ?? null,
-              reference: p.reference ?? null,
-            }))
-          : null,
+        paymentSplits:
+          paymentSplits.length > 1
+            ? paymentSplits.map((p) => ({
+                method: p.method,
+                amount: Number(p.amount),
+                payment_method_id: p.payment_method_id ?? null,
+                reference: p.reference ?? null,
+              }))
+            : null,
         notes: input.notes ?? null,
         billingBasis: input.billingBasis,
         feeQuantity: input.feeQuantity,

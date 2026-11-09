@@ -25,16 +25,14 @@ const lineSchema = z.object({ itemId: z.string().uuid(), bags: qty, kg: qty });
 export const custodyIntakeFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        itemId: z.string().uuid(),
-        bags: qty,
-        kg: qty,
-        notes: z.string().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      itemId: z.string().uuid(),
+      bags: qty,
+      kg: qty,
+      notes: z.string().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { entryId } = await custodyIntake(sessionFromContext(context), {
@@ -51,14 +49,12 @@ export const custodyIntakeFn = createServerFn({ method: "POST" })
 export const custodyIntakeMultiFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        lines: z.array(lineSchema).min(1),
-        notes: z.string().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      lines: z.array(lineSchema).min(1),
+      notes: z.string().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { docNumber } = await custodyIntakeMulti(sessionFromContext(context), {
@@ -73,18 +69,16 @@ export const custodyIntakeMultiFn = createServerFn({ method: "POST" })
 export const custodyMillingFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        grainItemId: z.string().uuid(),
-        bagsOut: qty,
-        kgOut: qty,
-        outputs: z.array(lineSchema).min(1),
-        notes: z.string().nullable().optional(),
-        grainTypeId: z.string().uuid().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      grainItemId: z.string().uuid(),
+      bagsOut: qty,
+      kgOut: qty,
+      outputs: z.array(lineSchema).min(1),
+      notes: z.string().nullable().optional(),
+      grainTypeId: z.string().uuid().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { docNumber } = await custodyMilling(sessionFromContext(context), {
@@ -103,15 +97,13 @@ export const custodyMillingFn = createServerFn({ method: "POST" })
 export const custodyMillingMultiFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        grains: z.array(lineSchema).min(1),
-        outputs: z.array(lineSchema).min(1),
-        notes: z.string().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      grains: z.array(lineSchema).min(1),
+      outputs: z.array(lineSchema).min(1),
+      notes: z.string().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { docNumber } = await custodyMillingMulti(sessionFromContext(context), {
@@ -127,14 +119,12 @@ export const custodyMillingMultiFn = createServerFn({ method: "POST" })
 export const custodyDeliveryFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        lines: z.array(lineSchema).min(1),
-        notes: z.string().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      lines: z.array(lineSchema).min(1),
+      notes: z.string().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { docNumber } = await custodyDelivery(sessionFromContext(context), {
@@ -149,16 +139,14 @@ export const custodyDeliveryFn = createServerFn({ method: "POST" })
 export const custodyAdjustmentFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        itemId: z.string().uuid(),
-        bagsDelta: z.number(),
-        kgDelta: z.number(),
-        reason: z.string().min(1),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      itemId: z.string().uuid(),
+      bagsDelta: z.number(),
+      kgDelta: z.number(),
+      reason: z.string().min(1),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { entryId } = await custodyAdjustment(sessionFromContext(context), data);
@@ -175,16 +163,14 @@ export const custodyLinkInvoiceFn = createServerFn({ method: "POST" })
 export const millingDocumentProcessFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        documentId: z.string().uuid(),
-        grainItemId: z.string().uuid(),
-        bagsOut: qty,
-        kgOut: qty,
-        outputs: z.array(lineSchema).min(1),
-        notes: z.string().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      documentId: z.string().uuid(),
+      grainItemId: z.string().uuid(),
+      bagsOut: qty,
+      kgOut: qty,
+      outputs: z.array(lineSchema).min(1),
+      notes: z.string().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { docNumber } = await millingDocumentProcess(sessionFromContext(context), {
@@ -201,13 +187,11 @@ export const millingDocumentProcessFn = createServerFn({ method: "POST" })
 export const millingDocumentDeliveryFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        documentId: z.string().uuid(),
-        lines: z.array(lineSchema).min(1),
-        notes: z.string().nullable().optional(),
-      })
-      .parse,
+    z.object({
+      documentId: z.string().uuid(),
+      lines: z.array(lineSchema).min(1),
+      notes: z.string().nullable().optional(),
+    }).parse,
   )
   .handler(async ({ data, context }) => {
     const { docNumber } = await millingDocumentDelivery(sessionFromContext(context), {
@@ -230,22 +214,20 @@ const splitSchema = z.object({
 export const createMillingServiceDocumentFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        customerId: z.string().uuid(),
-        warehouseId: z.string().uuid(),
-        grains: z.array(lineSchema).min(1),
-        serviceItemId: z.string().uuid(),
-        serviceTotal: z.number().min(0),
-        discount: z.number().min(0).optional(),
-        paymentMethod: z.string(),
-        paid: z.number().min(0),
-        paymentSplits: z.array(splitSchema).nullable().optional(),
-        notes: z.string().nullable().optional(),
-        billingBasis: z.enum(["PER_BAG", "PER_KG"]),
-        feeQuantity: z.number().positive(),
-      })
-      .parse,
+    z.object({
+      customerId: z.string().uuid(),
+      warehouseId: z.string().uuid(),
+      grains: z.array(lineSchema).min(1),
+      serviceItemId: z.string().uuid(),
+      serviceTotal: z.number().min(0),
+      discount: z.number().min(0).optional(),
+      paymentMethod: z.string(),
+      paid: z.number().min(0),
+      paymentSplits: z.array(splitSchema).nullable().optional(),
+      notes: z.string().nullable().optional(),
+      billingBasis: z.enum(["PER_BAG", "PER_KG"]),
+      feeQuantity: z.number().positive(),
+    }).parse,
   )
   .handler(async ({ data, context }) =>
     createMillingServiceDocument(sessionFromContext(context), {

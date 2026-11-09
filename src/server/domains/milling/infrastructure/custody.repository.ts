@@ -39,10 +39,7 @@ export async function nextCustodyDocNumber(
   tx: PoolClient,
   prefix: "CI" | "CM" | "CD" | "CA",
 ): Promise<string> {
-  const seq =
-    prefix === "CD"
-      ? "public.milling_delivery_seq"
-      : "public.milling_service_seq";
+  const seq = prefix === "CD" ? "public.milling_delivery_seq" : "public.milling_service_seq";
   const { rows } = await tx.query<{ doc: string }>(
     `SELECT '${prefix}-' || to_char(now(), 'YYYYMM') || '-' ||
             lpad(nextval('${seq}')::text, 4, '0') AS doc`,
