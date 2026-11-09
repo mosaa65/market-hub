@@ -38,8 +38,8 @@ if ((Read-EnvValue $AppEnvPath "SUPABASE_TARGET") -ne "docker" -or
 
 $versions = @{}
 $migrations = @(Get-ChildItem -LiteralPath $MigrationPath -Filter "*.sql" -File | Sort-Object Name)
-if ($migrations.Count -ne 18) {
-    throw "Expected the approved 18-file baseline in supabase/migrations; found $($migrations.Count)."
+if ($migrations.Count -ne 17) {
+    throw "Expected the approved 17-file baseline in supabase/migrations; found $($migrations.Count)."
 }
 foreach ($migration in $migrations) {
     if ($migration.Name -notmatch '^([0-9]{3})_[a-z0-9_]+\.sql$') {
@@ -52,7 +52,7 @@ foreach ($migration in $migrations) {
     $versions[$version] = $migration.Name
 }
 $actualVersions = ($versions.Keys | Sort-Object) -join ","
-if ($actualVersions -ne "001,002,003,004,005,006,007,008,009,010,011,012,013,014,015,016,017,018") {
+if ($actualVersions -ne "001,002,003,004,005,006,007,008,009,010,011,012,013,014,015,016,017") {
     throw "Active migration versions do not match the approved baseline sequence."
 }
 
@@ -61,7 +61,7 @@ if ($PostgresPassword -notmatch '^[A-Fa-f0-9]{32}$') {
     throw "The generated Postgres password is missing or has an unexpected format. No migration was run."
 }
 
-Write-Host "This applies the 18 baseline migrations to the local Docker production database. It does not reset or delete data."
+Write-Host "This applies the 17 baseline migrations to the local Docker production database. It does not reset or delete data."
 $confirmation = Read-Host "Type APPLY SELF-HOSTED MIGRATIONS to continue"
 if ($confirmation -cne "APPLY SELF-HOSTED MIGRATIONS") {
     throw "Cancelled; no migration was run."

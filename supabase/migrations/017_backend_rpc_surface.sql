@@ -1,5 +1,5 @@
 -- ============================================================================
--- الترحيل 018_backend_rpc_surface.sql — المجال: سطح RPC النهائي بعد نقل
+-- الترحيل 017_backend_rpc_surface.sql — المجال: سطح RPC النهائي بعد نقل
 -- المراحل 1..13 من القاعدة إلى الباك اند (src/server/domains/**).
 --
 -- هذا الملف هو **الترحيل الوحيد** الذي يضبط سطح التنفيذ. يدمج ويستبدل:
@@ -13,12 +13,12 @@
 --   035_restore_backend_helpers, 036_revoke_anon_on_restored_helpers
 --
 -- مبدأ التصميم (MIGRATIONS_RULES §1 و§3):
---   * لا يُعرَّف كائن في الخط الأساس 001..017 ثم يُسقط هنا. الدوال المنقولة إلى
+--   * لا يُعرَّف كائن في الخط الأساس 001..016 ثم يُسقط هنا. الدوال المنقولة إلى
 --     الباك اند أزيلت من تعريفاتها الأولية؛ هذا الملف لا ينفذ DROP FUNCTION
 --     بالاسم على أي دالة عامة.
 --   * لا يُستنتج "من يستدعي من" من pg_depend. شرط 032 السابق كان مقلوب الاتجاه
 --     فأسقط دوالاً يستدعيها الباك اند (راجع DECISIONS-LOG، المرحلة 13.2ج).
---   * المنح قائمة مغلقة معلنة أدناه، وكل اسم فيها معرَّف في 001..017 فعلاً.
+--   * المنح قائمة مغلقة معلنة أدناه، وكل اسم فيها معرَّف في 001..016 فعلاً.
 --     لا يُمنح اسم غير موجود (032/036 كانا يذكران product_base_uom_id،
 --     product_uom_quantity_increment، product_tax_rate، item_nature_and_policy).
 --
@@ -124,7 +124,7 @@ BEGIN
          );
   IF array_length(v_missing, 1) IS NOT NULL THEN
     RAISE EXCEPTION
-      '018_backend_rpc_surface: % grant name(s) are not defined in public: %',
+      '017_backend_rpc_surface: % grant name(s) are not defined in public: %',
       array_length(v_missing, 1), array_to_string(v_missing, ', ');
   END IF;
 
@@ -172,7 +172,7 @@ BEGIN
   END LOOP;
 
   RAISE NOTICE
-  '018_backend_rpc_surface: % backend grants over % names; PUBLIC/anon sealed on every public function.',
+  '017_backend_rpc_surface: % backend grants over % names; PUBLIC/anon sealed on every public function.',
     v_granted, array_length(v_all, 1);
 END $$;
 
@@ -190,7 +190,7 @@ BEGIN
      AND p.prokind = 'f'
      AND NOT has_function_privilege('service_role', p.oid, 'EXECUTE');
   IF array_length(v_bad, 1) IS NOT NULL THEN
-    RAISE EXCEPTION '018_backend_rpc_surface: functions without service_role EXECUTE: %',
+    RAISE EXCEPTION '017_backend_rpc_surface: functions without service_role EXECUTE: %',
       array_to_string(v_bad, ', ');
   END IF;
 END $$;

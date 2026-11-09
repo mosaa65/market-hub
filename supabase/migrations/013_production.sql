@@ -195,7 +195,7 @@ CREATE TABLE public.production_order_materials (
 -- Name: production_order_number_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.production_order_number_seq
+CREATE SEQUENCE IF NOT EXISTS public.production_order_number_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

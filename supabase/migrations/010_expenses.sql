@@ -640,7 +640,7 @@ CREATE TABLE public.expense_projects (
 -- Name: expense_reference_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.expense_reference_seq
+CREATE SEQUENCE IF NOT EXISTS public.expense_reference_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

@@ -870,8 +870,8 @@ productionOrderCostDetailFn/smartManufactureFn/convertStockFn` مع الحفاظ
    داخل `002`، ودالة `custody_delivery` أُسقطت مع بقية دوال الطحن/العهدة.
 3. **الترحيلات `0181` و`019..036` نُقلت إلى `migrations_archived_rpc_cleanup/`**
    (مرجع تاريخي، لا يُطبَّق) واستُبدلت بملف واحد:
-   `018_backend_rpc_surface.sql`.
-4. **`018_backend_rpc_surface.sql` لا يحذف شيئاً.** يفعل فقط:
+   `017_backend_rpc_surface.sql`.
+4. **`017_backend_rpc_surface.sql` لا يحذف شيئاً.** يفعل فقط:
    - `rpc_allowlist()` فارغة صراحةً (سطح PostgREST مغلق)؛
    - `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE … FROM PUBLIC`؛
    - سحب `EXECUTE` من `PUBLIC` و`anon` على كل دوال `public` عبر `pg_proc`؛
@@ -913,3 +913,113 @@ productionOrderCostDetailFn/smartManufactureFn/convertStockFn` مع الحفاظ
   2. قراءة `NOTICE` من `018` (عدد المنح، عدد الأسماء)،
   3. `npm run build` + دورة بيع/شراء/تحصيل/مخزون/طحن/مصاريف،
   4. بناء ثانٍ من الصفر ومقارنة `pg_dump -s` للنتيجتين.
+
+## إصلاح `db reset --linked` على المشروع المستضاف (2026-11-09)
+
+### العَرَض
+
+```
+ERROR: relation "customer_payment_seq" already exists (SQLSTATE 42P07)
+At statement: 6
+CREATE SEQUENCE public.customer_payment_seq ...
+```
+
+قبل الفشل، الـ CLI أعلن:
+
+```
+NOTICE: truncating table: supabase_migrations.schema_migrations
+NOTICE: truncating table: auth.users
+NOTICE: dropping type: public.app_role
+```
+
+### السبب
+
+`supabase db reset` على مشروع مستضاف ينفّذ `DROP` للجداول والأنواع والدوال
+و`TRUNCATE` لسجل الترحيلات، لكنه **لا يُسقط الـ sequences**. محاولة `reset`
+سابقة فشلت في منتصفها، فبقي `customer_payment_seq` (و`supplier_payment_seq`)
+في `public`، وأول `CREATE SEQUENCE` في `004_partners_and_ledgers.sql` اصطدم
+بالبقايا:
+
+```
+ERROR: relation "customer_payment_seq" already exists (SQLSTATE 42P07)
+At statement: 6
+```
+
+### الإصلاح
+
+1. **كل `CREATE SEQUENCE public.*` في خط الأساس صار `IF NOT EXISTS`**
+   (21 sequence في `004` و`006`). السكربت `scripts/make-sequences-idempotent.ps1`
+   يصلحها دفعة واحدة وidempotent نفسه — لا يغيّر شيئاً لو أُعيد.
+2. تثبيت القاعدة في `migrations/README.md`: أي عنصر يُنشأ في خط الأساس يجب أن
+   يقبل إعادة الإنشاء فوق بقايا reset سابق (sequences idempotent،
+   `DROP POLICY IF EXISTS` قبل `CREATE POLICY`، عمود الجدول داخل `CREATE TABLE`).
+3. `scripts/audit-baseline-idempotency.sql` — استعلامات قراءة فقط للتحقق بعد
+   أي reset: sequences بقيت، دوال بلا `service_role`، دوال ممنوحة لـ `anon`،
+   سجل الترحيلات.
+
+### ماذا لو تكرر؟
+
+أعد `db reset --linked` مرة أخرى بعد الإصلاح. لو ظهر خطأ `42P07` جديد على
+sequence آخر، شغّل:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-sequences-idempotent.ps1 -Apply
+```
+
+ثم أعد الـ reset. لا تحذف أي شيء يدوياً من السحابة.
+
+### ملاحظة على `README.md`
+
+الـ CLI يتجاهل أي ملف في `migrations/` لا يطابق `<version>_name.sql`:
+
+```
+Skipping migration README.md... (file name must match pattern "<timestamp>_name.sql")
+```
+
+هذا سلوك طبيعي وغير ضار — لكنه يعني ألا يوضع أي ملف `.md` أو `.sql` غير مرقّم
+في المسار النشط.
+
+## مراجعة ما بعد `42P07`: إزالة ازدواج `post_sales_invoice` وتصحيح الترقيم (2026-11-09)
+
+### الازدواج الذي أُزيل
+
+`post_sales_invoice(uuid)` كانت معرّفة **مرتين**: في
+`011_treasury_and_payment_methods.sql` وفي
+`016_post_sales_invoice_revenue_guard.sql`. الملف الثاني كان `CREATE OR REPLACE`
+لإصلاح تشغيلي (فاتورة صافيها صفر كانت تُرفض برسالة إنجليزية). بنقل منطق
+الإصلاح إلى `011` نفسه (مع `COMMENT ON FUNCTION`)، حُذف `016` وطُبّق مبدأ
+«لكل دالة مالك واحد» على هذا الكائن أيضاً. الأثر على القاعدة الناتجة: **صفر** —
+الجسم المنفَّذ هو نفس جسم `016` المحدَّث.
+
+### الترقيم بعد الدمج
+
+`017_expense_private_attachments.sql` → `016_…`
+`018_backend_rpc_surface.sql` → `017_…`
+
+المجموعة النشطة صارت **17 ملفاً** (`001..017`). لا أرقام مكررة أو فجوات.
+
+### نتائج الفحص الآلي (نصي، بلا قاعدة بيانات)
+
+| الفحص | النتيجة |
+|---|---|
+| ملفات SQL في المسار النشط | 17، أرقام `001..017` بلا تكرار ولا فجوة |
+| `CREATE TABLE public.*` | 105 جدولاً، كل واحد يُنشأ **مرة واحدة** |
+| `CREATE FUNCTION public.*` | 144 دالة، صفر اسم معرف مرتين |
+| `CREATE SEQUENCE` | 21، كلها `IF NOT EXISTS` |
+| أسماء قائمة منح `017` | 63، كلها معرّفة فعلاً |
+| `ALTER TABLE` / `REFERENCES` / `EXECUTE FUNCTION` على كائن غير معرّف | صفر |
+| `DROP FUNCTION public.<name>` في المسار النشط | صفر |
+
+### قيود ما زالت قائمة
+
+`CREATE TABLE` بلا `IF NOT EXISTS` يبقى غير قابل لإعادة التطبيق فوق بقايا
+جداول. هذا **مقصود**: الجداول تُنشأ مرة واحدة في ملف مجالها ولا تتكرر بين
+الملفات، و`db reset` على المستضاف يُسقط الجداول فعلاً (بخلاف الـ sequences).
+لو بقيت جداول من محاولة فاشلة، فالحل هو إعادة `reset` لا جعل `CREATE TABLE`
+صامتاً.
+
+### الخطوة التالية الوحيدة
+
+إعادة `supabase db reset --linked`، ثم تشغيل
+`scripts/audit-baseline-idempotency.sql` على القاعدة الناتجة. لم أستطع تنفيذ
+البناء هنا: لا `docker`/`supabase`/`psql` على هذا الجهاز.

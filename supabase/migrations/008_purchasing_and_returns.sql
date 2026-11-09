@@ -647,7 +647,7 @@ $$;
 -- Name: goods_receipt_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.goods_receipt_seq
+CREATE SEQUENCE IF NOT EXISTS public.goods_receipt_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -688,7 +688,7 @@ CREATE TABLE public.purchase_invoice_items (
 -- Name: purchase_invoice_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.purchase_invoice_seq
+CREATE SEQUENCE IF NOT EXISTS public.purchase_invoice_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -728,7 +728,7 @@ CREATE TABLE public.purchase_invoices (
 -- Name: purchase_order_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.purchase_order_seq
+CREATE SEQUENCE IF NOT EXISTS public.purchase_order_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -777,7 +777,7 @@ CREATE TABLE public.purchase_return_items (
 -- Name: purchase_return_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.purchase_return_seq
+CREATE SEQUENCE IF NOT EXISTS public.purchase_return_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

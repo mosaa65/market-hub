@@ -6,9 +6,10 @@
  *
  * ترتيب حل بيانات الاتصال:
  *  1. SERVER_DATABASE_URL          (مخصص للـ Backend؛ الأعلى أولوية)
- *  2. SUPABASE_DB_URL              (يضبطه المشروع في .env)
- *  3. SUPABASE_DB_HOST/PORT/NAME/USER/PASSWORD (بناء صريح)
- *  4. قيمة محلية افتراضية لـ Supabase CLI Docker (127.0.0.1:5432).
+ *  2. SUPABASE_CLOUD_DB_URL        (اتصال قاعدة Supabase السحابية)
+ *  3. SUPABASE_DB_URL              (يضبطه المشروع في .env)
+ *  4. SUPABASE_DB_HOST/PORT/NAME/USER/PASSWORD (بناء صريح)
+ *  5. قيمة محلية افتراضية لـ Docker فقط (127.0.0.1:5432).
  */
 import { Pool, type PoolClient } from "pg";
 
@@ -19,6 +20,8 @@ let _pool: Pool | undefined;
 function resolveConnectionString(): string {
   const explicit = process.env.SERVER_DATABASE_URL?.trim();
   if (explicit) return explicit;
+  const cloud = process.env.SUPABASE_CLOUD_DB_URL?.trim();
+  if (cloud) return cloud;
   const supabase = process.env.SUPABASE_DB_URL?.trim();
   if (supabase) return supabase;
   const host = process.env.SUPABASE_DB_HOST?.trim();
@@ -29,17 +32,37 @@ function resolveConnectionString(): string {
     const pass = process.env.SUPABASE_DB_PASSWORD ?? "";
     return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(pass)}@${host}:${port}/${name}`;
   }
-  // قيمة محلية افتراضية لبيئة Supabase CLI Docker لهذا المشروع فقط.
+  const target = process.env.SUPABASE_TARGET?.trim().toLowerCase();
+  const isVercel = process.env.VERCEL === "1";
+  if (target === "cloud" || isVercel) {
+    throw new Error(
+      "Cloud database connection is not configured. Set SUPABASE_CLOUD_DB_URL (recommended) or SERVER_DATABASE_URL in the deployment environment.",
+    );
+  }
+  if (target !== "docker") {
+    throw new Error(
+      "Database target is not configured. Set SUPABASE_TARGET=cloud with SUPABASE_CLOUD_DB_URL, or SUPABASE_TARGET=docker for local development.",
+    );
+  }
+
+  // لا نستخدم localhost إلا عندما يكون Docker محدداً صراحةً.
   return "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
 }
 
 export function getPool(): Pool {
   if (!_pool) {
+    const isCloudRuntime =
+      process.env.SUPABASE_TARGET?.trim().toLowerCase() === "cloud" ||
+      process.env.VERCEL === "1" ||
+      Boolean(process.env.SUPABASE_CLOUD_DB_URL?.trim());
     _pool = new Pool({
       connectionString: resolveConnectionString(),
-      max: 10,
+      // Vercel functions may create multiple warm instances; keep each local
+      // pool small and let Supavisor's transaction pooler handle concurrency.
+      max: isCloudRuntime ? 1 : 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
+      ...(isCloudRuntime ? { ssl: true } : {}),
       // لا نطبع أخطاء الاتصال مع connection string
       log: undefined,
     });

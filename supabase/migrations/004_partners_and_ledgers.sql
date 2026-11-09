@@ -174,7 +174,10 @@ CREATE TABLE public.customer_ledger (
 -- Name: customer_payment_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.customer_payment_seq
+-- IF NOT EXISTS: a failed `db reset` on the hosted project can leave the
+-- sequence behind (the CLI truncates tables but does not drop sequences), and
+-- the next reset then aborts with 42P07 before reaching the rest of the schema.
+CREATE SEQUENCE IF NOT EXISTS public.customer_payment_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -250,7 +253,7 @@ CREATE TABLE public.supplier_ledger (
 -- Name: supplier_payment_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.supplier_payment_seq
+CREATE SEQUENCE IF NOT EXISTS public.supplier_payment_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

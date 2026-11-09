@@ -438,8 +438,20 @@ BEGIN
       'memo', 'إيراد خدمة حرة (AD_HOC_SERVICE)');
   END IF;
 
+  -- ── حارس الإيراد ──
   IF jsonb_array_length(v_lines) = 0 THEN
-    RAISE EXCEPTION 'Invoice % has no revenue lines', v_inv.invoice_number;
+    -- الفاتورة صافيها صفر (بنود مجانية أو مخفَّضة للصفر بالكامل):
+    -- لا معنى محاسبيًا لقيد صفحي، فتُرحَّل بلا قيد وتُكتمل التكلفة (صفرية).
+    IF round(v_inv.total, 2) = 0 THEN
+      PERFORM public.post_sales_invoice_cogs(
+        p_invoice_id, v_inv.created_at::date, v_inv.invoice_number);
+      RETURN NULL;
+    END IF;
+    -- حالة شاذة: فاتورة بقيمة لا تُرجَع فيها أصناف أو خدمات محتسبة.
+    RAISE EXCEPTION
+      'الفاتورة % بلا أسطر إيراد: كل بنودها إما بلا صنف محتسب أو قيمتها صفر. أعد فتح الفاتورة وأضف بنداً بقيمة أكبر من صفر قبل الترحيل.',
+      v_inv.invoice_number
+      USING ERRCODE = 'check_violation';
   END IF;
 
   -- ── أسطر التحصيل (مدين) ──
@@ -523,6 +535,13 @@ BEGIN
   RETURN v_entry;
 END;
 $$;
+
+--
+-- Name: FUNCTION post_sales_invoice(uuid); Type: COMMENT; Schema: public; Owner: supabase_admin
+--
+
+COMMENT ON FUNCTION public.post_sales_invoice(uuid) IS
+'ترحيل فاتورة مبيعات للأستاذ. الفاتورة صفرية القيمة تُرحَّل بلا قيد (لا معنى محاسبي لقيد صفحي)، وأي غياب للإيراد في فاتورة ذات قيمة يُرفض برسالة عربية تشرح السبب.';
 
 --
 -- Name: resolve_document_settlement_account(text, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: supabase_admin

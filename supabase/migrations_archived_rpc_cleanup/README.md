@@ -15,7 +15,7 @@
 | `026_drop_expense_lifecycle.sql` | إسقاط 10 دوال مصاريف | انتقل للحذف من التعريف الأصلي |
 | `027_drop_production_functions.sql` | إسقاط 11 دالة إنتاج | نفس السبب |
 | `028_drop_reports_and_backup.sql` | إسقاط دوال التقارير والنسخ | نفس السبب |
-| `029`, `030`, `031` | إعادة بناء `rpc_allowlist()` وتقليمها عدة مرات | استُبدلت بملف واحد `018_backend_rpc_surface.sql` |
+| `029`, `030`, `031` | إعادة بناء `rpc_allowlist()` وتقليمها عدة مرات | استُبدلت بملف واحد `017_backend_rpc_surface.sql` |
 | `032_close_public_rpc_surface.sql` | سحب كل السطح + حذف دوال | **كان خطأً**: شرط `pg_depend` مقلوب الاتجاه، وحذف دوالاً يستدعيها الباك اند |
 | `033_grant_backend_helper_functions.sql` | استرجاع منح | استدراك على `032` |
 | `034_restore_item_stock_effect.sql` | إعادة تعريف دالة أسقطها `032` | استدراك |
@@ -24,7 +24,7 @@
 
 ## البديل النشط
 
-`../migrations/018_backend_rpc_surface.sql`: ملف واحد، لا `DROP` بالاسم، يتحقق من
+`../migrations/017_backend_rpc_surface.sql`: ملف واحد، لا `DROP` بالاسم، يتحقق من
 كل اسم قبل منحه، ويرفض الترحيل إن وُجد اسم غير معرّف.
 
 ## هل أعيد هذه الملفات لحالة قائمة؟

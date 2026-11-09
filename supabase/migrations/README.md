@@ -23,9 +23,11 @@
 | `013_production.sql` | الإنتاج |
 | `014_cross_domain_constraints.sql` | قيود المفاتيح العابرة للمجالات |
 | `015_global_security.sql` | الأمان العام (security_invoker، سحب anon) |
-| `016_post_sales_invoice_revenue_guard.sql` | إصلاح ترحيل فاتورة قيمتها صفر |
-| `017_expense_private_attachments.sql` | حاوية مرفقات المصاريف الخاصة |
-| `018_backend_rpc_surface.sql` | سطح RPC النهائي (allowlist فارغة + منح مغلقة) |
+| `016_expense_private_attachments.sql` | حاوية مرفقات المصاريف الخاصة |
+| `017_backend_rpc_surface.sql` | سطح RPC النهائي (allowlist فارغة + منح مغلقة) |
+
+`001..016` تقبل إعادة الاستخدام فوق بقايا `reset` سابق (sequences idempotent)،
+و `017` هو الضبط الوحيد للسطح — لا `DROP FUNCTION` بالاسم فيه.
 
 - تفاصيل الملفات وقرارات البناء: [`../migrations_baseline/README.md`](../migrations_baseline/README.md)
 - بيانات النظام المنفصلة عن المخطط: [`../seeds/README.md`](../seeds/README.md)
@@ -46,7 +48,7 @@ Docker المحلية على `127.0.0.1:5433` ويطلب تأكيدًا صريح
 إعادة ضبط أي قاعدة قائمة لاحقًا تتطلب طلبًا صريحًا مستقلًا؛ التغييرات المستقبلية
 تُضاف كترحيلات أمامية.
 
-## `018_backend_rpc_surface.sql` — ماذا يفعل
+## `017_backend_rpc_surface.sql` — ماذا يفعل
 
 هو الترحيل **الوحيد** الذي يضبط صلاحيات التنفيذ، وقد دمج واستبدل `0181`
 و`019..036`. لا يحذف أي دالة:
@@ -57,6 +59,21 @@ Docker المحلية على `127.0.0.1:5433` ويطلب تأكيدًا صريح
 4. **فحص إلزامي** أن كل اسم في قائمة المنح معرّف فعلا، ثم `GRANT`
    لـ `authenticated` و`service_role` على تلك الأسماء فقط.
 5. `service_role` على كل دوال `public` + تحقق ختامي.
+
+## قواعد الثبات (قابلية إعادة التطبيق)
+
+`supabase db reset --linked` على مشروع مستضاف يمسح الجداول والأنواع والدوال فقط؛
+لا يمسح كل شيء. لذا كل عنصر يُنشأ في خط الأساس يجب أن يقبل إعادة الإنشاء على بقايا
+جلسة سابقة:
+
+- `CREATE SEQUENCE IF NOT EXISTS` — إجباري. الفشل الذي رآه المستخدم
+  (`42P07 relation "customer_payment_seq" already exists`) سببه أن الـ sequence
+  بقيت من محاولة `reset` سابقة. جعلها idempotent يحل المشكلة نهائياً.
+- `DROP POLICY IF EXISTS` ثم `CREATE POLICY` في `stg`/`storage`.
+- `CREATE TABLE` لا يمكن حمايته بـ `IF NOT EXISTS` دون إخفاء أخطاء حقيقية؛ أنشئ
+  الجدول في ملف واحد فقط (التحقق: لا يوجد `CREATE TABLE` لجدول واحد في ملفين).
+- لا `ALTER TABLE … ADD COLUMN` داخل خط الأساس؛ العمود يُكتب في `CREATE TABLE`.
+- `NOTIFY pgrst, 'reload schema'` في نهاية أي ملف يغيّر الدوال أو المنح.
 
 ## الترحيلات المؤرشفة
 

@@ -615,7 +615,7 @@ CREATE TABLE public.sales_invoice_items (
 -- Name: quotation_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.quotation_seq
+CREATE SEQUENCE IF NOT EXISTS public.quotation_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -639,7 +639,7 @@ CREATE TABLE public.sales_invoice_item_batch_allocations (
 -- Name: sales_invoice_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.sales_invoice_seq
+CREATE SEQUENCE IF NOT EXISTS public.sales_invoice_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -650,7 +650,7 @@ CREATE SEQUENCE public.sales_invoice_seq
 -- Name: sales_order_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.sales_order_seq
+CREATE SEQUENCE IF NOT EXISTS public.sales_order_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -699,7 +699,7 @@ CREATE TABLE public.sales_return_items (
 -- Name: sales_return_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.sales_return_seq
+CREATE SEQUENCE IF NOT EXISTS public.sales_return_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

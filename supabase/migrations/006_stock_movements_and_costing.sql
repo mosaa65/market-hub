@@ -963,7 +963,7 @@ CREATE TABLE public.opening_balance_lines (
 -- Name: opening_balance_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.opening_balance_seq
+CREATE SEQUENCE IF NOT EXISTS public.opening_balance_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -990,7 +990,7 @@ CREATE TABLE public.stock_adjustment_items (
 -- Name: stock_adjustment_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.stock_adjustment_seq
+CREATE SEQUENCE IF NOT EXISTS public.stock_adjustment_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1062,7 +1062,7 @@ CREATE TABLE public.stock_opening_items (
 -- Name: stock_opening_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.stock_opening_seq
+CREATE SEQUENCE IF NOT EXISTS public.stock_opening_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1101,7 +1101,7 @@ CREATE TABLE public.stock_transfer_items (
 -- Name: stock_transfer_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.stock_transfer_seq
+CREATE SEQUENCE IF NOT EXISTS public.stock_transfer_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

@@ -371,7 +371,7 @@ CREATE TABLE public.milling_service_documents (
 -- Name: milling_delivery_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.milling_delivery_seq
+CREATE SEQUENCE IF NOT EXISTS public.milling_delivery_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -382,7 +382,7 @@ CREATE SEQUENCE public.milling_delivery_seq
 -- Name: milling_document_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.milling_document_seq
+CREATE SEQUENCE IF NOT EXISTS public.milling_document_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -393,7 +393,7 @@ CREATE SEQUENCE public.milling_document_seq
 -- Name: milling_intake_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.milling_intake_seq
+CREATE SEQUENCE IF NOT EXISTS public.milling_intake_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -455,7 +455,7 @@ CREATE VIEW public.milling_margin_report WITH (security_invoker='true') AS
 -- Name: milling_service_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.milling_service_seq
+CREATE SEQUENCE IF NOT EXISTS public.milling_service_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE

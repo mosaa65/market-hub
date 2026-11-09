@@ -742,7 +742,7 @@ CREATE TABLE public.journal_entries (
 -- Name: journal_entry_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
-CREATE SEQUENCE public.journal_entry_seq
+CREATE SEQUENCE IF NOT EXISTS public.journal_entry_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
