@@ -233,8 +233,8 @@ export function LuxuryPrintPreviewModal({
   ]);
 
   const [activePaper, setActivePaper] = useState<PrintPaperId>(initialPaperId);
-  const [showBarcode, setShowBarcode] = useState(request?.showBarcode ?? true);
-  const [showQrCode, setShowQrCode] = useState(request?.showQrCode ?? false);
+  const [showBarcode, setShowBarcode] = useState(request?.showBarcode ?? false);
+  const [showQrCode, setShowQrCode] = useState(request?.showQrCode ?? true);
   const [showSignatures, setShowSignatures] = useState(
     request?.showSignatures ??
       request?.settings?.overrides[resolvedDocumentType]?.showSignatures ??
@@ -272,8 +272,8 @@ export function LuxuryPrintPreviewModal({
     setPrintMethod(initialMethod);
     setActiveTemplate(initialTemplateId);
     setActivePaper(initialPaperId);
-    setShowBarcode(request?.showBarcode ?? true);
-    setShowQrCode(request?.showQrCode ?? false);
+    setShowBarcode(request?.showBarcode ?? false);
+    setShowQrCode(request?.showQrCode ?? true);
     setShowSignatures(
       request?.showSignatures ??
         request?.settings?.overrides[resolvedDocumentType]?.showSignatures ??

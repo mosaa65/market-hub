@@ -89,6 +89,8 @@ export interface PaymentMethodSelectProps {
   isSplitMode?: boolean;
   /** ملخص التوزيع (عدد الطرق) يُعرض في الحقل حين يكون الوضع split. */
   splitSummary?: string;
+  /** Classes for the secondary settlement row, which may span adjacent columns. */
+  settlementClassName?: string;
 }
 
 export function PaymentMethodSelect({
@@ -110,6 +112,7 @@ export function PaymentMethodSelect({
   onChooseSplit,
   isSplitMode = false,
   splitSummary,
+  settlementClassName,
 }: PaymentMethodSelectProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -139,6 +142,15 @@ export function PaymentMethodSelect({
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const searchRef = React.useRef<HTMLInputElement | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
+  const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+
+  const focusOption = React.useCallback((index: number) => {
+    requestAnimationFrame(() => {
+      const option = optionRefs.current[index];
+      option?.focus();
+      option?.scrollIntoView({ block: "nearest" });
+    });
+  }, []);
 
   /** طرق هذا القسم، مع ضمان بقاء أي طريقة محفوظة على المستند. */
   const options = React.useMemo(() => {
@@ -325,11 +337,19 @@ export function PaymentMethodSelect({
     const index = filtered.findIndex((m) => m.id === selected?.id);
     setActiveIndex(index >= 0 ? index : 0);
     if (showSearch) requestAnimationFrame(() => searchRef.current?.focus());
-  }, [open, filtered, selected?.id, showSearch]);
+    else focusOption(index >= 0 ? index : 0);
+  }, [open, filtered, selected?.id, showSearch, focusOption]);
 
   React.useEffect(() => {
     if (activeIndex > filtered.length - 1) setActiveIndex(Math.max(0, filtered.length - 1));
   }, [filtered.length, activeIndex]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open]);
 
   function onTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
     if (disabled) return;
@@ -348,12 +368,16 @@ export function PaymentMethodSelect({
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((i) => Math.min(i + 1, filtered.length - 1));
+      const next = Math.min(activeIndex + 1, filtered.length - 1);
+      setActiveIndex(next);
+      focusOption(next);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((i) => Math.max(i - 1, 0));
+      const next = Math.max(activeIndex - 1, 0);
+      setActiveIndex(next);
+      focusOption(next);
       return;
     }
     if (event.key === "Tab") {
@@ -518,6 +542,8 @@ export function PaymentMethodSelect({
                 return (
                   <button
                     key={method.id}
+                    data-index={index}
+                    ref={(element) => { optionRefs.current[index] = element; }}
                     type="button"
                     role="option"
                     aria-selected={isSelected}
@@ -618,7 +644,7 @@ export function PaymentMethodSelect({
         needsDetail &&
         onSettlementChange &&
         settlement && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <div className={cn("mt-1.5 flex flex-wrap items-center gap-1.5", settlementClassName)}>
             {selected.ledgerKind === "CASH" && activeCashboxes.length > 1 && (
               <select
                 {...(navProps ?? {})}
@@ -707,7 +733,7 @@ export function PaymentMethodSelect({
                 • `inputMode="numeric"` على الجوال حين يكون الرقم رقميًا.
             */}
             {needsReference && (
-              <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <label className="flex w-full min-w-0 basis-full flex-col gap-0.5">
                 <span className="flex items-center gap-1 ps-0.5 text-[9px] font-bold text-muted-foreground">
                   <Hash className="size-2.5" />
                   {paymentReferenceLabel(selected, isAr ? "ar" : "en")}
@@ -725,7 +751,7 @@ export function PaymentMethodSelect({
                   aria-required
                   autoComplete="off"
                   dir="ltr"
-                  className="h-7 min-w-0 rounded-md border border-border/70 bg-surface px-1.5 text-start font-mono text-[11px] text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground/60 focus:border-primary/60"
+                  className="h-7 w-full min-w-0 rounded-md border border-border/70 bg-surface px-1.5 text-start font-mono text-[11px] text-foreground outline-none placeholder:font-sans placeholder:text-muted-foreground/60 focus:border-primary/60"
                 />
               </label>
             )}

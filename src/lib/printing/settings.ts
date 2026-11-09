@@ -50,6 +50,8 @@ export interface UnifiedPrintSettings {
 }
 
 export const PRINT_SETTINGS_KEY = "vortex_print_settings_v2";
+const PRINT_DEFAULTS_VERSION_KEY = "vortex_print_defaults_version";
+const PRINT_DEFAULTS_VERSION = "3";
 const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
   customer_invoice: {
     templateId: "thermal-milling",
@@ -110,7 +112,7 @@ export const DEFAULT_UNIFIED_PRINT_SETTINGS: UnifiedPrintSettings = {
   orientation: "portrait",
   theme: "standard",
   footerEnabled: false,
-  showBarcode: true,
+  showBarcode: false,
   showQrCode: true,
   showSignatures: false,
   showLogo: true,
@@ -122,7 +124,7 @@ export const DEFAULT_UNIFIED_PRINT_SETTINGS: UnifiedPrintSettings = {
   showPaymentInfo: true,
   showNotes: true,
   showFooter: false,
-  showQuickReceipt: false,
+  showQuickReceipt: true,
   standardAccentColor: undefined, // يستخدم اللون الافتراضي الأزرق الملكي
   luxuryAccentColor: undefined, // يستخدم اللون الافتراضي الذهبي الفاخر
   overrides: DEFAULT_DOCUMENT_OVERRIDES,
@@ -166,10 +168,51 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
   if (typeof window === "undefined") return DEFAULT_UNIFIED_PRINT_SETTINGS;
   try {
     const raw = localStorage.getItem(PRINT_SETTINGS_KEY);
-    if (raw) return normalizePrintSettings(JSON.parse(raw));
-    return normalizePrintSettings(
-      JSON.parse(localStorage.getItem("vortex_print_settings") ?? "null"),
-    );
+    const previousRaw = raw ?? localStorage.getItem("vortex_print_settings");
+    if (!previousRaw) {
+      localStorage.setItem(PRINT_DEFAULTS_VERSION_KEY, PRINT_DEFAULTS_VERSION);
+      return normalizePrintSettings(null);
+    }
+
+    const previous = normalizePrintSettings(JSON.parse(previousRaw));
+    if (localStorage.getItem(PRINT_DEFAULTS_VERSION_KEY) === PRINT_DEFAULTS_VERSION) {
+      return previous;
+    }
+
+    // One-time migration: keep the operator's document layouts and other
+    // preferences, while applying the newly requested safe print defaults.
+    const next = normalizePrintSettings({
+      ...previous,
+      behavior: "default",
+      preview: true,
+      showBarcode: false,
+      showQrCode: true,
+      showQuickReceipt: true,
+      overrides: Object.fromEntries(
+        Object.entries(previous.overrides).map(([type, override]) => [
+          type,
+          { ...override, behavior: "default", showBarcode: false, showQrCode: true },
+        ]),
+      ) as UnifiedPrintSettings["overrides"],
+    });
+    localStorage.setItem(PRINT_SETTINGS_KEY, JSON.stringify(next));
+    localStorage.setItem(PRINT_DEFAULTS_VERSION_KEY, PRINT_DEFAULTS_VERSION);
+
+    // Keep legacy printing screens consistent with the same migration.
+    const legacy = JSON.parse(localStorage.getItem("vortex_print_settings") ?? "null");
+    if (legacy && typeof legacy === "object") {
+      localStorage.setItem(
+        "vortex_print_settings",
+        JSON.stringify({
+          ...legacy,
+          autoPrintCustomerInvoice: false,
+          showBarcode: false,
+          showQrCode: true,
+          printMode: "ask",
+        }),
+      );
+    }
+    return next;
   } catch {
     return DEFAULT_UNIFIED_PRINT_SETTINGS;
   }
@@ -179,7 +222,10 @@ export function saveUnifiedPrintSettings(
   patch: Partial<UnifiedPrintSettings>,
 ): UnifiedPrintSettings {
   const next = normalizePrintSettings({ ...getUnifiedPrintSettings(), ...patch });
-  if (typeof window !== "undefined") localStorage.setItem(PRINT_SETTINGS_KEY, JSON.stringify(next));
+  if (typeof window !== "undefined") {
+    localStorage.setItem(PRINT_SETTINGS_KEY, JSON.stringify(next));
+    localStorage.setItem(PRINT_DEFAULTS_VERSION_KEY, PRINT_DEFAULTS_VERSION);
+  }
   return next;
 }
 
@@ -192,6 +238,7 @@ export function commitPrintSettings(settings: UnifiedPrintSettings): UnifiedPrin
   const next = normalizePrintSettings(settings);
   if (typeof window !== "undefined") {
     localStorage.setItem(PRINT_SETTINGS_KEY, JSON.stringify(next));
+    localStorage.setItem(PRINT_DEFAULTS_VERSION_KEY, PRINT_DEFAULTS_VERSION);
     localStorage.setItem("vortex_print_settings", JSON.stringify(next));
   }
   return next;

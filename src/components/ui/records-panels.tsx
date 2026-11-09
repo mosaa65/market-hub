@@ -174,7 +174,7 @@ function DropdownOptionList({
       >
         <div
           data-vaul-no-drag
-          className="flex max-h-72 flex-col gap-0.5 overflow-y-auto overscroll-contain custom-scrollbar"
+          className="flex max-h-72 flex-col gap-0.5 overflow-y-auto overscroll-y-contain touch-pan-y [webkit-overflow-scrolling:touch] custom-scrollbar"
           role="listbox"
           aria-label={label}
         >

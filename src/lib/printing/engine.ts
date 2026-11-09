@@ -145,13 +145,13 @@ export function renderUnifiedDocument(request: PrintRequest): string {
     showBarcode:
       request.showBarcode ??
       override?.showBarcode ??
-      request.doc.options?.showBarcode ??
-      settings.showBarcode,
+      settings.showBarcode ??
+      request.doc.options?.showBarcode,
     showQrCode:
       request.showQrCode ??
       override?.showQrCode ??
-      request.doc.options?.showQrCode ??
-      settings.showQrCode,
+      settings.showQrCode ??
+      request.doc.options?.showQrCode,
     ...(effectiveAccentColor ? { accentColor: effectiveAccentColor } : {}),
   };
 

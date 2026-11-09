@@ -2624,7 +2624,7 @@ function PurchasePOSPage() {
             data-form-nav-scope
             className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
           >
-            <div className="grid min-w-0 grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-end gap-1.5">
+            <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
               <PosLabeledField
                 label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
                 icon={<CreditCard className="size-3" />}
@@ -2649,6 +2649,7 @@ function PurchasePOSPage() {
                   showSettlement={paymentMethod !== "split"}
                   ensureIds={[paymentMethod]}
                   className="min-w-0"
+                  settlementClassName="w-[calc(200%+0.375rem)]"
                   settlement={{
                     method: paymentMethod,
                     paymentMethodId: paymentSelection.paymentMethodId ?? null,

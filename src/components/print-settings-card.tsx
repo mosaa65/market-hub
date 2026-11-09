@@ -370,8 +370,8 @@ export function PrintSettingsCard({ canEdit = true }: PrintSettingsCardProps) {
       rtl: true,
       accentColor,
       // حتى ينعكس تفعيل/إلغاء الباركود و QR لهذا القسم فعلياً على المعاينة.
-      showBarcode: override?.showBarcode ?? unified.showBarcode ?? true,
-      showQrCode: override?.showQrCode ?? unified.showQrCode ?? false,
+      showBarcode: override?.showBarcode ?? unified.showBarcode ?? false,
+      showQrCode: override?.showQrCode ?? unified.showQrCode ?? true,
       showSignatures: override?.showSignatures ?? unified.showSignatures ?? false,
     };
   }, [sampleDoc, previewDocType, previewTemplateOverride, previewPaperOverride, unified]);
@@ -712,7 +712,7 @@ export function PrintSettingsCard({ canEdit = true }: PrintSettingsCardProps) {
                             <div className="flex items-center justify-between p-2 rounded-xl border border-border/60 bg-background/60">
                               <span className="text-xs font-medium">طباعة الباركود</span>
                               <Switch
-                                checked={override.showBarcode ?? unified.showBarcode ?? true}
+                                checked={override.showBarcode ?? unified.showBarcode ?? false}
                                 onCheckedChange={() =>
                                   handleDepartmentBarcodeToggle(dept.id, "showBarcode")
                                 }
@@ -722,7 +722,7 @@ export function PrintSettingsCard({ canEdit = true }: PrintSettingsCardProps) {
                             <div className="flex items-center justify-between p-2 rounded-xl border border-border/60 bg-background/60">
                               <span className="text-xs font-medium">رمز QR الإلكتروني</span>
                               <Switch
-                                checked={override.showQrCode ?? unified.showQrCode ?? false}
+                                checked={override.showQrCode ?? unified.showQrCode ?? true}
                                 onCheckedChange={() =>
                                   handleDepartmentBarcodeToggle(dept.id, "showQrCode")
                                 }

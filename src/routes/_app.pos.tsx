@@ -3484,7 +3484,7 @@ function POSPage() {
               className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
             >
               {/* ─── Payment & Summary Section ─── */}
-              <div className="grid min-w-0 grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-end gap-1.5">
+              <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
                 <div className="flex min-w-0 flex-col gap-1">
                   <span className="truncate text-[10px] font-semibold leading-none text-muted-foreground">
                     {lang === "ar" ? "طريقة الدفع" : "Payment method"}
@@ -3518,6 +3518,7 @@ function POSPage() {
                     }}
                     disabled={loading}
                     className="col-span-1 sm:col-span-2"
+                    settlementClassName="w-[calc(200%+0.375rem)]"
                     /*
                           «توزيع الدفع» خيار داخل القائمة، لا زرًّا مستقلًا أسفل الحقل.
                           في وضع التوزيع تُبقى القائمة متاحة («رجوع»)، فلا حاجة لزر

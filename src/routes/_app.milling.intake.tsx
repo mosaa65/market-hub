@@ -846,7 +846,7 @@ function MillingIntakePage() {
             {/* أسفل السلة: طريقة الدفع، المدفوع، الملاحظة، والإجماليات بنمط سلة نقطة البيع (POS) المعتمدة */}
             <div className="shrink-0 space-y-2.5 border-t border-border/70 bg-surface/95 p-3.5 pt-2.5">
               {/* ─── صف طريقة الدفع والمبلغ المدفوع ─── */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:items-end">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:items-start">
                 <div className="col-span-1 sm:col-span-2">
                   <div className="mb-1 flex items-center justify-between">
                     <span className="text-[10px] font-semibold text-muted-foreground">
@@ -890,6 +890,7 @@ function MillingIntakePage() {
                     }}
                     disabled={submit.isPending}
                     className="min-w-0"
+                    settlementClassName="w-full sm:w-[calc(150%+0.25rem)]"
                     onChooseSplit={() => setSplitEditorOpen(true)}
                     isSplitMode={paymentMethod === "split"}
                     splitSummary={

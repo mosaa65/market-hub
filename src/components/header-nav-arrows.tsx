@@ -72,9 +72,9 @@ export function HeaderNavArrows({ className }: { className?: string }) {
       : "Nothing to go forward to";
 
   const buttonClass = cn(
-    "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/40 bg-transparent text-muted-foreground backdrop-blur-sm transition-all duration-300 hover:border-ring/40 hover:bg-surface/40 hover:text-foreground active:scale-95",
+    "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary backdrop-blur-sm transition-all duration-300 hover:border-primary/40 hover:bg-primary/15 active:scale-95",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-    "disabled:pointer-events-none disabled:opacity-40",
+    "disabled:pointer-events-none disabled:border-border/30 disabled:bg-transparent disabled:text-muted-foreground/40 disabled:opacity-60",
   );
 
   return (

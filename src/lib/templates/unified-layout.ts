@@ -770,7 +770,7 @@ export function renderUnifiedLayout(
     showNotes: true,
     showSignatures: false,
     showFooter: true,
-    showBarcode: true,
+    showBarcode: unifiedSettings.showBarcode,
     showQrCode: unifiedSettings.showQrCode,
     ...doc.options,
     ...options,

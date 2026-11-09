@@ -747,15 +747,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={async () => {
                 setIsRefreshing(true);
                 try {
-                  // تحديث ذكي: يعيد جلب البيانات من الخادم دون إعادة تحميل كامل للصفحة
-                  // حتى لا يفقد المستخدم حالته أو عمله الجاري أبداً.
-                  await queryClient.invalidateQueries();
-                  await router.invalidate();
+                  // Refetch active data queries as well as reloading the route.
+                  await queryClient.refetchQueries({ type: "active" });
+                  await router.invalidate({ sync: true });
                 } finally {
                   setTimeout(() => setIsRefreshing(false), 500);
                 }
               }}
-              className="grid h-10 w-10 place-items-center rounded-full border border-border/60 bg-surface text-muted-foreground hover:text-foreground hover:border-ring/40 hover:bg-surface-2 transition-all active:scale-95"
+              className="grid h-10 w-10 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary transition-all hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:cursor-wait disabled:opacity-60"
               title={dir === "rtl" ? "تحديث الصفحة الحالية" : "Refresh page"}
               aria-label={dir === "rtl" ? "تحديث الصفحة" : "Refresh"}
             >

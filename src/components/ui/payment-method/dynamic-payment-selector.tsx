@@ -36,6 +36,7 @@ export interface DynamicPaymentSelectorProps {
   isSplitMode?: boolean;
   /** ملخص التوزيع المبدئي. */
   splitSummary?: string;
+  settlementClassName?: string;
 }
 
 export function DynamicPaymentSelector({
@@ -51,6 +52,7 @@ export function DynamicPaymentSelector({
   onChooseSplit,
   isSplitMode = false,
   splitSummary,
+  settlementClassName,
 }: DynamicPaymentSelectorProps) {
   const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit });
 
@@ -70,6 +72,7 @@ export function DynamicPaymentSelector({
       onChooseSplit={onChooseSplit}
       isSplitMode={isSplitMode}
       splitSummary={splitSummary}
+      settlementClassName={settlementClassName}
     />
   );
 }

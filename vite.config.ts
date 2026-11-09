@@ -38,6 +38,9 @@ export default defineConfig(({ mode }) => {
         registerType: "autoUpdate",
         injectRegister: "auto",
         manifest: false,
+        // Nitro serves .output/public and the Docker runtime only copies .output.
+        // Emit the service worker there so production can actually register it.
+        outDir: ".output/public",
         workbox: {
           // Nitro outputs the client bundle into .output/public, not ./dist.
           // Without this, precache finds zero files (warning in build log).

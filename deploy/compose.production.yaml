@@ -19,6 +19,9 @@ services:
       SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL in deploy/.env.local-production}
       SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:?Set a Supabase publishable key}}
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-${SUPABASE_SERVICE_ROLE_KEY:?Set the server-only Supabase secret key}}
+      # اتصال pool الباك اند المباشر (PostgreSQL). الإغفال يجعل pool.ts يستخدم
+      # 127.0.0.1:5432 الافتراضي داخل الحاوية → ECONNREFUSED على كل عملية.
+      SERVER_DATABASE_URL: ${SERVER_DATABASE_URL:?Set SERVER_DATABASE_URL (postgresql://…@supabase-db:5432/postgres) in deploy/.env.local-production}
     expose:
       - "3000"
     networks:
