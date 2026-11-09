@@ -22,6 +22,10 @@ import {
   MillingSelect,
   fmtNum,
 } from "@/components/milling/milling-ui";
+import { ProductPicker } from "@/components/products/product-picker";
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
+import { QuantityInput } from "@/components/ui/quantity-input";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import {
   createAndPostProductionOrder,
   loadProductionLookups,
@@ -77,6 +81,7 @@ const localDate = () => {
 };
 
 export function CompanyProductionPage() {
+  const formScopeRef = useFormNavigationScope<HTMLDivElement>();
   const qc = useQueryClient();
   const db = supabase as any;
   const query = useQuery({ queryKey: ["company-production"], queryFn: loadProductionLookups });
@@ -344,7 +349,11 @@ export function CompanyProductionPage() {
 
   return (
     <ModuleGuard moduleId="milling_operations">
-      <div className="mx-auto max-w-7xl space-y-5 p-3 sm:p-5">
+      <div
+        ref={formScopeRef}
+        data-form-nav-scope
+        className="mx-auto max-w-7xl space-y-5 p-3 sm:p-5"
+      >
         <PageHeader
           title="التصنيع والإنتاج"
           subtitle="أنشئ تشغيلة تنقل تكلفة المواد والتكاليف الصناعية المؤهلة إلى مخزون المنتجات الناتجة."

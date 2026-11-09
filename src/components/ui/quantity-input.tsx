@@ -30,6 +30,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { FieldInput, type FieldInputProps } from "./input";
 import { parseNumber, sanitizeNumericString } from "@/design/number";
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 export interface QuantityInputProps extends Omit<
   FieldInputProps,
@@ -248,6 +249,12 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
             const input = e.target as HTMLInputElement;
             if (!input.hasAttribute("data-form-nav")) {
               input.blur();
+            } else {
+              const moved = moveFieldFocus(input, e.shiftKey ? "previous" : "next");
+              if (moved) {
+                e.preventDefault();
+                e.stopPropagation();
+              }
             }
           }
           props.onKeyDown?.(e);

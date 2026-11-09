@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { Check, ChevronDown, Warehouse, Sparkles, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 export interface WarehouseOption {
   id: string;
@@ -43,6 +44,8 @@ export function WarehousePicker({
   onAddNew,
 }: WarehousePickerProps) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
   const selected = options.find((option) => option.id === value);
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر المستودع…" : "Select warehouse…");
@@ -51,6 +54,11 @@ export function WarehousePicker({
   const select = (nextValue: string) => {
     onChange(nextValue);
     setOpen(false);
+    if (triggerRef.current) {
+      requestAnimationFrame(() => {
+        moveFieldFocus(triggerRef.current!, "next");
+      });
+    }
   };
 
   const { pinned, regular } = useMemo(() => {
@@ -63,12 +71,19 @@ export function WarehousePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={triggerRef}
           type="button"
           variant="outline"
           role="combobox"
           aria-label={defaultLabel}
           aria-expanded={open}
           data-form-nav
+          onKeyDown={(e) => {
+            if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
           disabled={disabled}
           className={cn(
             "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/[0.035]",
@@ -105,6 +120,10 @@ export function WarehousePicker({
       <PopoverContent
         align={isArabic ? "end" : "start"}
         sideOffset={5}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }}
         collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
         sticky="always"
         avoidCollisions

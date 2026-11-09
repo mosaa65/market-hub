@@ -61,6 +61,7 @@ import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import { useI18n } from "@/lib/i18n";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 
 export const Route = createFileRoute("/_app/milling/milling")({
   head: () => ({ meta: [{ title: "عمليات الطحن ونواتج الحبوب — فورتكس ERP" }] }),
@@ -83,6 +84,7 @@ interface WarehouseOption {
 }
 
 function MillingMillPage() {
+  const formScopeRef = useFormNavigationScope<HTMLDivElement>();
   const qc = useQueryClient();
   const { lang } = useI18n();
   const [customerId, setCustomerId] = useState("");
@@ -405,7 +407,12 @@ function MillingMillPage() {
 
   return (
     <ModuleGuard moduleId="milling_operations">
-      <div dir="rtl" className="mx-auto w-full max-w-[1480px] space-y-5 px-3 py-4 sm:px-5 lg:px-7">
+      <div
+        ref={formScopeRef}
+        data-form-nav-scope
+        dir="rtl"
+        className="mx-auto w-full max-w-[1480px] space-y-5 px-3 py-4 sm:px-5 lg:px-7"
+      >
         {/* واجهة تشغيل داخلية بلا إيحاءات إصدار فواتير أو سندات للعميل */}
         <PageHeader
           title="تشغيل الطحن"

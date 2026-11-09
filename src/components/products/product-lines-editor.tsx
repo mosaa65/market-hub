@@ -41,6 +41,7 @@
  * المشغّل وهو يكتب.
  */
 
+import * as React from "react";
 import { Plus, Trash2, Wand2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -142,8 +143,29 @@ export function ProductLinesEditor<T extends ProductPickerItem>({
   className,
   emptyHint,
 }: ProductLinesEditorProps<T>) {
+  const prevCount = React.useRef(lines.length);
+  const containerRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (lines.length > prevCount.current) {
+      requestAnimationFrame(() => {
+        const triggers = containerRef.current?.querySelectorAll<HTMLElement>("[data-form-nav]");
+        if (triggers && triggers.length > 0) {
+          const newTrigger = triggers[triggers.length - 4] ?? triggers[triggers.length - 1];
+          newTrigger?.focus();
+        }
+      });
+    }
+    prevCount.current = lines.length;
+  }, [lines.length]);
+
   return (
-    <div className={cn("space-y-1.5", className)} role="group" aria-label={ariaLabel}>
+    <div
+      ref={containerRef}
+      className={cn("space-y-1.5", className)}
+      role="group"
+      aria-label={ariaLabel}
+    >
       {lines.length === 0 && emptyHint ? (
         <p className="rounded-xl border border-dashed border-border/70 px-3 py-6 text-center text-xs text-muted-foreground">
           {emptyHint}

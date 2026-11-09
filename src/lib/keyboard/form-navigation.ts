@@ -61,9 +61,19 @@ function isFocusable(el: HTMLElement): boolean {
   if (el.hasAttribute("disabled")) return false;
   if (el.getAttribute("aria-disabled") === "true") return false;
   if (el.getAttribute("tabindex") === "-1" && el.tagName !== "INPUT") return false;
-  // offsetParent === null means display:none (or a detached node). A field the
-  // operator cannot see must not swallow the next keystroke.
-  if (el.offsetParent === null && el.tagName !== "BODY") return false;
+  if (el.tagName !== "BODY") {
+    if (el.offsetParent === null) {
+      if (typeof window !== "undefined") {
+        const style = window.getComputedStyle(el);
+        if (
+          style.position !== "fixed" &&
+          ((el.offsetWidth === 0 && el.offsetHeight === 0) || style.display === "none")
+        ) {
+          return false;
+        }
+      }
+    }
+  }
   return true;
 }
 
@@ -82,7 +92,13 @@ export function formFields(root: HTMLElement): HTMLElement[] {
 export function navigationScope(from: HTMLElement | null): HTMLElement | null {
   const explicit = from?.closest<HTMLElement>("[data-form-nav-scope]");
   if (explicit) return explicit;
-  return from?.closest<HTMLElement>("form") ?? null;
+  const form = from?.closest<HTMLElement>("form");
+  if (form) return form;
+  const dialog = from?.closest<HTMLElement>("[role='dialog']");
+  if (dialog) return dialog;
+  const main = from?.closest<HTMLElement>("main");
+  if (main) return main;
+  return from?.ownerDocument.body ?? null;
 }
 
 type Direction = "next" | "previous";
@@ -93,8 +109,15 @@ export function moveFieldFocus(from: HTMLElement, direction: Direction): boolean
   if (!scope) return false;
   const fields = formFields(scope);
   if (fields.length === 0) return false;
-  const index = fields.indexOf(from);
-  if (index === -1) return false;
+  let index = fields.indexOf(from);
+  if (index === -1) {
+    const parentField = fields.find((f) => f.contains(from));
+    if (parentField) {
+      index = fields.indexOf(parentField);
+    } else {
+      return false;
+    }
+  }
   const nextIndex = direction === "next" ? index + 1 : index - 1;
   if (nextIndex < 0 || nextIndex >= fields.length) return false;
   const target = fields[nextIndex];

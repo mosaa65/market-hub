@@ -174,17 +174,7 @@ function getSidebarStyle(category: string, groupKey: string, preferences: Sideba
       : preferences.iconColorMode === "custom"
         ? (customStyle ?? category)
         : category;
-  const style = CATEGORY_STYLES[styleCategory] ?? CATEGORY_STYLES.command_center;
-  // Keep section rows neutral; category color belongs to the icon only.
-  return {
-    ...style,
-    iconActive: "text-primary",
-    iconInactive: "text-muted-foreground group-hover:text-primary",
-    iconBoxActive: "bg-transparent",
-    iconBoxInactive: "bg-transparent",
-    accentPill: "bg-transparent",
-    activeBg: "border-transparent bg-transparent",
-  };
+  return CATEGORY_STYLES[styleCategory] ?? CATEGORY_STYLES.command_center;
 }
 
 const SidebarContents = memo(function SidebarContents({
@@ -430,7 +420,10 @@ const SidebarContents = memo(function SidebarContents({
                             "group relative flex items-center transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
                             collapsed
                               ? "h-10 w-10 mx-auto justify-center rounded-xl p-0"
-                              : "gap-3 ps-3 pe-3 py-2 rounded-lg text-[13px] font-medium",
+                              : cn(
+                                  "gap-3 ps-3 pe-3 py-2 rounded-lg text-[13px] font-medium",
+                                  dir === "rtl" && "flex-row-reverse",
+                                ),
                             collapsed
                               ? "text-muted-foreground hover:bg-surface-2 hover:text-foreground hover:scale-105"
                               : "text-muted-foreground hover:bg-sidebar-accent/40 hover:text-foreground",

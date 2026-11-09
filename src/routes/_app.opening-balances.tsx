@@ -54,15 +54,13 @@ import {
 } from "@/lib/opening-balances";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import {
-  Cell,
   MillingEmpty,
-  MillingRow,
   MillingSectionTitle,
-  MillingTable,
   Mono,
   Pill,
   QueryErrorGuard,
@@ -342,6 +340,122 @@ export function OpeningBalancesPage() {
     }
     return [];
   }, [accounts.data, section]);
+
+  const documentColumns: DataTableColumn<OpeningSummary>[] = [
+    {
+      key: "document_number",
+      header: "رقم المستند",
+      sortable: true,
+      cell: (document) => (
+        <span className="font-mono font-bold text-foreground">{document.document_number}</span>
+      ),
+    },
+    {
+      key: "effective_date",
+      header: "التاريخ",
+      sortable: true,
+      cell: (document) => <span className="text-muted-foreground">{document.effective_date}</span>,
+    },
+    {
+      key: "status",
+      header: "الحالة",
+      sortable: true,
+      cell: (document) => (
+        <Pill
+          tone={
+            document.status === "POSTED"
+              ? "emerald"
+              : document.status === "REVERSED"
+                ? "rose"
+                : "amber"
+          }
+        >
+          {document.status === "POSTED"
+            ? "مرحَّل"
+            : document.status === "REVERSED"
+              ? "معكوس"
+              : "مسودة"}
+        </Pill>
+      ),
+    },
+    {
+      key: "total_debits",
+      header: "إجمالي المدين",
+      align: "end",
+      sortable: true,
+      cell: (document) => (
+        <span className="font-mono font-bold text-foreground">{yer(document.total_debits)}</span>
+      ),
+    },
+    {
+      key: "total_credits",
+      header: "إجمالي الدائن",
+      align: "end",
+      sortable: true,
+      cell: (document) => (
+        <span className="font-mono font-bold text-foreground">{yer(document.total_credits)}</span>
+      ),
+    },
+    {
+      key: "balance",
+      header: "حالة التوازن",
+      align: "center",
+      cell: (document) =>
+        document.status === "DRAFT" ? (
+          <Pill tone={document.is_balanced ? "emerald" : "rose"}>
+            {document.is_balanced ? "✓ متوازن" : `ناقص ${yer(document.capital_required_now)}`}
+          </Pill>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      key: "actions",
+      header: "إجراء",
+      align: "center",
+      width: "w-40",
+      cell: (document) => (
+        <div
+          className="flex items-center justify-center gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {document.status === "DRAFT" && (
+            <>
+              <button
+                type="button"
+                onClick={() => void editDraft(document)}
+                className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted"
+                title="تعديل المسودة"
+              >
+                <Pencil className="h-3 w-3" /> تعديل
+              </button>
+              <button
+                type="button"
+                onClick={() => post.mutate(document.id)}
+                disabled={!document.is_balanced || post.isPending}
+                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30"
+                title={document.is_balanced ? "ترحيل إلى الأستاذ والمخازن" : "القيد غير متوازن"}
+              >
+                ترحيل
+              </button>
+            </>
+          )}
+          {document.status === "POSTED" && (
+            <button
+              type="button"
+              onClick={() => {
+                const reason = window.prompt("سبب عكس القيد الافتتاحي؟");
+                if (reason?.trim()) reverse.mutate({ id: document.id, reason });
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              <Undo2 className="h-3 w-3" /> عكس
+            </button>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <ModuleGuard moduleId="expenses">
@@ -801,118 +915,25 @@ export function OpeningBalancesPage() {
             />
           </div>
 
-          {documents.isLoading ? (
-            <p className="p-8 text-center text-xs text-muted-foreground">
-              جارٍ تحميل القيود الافتتاحية…
-            </p>
-          ) : !documents.data?.length ? (
-            <MillingEmpty
-              title="لا توجد قيود افتتاحية مسجلة"
-              hint="سجل قيدك الافتتاحي الأول من النموذج أعلاه."
+          <div className="p-4">
+            <DataTable
+              columns={documentColumns}
+              rows={documents.data ?? []}
+              rowKey={(document) => document.id}
+              initialLoading={documents.isLoading}
+              onRowClick={(document) => setSelectedId(document.id)}
+              rowProps={(document) => ({
+                className: cn(document.id === selectedId && "bg-muted/50"),
+              })}
+              empty={{
+                title: "لا توجد قيود افتتاحية مسجلة",
+                description: "سجل القيد الافتتاحي الأول من النموذج أعلاه.",
+                icon: <BookOpen className="size-5" />,
+              }}
+              stickyHeader
+              minWidth={850}
             />
-          ) : (
-            <div className="overflow-x-auto p-4">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                    <th className="p-3 text-start font-semibold">رقم المستند</th>
-                    <th className="p-3 text-start font-semibold">التاريخ</th>
-                    <th className="p-3 text-start font-semibold">الحالة</th>
-                    <th className="p-3 text-end font-semibold">إجمالي المدين</th>
-                    <th className="p-3 text-end font-semibold">إجمالي الدائن</th>
-                    <th className="p-3 text-center font-semibold">حالة التوازن</th>
-                    <th className="p-3 text-center font-semibold w-24">إجراء</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/50">
-                  {documents.data.map((d: OpeningSummary) => (
-                    <tr
-                      key={d.id}
-                      onClick={() => setSelectedId(d.id)}
-                      className={cn(
-                        "hover:bg-muted/40 transition cursor-pointer",
-                        d.id === selectedId && "bg-muted/60",
-                      )}
-                    >
-                      <td className="p-3 font-bold font-mono text-foreground">
-                        {d.document_number}
-                      </td>
-                      <td className="p-3 text-muted-foreground">{d.effective_date}</td>
-                      <td className="p-3">
-                        <Pill
-                          tone={
-                            d.status === "POSTED"
-                              ? "emerald"
-                              : d.status === "REVERSED"
-                                ? "rose"
-                                : "amber"
-                          }
-                        >
-                          {d.status === "POSTED"
-                            ? "مرحَّل"
-                            : d.status === "REVERSED"
-                              ? "معكوس"
-                              : "مسودة"}
-                        </Pill>
-                      </td>
-                      <td className="p-3 text-end font-mono font-bold text-foreground">
-                        {yer(d.total_debits)}
-                      </td>
-                      <td className="p-3 text-end font-mono font-bold text-foreground">
-                        {yer(d.total_credits)}
-                      </td>
-                      <td className="p-3 text-center">
-                        {d.status === "DRAFT" ? (
-                          <Pill tone={d.is_balanced ? "emerald" : "rose"}>
-                            {d.is_balanced ? "✓ متوازن" : `ناقص ${yer(d.capital_required_now)}`}
-                          </Pill>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="p-3 text-center" onClick={(e) => e.stopPropagation()}>
-                        {d.status === "DRAFT" && (
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void editDraft(d)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold text-foreground transition hover:bg-muted"
-                              title="تعديل المسودة"
-                            >
-                              <Pencil className="h-3 w-3" /> تعديل
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => post.mutate(d.id)}
-                              disabled={!d.is_balanced || post.isPending}
-                              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30"
-                              title={
-                                d.is_balanced ? "ترحيل إلى الأستاذ والمخازن" : "القيد غير متوازن"
-                              }
-                            >
-                              ترحيل
-                            </button>
-                          </div>
-                        )}
-                        {d.status === "POSTED" && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const reason = window.prompt("سبب عكس القيد الافتتاحي؟");
-                              if (reason && reason.trim()) reverse.mutate({ id: d.id, reason });
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition"
-                          >
-                            <Undo2 className="h-3 w-3" /> عكس
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          </div>
         </Card>
 
         {/* ─── تفاصيل بنود المستند المختار ─── */}

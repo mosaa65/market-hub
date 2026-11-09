@@ -21,6 +21,7 @@ import {
   Percent,
   StickyNote,
   Wallet,
+  CreditCard,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -2104,7 +2105,7 @@ function PurchasePOSPage() {
                   )}
                 </div>
               ) : viewMode === "cards" ? (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
                   {visibleFiltered.map((p) => {
                     const stock = stockMap[p.id] ?? 0;
                     const purchaseUom = getDefaultPurchaseUom(p);
@@ -2624,10 +2625,10 @@ function PurchasePOSPage() {
             className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
           >
             <div className="grid min-w-0 grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-end gap-1.5">
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="truncate text-[10px] font-semibold leading-none text-muted-foreground sm:text-[11px]">
-                  {lang === "ar" ? "طريقة الدفع" : "Payment method"}
-                </span>
+              <PosLabeledField
+                label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
+                icon={<CreditCard className="size-3" />}
+              >
                 <PaymentMethodSelect
                   context="purchases"
                   value={paymentMethod}
@@ -2647,7 +2648,6 @@ function PurchasePOSPage() {
                   includeCredit
                   showSettlement={paymentMethod !== "split"}
                   ensureIds={[paymentMethod]}
-                  label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
                   className="min-w-0"
                   settlement={{
                     method: paymentMethod,
@@ -2664,7 +2664,7 @@ function PurchasePOSPage() {
                   }}
                   isSplitMode={paymentMethod === "split"}
                 />
-              </div>
+              </PosLabeledField>
 
               {paymentMethod === "split" ? (
                 <PosLabeledField
@@ -2812,7 +2812,7 @@ function PurchasePOSPage() {
                   type="button"
                   onClick={openPurchaseQuotation}
                   disabled={cart.length === 0}
-                  className={`flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl border border-border/80 bg-surface px-4 text-xs font-bold text-foreground transition hover:bg-surface-2 active:scale-95 disabled:opacity-40 ${lang === "ar" ? "order-last" : ""}`}
+                  className={`flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl bg-foreground text-background px-4 text-xs font-bold shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${lang === "ar" ? "order-last" : ""}`}
                 >
                   <FileText className="h-4 w-4" />
                   <span className="hidden sm:inline">
@@ -2925,7 +2925,7 @@ function PurchasePOSPage() {
 function CatalogSkeleton({ viewMode }: { viewMode: "cards" | "list" | "table" }) {
   if (viewMode === "cards") {
     return (
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
         {Array.from({ length: 12 }).map((_, i) => (
           <div
             key={i}

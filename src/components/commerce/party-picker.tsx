@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useRef } from "react";
 import { Check, ChevronDown, ShoppingBag, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { money } from "@/lib/format";
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 export type PartyOption = {
   id: string;
@@ -94,6 +95,8 @@ export function PartyPicker({
   kind,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isArabic = lang === "ar";
   const selected = options.find((option) => option.id === value);
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
@@ -121,18 +124,30 @@ export function PartyPicker({
   const select = (nextValue: string) => {
     onChange(nextValue);
     setOpen(false);
+    if (triggerRef.current) {
+      requestAnimationFrame(() => {
+        moveFieldFocus(triggerRef.current!, "next");
+      });
+    }
   };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={triggerRef}
           type="button"
           variant="outline"
           role="combobox"
           aria-label={label}
           aria-expanded={open}
           data-form-nav
+          onKeyDown={(e) => {
+            if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
           className={cn(
             "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-primary/40 hover:bg-primary/[0.035]",
             className,
@@ -178,11 +193,10 @@ export function PartyPicker({
       <PopoverContent
         align={isArabic ? "end" : "start"}
         sideOffset={5}
-        /*
-         * `collisionPadding` و`sticky="always"` يمنحان Radix مساحة فعلية
-         * للاختيار: بلا هامش كان يلتصق بحافة الشاشة، وبلا `sticky` كان
-         * يتمرّر مع الصفحة فيبتعد عن زره. هامش 12px للفوتر والحدود.
-         */
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }}
         collisionPadding={{ top: 12, bottom: 12, left: 12, right: 12 }}
         sticky="always"
         avoidCollisions
@@ -205,52 +219,59 @@ export function PartyPicker({
             {options.length}
           </span>
         </div>
-        {pinned.length > 0 && (
-          <div className="border-b border-border/70 bg-gradient-to-b from-primary/[0.09] to-transparent p-1.5">
-            <div className="mb-1 flex items-center gap-1 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
-              <Sparkles className="size-3" />
-              {isArabic ? "الجهة الافتراضية" : "Default party"}
-            </div>
-            {pinned.map((option) => {
-              const active = value === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => select(option.id)}
-                  className={`flex min-h-12 w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${active ? "border-primary/40 bg-primary/10" : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06]"}`}
-                >
-                  <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
-                    <ShoppingBag className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-bold text-foreground">
-                      {option.name}
-                    </span>
-                    <span className="block truncate text-[10px] text-muted-foreground">
-                      {kind === "supplier"
-                        ? isArabic
-                          ? "شراء فوري نقدي — بدون رصيد آجل"
-                          : "Walk-in cash purchase — no credit"
-                        : isArabic
-                          ? "بيع فوري نقدي — لا يُسجَّل عليه دين"
-                          : "Walk-in cash sale — cannot carry debt"}
-                    </span>
-                  </span>
-                  <Check
-                    className={`size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
-                  />
-                </button>
-              );
-            })}
-          </div>
-        )}
         <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
           <CommandInput
+            ref={searchInputRef}
+            autoFocus
             placeholder={isArabic ? "ابحث بالاسم أو الهاتف..." : "Search name or phone..."}
             className="h-11 text-xs"
           />
           <CommandList className="max-h-[min(22rem,48dvh)] p-1.5">
+            {pinned.length > 0 && (
+              <div className="mb-1 space-y-1">
+                <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
+                  <Sparkles className="size-3" />
+                  {isArabic ? "الجهة الافتراضية" : "Default party"}
+                </div>
+                {pinned.map((option) => {
+                  const active = value === option.id;
+                  return (
+                    <CommandItem
+                      key={option.id}
+                      value={`${option.name} __default__`}
+                      onSelect={() => select(option.id)}
+                      className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${
+                        active
+                          ? "border-primary/40 bg-primary/10"
+                          : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
+                      }`}
+                    >
+                      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+                        <ShoppingBag className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-bold text-foreground">
+                          {option.name}
+                        </span>
+                        <span className="block truncate text-[10px] text-muted-foreground">
+                          {kind === "supplier"
+                            ? isArabic
+                              ? "شراء فوري نقدي — بدون رصيد آجل"
+                              : "Walk-in cash purchase — no credit"
+                            : isArabic
+                              ? "بيع فوري نقدي — لا يُسجَّل عليه دين"
+                              : "Walk-in cash sale — cannot carry debt"}
+                        </span>
+                      </span>
+                      <Check
+                        className={`size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
+                      />
+                    </CommandItem>
+                  );
+                })}
+                <CommandSeparator className="my-1 bg-border/50" />
+              </div>
+            )}
             <CommandEmpty className="py-8 text-xs text-muted-foreground">
               {isArabic ? "لا توجد نتائج مطابقة" : "No matching results"}
             </CommandEmpty>

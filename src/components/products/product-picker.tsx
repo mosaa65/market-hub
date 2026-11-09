@@ -191,9 +191,10 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
     const index = flat.findIndex((item) => item.id === value);
     setActiveIndex(index >= 0 ? index : 0);
     setQuery("");
-    // التركيز بعد الرسم حتى لا يسرق النقرُ الأول الفتح.
-    const raf = requestAnimationFrame(() => searchRef.current?.focus());
-    return () => cancelAnimationFrame(raf);
+    const timer = setTimeout(() => {
+      searchRef.current?.focus();
+    }, 20);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -260,7 +261,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      const target = flat[activeIndex];
+      const target = flat[activeIndex] ?? flat[0];
       if (target) {
         choose(target);
         if (triggerRef.current) {
@@ -269,6 +270,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
           });
         }
       }
+      return;
     }
   }
 
@@ -353,7 +355,13 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
           <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-2.5 py-2">
             <Search className="size-3.5 shrink-0 text-muted-foreground" />
             <input
-              ref={searchRef}
+              ref={(el) => {
+                searchRef.current = el;
+                if (el) {
+                  requestAnimationFrame(() => el.focus());
+                }
+              }}
+              autoFocus
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);

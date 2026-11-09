@@ -61,6 +61,7 @@ import { useI18n } from "@/lib/i18n";
 import { useNegativeCustodySetting } from "@/hooks/use-negative-custody-setting";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 
 export const Route = createFileRoute("/_app/milling/delivery")({
   head: () => ({ meta: [{ title: "تسليم الحبوب والنواتج — فورتكس ERP" }] }),
@@ -83,6 +84,7 @@ interface WarehouseOption {
 }
 
 function MillingDeliveryPage() {
+  const formScopeRef = useFormNavigationScope<HTMLDivElement>();
   const qc = useQueryClient();
   const { lang } = useI18n();
   const negativeCustody = useNegativeCustodySetting();
@@ -330,7 +332,7 @@ function MillingDeliveryPage() {
 
   return (
     <ModuleGuard moduleId="milling_operations">
-      <div className="mx-auto max-w-7xl space-y-4 p-4">
+      <div ref={formScopeRef} data-form-nav-scope className="mx-auto max-w-7xl space-y-4 p-4">
         {/* شريط رأس الصفحة */}
         <PageHeader
           title="تسليم الحبوب والنواتج"

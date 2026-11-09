@@ -1355,7 +1355,7 @@ function QuickMillingModal({
         </div>
 
         {/* جسم المودال */}
-        <div className="space-y-4 p-5 max-h-[80vh] overflow-y-auto">
+        <div data-form-nav-scope className="space-y-4 p-5 max-h-[80vh] overflow-y-auto">
           {/* معلومات العميل والمستودع والصنف */}
           <div className="grid gap-3 sm:grid-cols-3">
             <MillingField label="العميل *">
@@ -1755,7 +1755,7 @@ function QuickDeliveryModal({
         </div>
 
         {/* النموذج */}
-        <div className="space-y-4 p-5">
+        <div data-form-nav-scope className="space-y-4 p-5">
           <div className="grid gap-3 sm:grid-cols-2">
             <MillingField label="العميل المستلم *">
               {initialRow ? (

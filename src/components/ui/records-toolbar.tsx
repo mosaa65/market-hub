@@ -288,14 +288,14 @@ function ToolbarIconAction({
       aria-haspopup="dialog"
       aria-expanded={active}
       className={cn(
-        "relative inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full border text-sm font-medium shadow-[var(--shadow-control)] backdrop-blur-xl transition-[background-color,border-color,color,transform] duration-200 sm:h-11 sm:w-auto sm:px-4",
+        "relative inline-flex size-9 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium shadow-[var(--shadow-control)] backdrop-blur-xl transition-[background-color,border-color,color,transform] duration-200 sm:h-9 sm:w-auto sm:px-3",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-95",
         active
           ? "border-primary/45 bg-primary/12 text-primary"
           : "border-border/70 bg-surface/55 text-muted-foreground hover:border-primary/30 hover:bg-surface/85 hover:text-foreground",
       )}
     >
-      <span className="[&_svg]:size-4">{icon}</span>
+      <span className="[&_svg]:size-3.5">{icon}</span>
       <span className="hidden sm:inline">{label}</span>
       {badge > 0 ? (
         <span className="absolute -end-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground ring-2 ring-surface sm:static sm:ring-0">
