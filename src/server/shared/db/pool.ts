@@ -62,7 +62,18 @@ export function getPool(): Pool {
       max: isCloudRuntime ? 1 : 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
-      ...(isCloudRuntime ? { ssl: true } : {}),
+      // شهادة Supavisor (Pooler) موقعة من CA الخاص بـ Supabase، لا من جذور
+      // النظام، فيرفضها Node افتراضيًا (self-signed certificate in certificate
+      // chain). نتحقق من التشفير لكن دون التحقق من سلسلة الشهادات. للتحقق
+      // الصارم: SUPABASE_DB_SSL_STRICT=true مع توفير CA عبر NODE_EXTRA_CA_CERTS.
+      ...(isCloudRuntime
+        ? {
+            ssl:
+              process.env.SUPABASE_DB_SSL_STRICT?.trim().toLowerCase() === "true"
+                ? { rejectUnauthorized: true }
+                : { rejectUnauthorized: false },
+          }
+        : {}),
       // لا نطبع أخطاء الاتصال مع connection string
       log: undefined,
     });
