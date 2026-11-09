@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction, type ReactNode } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Search as SearchIcon, Settings2 } from "lucide-react";
 import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-input";
@@ -24,6 +24,7 @@ interface SettingsLayoutProps {
    * Section to open on arrival, from `?section=` in the URL.
    */
   initialSectionId?: string;
+  header?: ReactNode;
 }
 
 export function SettingsLayout({
@@ -38,6 +39,7 @@ export function SettingsLayout({
   canEdit,
   lang,
   initialSectionId,
+  header,
 }: SettingsLayoutProps) {
   const isAr = lang === "ar";
   const navigate = useNavigate();
@@ -76,7 +78,50 @@ export function SettingsLayout({
   };
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="flex h-full min-h-0 min-w-0 bg-background">
+      <aside
+        className="hidden h-full w-[min(19rem,26vw)] min-w-64 shrink-0 flex-col border-e border-sidebar-border/70 bg-sidebar text-sidebar-foreground lg:flex"
+        aria-label={isAr ? "أقسام الإعدادات" : "Settings categories"}
+      >
+        <div className="border-b border-sidebar-border/60 px-4 py-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary"><Settings2 className="size-4" /></span>
+            <span className="text-sm font-bold">{isAr ? "الإعدادات" : "Settings"}</span>
+          </div>
+          <VortexSearchInput
+            value={search}
+            onValueChange={setSearch}
+            enableSlashShortcut={false}
+            placeholder={isAr ? "ابحث في الأقسام..." : "Search sections..."}
+            aria-label={isAr ? "ابحث في الإعدادات" : "Search settings"}
+            className="mt-4 w-full"
+          />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 custom-scrollbar">
+          <SettingsSidebar sections={filteredSections} activeSectionId={activeSectionId} onSelectSection={selectSection} lang={lang} />
+          {filteredSections.length === 0 && <div className="px-3 py-8 text-center text-sm text-muted-foreground">{isAr ? "لا توجد أقسام تطابق البحث." : "No settings match your search."}</div>}
+        </div>
+      </aside>
+
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
+          <div className="mx-auto w-full max-w-[1400px] space-y-4 p-3 pb-app-safe sm:p-5 lg:p-6">
+            {header}
+            <div className="lg:hidden">
+              <VortexSearchInput value={search} onValueChange={setSearch} enableSlashShortcut={false}
+                placeholder={isAr ? "ابحث في أقسام الإعدادات..." : "Search settings sections..."}
+                aria-label={isAr ? "ابحث في الإعدادات" : "Search settings"} className="w-full" />
+              <div className="mt-3 flex gap-2 overflow-x-auto pb-2">
+                {filteredSections.map((section) => {
+                  const Icon = section.icon;
+                  return <button key={section.id} type="button" onClick={() => selectSection(section.id)}
+                    aria-current={activeSectionId === section.id ? "page" : undefined}
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-semibold ${activeSectionId === section.id ? "border-primary/50 bg-primary/10 text-primary" : "border-border/70 bg-card text-muted-foreground"}`}>
+                    <Icon className="size-4" />{isAr ? section.titleAr : section.titleEn}
+                  </button>;
+                })}
+              </div>
+            </div>
       {activeMeta ? (
         <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card/70 p-3 sm:p-4">
           <div className="flex min-w-0 items-center gap-3">
@@ -118,42 +163,10 @@ export function SettingsLayout({
               </p>
             </div>
           </div>
-          <VortexSearchInput
-            value={search}
-            onValueChange={setSearch}
-            enableSlashShortcut={false}
-            placeholder={
-              isAr ? "ابحث باسم القسم أو وصفه..." : "Search settings by name or description..."
-            }
-            aria-label={isAr ? "ابحث في الإعدادات" : "Search settings"}
-            className="w-full"
-          />
         </div>
       )}
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(245px,310px)_minmax(0,1fr)] lg:items-start">
-        <aside
-          className={
-            activeMeta ? "hidden lg:sticky lg:top-4 lg:block" : "min-w-0 lg:sticky lg:top-4"
-          }
-          aria-label={isAr ? "أقسام الإعدادات" : "Settings categories"}
-        >
-          <div className="max-h-[min(72vh,760px)] space-y-1 overflow-y-auto rounded-2xl border border-border/70 bg-card/50 p-2">
-            <SettingsSidebar
-              sections={filteredSections}
-              activeSectionId={activeSectionId}
-              onSelectSection={selectSection}
-              lang={lang}
-            />
-            {filteredSections.length === 0 && (
-              <div className="px-3 py-8 text-center text-sm text-muted-foreground">
-                {isAr ? "لا توجد أقسام تطابق البحث." : "No settings match your search."}
-              </div>
-            )}
-          </div>
-        </aside>
-
-        <main className="min-h-64 min-w-0" aria-live="polite">
+      <main className="min-h-64 min-w-0" aria-live="polite">
           {SectionComponent ? (
             <div className="min-w-0 space-y-4">
               <SectionComponent
@@ -184,8 +197,10 @@ export function SettingsLayout({
               </div>
             </div>
           )}
-        </main>
+      </main>
+          </div>
+        </div>
+      </section>
       </div>
-    </div>
   );
 }

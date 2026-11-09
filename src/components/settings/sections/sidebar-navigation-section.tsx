@@ -8,6 +8,7 @@ import {
   useSidebarPreferences,
 } from "@/lib/navigation/sidebar-preferences";
 import { AutoSaveBadge } from "@/components/settings/auto-save-badge";
+import type { SidebarViewMode } from "@/lib/navigation/sidebar-views";
 
 interface SidebarNavigationSectionProps {
   canEdit?: boolean;
@@ -30,6 +31,20 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
     ["all", isAr ? "كل الأقسام" : "All sections"],
     ["none", isAr ? "مطوية" : "Collapsed"],
   ] as const;
+  const viewOptions: Array<[SidebarViewMode, string, string]> = [
+    ["daily", "مختصر يومي", "Daily"],
+    ["activity", "حسب النشاط", "By activity"],
+    ["focus", "تركيز على وحدة", "Focus on a module"],
+    ["explorer", "مستكشف الوحدات", "Module explorer"],
+  ];
+  const focusGroups: Array<[string, string, string]> = [
+    ["sales", "المبيعات", "Sales"], ["customers", "العملاء والتحصيل", "Customers & collections"],
+    ["inventory", "المخزون", "Inventory"], ["procurement", "المشتريات", "Purchases"],
+    ["suppliers", "الموردون", "Suppliers"], ["expenses", "المصروفات", "Expenses"],
+    ["finance", "المالية", "Finance"], ["reports", "التقارير", "Reports"],
+    ["statements", "الكشوفات", "Statements"], ["admin", "الإدارة", "Administration"],
+    ["milling", "المطحنة", "Milling"],
+  ];
 
   return (
     <div className="space-y-5">
@@ -44,9 +59,7 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
                 {isAr ? "القائمة الجانبية" : "Sidebar"}
               </span>
               <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                {isAr
-                  ? "ترتيب ثابت حسب النشاط، بألوان موحدة وتمييز الأيقونة النشطة فقط."
-                  : "Fixed activity sections with consistent colors; only the active icon is highlighted."}
+                {isAr ? "اختر شكل عرض الوحدات وطريقة فتح أقسام القائمة." : "Choose how modules and navigation sections appear."}
               </span>
             </span>
             <AutoSaveBadge lang={isAr ? "ar" : "en"} trigger={savePulse} className="ms-auto" />
@@ -54,6 +67,61 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
         </CardHeader>
 
         <CardContent className="space-y-4 pt-5">
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">{isAr ? "طريقة عرض القائمة" : "Sidebar view"}</h3>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {viewOptions.map(([value, ar, en]) => (
+                <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.mode === value}
+                  onClick={() => update({ mode: value, explorerGroup: value === "explorer" ? null : preferences.explorerGroup })}
+                  className={`min-h-11 rounded-lg border px-3 text-start text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50 ${preferences.mode === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                  {isAr ? ar : en}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {preferences.mode === "focus" && (
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold">{isAr ? "الوحدة المركّز عليها" : "Focused module"}</h3>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {focusGroups.map(([value, ar, en]) => (
+                  <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.focusGroup === value}
+                    onClick={() => update({ focusGroup: value })}
+                    className={`min-h-10 rounded-lg border px-2 text-xs font-semibold transition-colors disabled:opacity-50 ${preferences.focusGroup === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                    {isAr ? ar : en}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold">{isAr ? "شكل الأيقونات" : "Icon shape"}</h3>
+              <div className="flex gap-2">
+                {([["rounded", "مربعة ناعمة", "Rounded"], ["circle", "دائرية", "Circular"]] as const).map(([value, ar, en]) => (
+                  <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.iconShape === value}
+                    onClick={() => update({ iconShape: value })}
+                    className={`min-h-10 flex-1 rounded-lg border px-2 text-xs font-semibold disabled:opacity-50 ${preferences.iconShape === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                    {isAr ? ar : en}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-sm font-semibold">{isAr ? "ألوان الأيقونات" : "Icon colors"}</h3>
+              <div className="flex flex-wrap gap-2">
+                {([["activity", "حسب الوحدة", "By module"], ["system", "لون النظام", "System color"], ["custom", "مخصصة", "Custom"]] as const).map(([value, ar, en]) => (
+                  <button key={value} type="button" disabled={!canEdit} aria-pressed={preferences.iconColorMode === value}
+                    onClick={() => update({ iconColorMode: value })}
+                    className={`min-h-10 rounded-lg border px-3 text-xs font-semibold disabled:opacity-50 ${preferences.iconColorMode === value ? "border-primary/50 bg-primary/8 text-primary" : "border-border/70 hover:bg-muted/60"}`}>
+                    {isAr ? ar : en}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">
               {isAr ? "الأقسام المفتوحة افتراضيًا" : "Sections expanded by default"}

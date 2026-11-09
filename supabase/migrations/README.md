@@ -4,6 +4,29 @@
 المعاد بناؤه من الحالة النهائية للمخطط. كل جدول يُعرّف مرة واحدة في ملف مجاله؛
 لا تُستخدم ترقيعات التاريخ القديم لبناء قاعدة جديدة.
 
+## الترتيب
+
+| الملف | المجال |
+|---|---|
+| `001_extensions_and_types.sql` | الامتدادات والأنواع |
+| `002_identity_settings_platform_audit.sql` | الهوية والإعدادات والصلاحيات والتدقيق |
+| `003_catalog_reference.sql` | الكتالوج المرجعي |
+| `004_partners_and_ledgers.sql` | الشركاء ودفاترهم |
+| `005_products_and_inventory.sql` | المنتجات والمخزون |
+| `006_stock_movements_and_costing.sql` | حركات المخزون والتكلفة |
+| `007_sales_and_collections.sql` | المبيعات والتحصيل |
+| `008_purchasing_and_returns.sql` | المشتريات والمرتجعات |
+| `009_accounting_ledger.sql` | المحاسبة والأستاذ |
+| `010_expenses.sql` | المصروفات |
+| `011_treasury_and_payment_methods.sql` | الخزينة وطرق الدفع |
+| `012_milling_and_custody.sql` | الطحن والعهدة |
+| `013_production.sql` | الإنتاج |
+| `014_cross_domain_constraints.sql` | قيود المفاتيح العابرة للمجالات |
+| `015_global_security.sql` | الأمان العام (security_invoker، سحب anon) |
+| `016_post_sales_invoice_revenue_guard.sql` | إصلاح ترحيل فاتورة قيمتها صفر |
+| `017_expense_private_attachments.sql` | حاوية مرفقات المصاريف الخاصة |
+| `018_backend_rpc_surface.sql` | سطح RPC النهائي (allowlist فارغة + منح مغلقة) |
+
 - تفاصيل الملفات وقرارات البناء: [`../migrations_baseline/README.md`](../migrations_baseline/README.md)
 - بيانات النظام المنفصلة عن المخطط: [`../seeds/README.md`](../seeds/README.md)
 - التاريخ السابق محفوظ كما هو في [`../migrations_legacy/`](../migrations_legacy/)
@@ -23,12 +46,29 @@ Docker المحلية على `127.0.0.1:5433` ويطلب تأكيدًا صريح
 إعادة ضبط أي قاعدة قائمة لاحقًا تتطلب طلبًا صريحًا مستقلًا؛ التغييرات المستقبلية
 تُضاف كترحيلات أمامية.
 
-## الترحيلات الأمامية بعد إعادة البناء
+## `018_backend_rpc_surface.sql` — ماذا يفعل
 
-- `018_allow_negative_sales_create_sale_guard.sql`: يوحّد الحارس المبكر في
-  `create_sale` مع سياسة `allow_negative_sales`. يسمح فقط لفاتورة البيع
-  بتمرير الرصيد السالب عند تفعيل الإعداد؛ يبقى محرك المخزون هو الحارس النهائي
-  لمسارات الإنتاج والتحويل والجرد.
-- `0191_negative_customer_custody_delivery.sql`: يضيف سياسة مستقلة اختيارية
-  لتجاوز رصيد أمانة العميل عند التسليم فقط. لا تغيّر مخزون المنشأة، ولا تسمح
-  باستلام أو طحن حبوب غير مسجلة.
+هو الترحيل **الوحيد** الذي يضبط صلاحيات التنفيذ، وقد دمج واستبدل `0181`
+و`019..036`. لا يحذف أي دالة:
+
+1. `rpc_allowlist()` تعود فارغة — سطح PostgREST مغلق بالتصميم.
+2. `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE … FROM PUBLIC`.
+3. سحب `EXECUTE` من `PUBLIC` و`anon` على كل دوال `public` عبر `pg_proc`.
+4. **فحص إلزامي** أن كل اسم في قائمة المنح معرّف فعلا، ثم `GRANT`
+   لـ `authenticated` و`service_role` على تلك الأسماء فقط.
+5. `service_role` على كل دوال `public` + تحقق ختامي.
+
+## الترحيلات المؤرشفة
+
+`../migrations_archived_rpc_cleanup/` يحوي `0181` و`019..036` كما كانت: سلسلة
+`DROP FUNCTION` بالاسم بعد إعادة البناء، ثم استدراك أخطائها. لا تُطبق على أي
+قاعدة. السبب في `docs/architecture/adr/DECISIONS-LOG.md` (2026-11-09).
+
+## أين ذهبت التعديلات الأمامية المدمجة؟
+
+- `018_allow_negative_sales_create_sale_guard` (حارس `create_sale`): حُذف مع
+  إزالة `create_sale` من تعريفاتها؛ السياسة `allow_negative_sales` تبقى في
+  `company_settings` ويطبقها محرك المخزون في الباك اند.
+- `0191_negative_customer_custody_delivery`: العمود
+  `company_settings.allow_negative_custody_delivery` صار داخل `CREATE TABLE` في
+  `002`؛ الدالة `custody_delivery` منقولة إلى الباك اند.

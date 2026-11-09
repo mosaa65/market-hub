@@ -19,15 +19,11 @@ export function SettingsSidebar({
   const isAr = lang === "ar";
 
   return (
-    <div className="space-y-1.5">
-      <div className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground/70">
-        {isAr ? "التصنيفات" : "Categories"}
-      </div>
+    <div className="space-y-1">
       {sections.map((sec: SettingsSectionMeta) => {
         const Icon = sec.icon;
         const isActive = activeSectionId === sec.id;
         const title = isAr ? sec.titleAr : sec.titleEn;
-        const desc = isAr ? sec.descriptionAr : sec.descriptionEn;
         const badge = isAr ? sec.badgeAr : sec.badgeEn;
 
         return (
@@ -36,20 +32,20 @@ export function SettingsSidebar({
             type="button"
             onClick={() => onSelectSection(sec.id)}
             aria-current={isActive ? "page" : undefined}
-            className={`w-full text-start p-3 rounded-2xl border transition-all duration-200 group flex items-start gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+            className={`group flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
               isActive
-                ? "border-primary/50 bg-primary/10 text-primary shadow-xs ring-1 ring-primary/20"
-                : "border-border/60 bg-surface/60 text-muted-foreground hover:bg-surface-2 hover:text-foreground hover:border-border"
+                ? "bg-primary/10 text-primary"
+                : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
             }`}
           >
             <div
-              className={`p-2 rounded-xl transition-colors ${
+              className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors ${
                 isActive
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted/80 text-muted-foreground group-hover:text-foreground"
+                  ? "bg-primary/15 text-primary"
+                  : "bg-sidebar-accent/50 text-muted-foreground group-hover:text-foreground"
               }`}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="size-4" />
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-1">
@@ -60,9 +56,6 @@ export function SettingsSidebar({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground/80 line-clamp-2 mt-0.5 font-normal">
-                {desc}
-              </p>
             </div>
           </button>
         );

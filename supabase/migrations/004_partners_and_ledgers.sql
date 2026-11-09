@@ -5,36 +5,6 @@
 -- ============================================================================
 
 --
--- Name: get_supplier_statement(uuid, timestamp with time zone, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone DEFAULT NULL::timestamp with time zone, p_end_date timestamp with time zone DEFAULT NULL::timestamp with time zone) RETURNS TABLE(id uuid, occurred_at timestamp with time zone, entry_type text, debit numeric, credit numeric, running_balance numeric, reference_type text, reference_id uuid, due_date date, note text)
-    LANGUAGE plpgsql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-BEGIN
-  IF NOT public.can_read_finance(auth.uid()) THEN
-    RAISE EXCEPTION 'Only finance roles may read supplier statements'
-      USING ERRCODE = '42501';
-  END IF;
-  RETURN QUERY
-    WITH ordered_entries AS (
-      SELECT sl.id, sl.occurred_at, sl.entry_type, sl.debit, sl.credit,
-        SUM(sl.credit - sl.debit) OVER (ORDER BY sl.occurred_at ASC, sl.id ASC) AS running_balance,
-        sl.reference_type, sl.reference_id, sl.due_date, sl.note
-      FROM public.supplier_ledger sl
-      WHERE sl.supplier_id = p_supplier_id
-    )
-    SELECT oe.id, oe.occurred_at, oe.entry_type, oe.debit, oe.credit, oe.running_balance,
-      oe.reference_type, oe.reference_id, oe.due_date, oe.note
-    FROM ordered_entries oe
-    WHERE (p_start_date IS NULL OR oe.occurred_at >= p_start_date)
-      AND (p_end_date IS NULL OR oe.occurred_at <= p_end_date)
-    ORDER BY oe.occurred_at DESC, oe.id DESC;
-END;
-$$;
-
---
 -- Name: next_supplier_voucher_number(); Type: FUNCTION; Schema: public; Owner: supabase_admin
 --
 
@@ -326,23 +296,6 @@ CREATE TABLE public.suppliers (
     system_key text,
     CONSTRAINT suppliers_system_flag_shape CHECK ((is_system = (system_key IS NOT NULL)))
 );
-
-
---
--- Name: FUNCTION get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone, p_end_date timestamp with time zone); Type: COMMENT; Schema: public; Owner: supabase_admin
---
-
-COMMENT ON FUNCTION public.get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone, p_end_date timestamp with time zone) IS 'T-24: جلب كشف حساب المورد التفصيلي مع احتساب الرصيد التراكمي المستحق للمورد عبر الفترات.';
-
---
--- Name: FUNCTION get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone, p_end_date timestamp with time zone); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone, p_end_date timestamp with time zone) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone, p_end_date timestamp with time zone) TO service_role;
-
-GRANT ALL ON FUNCTION public.get_supplier_statement(p_supplier_id uuid, p_start_date timestamp with time zone, p_end_date timestamp with time zone) TO authenticated;
 
 
 --
@@ -848,18 +801,6 @@ CREATE POLICY supplier_payments_read_finance ON public.supplier_payments FOR SEL
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE public.supplier_payments TO service_role;
 
 --
--- Name: is_system_supplier(uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.is_system_supplier(p_supplier_id uuid) RETURNS boolean
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-  SELECT coalesce((SELECT s.is_system FROM public.suppliers s WHERE s.id = p_supplier_id), false);
-$$;
-
-
---
 -- Name: COLUMN suppliers.is_system; Type: COMMENT; Schema: public; Owner: supabase_admin
 --
 
@@ -944,17 +885,6 @@ REVOKE ALL ON FUNCTION public.is_system_customer(p_customer_id uuid) FROM PUBLIC
 GRANT ALL ON FUNCTION public.is_system_customer(p_customer_id uuid) TO service_role;
 
 GRANT ALL ON FUNCTION public.is_system_customer(p_customer_id uuid) TO authenticated;
-
-
---
--- Name: FUNCTION is_system_supplier(p_supplier_id uuid); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.is_system_supplier(p_supplier_id uuid) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.is_system_supplier(p_supplier_id uuid) TO service_role;
-
-GRANT ALL ON FUNCTION public.is_system_supplier(p_supplier_id uuid) TO authenticated;
 
 
 --

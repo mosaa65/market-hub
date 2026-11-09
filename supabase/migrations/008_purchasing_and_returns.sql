@@ -644,57 +644,6 @@ END;
 $$;
 
 --
--- Name: warehouse_reference_counts(uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.warehouse_reference_counts(p_warehouse_id uuid) RETURNS jsonb
-    LANGUAGE plpgsql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-DECLARE
-  v_inventory  bigint := 0;
-  v_movements  bigint := 0;
-  v_sales      bigint := 0;
-  v_purchases  bigint := 0;
-  v_transfers  bigint := 0;
-  v_blocking   bigint := 0;
-BEGIN
-  SELECT count(*) INTO v_inventory FROM public.inventory WHERE warehouse_id = p_warehouse_id;
-  SELECT count(*) INTO v_movements FROM public.stock_movements WHERE warehouse_id = p_warehouse_id;
-
-  BEGIN
-    SELECT count(*) INTO v_sales FROM public.sales_invoices WHERE warehouse_id = p_warehouse_id;
-  EXCEPTION WHEN undefined_column THEN v_sales := 0;
-  END;
-
-  BEGIN
-    SELECT count(*) INTO v_purchases FROM public.purchase_invoices WHERE warehouse_id = p_warehouse_id;
-  EXCEPTION WHEN undefined_column THEN v_purchases := 0;
-  END;
-
-  BEGIN
-    SELECT count(*) INTO v_transfers FROM public.stock_transfers
-      WHERE from_warehouse_id = p_warehouse_id OR to_warehouse_id = p_warehouse_id;
-  EXCEPTION WHEN undefined_table THEN v_transfers := 0;
-       WHEN undefined_column THEN v_transfers := 0;
-  END;
-
-  v_blocking := v_inventory + v_movements + v_sales + v_purchases + v_transfers;
-
-  RETURN jsonb_build_object(
-    'warehouse_id',   p_warehouse_id,
-    'inventory_rows', v_inventory,
-    'stock_movements',v_movements,
-    'sales_invoices', v_sales,
-    'purchase_invoices', v_purchases,
-    'transfers',      v_transfers,
-    'blocking_total', v_blocking,
-    'can_delete',     v_blocking = 0
-  );
-END;
-$$;
-
---
 -- Name: goods_receipt_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
@@ -939,17 +888,6 @@ GRANT ALL ON FUNCTION public.trg_purchase_invoice_to_supplier_ledger() TO servic
 REVOKE ALL ON FUNCTION public.trg_purchase_return_to_supplier_ledger() FROM PUBLIC;
 
 GRANT ALL ON FUNCTION public.trg_purchase_return_to_supplier_ledger() TO service_role;
-
-
---
--- Name: FUNCTION warehouse_reference_counts(p_warehouse_id uuid); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.warehouse_reference_counts(p_warehouse_id uuid) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.warehouse_reference_counts(p_warehouse_id uuid) TO service_role;
-
-GRANT ALL ON FUNCTION public.warehouse_reference_counts(p_warehouse_id uuid) TO authenticated;
 
 
 --

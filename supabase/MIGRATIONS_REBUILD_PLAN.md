@@ -1,10 +1,14 @@
 # خطة إعادة بناء وترتيب ترحيلات قاعدة البيانات
 
-> **الحالة:** جرى بناء الخط الأساس والتحقق المرجعي في 2026-11-05، ثم فُصلت
-> بيانات النظام عن ترحيلات المخطط. المسار النشط الآن هو `supabase/migrations/`
-> وفيه 15 ملفًا، والتاريخ السابق محفوظ في `supabase/migrations_legacy/`.
-> طُبقت على قاعدة Docker المحلية الفارغة بتاريخ 2026-11-06 مع بذور النظام
-> المسموحة؛ قارن قسم «7. النتيجة الفعلية» وREADME الخط الأساس للتحقق وحدوده.
+> **الحالة (2026-11-09):** المسار النشط `supabase/migrations/` صار **18 ملفًا**:
+> الأساس `001..015`، ثم `016` و`017`، ثم `018_backend_rpc_surface.sql` الذي
+> يضبط سطح RPC ويستبدل `0181` و`019..036` (نُقلت إلى
+> `supabase/migrations_archived_rpc_cleanup/`). دوال المراحل المنقولة إلى الباك
+> اند أُزيلت من تعريفاتها الأولية في `002..013` بدل تعريفها ثم إسقاطها. راجع
+> قسم 8 أدناه و`docs/architecture/adr/DECISIONS-LOG.md` (2026-11-09).
+> **الحالة السابقة:** بُني الخط الأساس والتحقق المرجعي في 2026-11-05، ثم فُصلت
+> بيانات النظام عن ترحيلات المخطط، وطُبق الأساس على قاعدة Docker المحلية الفارغة
+> بتاريخ 2026-11-06 مع بذور النظام المسموحة؛ قارن قسم «7. النتيجة الفعلية».
 > **الهدف:** اعتماد تاريخ ترحيلات صغير وواضح يبني قاعدة جديدة كاملة من الصفر، مع تعريف كل جدول مرة واحدة بحالته النهائية.
 > **نطاق التنفيذ:** مخطط قاعدة البيانات، ترحيلاته، بيانات النظام المرجعية، التوثيق، وأوامر إعادة البناء. لا يشمل ترحيل بيانات عميل حية أو حذفها.
 
@@ -169,3 +173,50 @@ recalculate_customer_balance، save_expense_dimension ×2 — راجع DECISIONS
 - **قيد التحقق:** لم تُعَد مقارنة `pg_dump` كاملة للمخطط بعد فصل البيانات، ولم
   تُجرَ اختبارات تشغيل التطبيق أو دورة أعمال. راجع README الخط الأساس لتفاصيل
   التحقق المرجعي السابق وما تغيّر بعده.
+
+## 8. تنظيم سطح RPC وإزالة تاريخ الإسقاط (2026-11-09)
+
+### ما تغيّر
+
+| قبل | بعد |
+|---|---|
+| `001..015` تعرّف 279 دالة، منها 134 منقولة إلى الباك اند أو ميتة | `001..013` تعرّف فقط ما بقي داخل القاعدة |
+| `0181` و`019..028`: `DROP FUNCTION` بالاسم بعد التعريف | لا يوجد؛ المحذوف لم يُعرّف أصلاً |
+| `029..036`: قوائم منح متكررة، أحدها يذكر 4 أسماء غير معرّفة، و`032` يسقط دوالاً بالخطأ ثم تسترجعها `034/035` | `018_backend_rpc_surface.sql` واحد، يتحقق من كل اسم قبل منحه ويرفض الترحيل عند اسم ناقص |
+| `018_allow_negative_sales…` يعيد تعريف `create_sale` المحذوفة | حُذف؛ يبقى عمود `allow_negative_sales` ويطبّقه محرك المخزون |
+| `0191_negative_customer_custody_delivery` يضيف عموداً + يعيد تعريف `custody_delivery` | العمود في `CREATE TABLE` داخل `002`؛ الدالة منقولة للباك اند |
+
+### الملفات المنقولة
+
+`migrations_archived_rpc_cleanup/`: `0181`, `019..036` (19 ملفاً) — مرجع تاريخي،
+لا يُطبَّق. `migrations_legacy/` يحتفظ بتاريخ ما قبل إعادة البناء.
+
+### ما بقي في القاعدة وأسبابه
+
+- جسور SQL لم تُنقل إلى TS: `create_journal_entry`, `post_journal_entry`,
+  `assert_period_open`, `next_journal_number`, `reverse_journal_entry`,
+  `set_period_status`, `post_sales_invoice`, `post_sales_invoice_cogs`,
+  `balance_and_post_return`, `post_stock_delta`, `apply_cost_movement`,
+  `recalculate_customer_balance`, `customer_balance_lock`,
+  `customer_credit_limit_allows`, `resolve_document_settlement_account`,
+  `resolve_writable_payment_method`, `payment_method_ledger_account`.
+- مساعدات يقرأها الباك اند أو مشغّلات: `item_*`, `product_uom_*`,
+  `product_quantity_in_base`, `resolve_unit_cost`, `business_*`,
+  `fn_*_document_number*`, `next_*_number`, `derive_payment_status`,
+  `expense_*` المساعدة.
+- صلاحيات: `has_role`, `is_staff`, `is_platform_*`, `can_*`, `expense_role_rank`,
+  `expense_actor`, `expense_can`, `expense_assert_capability`, `is_system_customer`.
+- نداءات واجهة حية: `approve_item_policy_change`, `save_product_uom_settings`.
+- دوال المشغلات — لا تُمنح ولا تحتاج منحاً.
+
+### البوابات المطلوبة قبل اعتماد أي بناء
+
+1. `supabase db reset` على قاعدة معزولة → يجب أن ينجح 001..018 مع `NOTICE` صريح
+   من `018` ولا `EXCEPTION`.
+2. إعادة البناء مرتين ومقارنة `pg_dump -s --schema=public` بينهما.
+3. `npm run build` + دورة بيع/شراء/تحصيل/مخزون/طحن/مصاريف/تقارير.
+4. `SELECT proname FROM pg_proc WHERE pronamespace='public'::regnamespace` قبل
+   وبعد ومقارنة مع الجرد المرجعي.
+
+**لم تُنفَّذ هذه البوابات في هذه الجلسة:** لا `docker` ولا `supabase` CLI ولا
+`psql` على الجهاز الحالي. التعديلات متحققة نصياً فقط.

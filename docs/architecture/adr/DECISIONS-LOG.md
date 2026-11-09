@@ -840,3 +840,76 @@ productionOrderCostDetailFn/smartManufactureFn/convertStockFn` مع الحفاظ
 `deploy/compose.production.yaml` + `compose.local-production.override.yaml`،
 الصحة 200، وفحص محرك المعاملات تحت `authenticated` أخضر (صلاحيات، فحص أصناف،
 رصيد عميل، قيد نظامي متوازن).
+
+## إعادة تنظيم الترحيلات: خط أساس واحد بدل 19 ملف إسقاط/استدراك (2026-11-09)
+
+### المشكلة
+
+بعد نقل المراحل 1..13 إلى الباك اند، صار تاريخ الترحيلات يعرّف الدوال في
+`001..015` ثم **يسقطها** في `0181` و`019..028`، ثم يحاول ضبط الصلاحيات في
+`029..036`، ثم يستدرك أخطاءه في `034/035/036`. النتيجة على قاعدة جديدة:
+
+- `032` أسقط دوالاً يستعملها الباك اند نفسه (شرط `pg_depend` كان في اتجاه
+  معكوس)، ثم لزم إرجاعها.
+- `033/036` يذكران أربعة أسماء غير معرّفة في أي ملف: `product_base_uom_id`,
+  `product_uom_quantity_increment`, `product_tax_rate`, `item_nature_and_policy`.
+  كانت تُمرَّر عبر `JOIN pg_proc` فتُهمَل بصمت، لكن وجودها يعني أن قائمة المنح
+  لم تكن متحققة ضد تعريفات فعلية.
+- `018_allow_negative_sales_create_sale_guard` يعيد تعريف `create_sale` دالةً
+  أُسقطت في `021` — تعريف ثم إسقاط في نفس الخط. و`0191` يعدّل `custody_delivery`
+  (دالة أُسقطت في `032`)، ويضيف عموداً بـ `ALTER TABLE`.
+- `002` كان يعرّف `sync_apply_operation` (92 سطراً) بلا أي مستدعٍ في الواجهة.
+
+### القرار
+
+1. **كل دوال المراحل المنقولة حُذفت من تعريفاتها الأولية في `002..013`**، بدل
+   تعريفها ثم إسقاطها. الجرد والتنفيذ في `scripts/strip-dead-functions.ps1`
+   و`scripts/_dead_fns.txt` (134 اسماً).
+2. **`018` و`0191` لم تبقيا كملفين**: العمود
+   `company_settings.allow_negative_custody_delivery` صار في `CREATE TABLE`
+   داخل `002`، ودالة `custody_delivery` أُسقطت مع بقية دوال الطحن/العهدة.
+3. **الترحيلات `0181` و`019..036` نُقلت إلى `migrations_archived_rpc_cleanup/`**
+   (مرجع تاريخي، لا يُطبَّق) واستُبدلت بملف واحد:
+   `018_backend_rpc_surface.sql`.
+4. **`018_backend_rpc_surface.sql` لا يحذف شيئاً.** يفعل فقط:
+   - `rpc_allowlist()` فارغة صراحةً (سطح PostgREST مغلق)؛
+   - `ALTER DEFAULT PRIVILEGES … REVOKE EXECUTE … FROM PUBLIC`؛
+   - سحب `EXECUTE` من `PUBLIC` و`anon` على كل دوال `public` عبر `pg_proc`؛
+   - **فحص صارم** أن كل اسم في قائمة المنح معرَّف فعلاً، ثم رفض الترحيل إن لم
+     يكن (بدل تجاهل صامت)، ثم منح `authenticated`+`service_role` لتلك الأسماء؛
+   - `service_role` على كل دوال `public`؛
+   - تحقق ختامي: لا دالة في `public` بلا `EXECUTE` لـ `service_role`.
+5. **`sync_apply_operation` حُذفت** من `002`. بقيت في `SyncEngine` فقط عند
+   `operation_type === "RPC"` (فرع `dispatchToServer`)، ولم يثبت وجود أي منتج
+   لهذه العملية في `src/`؛ `offline/services/*` إطار قديم موثق بأنه fail-closed
+   ولا ينتج عمليات. بقية المسارات جدولية مباشرة. يلزم إعادة تقييم قبل الاعتماد
+   على مزامنة RPC مستقبلاً.
+6. **`_app.users.tsx` تحول من RPC `is_platform_admin` إلى قراءة
+   `platform_admins` مباشرة تحت RLS** — كل من يدخل الشاشة (owner/manager أو
+   superadmin) يمر عبر سياسة القراءة القائمة، فلم تعد هناك حاجة لدالة RPC
+   تُنادى مرة لكل مستخدم.
+
+### ما بقي في القاعدة ولماذا
+
+| الفئة | أمثلة | السبب |
+|---|---|---|
+| `create_journal_entry` / `post_journal_entry` / `assert_period_open` / `next_journal_number` / `reverse_journal_entry` / `set_period_status` | محاسبة | `stock.usecases`، `treasury`، `production` ما زالت تناديها SQL. `post_journal_entry` نفسها يعتمد عليها `016`. |
+| `post_sales_invoice` / `post_sales_invoice_cogs` / `balance_and_post_return` / `post_stock_delta` / `recalculate_customer_balance` / `resolve_*` / `payment_method_ledger_account` / `customer_balance_lock` | جسور مبيعات/خزينة | لم تُنقل إلى TS في أي مرحلة سابقة (ليست في سجل DECISIONS-LOG كمنقولة). |
+| `is_staff` / `has_role` / `is_platform_*` / `can_*` / `expense_role_rank` / `expense_actor` / `expense_can` / `expense_assert_capability` | صلاحيات | تُستدعى من سياسات RLS (تنفيذ المستخدم) ومن الباك اند تحت `authenticated`. |
+| `item_*` / `product_uom_*` / `product_quantity_in_base` / `resolve_unit_cost` / `business_*` | مساعدات | يقرؤها الباك اند وبعض المشغلات. |
+| `approve_item_policy_change` / `save_product_uom_settings` | ضبط أصناف | نداء واجهة حي في شاشة المنتجات (`_app.products.tsx:3030`). |
+| `expense_round`, `expense_*` المساعدة | مصاريف | دوال مصاريف القاعدة الباقية (مشغلات/سياسات) تستدعيها. |
+| دوال المشغّلات (triggers) | `tg_*`, `trg_*`, `guard_*` | ينفّذها المحرك بصلاحية المالك، لا تحتاج منحاً. |
+
+### البوابات
+
+- ✅ إحصائي: صفر اسم في قائمة منح `018` غير معرَّف في `001..017`.
+- ✅ صفر `DROP FUNCTION public.<name>` بالاسم في الخط النشط (لا يوجد إلا في
+  الأرشيف).
+- ✅ عدد دوال المجموعة بعد التنظيف: انظر `scripts/_keep_or_drop.txt`.
+- ⏳ **لم يُنفَّذ بناء حي:** `docker` و CLIs قاعدة البيانات غير متاحة في هذا
+  الجهاز. يلزم على جهاز فيه Supabase CLI أو Docker:
+  1. `supabase db reset` على قاعدة معزولة،
+  2. قراءة `NOTICE` من `018` (عدد المنح، عدد الأسماء)،
+  3. `npm run build` + دورة بيع/شراء/تحصيل/مخزون/طحن/مصاريف،
+  4. بناء ثانٍ من الصفر ومقارنة `pg_dump -s` للنتيجتين.

@@ -4,6 +4,8 @@ import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
+  ArrowLeft,
+  ArrowRight,
   ChevronDown,
   LogOut,
   Menu,
@@ -189,7 +191,7 @@ const SidebarContents = memo(function SidebarContents({
   const isAr = lang === "ar";
 
   const { user, signOut, isPlatformAdmin, isPlatformSuperadmin, roles } = useAuth();
-  const { preferences } = useSidebarPreferences(user?.id);
+  const { preferences, update } = useSidebarPreferences(user?.id);
 
   const { isModuleEnabled } = useModules();
 
@@ -234,9 +236,9 @@ const SidebarContents = memo(function SidebarContents({
    * the current screen is force-opened: navigating into a page must never leave
    * its own link hidden inside a collapsed group.
    */
-  const { groups: viewGroups } = useMemo(
-    () => buildSidebarView(filteredSections, "activity"),
-    [filteredSections],
+  const { groups: viewGroups, availableFocusGroups } = useMemo(
+    () => buildSidebarView(filteredSections, preferences.mode, preferences.focusGroup),
+    [filteredSections, preferences.focusGroup, preferences.mode],
   );
 
   // مجدول النسخ الاحتياطي التلقائي — يعمل مرة واحدة عند إقلاع التطبيق
@@ -246,7 +248,7 @@ const SidebarContents = memo(function SidebarContents({
 
   const activeGroupKey = useMemo(() => {
     return (
-      viewGroups.find((group) =>
+      availableFocusGroups.find((group) =>
         group.entries.some(
           (entry) =>
             pathname === entry.path.split("?")[0] ||
@@ -255,9 +257,24 @@ const SidebarContents = memo(function SidebarContents({
         ),
       )?.key ?? null
     );
-  }, [viewGroups, pathname]);
+  }, [availableFocusGroups, pathname]);
 
-  const displayGroups: SidebarViewGroup[] = viewGroups;
+  const explorerGroup = preferences.explorerGroup;
+  const selectedExplorerGroup = availableFocusGroups.find((group) => group.key === explorerGroup);
+  const displayGroups: SidebarViewGroup[] = preferences.mode === "explorer"
+    ? selectedExplorerGroup ? [selectedExplorerGroup] : []
+    : viewGroups;
+
+  const groupIcons: Record<string, string> = {
+    command_center: "dashboard", milling: "milling-intake", sales: "sales", customers: "customers",
+    inventory: "inventory", procurement: "purchases", suppliers: "suppliers", expenses: "expenses",
+    finance: "finance", reports: "reports", statements: "statement-cash", admin: "users", settings: "settings",
+  };
+
+  const sidebarTitle = (group: SidebarViewGroup) => {
+    const translated = t(`nav.view.group.${group.key}`);
+    return translated === `nav.view.group.${group.key}` ? (isAr ? group.titleAr : group.titleEn) : translated;
+  };
 
   const { isOpen: isSectionOpen, toggle: toggleSection } = useSidebarSections({
     userId: user?.id,
@@ -312,14 +329,54 @@ const SidebarContents = memo(function SidebarContents({
           collapsed ? "px-2 py-3 space-y-2" : "px-3 py-3.5 space-y-2.5",
         )}
       >
+        {preferences.mode === "explorer" && (
+          explorerGroup ? (
+            <>
+              <button
+                type="button"
+                onClick={() => update({ explorerGroup: null })}
+                className="mb-2 flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
+                {dir === "rtl" ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
+                {!collapsed && <span>{isAr ? "رجوع إلى الوحدات" : "Back to modules"}</span>}
+              </button>
+              {!collapsed && selectedExplorerGroup && (
+                <div className="mb-2 flex items-center gap-2 border-b border-sidebar-border/60 px-2 pb-3 text-sm font-bold">
+                  {(() => { const Icon = routeIcon(groupIcons[selectedExplorerGroup.key] ?? "dashboard"); return <Icon className="size-4 text-primary" />; })()}
+                  <span>{sidebarTitle(selectedExplorerGroup)}</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="space-y-1.5">
+              {!collapsed && <p className="px-2 pb-1 text-xs font-semibold text-muted-foreground">{isAr ? "اختر وحدة" : "Choose a module"}</p>}
+              {availableFocusGroups.map((group) => {
+                const Icon = routeIcon(groupIcons[group.key] ?? "dashboard");
+                return (
+                  <Hint key={group.key} label={collapsed ? sidebarTitle(group) : undefined} side={dir === "rtl" ? "left" : "right"}>
+                    <button
+                      type="button"
+                      onClick={() => update({ explorerGroup: group.key })}
+                      aria-label={sidebarTitle(group)}
+                      className={cn("group flex min-h-11 w-full items-center rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:bg-sidebar-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50", collapsed ? "justify-center" : "gap-3 px-3")}
+                    >
+                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Icon className="size-4" /></span>
+                      {!collapsed && <><span className="min-w-0 flex-1 truncate text-start">{sidebarTitle(group)}</span><span className="text-muted-foreground">{dir === "rtl" ? <ArrowLeft className="size-4" /> : <ArrowRight className="size-4" />}</span></>}
+                    </button>
+                  </Hint>
+                );
+              })}
+            </div>
+          )
+        )}
         {displayGroups.map((sec, secIdx) => {
           const sectionKey = sec.key;
-          const sectionOpen = collapsed ? true : isSectionOpen(sectionKey);
-          const GroupIcon = routeIcon(sec.entries[0]?.id ?? "dashboard");
+          const sectionOpen = preferences.mode === "explorer" || collapsed ? true : isSectionOpen(sectionKey);
+          const GroupIcon = routeIcon(groupIcons[sec.key] ?? sec.entries[0]?.id ?? "dashboard");
           const isGroupActive = activeGroupKey === sectionKey;
           return (
             <div key={sectionKey}>
-              {!collapsed ? (
+              {preferences.mode === "explorer" ? null : !collapsed ? (
                 <button
                   type="button"
                   onClick={() => toggleSection(sectionKey)}
@@ -331,15 +388,10 @@ const SidebarContents = memo(function SidebarContents({
                     "text-muted-foreground/80 hover:bg-sidebar-accent/40 hover:text-foreground",
                   )}
                 >
+                  <GroupIcon className={cn("size-4 shrink-0", isGroupActive ? "text-primary" : "text-muted-foreground")} />
                   <span className="min-w-0 flex-1 truncate text-start">
                     {t(`nav.view.group.${sec.key}`)}
                   </span>
-                  <GroupIcon
-                    className={cn(
-                      "size-4 shrink-0",
-                      isGroupActive ? "text-primary" : "text-muted-foreground",
-                    )}
-                  />
                   <span
                     className={cn(
                       "grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground/70 transition-transform duration-200",
@@ -433,7 +485,10 @@ const SidebarContents = memo(function SidebarContents({
                               collapsed
                                 ? "h-full w-full"
                                 : cn(
-                                    "h-7 w-7 rounded-lg",
+                                    cn(
+                                      "h-7 w-7",
+                                      preferences.iconShape === "circle" ? "rounded-full" : "rounded-lg",
+                                    ),
                                     active ? catStyle.iconBoxActive : catStyle.iconBoxInactive,
                                   ),
                             )}
@@ -572,6 +627,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/pos/") ||
     pathname === "/purchase-pos" ||
     pathname.startsWith("/purchase-pos/");
+  const isSettingsRoute = pathname === "/settings";
 
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -635,6 +691,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           "hidden md:flex h-full shrink-0 flex-col overflow-hidden transition-all duration-300 ease-in-out",
+          isSettingsRoute && "md:hidden",
 
           collapsed ? "w-[72px]" : "w-64",
 
@@ -698,7 +755,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className={cn(
               "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/40 bg-transparent text-muted-foreground backdrop-blur-sm transition-all duration-300 hover:border-ring/40 hover:bg-surface/40 hover:text-foreground active:scale-95",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              searchFocused && "md:hidden lg:grid",
+              isSettingsRoute && "md:hidden",
+              searchFocused && !isSettingsRoute && "md:hidden lg:grid",
             )}
             title={
               collapsed
@@ -804,20 +862,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <main
           className={cn(
-            "flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar",
+            "flex-1 min-h-0 overflow-x-hidden",
+            isSettingsRoute ? "overflow-hidden" : "overflow-y-auto custom-scrollbar",
             isPosRoute ? "flex flex-col" : "",
           )}
         >
           {isPosRoute ? (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-0">{children}</div>
           ) : (
-            <div className="flex min-h-full w-full flex-col">
-              <div className="mx-auto w-full max-w-[1400px] flex-1 px-2 pt-3 pb-app-safe sm:px-1 sm:py-4 lg:px-1 lg:py-6">
+            <div className={cn("flex min-h-full w-full flex-col", isSettingsRoute && "h-full min-h-0 overflow-hidden")}>
+              <div className={cn("mx-auto w-full max-w-[1400px] flex-1 px-2 pt-3 pb-app-safe sm:px-1 sm:py-4 lg:px-1 lg:py-6", isSettingsRoute && "h-full min-h-0 max-w-none p-0")}>
                 {children}
               </div>
               {/* Company identity (name, address, contacts, tax number) read from
                   company_settings — the same source as every printed document. */}
-              <SiteFooter className="mt-auto" />
+              {!isSettingsRoute && <SiteFooter className="mt-auto" />}
             </div>
           )}
         </main>

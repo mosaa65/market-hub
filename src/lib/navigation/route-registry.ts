@@ -1369,18 +1369,24 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
 export const SIDEBAR_HIDDEN_IDS = new Set<string>([
   "returns",
   "milling",
+  "company-settings",
+  "invoicing-settings",
+  "printing-settings",
+  "payment-methods-settings",
+  "stock-settings",
+  "number-format-settings",
+  "subscription-settings",
+  "milling-mode-settings",
+  "appearance-settings",
+  "catalog-settings",
+  "sidebar-navigation-settings",
+  "backup-settings",
   /*
    * milling-milling و milling-delivery لم يعودا مخفيين: أصبحا واجهتين
    * مستقلتين كاملتين (طحن الأمانات / تسليم الأمانات) بطلب المالك،
    * وتُعمد عرضهما في القائمة الجانبية تحت قسم المطحنة.
    */
-  /**
-   * ملاحظة: `settings` نفسه **لا** يُخفى. شاشات الإعدادات الفرعية كانت
-   * مخفية كلها، فيُطوى قسم «النظام والإعدادات» على رابط عام واحد ويضطر
-   * المستخدم لفتح /settings ثم البحث عن القسم داخلها. الآن صارت روابط
-   * حقيقية تحته (§4.1 بند 3)، ويبقى الرابط الجامع نفسه لفتح الواجهة
-   * الرئيسية للقسم.
-   */
+  // تبقى واجهة الإعدادات مدخلاً واحداً؛ أقسامها تظهر في شريطها الداخلي فقط.
 ]);
 
 /** قسم في القائمة الجانبية مُشتق من السجل المركزي. */

@@ -201,7 +201,7 @@ function SettingsPage() {
   }
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="h-full min-h-0">
       {canEdit && hasLoadedSettings && isDirty && (
         <div
           className="sticky top-2 z-30 flex w-fit max-w-full items-center justify-start gap-1.5 rounded-2xl border border-border/70 bg-card/95 p-1.5 shadow-lg backdrop-blur-md"
@@ -234,15 +234,6 @@ function SettingsPage() {
         </div>
       )}
 
-      <PageHeader
-        title={t("settings.title")}
-        subtitle={
-          lang === "ar"
-            ? "إدارة إعدادات النظام الموجودة: المنشأة، المبيعات، الطباعة، النشاط، الباقة، النسخ الاحتياطي، الأرقام، والمظهر"
-            : "Manage company, sales, printing, catalog, plan, backup, numbers, and appearance settings"
-        }
-      />
-
       <SettingsLayout
         form={form}
         setForm={setForm}
@@ -255,6 +246,16 @@ function SettingsPage() {
         canEdit={canEdit}
         lang={lang}
         initialSectionId={sectionFromUrl}
+        header={
+          <PageHeader
+            title={t("settings.title")}
+            subtitle={
+              lang === "ar"
+                ? "إدارة إعدادات النظام: المنشأة، المبيعات، الطباعة، النشاط، الباقة، النسخ الاحتياطي، الأرقام، والمظهر"
+                : "Manage company, sales, printing, catalog, plan, backup, numbers, and appearance settings"
+            }
+          />
+        }
       />
     </div>
   );

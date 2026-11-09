@@ -5,32 +5,6 @@
 -- ============================================================================
 
 --
--- Name: adjust_loyalty(uuid, numeric, text, text); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.adjust_loyalty(_customer uuid, _points numeric, _kind text, _note text) RETURNS uuid
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-DECLARE v_id UUID; v_user UUID := auth.uid();
-BEGIN
-  IF v_user IS NULL THEN RAISE EXCEPTION 'Not authenticated'; END IF;
-  IF NOT public.is_staff(v_user) THEN RAISE EXCEPTION 'Forbidden'; END IF;
-  IF _kind NOT IN ('earn','redeem','adjust') THEN RAISE EXCEPTION 'Invalid kind'; END IF;
-
-  INSERT INTO public.loyalty_transactions(customer_id, points, kind, note, created_by)
-  VALUES (_customer, _points, _kind, _note, v_user)
-  RETURNING id INTO v_id;
-
-  UPDATE public.customers
-    SET loyalty_points = GREATEST(loyalty_points + (CASE WHEN _kind='redeem' THEN -ABS(_points) ELSE ABS(_points) END), 0),
-        updated_at = now()
-    WHERE id = _customer;
-
-  RETURN v_id;
-END $$;
-
---
 -- Name: allocate_sales_invoice_item_batches(); Type: FUNCTION; Schema: public; Owner: supabase_admin
 --
 
@@ -204,114 +178,6 @@ BEGIN
     LEFT JOIN totals t ON t.customer_id = c.id
     LEFT JOIN broken b ON b.customer_id = c.id
    ORDER BY abs(coalesce(c.balance, 0) - coalesce(t.ledger, 0)) DESC, c.name;
-END;
-$$;
-
---
--- Name: customer_balance_stamp_after_sale(uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.customer_balance_stamp_after_sale(p_customer_id uuid) RETURNS void
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-BEGIN
-  IF p_customer_id IS NOT NULL THEN
-    PERFORM public.recalculate_customer_balance(
-      p_customer_id, 'ترحيل فاتورة بيع', 'document_repost');
-  END IF;
-END;
-$$;
-
---
--- Name: customer_ledger_balance(uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.customer_ledger_balance(p_customer_id uuid) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO ''
-    AS $$
-  SELECT round(coalesce(sum(l.debit - l.credit), 0), 2)
-  FROM public.customer_ledger AS l
-  WHERE l.customer_id = p_customer_id
-$$;
-
---
--- Name: customer_ledger_time_mismatches(); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.customer_ledger_time_mismatches() RETURNS TABLE(ledger_id uuid, customer_id uuid, entry_type text, reference_type text, payment_date date, occurred_local_date date, drift_days integer)
-    LANGUAGE plpgsql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-BEGIN
-  IF NOT public.can_read_finance(auth.uid()) THEN
-    RAISE EXCEPTION 'Only finance roles may inspect ledger time drift'
-      USING ERRCODE = '42501';
-  END IF;
-
-  RETURN QUERY
-  SELECT l.id,
-         l.customer_id,
-         l.entry_type,
-         l.reference_type,
-         p.payment_date,
-         (l.occurred_at AT TIME ZONE public.business_timezone())::date,
-         ((l.occurred_at AT TIME ZONE public.business_timezone())::date - p.payment_date)
-    FROM public.customer_ledger l
-    JOIN public.customer_payments p
-      ON l.reference_type = 'customer_payment' AND p.id = l.reference_id
-   WHERE (l.occurred_at AT TIME ZONE public.business_timezone())::date <> p.payment_date
-   ORDER BY l.occurred_at DESC;
-END;
-$$;
-
---
--- Name: recalculate_all_customer_balances(text); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.recalculate_all_customer_balances(p_reason text DEFAULT NULL::text) RETURNS jsonb
-    LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-DECLARE
-  v_user    uuid := auth.uid();
-  v_cust    record;
-  v_result  jsonb;
-  v_changed integer := 0;
-  v_total   integer := 0;
-  v_details jsonb := '[]'::jsonb;
-BEGIN
-  IF v_user IS NULL OR NOT (public.has_role(v_user, 'owner')
-      OR public.has_role(v_user, 'manager')
-      OR public.has_role(v_user, 'accountant')) THEN
-    RAISE EXCEPTION 'Only an owner, manager or accountant may recalculate customer balances'
-      USING ERRCODE = '42501';
-  END IF;
-  IF p_reason IS NULL OR btrim(p_reason) = '' THEN
-    RAISE EXCEPTION 'A reason is required before recalculating every customer balance';
-  END IF;
-
-  FOR v_cust IN SELECT id FROM public.customers ORDER BY id
-  LOOP
-    v_result := public.recalculate_customer_balance(v_cust.id, btrim(p_reason), 'recalculation');
-    v_total := v_total + 1;
-    IF (v_result->>'changed')::boolean THEN
-      v_changed := v_changed + 1;
-      v_details := v_details || jsonb_build_object(
-        'customer_id', v_cust.id,
-        'previous', (v_result->>'stored_balance')::numeric,
-        'corrected', (v_result->>'corrected_balance')::numeric
-      );
-    END IF;
-  END LOOP;
-
-  INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
-  VALUES (v_user, 'customer_balance.bulk_recalculated', 'customer', NULL,
-          jsonb_build_object('customers', v_total, 'changed', v_changed,
-                             'reason', btrim(p_reason), 'details', v_details));
-
-  RETURN jsonb_build_object('customers', v_total, 'changed', v_changed, 'details', v_details);
 END;
 $$;
 
@@ -534,35 +400,6 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$$;
-
---
--- Name: sale_line_unit_cost(uuid, uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.sale_line_unit_cost(p_product_id uuid, p_warehouse_id uuid) RETURNS numeric
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-  SELECT coalesce(
-    public.resolve_unit_cost(p_product_id, p_warehouse_id),
-    (SELECT p.cost_price FROM public.products p WHERE p.id = p_product_id),
-    0
-  );
-$$;
-
---
--- Name: sales_invoice_tender_breakdown(uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
---
-
-CREATE FUNCTION public.sales_invoice_tender_breakdown(_invoice_id uuid) RETURNS TABLE(method text, amount numeric)
-    LANGUAGE sql STABLE SECURITY DEFINER
-    SET search_path TO 'public'
-    AS $$
-  SELECT s.method::text, s.amount
-  FROM public.customer_payment_splits AS s
-  WHERE s.invoice_id = _invoice_id
-  ORDER BY s.amount DESC;
 $$;
 
 --
@@ -896,17 +733,6 @@ CREATE TABLE public.sales_returns (
 
 
 --
--- Name: FUNCTION adjust_loyalty(_customer uuid, _points numeric, _kind text, _note text); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.adjust_loyalty(_customer uuid, _points numeric, _kind text, _note text) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.adjust_loyalty(_customer uuid, _points numeric, _kind text, _note text) TO service_role;
-
-GRANT ALL ON FUNCTION public.adjust_loyalty(_customer uuid, _points numeric, _kind text, _note text) TO authenticated;
-
-
---
 -- Name: FUNCTION allocate_sales_invoice_item_batches(); Type: ACL; Schema: public; Owner: supabase_admin
 --
 
@@ -944,57 +770,6 @@ GRANT ALL ON FUNCTION public.customer_balance_reconciliation_report() TO authent
 
 GRANT ALL ON FUNCTION public.customer_balance_reconciliation_report() TO service_role;
 
-
---
--- Name: FUNCTION customer_balance_stamp_after_sale(p_customer_id uuid); Type: COMMENT; Schema: public; Owner: supabase_admin
---
-
-COMMENT ON FUNCTION public.customer_balance_stamp_after_sale(p_customer_id uuid) IS 'نقطة واحدة يستدعيها كل مسار بيع بعد كتابة حركة الدفتر: تُعيد الرصيد المخزَّن إلى صافي الدفتر.';
-
---
--- Name: FUNCTION customer_balance_stamp_after_sale(p_customer_id uuid); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.customer_balance_stamp_after_sale(p_customer_id uuid) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.customer_balance_stamp_after_sale(p_customer_id uuid) TO service_role;
-
-
---
--- Name: FUNCTION customer_ledger_balance(p_customer_id uuid); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.customer_ledger_balance(p_customer_id uuid) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.customer_ledger_balance(p_customer_id uuid) TO service_role;
-
-
---
--- Name: FUNCTION customer_ledger_time_mismatches(); Type: COMMENT; Schema: public; Owner: supabase_admin
---
-
-COMMENT ON FUNCTION public.customer_ledger_time_mismatches() IS 'يكشف حركات التحصيل التي يقع occurred_at فيها في يوم غير يوم payment_date — من آثار منطقة الخادم الزمنية السابقة. قراءة فقط.';
-
---
--- Name: FUNCTION customer_ledger_time_mismatches(); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.customer_ledger_time_mismatches() FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.customer_ledger_time_mismatches() TO authenticated;
-
-GRANT ALL ON FUNCTION public.customer_ledger_time_mismatches() TO service_role;
-
-
---
--- Name: FUNCTION recalculate_all_customer_balances(p_reason text); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.recalculate_all_customer_balances(p_reason text) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.recalculate_all_customer_balances(p_reason text) TO authenticated;
-
-GRANT ALL ON FUNCTION public.recalculate_all_customer_balances(p_reason text) TO service_role;
 
 --
 -- Name: recalculate_customer_balance(uuid); Type: FUNCTION; Schema: public; Owner: supabase_admin
@@ -1039,24 +814,6 @@ GRANT ALL ON FUNCTION public.resolve_sale_line(p_line jsonb, OUT o_product_id uu
 REVOKE ALL ON FUNCTION public.restore_sales_return_item_batches() FROM PUBLIC;
 
 GRANT ALL ON FUNCTION public.restore_sales_return_item_batches() TO service_role;
-
-
---
--- Name: FUNCTION sale_line_unit_cost(p_product_id uuid, p_warehouse_id uuid); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.sale_line_unit_cost(p_product_id uuid, p_warehouse_id uuid) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.sale_line_unit_cost(p_product_id uuid, p_warehouse_id uuid) TO service_role;
-
-
---
--- Name: FUNCTION sales_invoice_tender_breakdown(_invoice_id uuid); Type: ACL; Schema: public; Owner: supabase_admin
---
-
-REVOKE ALL ON FUNCTION public.sales_invoice_tender_breakdown(_invoice_id uuid) FROM PUBLIC;
-
-GRANT ALL ON FUNCTION public.sales_invoice_tender_breakdown(_invoice_id uuid) TO service_role;
 
 
 --

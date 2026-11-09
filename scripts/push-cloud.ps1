@@ -105,14 +105,17 @@ try {
   $env:SUPABASE_DB_PASSWORD = $databaseCredentials[1]
 
   # Permit an empty target, or an existing cloud whose ledger is a complete
-  # prefix of the approved 001-017 baseline. This allows forward migrations
+  # prefix of the approved 001-018 baseline. This allows forward migrations
   # added after the original 001-015 rebuild, while refusing mixed histories.
+  # NOTE: legacy-phase versions (0181, 0191, 019..036) are deliberately NOT in
+  # this list; they were archived in migrations_archived_rpc_cleanup and any
+  # cloud that has them recorded needs a separate, explicit transition.
   $baselineSafetySql = @'
 WITH migration_state AS (
   SELECT
     count(*)::int AS migration_count,
     string_agg(version::text, ',' ORDER BY version) AS versions,
-    count(*) FILTER (WHERE version NOT IN ('001','002','003','004','005','006','007','008','009','010','011','012','013','014','015','016','017'))::int AS other_count
+    count(*) FILTER (WHERE version NOT IN ('001','002','003','004','005','006','007','008','009','010','011','012','013','014','015','016','017','018'))::int AS other_count
   FROM supabase_migrations.schema_migrations
 ), public_state AS (
   SELECT count(*)::int AS relation_count
@@ -125,7 +128,8 @@ SELECT CASE
   WHEN migration_state.versions IN (
     '001,002,003,004,005,006,007,008,009,010,011,012,013,014,015',
     '001,002,003,004,005,006,007,008,009,010,011,012,013,014,015,016',
-    '001,002,003,004,005,006,007,008,009,010,011,012,013,014,015,016,017'
+    '001,002,003,004,005,006,007,008,009,010,011,012,013,014,015,016,017',
+    '001,002,003,004,005,006,007,008,009,010,011,012,013,014,015,016,017,018'
   ) THEN 'BASELINE_READY'
   ELSE 'UNSAFE_TARGET'
 END AS migration_target
@@ -142,7 +146,7 @@ FROM migration_state CROSS JOIN public_state;
   }
   $safetyText = $safetyOutput -join "`n"
   if ($safetyText -notmatch "EMPTY_BASELINE_TARGET|BASELINE_READY") {
-    throw "Refusing to push migrations into this cloud project: its schema is not empty and its migration history is not a complete 001-017 baseline prefix."
+    throw "Refusing to push migrations into this cloud project: its schema is not empty and its migration history is not a complete 001-018 baseline prefix."
   }
 
   Write-Host "Target cloud project: $linkedRef" -ForegroundColor Yellow
