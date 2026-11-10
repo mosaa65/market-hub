@@ -138,11 +138,22 @@ export function PaymentMethodSelect({
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
+  const [skipOpenFocus, setSkipOpenFocus] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const searchRef = React.useRef<HTMLInputElement | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const splitOptionIndex = filtered.length;
+  const optionCount = filtered.length + (onChooseSplit ? 1 : 0);
+
+  const chooseSplit = React.useCallback(() => {
+    setOpen(false);
+    setQuery("");
+    setActiveIndex(0);
+    onChooseSplit?.();
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }, [onChooseSplit]);
 
   const focusOption = React.useCallback((index: number) => {
     requestAnimationFrame(() => {
@@ -335,14 +346,28 @@ export function PaymentMethodSelect({
   React.useEffect(() => {
     if (!open) return;
     const index = filtered.findIndex((m) => m.id === selected?.id);
-    setActiveIndex(index >= 0 ? index : 0);
+    const nextIndex = Math.min(activeIndex, Math.max(0, optionCount - 1));
+    if (skipOpenFocus) {
+      setSkipOpenFocus(false);
+      return;
+    }
+    setActiveIndex(index >= 0 ? index : nextIndex);
     if (showSearch) requestAnimationFrame(() => searchRef.current?.focus());
-    else focusOption(index >= 0 ? index : 0);
-  }, [open, filtered, selected?.id, showSearch, focusOption]);
+    else focusOption(index >= 0 ? index : nextIndex);
+  }, [
+    open,
+    filtered,
+    selected?.id,
+    showSearch,
+    focusOption,
+    activeIndex,
+    optionCount,
+    skipOpenFocus,
+  ]);
 
   React.useEffect(() => {
-    if (activeIndex > filtered.length - 1) setActiveIndex(Math.max(0, filtered.length - 1));
-  }, [filtered.length, activeIndex]);
+    if (activeIndex > optionCount - 1) setActiveIndex(Math.max(0, optionCount - 1));
+  }, [optionCount, activeIndex]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -353,37 +378,85 @@ export function PaymentMethodSelect({
 
   function onTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
     if (disabled) return;
-    if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) {
+    if (["Enter", " ", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
+      if (!open) {
+        const selectedIndex = filtered.findIndex((method) => method.id === selected?.id);
+        const startIndex = selectedIndex >= 0 ? selectedIndex : 0;
+        const index =
+          event.key === "ArrowUp" || event.key === "End"
+            ? Math.max(0, optionCount - 1)
+            : event.key === "ArrowDown" || event.key === "Home"
+              ? 0
+              : startIndex;
+        setActiveIndex(index);
+        setSkipOpenFocus(true);
+      }
       setOpen(true);
+      if (open) {
+        const selectedIndex = filtered.findIndex((method) => method.id === selected?.id);
+        setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
+        requestAnimationFrame(() => {
+          if (showSearch) searchRef.current?.focus();
+          else focusOption(selectedIndex >= 0 ? selectedIndex : 0);
+        });
+      }
     }
   }
 
-  function onListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  function onListKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const isSearchInput = event.target instanceof HTMLInputElement;
     if (event.key === "Escape") {
       event.preventDefault();
       setOpen(false);
-      rootRef.current?.querySelector<HTMLElement>("[data-pm-trigger]")?.focus();
+      setQuery("");
+      requestAnimationFrame(() => triggerRef.current?.focus());
+      return;
+    }
+    if (isSearchInput && event.key === "ArrowDown" && optionCount > 0) {
+      event.preventDefault();
+      const next = Math.min(activeIndex, optionCount - 1);
+      setActiveIndex(next);
+      focusOption(next);
+      return;
+    }
+    if (isSearchInput && event.key === "ArrowUp" && activeIndex === 0) {
+      event.preventDefault();
+      triggerRef.current?.focus();
       return;
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      const next = Math.min(activeIndex + 1, filtered.length - 1);
+      const next = Math.min(activeIndex + 1, Math.max(0, optionCount - 1));
       setActiveIndex(next);
       focusOption(next);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      const next = Math.max(activeIndex - 1, 0);
+      if (activeIndex <= 0) {
+        if (isSearchInput) searchRef.current?.focus();
+        else triggerRef.current?.focus();
+        return;
+      }
+      const next = activeIndex - 1;
+      setActiveIndex(next);
+      focusOption(next);
+      return;
+    }
+    if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      const next = event.key === "Home" ? 0 : Math.max(0, optionCount - 1);
       setActiveIndex(next);
       focusOption(next);
       return;
     }
     if (event.key === "Tab") {
       event.preventDefault();
-      const target = filtered[activeIndex] ?? filtered[0];
-      if (target && !event.shiftKey) choose(target);
+      const target = filtered[activeIndex];
+      if (!event.shiftKey && target) choose(target);
+      else if (!event.shiftKey && onChooseSplit && activeIndex === splitOptionIndex) chooseSplit();
       else setOpen(false);
       const trigger = rootRef.current?.querySelector<HTMLElement>("[data-pm-trigger]");
       if (trigger) {
@@ -395,7 +468,7 @@ export function PaymentMethodSelect({
     }
     if (event.key === "Enter") {
       event.preventDefault();
-      const target = filtered[activeIndex] ?? filtered[0];
+      const target = filtered[activeIndex];
       if (target) {
         choose(target);
         const trigger = rootRef.current?.querySelector<HTMLElement>("[data-pm-trigger]");
@@ -404,8 +477,14 @@ export function PaymentMethodSelect({
             moveFieldFocus(trigger, "next");
           });
         }
-      }
+      } else if (onChooseSplit && activeIndex === splitOptionIndex) chooseSplit();
       return;
+    }
+    if (event.key === " " && !isSearchInput) {
+      event.preventDefault();
+      const target = filtered[activeIndex];
+      if (target) choose(target);
+      else if (onChooseSplit && activeIndex === splitOptionIndex) chooseSplit();
     }
   }
 
@@ -601,17 +680,21 @@ export function PaymentMethodSelect({
               <>
                 <div className="my-1 border-t border-border/50" />
                 <button
+                  ref={(element) => {
+                    optionRefs.current[splitOptionIndex] = element;
+                  }}
+                  data-index={splitOptionIndex}
                   type="button"
                   role="option"
                   aria-selected={isSplitMode}
-                  onClick={() => {
-                    setOpen(false);
-                    setQuery("");
-                    onChooseSplit();
-                  }}
+                  onMouseEnter={() => setActiveIndex(splitOptionIndex)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={chooseSplit}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors",
-                    isSplitMode ? "bg-primary/10" : "hover:bg-muted/50",
+                    activeIndex === splitOptionIndex || isSplitMode
+                      ? "bg-primary/10"
+                      : "hover:bg-muted/50",
                   )}
                 >
                   <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
