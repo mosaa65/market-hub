@@ -609,6 +609,15 @@ function extractMessageData(
   }
 }
 
+
+function cleanMessageLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/\r/g, ""))
+    .filter((line) => line.trim().length > 0)
+    .join("\n");
+}
+
 export function formatConfiguredMessage(
   context: UnifiedCommunicationContext,
   language: MessageLanguage,
@@ -637,7 +646,7 @@ export function formatConfiguredMessage(
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 2. Standard Style (قياسية ومتوازنة — ملائمة للمراسلات المتوسطة)
+  // 2. Standard Style (قياسية ومتوازنة — أسطر متتالية دون أسطر فارغة)
   // ─────────────────────────────────────────────────────────────
   if (style === "standard") {
     const blocks: string[] = [];
@@ -677,12 +686,17 @@ export function formatConfiguredMessage(
     }
 
     for (const section of data.contentSections) {
-      blocks.push(`${section.title}\n${section.lines.join("\n")}`);
+      blocks.push(section.title);
+      for (const line of section.lines) {
+        blocks.push(line);
+      }
     }
 
     if (data.financialSummary?.length) {
-      const summaryLines = data.financialSummary.map((f) => `• ${f.label}: ${f.value}`);
-      blocks.push(`*${ar ? "البيانات المالية" : "Financial summary"}*\n${summaryLines.join("\n")}`);
+      blocks.push(`*${ar ? "البيانات المالية" : "Financial summary"}*`);
+      for (const f of data.financialSummary) {
+        blocks.push(`• ${f.label}: ${f.value}`);
+      }
     }
 
     if (
@@ -698,14 +712,17 @@ export function formatConfiguredMessage(
       const closing =
         settings.customClosing ||
         (ar ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨" : "Thank you for your business ✨");
-      blocks.push(phone ? `${closing}\n${ar ? "للتواصل" : "Contact"}: ${phone}` : closing);
+      blocks.push(closing);
+      if (phone) {
+        blocks.push(`${ar ? "للتواصل" : "Contact"}: ${phone}`);
+      }
     }
 
-    return blocks.filter(Boolean).join("\n\n");
+    return cleanMessageLines(blocks.join("\n"));
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 3. Detailed Style (مفصلة واحترافية — بالشكل المطلوب بالفواصل والأيقونات)
+  // 3. Detailed Style (مفصلة واحترافية — أسطر متتالية دون هوامش فارغة)
   // ─────────────────────────────────────────────────────────────
   const sections: string[] = [];
 
@@ -729,26 +746,24 @@ export function formatConfiguredMessage(
 
   // Document Title with Icon
   const titleBlock = `${data.icon} *${data.title}*`;
+  sections.push(titleBlock);
 
   // Key Header Fields with distinct Emojis
-  const headerRows: string[] = [];
   if (fields.showReferences && data.referenceNumber) {
-    headerRows.push(`🔢 ${ar ? "رقم السند" : "Ref no."}: ${data.referenceNumber}`);
+    sections.push(`🔢 ${ar ? "رقم السند" : "Ref no."}: ${data.referenceNumber}`);
   }
   if (fields.showCustomerName && context.customer?.name) {
-    headerRows.push(`👤 ${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
+    sections.push(`👤 ${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
   }
   if (fields.showDates && data.dateStr) {
-    headerRows.push(`📅 ${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
+    sections.push(`📅 ${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
   }
   if (data.statusStr && fields.showBalances) {
-    headerRows.push(`🏷️ ${ar ? "حالة الدفع" : "Status"}: ${data.statusStr}`);
+    sections.push(`🏷️ ${ar ? "حالة الدفع" : "Status"}: ${data.statusStr}`);
   }
   if (fields.showPaymentMethods && data.methodStr) {
-    headerRows.push(`💵 ${ar ? "طريقة الدفع" : "Payment method"}: ${data.methodStr}`);
+    sections.push(`💵 ${ar ? "طريقة الدفع" : "Payment method"}: ${data.methodStr}`);
   }
-
-  sections.push([titleBlock, ...headerRows].join("\n\n"));
 
   if (data.introduction) {
     sections.push(safeLine(data.introduction));
@@ -756,12 +771,14 @@ export function formatConfiguredMessage(
 
   // Items or detailed content sections
   for (const section of data.contentSections) {
-    sections.push(`${section.title}\n\n${section.lines.join("\n\n")}`);
+    sections.push(section.title);
+    for (const line of section.lines) {
+      sections.push(line);
+    }
   }
 
   // Financial Summary Section
   if (data.financialSummary?.length && context.event !== "milling_document_share") {
-    const finLines = data.financialSummary.map((f) => `• ${f.label}: ${f.value}`);
     const finTitle =
       context.event === "payment_received"
         ? ar
@@ -770,10 +787,15 @@ export function formatConfiguredMessage(
         : ar
           ? "💳 *بيانات الفاتورة:*"
           : "💳 *Invoice details:*";
-    sections.push(`${finTitle}\n${finLines.join("\n")}`);
+    sections.push(finTitle);
+    for (const f of data.financialSummary) {
+      sections.push(`• ${f.label}: ${f.value}`);
+    }
   } else if (data.financialSummary?.length && context.event === "milling_document_share") {
-    const finLines = data.financialSummary.map((f) => `• ${f.label}: ${f.value}`);
-    sections.push(`💳 *${ar ? "تفاصيل أجور الطحن:" : "Service fees:"}*\n${finLines.join("\n")}`);
+    sections.push(`💳 *${ar ? "تفاصيل أجور الطحن:" : "Service fees:"}*`);
+    for (const f of data.financialSummary) {
+      sections.push(`• ${f.label}: ${f.value}`);
+    }
   }
 
   // Account Balance
@@ -800,8 +822,11 @@ export function formatConfiguredMessage(
       (ar
         ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"
         : "Thank you for your business — we are always pleased to serve you ✨");
-    sections.push(phone ? `${closing}\n📞 ${ar ? "للتواصل" : "Contact"}: ${phone}` : closing);
+    sections.push(closing);
+    if (phone) {
+      sections.push(`📞 ${ar ? "للتواصل" : "Contact"}: ${phone}`);
+    }
   }
 
-  return sections.filter(Boolean).join("\n\n");
+  return cleanMessageLines(sections.join("\n"));
 }

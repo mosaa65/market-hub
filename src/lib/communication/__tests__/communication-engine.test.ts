@@ -374,4 +374,31 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(compact.text.includes("INV-100"));
     assert.ok(compact.text.includes("مدفوع:"));
   });
+
+  it("ensures no blank/empty lines between consecutive lines in messages", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      company: { name: "البركة", arabicName: "البركة" },
+      customer: { id: "c1", name: "فيصل الجماعي", phone: "771234567" },
+      milling: {
+        stage: "delivery",
+        ticketNumber: "CD-202611-0011",
+        date: "2026-11-10",
+        items: [{ name: "حبوب بُر سمراء كيس 50 كيلوجرام", bags: 10, weightKg: 500, remainingBags: 40 }],
+      },
+    });
+
+    const detailed = renderMessage(ctx, { forcedStyle: "detailed" });
+    const standard = renderMessage(ctx, { forcedStyle: "standard" });
+
+    assert.ok(!detailed.text.includes("\n\n"), "Detailed message must not contain double newlines");
+    assert.ok(!standard.text.includes("\n\n"), "Standard message must not contain double newlines");
+
+    // Every line when split by \n must be non-empty
+    const lines = detailed.text.split("\n");
+    for (const line of lines) {
+      assert.ok(line.trim().length > 0, "Line must not be blank: " + JSON.stringify(line));
+    }
+  });
+
 });
