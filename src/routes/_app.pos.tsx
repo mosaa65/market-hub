@@ -1433,17 +1433,11 @@ function POSPage() {
       const reservedBase = cart
         .filter((line) => line.product_id === p.id)
         .reduce((sum, line) => sum + line.quantity * (line.uom_factor ?? 1), 0);
-      /* نفاد المخزون يمنع الإضافة دائماً — حتى مع تفعيل البيع بالسالب؛
-       * البيع بالسالب مخصص لتجاوز الكمية المتبقية جزئياً، لا للبيع من صفر. */
-      if (stock - reservedBase < uomFactor) {
+      if (!allowNegativeSales && stock - reservedBase < uomFactor) {
         return toast.error(
           lang === "ar"
-            ? allowNegativeSales
-              ? `المخزون نافذ — لا يمكن الإضافة حتى مع البيع بالسالب (المتاح: ${Math.max(0, (stock - reservedBase) / uomFactor)})`
-              : `الكمية المتاحة لا تكفي لوحدة ${saleUom.label || baseUomLabel}: ${Math.max(0, (stock - reservedBase) / uomFactor)}`
-            : allowNegativeSales
-              ? `Stock is exhausted — cannot add even with negative sales (available: ${Math.max(0, (stock - reservedBase) / uomFactor)})`
-              : `Not enough stock for ${saleUom.label || baseUomLabel}: ${Math.max(0, (stock - reservedBase) / uomFactor)}`,
+            ? `الكمية المتاحة لا تكفي لوحدة ${saleUom.label || baseUomLabel}: ${Math.max(0, (stock - reservedBase) / uomFactor)}`
+            : `Not enough stock for ${saleUom.label || baseUomLabel}: ${Math.max(0, (stock - reservedBase) / uomFactor)}`,
         );
       }
 
@@ -1462,7 +1456,10 @@ function POSPage() {
           const otherReservedBase = c
             .filter((l) => l.product_id === p.id && l.line_id !== existing.line_id)
             .reduce((sum, line) => sum + line.quantity * (line.uom_factor ?? 1), 0);
-          if (stock - otherReservedBase < (existing.quantity + 1) * uomFactor) {
+          if (
+            !allowNegativeSales &&
+            stock - otherReservedBase < (existing.quantity + 1) * uomFactor
+          ) {
             toast.error(
               lang === "ar"
                 ? `الحد الأقصى المتاح في المخزون: ${Math.max(0, (stock - otherReservedBase) / uomFactor)}`
@@ -1598,17 +1595,11 @@ function POSPage() {
         .filter((l) => l.product_id === line.product_id && l.line_id !== lineId)
         .reduce((sum, item) => sum + item.quantity * (item.uom_factor ?? 1), 0);
       const factor = line.uom_factor ?? 1;
-      if (qty * factor + reservedByOtherLines > stock + 1e-9) {
+      if (!allowNegativeSales && qty * factor + reservedByOtherLines > stock + 1e-9) {
         toast.error(
           lang === "ar"
-            ? allowNegativeSales && stock - reservedByOtherLines > 0
-              ? `الحد الأقصى المتاح: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`
-              : stock - reservedByOtherLines <= 0
-                ? "المخزون نافذ — لا يمكن زيادة الكمية"
-                : `الحد الأقصى المتاح: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`
-            : stock - reservedByOtherLines <= 0
-              ? "Stock is exhausted — quantity cannot increase"
-              : `${t("pos.max_stock")}: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`,
+            ? `الحد الأقصى المتاح: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`
+            : `${t("pos.max_stock")}: ${Math.max(0, (stock - reservedByOtherLines) / factor)}`,
         );
         return;
       }

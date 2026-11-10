@@ -73,6 +73,7 @@ import {
   CustomerFormDialog,
   isSystemCashCustomerName,
 } from "@/components/contacts/customer-form-dialog";
+import { CustomerDetailSheet } from "@/components/contacts/customer-detail-sheet";
 import {
   fetchCustodyBalances,
   fetchCustodyServiceMoney,
@@ -110,6 +111,10 @@ interface CustomerActivityItem {
   paid?: number;
   remaining?: number;
   paymentStatus?: "paid" | "partial" | "unpaid" | "zero";
+  appliedInvoices?: Array<{
+    invoiceNumber: string;
+    amount: number;
+  }>;
 }
 
 function handleCustomerSMS(customer: Customer, lang: "ar" | "en") {
@@ -710,6 +715,54 @@ function CustomersPage() {
     }
 
     const invoiceById = new Map((sales.data ?? []).map((invoice) => [invoice.id, invoice]));
+
+    // إعادة محاكاة توزيع الدفعات العامة على الفواتير (FIFO: الأقدم أولًا)
+    // حتى تظهر أرقام الفواتير التي سددها هذا السند داخل حاويته
+    const sortedSalesAsc = [...(sales.data ?? [])]
+      .filter((s) => s.status !== "cancelled" && s.status !== "returned")
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+      .map((s) => ({
+        id: s.id,
+        invoiceNumber: s.invoice_number || "—",
+        remaining: Math.max(0, Number(s.total) || 0),
+      }));
+
+    const sortedPaymentsAsc = [...(payments.data ?? [])].sort(
+      (a, b) => new Date(a.payment_date).getTime() - new Date(b.payment_date).getTime(),
+    );
+
+    const paymentAppliedMap = new Map<string, Array<{ invoiceNumber: string; amount: number }>>();
+
+    for (const p of sortedPaymentsAsc) {
+      let rem = Number(p.amount) || 0;
+      const applied: Array<{ invoiceNumber: string; amount: number }> = [];
+
+      if (p.invoice_id) {
+        const target = sortedSalesAsc.find((s) => s.id === p.invoice_id);
+        if (target) {
+          const take = Math.min(rem, target.remaining);
+          if (take > 0.005) {
+            target.remaining = Math.round((target.remaining - take) * 100) / 100;
+            rem = Math.round((rem - take) * 100) / 100;
+            applied.push({ invoiceNumber: target.invoiceNumber, amount: take });
+          }
+        }
+      }
+
+      // الفائض أو الدفعات العامة توزع FIFO على أقدم الفواتير المتبقية
+      for (const inv of sortedSalesAsc) {
+        if (rem <= 0.005) break;
+        if (inv.remaining <= 0.005) continue;
+        const take = Math.min(rem, inv.remaining);
+        if (take <= 0.005) continue;
+        inv.remaining = Math.round((inv.remaining - take) * 100) / 100;
+        rem = Math.round((rem - take) * 100) / 100;
+        applied.push({ invoiceNumber: inv.invoiceNumber, amount: take });
+      }
+
+      paymentAppliedMap.set(p.id, applied);
+    }
+
     setActivity(
       [
         ...(sales.data ?? []).map((s) => ({
@@ -732,6 +785,7 @@ function CustomersPage() {
         })),
         ...(payments.data ?? []).map((p) => {
           const invoice = p.invoice_id ? invoiceById.get(p.invoice_id) : undefined;
+          const appliedInvoices = paymentAppliedMap.get(p.id) ?? [];
           return {
             id: `payment:${p.id}`,
             label: invoice
@@ -739,14 +793,19 @@ function CustomersPage() {
               : lang === "ar"
                 ? p.note?.includes("مقدمة")
                   ? "دفعة مقدمة للعميل"
-                  : "تحصيل عام — يوزع على الأقدم"
+                  : appliedInvoices.length > 0
+                    ? `سداد مجمع (${appliedInvoices.length} فواتير)`
+                    : "تحصيل نقدي عام"
                 : p.note?.toLowerCase().includes("advance")
                   ? "Customer advance"
-                  : "General receipt — oldest invoices first",
+                  : appliedInvoices.length > 0
+                    ? `Batch payment (${appliedInvoices.length} invoices)`
+                    : "General receipt",
             date: p.payment_date,
             amount: Number(p.amount),
             kind: "payment" as const,
             invoiceNumber: invoice?.invoice_number || undefined,
+            appliedInvoices: appliedInvoices.length > 0 ? appliedInvoices : undefined,
           };
         }),
       ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
@@ -1727,85 +1786,109 @@ function CustomersPage() {
                     return (
                       <article
                         key={item.id}
-                        className={`overflow-hidden rounded-2xl border bg-card shadow-xs ${
-                          item.kind === "sale" ? "border-border/80" : "border-emerald-500/20"
+                        className={`overflow-hidden rounded-xl border bg-card shadow-2xs ${
+                          item.kind === "sale" ? "border-border/80" : "border-emerald-500/25"
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-3 p-3.5 sm:p-4">
-                          <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex items-center justify-between gap-2.5 px-3 py-2 sm:px-3.5 sm:py-2.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
                             <div
-                              className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+                              className={`grid size-7.5 shrink-0 place-items-center rounded-lg ${
                                 item.kind === "sale"
                                   ? "bg-primary/10 text-primary"
                                   : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
                               }`}
                             >
                               {item.kind === "sale" ? (
-                                <Receipt className="size-4.5" />
+                                <Receipt className="size-3.5" />
                               ) : (
-                                <CreditCard className="size-4.5" />
+                                <CreditCard className="size-3.5" />
                               )}
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-foreground">
+                              <p className="truncate text-xs font-bold text-foreground">
                                 {item.label}
                               </p>
-                              <p className="mt-1 text-[11px] text-muted-foreground">
+                              <p className="text-[10px] text-muted-foreground">
                                 <Ltr>{new Date(item.date).toLocaleDateString()}</Ltr>
                               </p>
                             </div>
                           </div>
                           {item.kind === "sale" ? (
                             <span
-                              className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${statusTone}`}
+                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold ${statusTone}`}
                             >
                               {statusText}
                             </span>
-                          ) : null}
+                          ) : (
+                            <span className="font-mono text-xs font-black tabular-nums text-emerald-600 dark:text-emerald-300">
+                              <Ltr>{money(item.amount)}</Ltr>
+                            </span>
+                          )}
                         </div>
 
-                        <div className="border-t border-border/60 bg-muted/20 px-3.5 py-3 sm:px-4">
+                        <div className="border-t border-border/50 bg-muted/15 px-3 py-2 sm:px-3.5 sm:py-2">
                           {item.kind === "sale" ? (
-                            <>
-                              <div className="mb-3 flex items-baseline justify-between gap-3">
-                                <span className="text-[11px] font-medium text-muted-foreground">
-                                  {lang === "ar" ? "إجمالي الفاتورة" : "Invoice total"}
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-muted-foreground text-[10px]">
+                                  {lang === "ar" ? "الإجمالي:" : "Total:"}
                                 </span>
-                                <span className="font-mono text-base font-black tabular-nums text-foreground">
+                                <span className="font-mono font-bold text-foreground">
                                   <Ltr>{money(item.amount)}</Ltr>
                                 </span>
                               </div>
-                              <div className="grid grid-cols-2 gap-2">
-                                <div className="rounded-xl border border-emerald-500/15 bg-emerald-500/5 px-3 py-2">
-                                  <p className="text-[10px] text-muted-foreground">
-                                    {lang === "ar" ? "المسدد على الفاتورة" : "Paid on invoice"}
-                                  </p>
-                                  <p className="mt-1 font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-300">
+                              <div className="flex items-center gap-2 font-mono text-[10px]">
+                                <span className="text-emerald-600 dark:text-emerald-300">
+                                  {lang === "ar" ? "مسدد:" : "Paid:"}{" "}
+                                  <b>
                                     <Ltr>{money(item.paid ?? 0)}</Ltr>
-                                  </p>
-                                </div>
-                                <div className="rounded-xl border border-amber-500/15 bg-amber-500/5 px-3 py-2">
-                                  <p className="text-[10px] text-muted-foreground">
-                                    {lang === "ar" ? "المتبقي على الفاتورة" : "Invoice remaining"}
-                                  </p>
-                                  <p className="mt-1 font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-300">
+                                  </b>
+                                </span>
+                                <span className="text-muted-foreground">|</span>
+                                <span className="text-amber-600 dark:text-amber-300">
+                                  {lang === "ar" ? "متبقي:" : "Rem:"}{" "}
+                                  <b>
                                     <Ltr>{money(item.remaining ?? 0)}</Ltr>
-                                  </p>
-                                </div>
+                                  </b>
+                                </span>
                               </div>
-                            </>
+                            </div>
+                          ) : item.appliedInvoices && item.appliedInvoices.length > 0 ? (
+                            <div className="space-y-1.5">
+                              <p className="text-[10px] font-semibold text-muted-foreground">
+                                {lang === "ar"
+                                  ? "الفواتير المسددة بهذا السند:"
+                                  : "Invoices settled by this receipt:"}
+                              </p>
+                              <div className="space-y-1 rounded-lg border border-border/60 bg-background/80 p-2">
+                                {item.appliedInvoices.map((inv, idx) => (
+                                  <div
+                                    key={idx}
+                                    className="flex items-center justify-between text-[11px]"
+                                  >
+                                    <span className="font-mono font-medium text-foreground">
+                                      {lang === "ar" ? "فاتورة" : "Invoice"} {inv.invoiceNumber}
+                                    </span>
+                                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-300">
+                                      <Ltr>{money(inv.amount)}</Ltr>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
                           ) : (
-                            <div className="flex items-center justify-between gap-3">
-                              <span className="text-[11px] font-medium text-muted-foreground">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-muted-foreground text-[10px]">
                                 {item.invoiceNumber
                                   ? lang === "ar"
-                                    ? `الفاتورة ${item.invoiceNumber}`
+                                    ? `فاتورة ${item.invoiceNumber}`
                                     : `Invoice ${item.invoiceNumber}`
                                   : lang === "ar"
-                                    ? "إجمالي المقبوض"
-                                    : "Receipt total"}
+                                    ? "سند قبض نقدي"
+                                    : "Cash receipt"}
                               </span>
-                              <span className="font-mono text-base font-black tabular-nums text-emerald-600 dark:text-emerald-300">
+                              <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-300">
                                 <Ltr>{money(item.amount)}</Ltr>
                               </span>
                             </div>

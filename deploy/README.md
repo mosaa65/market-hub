@@ -2,6 +2,8 @@
 
 يشغّل هذا المجلد نسخة الإنتاج المعتمدة على جهاز Windows عبر Docker Desktop، وتعمل محليًا دون اعتماد على نطاق عام أو خادم سحابي. بياناتها محفوظة في `deploy/supabase-stack/volumes/db/data`. التطوير يستخدم إعداد Supabase السحابي من `.env`، ولا توجد قاعدة تطوير محلية في Docker.
 
+لترتيب أوامر التطوير وDocker وقواعد البيانات حسب البيئة، راجع [دليل أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md). هذا الملف يبقى الدليل التفصيلي لتشغيل الإنتاج المحلي.
+
 ## المتطلبات
 
 - Windows مع Docker Desktop يعمل وGit for Windows.

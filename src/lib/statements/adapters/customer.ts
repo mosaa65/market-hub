@@ -140,6 +140,45 @@ async function enrichReferences(
 }
 
 /**
+ * يعيد بناء تخصيص كل سند قبض على الفواتير (FIFO — أقدم فاتورة أولًا)
+ * كما يفعل محرك السداد في الباك اند. النتيجة تُرفق في meta.appliedTo
+ * ليعرضها سجل السداد داخل كشف الحساب.
+ */
+function attachPaymentAllocations(entries: LedgerEntry[]): LedgerEntry[] {
+  const ordered = [...entries].sort(compareEntriesPure);
+  const open: Array<{ id: string; ref: string | null; remaining: number }> = [];
+  for (const e of ordered) {
+    if (e.kind === "sale" && e.debit > 0) {
+      open.push({ id: e.referenceId ?? e.id, ref: e.reference, remaining: e.debit });
+    } else if (e.kind === "payment" && e.credit > 0) {
+      let rem = e.credit;
+      const appliedTo: Array<{ invoiceId: string; reference: string | null; amount: number }> = [];
+      for (const inv of open) {
+        if (rem <= 0.004) break;
+        const take = Math.min(rem, inv.remaining);
+        if (take <= 0.004) continue;
+        inv.remaining = Math.round((inv.remaining - take) * 100) / 100;
+        rem = Math.round((rem - take) * 100) / 100;
+        appliedTo.push({ invoiceId: inv.id, reference: inv.ref, amount: take });
+      }
+      if (appliedTo.length > 0) {
+        e.meta = { ...(e.meta ?? {}), appliedTo };
+      }
+    }
+  }
+  return entries;
+}
+
+/** نسخة نقية من مقارنة الترتيب (sale قبل payment في نفس اللحظة) بلا استيراد المحرك. */
+function compareEntriesPure(a: LedgerEntry, b: LedgerEntry): number {
+  if (a.occurredAt !== b.occurredAt) return a.occurredAt < b.occurredAt ? -1 : 1;
+  const rank: Record<string, number> = { sale: 0, return: 1, payment: 2, adjustment: 3 };
+  const r = (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9);
+  if (r !== 0) return r;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
  * يبني نص تفصيل الدفع المجزأ من صفوف customer_payment_splits.
  * مثال: "نقدي 5,000 | بطاقة 3,000".
  * يعيد `null` إن لم توجد بنود فعلية (فاتورة بوسيلة واحدة).
@@ -218,7 +257,7 @@ export async function loadCustomerStatement(
 
   const rows = (ledgerRes.data ?? []) as CustomerLedgerRow[];
   const baseEntries = rows.map(toLedgerEntry);
-  const entries = await enrichReferences(baseEntries, fallbackLabel);
+  const entries = attachPaymentAllocations(await enrichReferences(baseEntries, fallbackLabel));
 
   return {
     entity,

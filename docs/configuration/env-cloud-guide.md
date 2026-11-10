@@ -35,8 +35,9 @@
 # SUPABASE_DB_URL=postgresql://postgres:your-db-password-placeholder@db.your-project-ref.supabase.co:5432/postgres
 #
 #  ── نشر الترحيلات على السحابة ───────────────────────────────────────────────
-#  بعد تفعيل القسم (أ) بقيم السحابة:
-#    npx supabase link --project-ref kwzqvgdyadylwnvjghqn   ← مرة واحدة
-#    npx supabase db push                                    ← تطبيق الترحيلات
-#    ثم شغّل ملفات seeds/01_system يدوياً (db push لا يشغّلها)
-#  راجع docs/DATABASE_OPERATIONS_GUIDE.md للتفاصيل الكاملة.
+#  استخدم من PowerShell في جذر المشروع:
+#    npm run db:cloud:push
+#  المساعد يقرأ SUPABASE_DB_URL، ويتحقق من المشروع المرتبط ومضيف/مستخدم
+#  الاتصال وسجل الترحيلات قبل المتابعة. لا تستبدله بـ db reset --linked
+#  ولا تنفذ npx supabase db push مباشرة على قاعدة قائمة.
+#  انظر docs/deployment/database-and-docker-commands.md للتفاصيل.
