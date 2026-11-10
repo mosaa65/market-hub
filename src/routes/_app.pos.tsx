@@ -2836,7 +2836,7 @@ function POSPage() {
                   </div>
                 ) : viewMode === "cards" ? (
                   /* ─── Mode 1: Luxury Grid Cards ─── */
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                     {visibleFiltered.map((p) => {
                       const stock = stockMap[p.id] ?? 0;
                       const saleUom = getDefaultSaleUom(p);
@@ -4093,7 +4093,7 @@ function POSPage() {
 function CatalogSkeleton({ viewMode }: { viewMode: "cards" | "list" | "table" }) {
   if (viewMode === "cards") {
     return (
-      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
         {Array.from({ length: 12 }).map((_, i) => (
           <div
             key={i}
