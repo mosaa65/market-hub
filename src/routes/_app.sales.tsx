@@ -480,6 +480,7 @@ export function SalesPage() {
     return renderMessage(
       buildUnifiedContext({
         event: "invoice_share",
+        moduleKey: "pos_sales",
         customer: {
           id: inv.customer_id || "",
           name: inv.customers?.name || (isRtl ? "العميل الكريم" : "Valued Customer"),
@@ -494,6 +495,7 @@ export function SalesPage() {
           total: Number(inv.total),
           paid: Number(inv.paid),
           remaining,
+          status: inv.status,
         },
         payment: {
           receiptNumber: inv.invoice_number,

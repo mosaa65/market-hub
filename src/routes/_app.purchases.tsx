@@ -209,6 +209,7 @@ function PurchasesPage() {
     return renderMessage(
       buildUnifiedContext({
         event: "purchase_invoice_share",
+        moduleKey: "purchases",
         customer: {
           id: "",
           name: inv.suppliers?.name || (isRtl ? "المورد الكريم" : "Valued Supplier"),

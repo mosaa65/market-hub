@@ -1,57 +1,86 @@
-import { buildWhatsAppLink, buildSmsLink, normalizeWhatsAppPhone } from "./phone";
-import { formatConfiguredMessage } from "./message-formatter";
+/**
+ * Unified Communication Template Engine
+ * Market-Hub ERP
+ *
+ * Renders channel-ready communication messages, honoring company settings,
+ * enabled channels, and message styles.
+ */
+
 import {
-  DEFAULT_COMMUNICATION_SETTINGS,
   getCommunicationSettings,
-  normalizeCommunicationSettings,
   type CommunicationSettings,
 } from "./settings";
+import { formatConfiguredMessage } from "./message-formatter";
 import {
-  COMMUNICATION_EVENT_TYPES,
-  type CommunicationEventType,
-  type MessageLanguage,
-  type UnifiedCommunicationContext,
+  buildWhatsAppLink,
+  buildSmsLink,
+  normalizeWhatsAppPhone,
+  isValidWhatsAppPhone,
+} from "./phone";
+import type {
+  MessageLanguage,
+  MessageStyle,
+  RenderedMessage,
+  UnifiedCommunicationContext,
 } from "./types";
 
-export type TemplateDefinition = {
-  ar: (ctx: UnifiedCommunicationContext) => string;
-  en: (ctx: UnifiedCommunicationContext) => string;
-};
+export interface RenderOptions {
+  language?: MessageLanguage;
+  settings?: CommunicationSettings;
+  forcedStyle?: MessageStyle;
+}
 
-const makeTemplate = (event: CommunicationEventType): TemplateDefinition => ({
-  ar: (ctx) => formatConfiguredMessage({ ...ctx, event }, "ar", DEFAULT_COMMUNICATION_SETTINGS),
-  en: (ctx) => formatConfiguredMessage({ ...ctx, event }, "en", DEFAULT_COMMUNICATION_SETTINGS),
-});
-
-export const TEMPLATES: Record<CommunicationEventType, TemplateDefinition> = Object.fromEntries(
-  COMMUNICATION_EVENT_TYPES.map((event) => [event, makeTemplate(event)]),
-) as Record<CommunicationEventType, TemplateDefinition>;
+export { buildWhatsAppLink, buildSmsLink, normalizeWhatsAppPhone, isValidWhatsAppPhone };
 
 export function renderMessage(
-  ctx: UnifiedCommunicationContext,
-  settingsOverride?: CommunicationSettings,
-) {
-  const settings = normalizeCommunicationSettings(settingsOverride ?? getCommunicationSettings());
-  const language: MessageLanguage = ctx.language ?? ctx.customer?.preferredLanguage ?? "ar";
-  const eventEnabled = settings.events[ctx.event] ?? false;
-  const text = eventEnabled ? formatConfiguredMessage(ctx, language, settings) : "";
-  const recipientPhone = ctx.customer?.phone ?? null;
-  const normalizedPhone = normalizeWhatsAppPhone(recipientPhone);
-  const isValidRecipient = Boolean(normalizedPhone);
-  const canSendWhatsApp = eventEnabled && settings.channels.whatsapp && isValidRecipient;
-  const canSendSms = eventEnabled && settings.channels.sms && isValidRecipient;
+  context: UnifiedCommunicationContext,
+  options?: RenderOptions,
+): RenderedMessage {
+  const settings = options?.settings ?? getCommunicationSettings();
+  const language: MessageLanguage =
+    options?.language ??
+    context.language ??
+    context.customer?.preferredLanguage ??
+    "ar";
+
+  const eventEnabled = settings.events[context.event] ?? true;
+
+  // Render primary message (WhatsApp / Share / Clipboard)
+  const text = formatConfiguredMessage(context, language, settings, options?.forcedStyle);
+
+  // Render SMS message (compact if preferred)
+  const smsStyle: MessageStyle = settings.smsPreferCompact
+    ? "compact"
+    : (options?.forcedStyle || context.style || settings.defaultStyle);
+  const smsText = formatConfiguredMessage(context, language, settings, smsStyle);
+
+  const rawPhone = context.customer?.phone;
+  const normalizedPhone = normalizeWhatsAppPhone(rawPhone);
+  const isValidRecipient = isValidWhatsAppPhone(rawPhone);
+
+  const canSendWhatsApp = settings.channels.whatsapp && eventEnabled && isValidRecipient;
+  const canSendSms = settings.channels.sms && eventEnabled && isValidRecipient;
+
+  const whatsAppUrl = canSendWhatsApp && rawPhone
+    ? buildWhatsAppLink(rawPhone, text)
+    : null;
+
+  const smsUrl = canSendSms && rawPhone
+    ? buildSmsLink(rawPhone, smsText)
+    : null;
 
   return {
-    event: ctx.event,
-    language,
     text,
-    recipientPhone,
+    smsText,
+    event: context.event,
+    language,
+    recipientPhone: rawPhone,
     normalizedPhone,
     isValidRecipient,
     eventEnabled,
     canSendWhatsApp,
     canSendSms,
-    whatsAppUrl: canSendWhatsApp ? buildWhatsAppLink(recipientPhone, text) : null,
-    smsUrl: canSendSms ? buildSmsLink(recipientPhone, text) : null,
+    whatsAppUrl,
+    smsUrl,
   };
 }

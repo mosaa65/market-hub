@@ -7,6 +7,8 @@ import type { CompanyProfile } from "@/lib/printing/company-profile";
 
 export type MessageLanguage = "ar" | "en";
 
+export type MessageStyle = "detailed" | "standard" | "compact";
+
 export type CommunicationChannel = "whatsapp" | "sms" | "native_share" | "clipboard" | "print";
 
 export const COMMUNICATION_EVENT_TYPES = [
@@ -115,6 +117,8 @@ export interface UnifiedCommunicationContext {
   millingStatus?: string | null;
   event: CommunicationEventType;
   language?: MessageLanguage;
+  style?: MessageStyle;
+  moduleKey?: "pos_sales" | "collections" | "milling_custody" | "debts_statements" | "purchases" | string;
 }
 
 export type ActionKey =
@@ -142,6 +146,7 @@ export interface ActionDescriptor {
 
 export interface RenderedMessage {
   text: string;
+  smsText?: string;
   event: CommunicationEventType;
   language: MessageLanguage;
   recipientPhone?: string | null;

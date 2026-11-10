@@ -4,13 +4,13 @@ import {
   normalizeWhatsAppPhone,
   buildWhatsAppLink,
   buildSmsLink,
-  isValidWhatsAppPhone,
   toAsciiDigits,
 } from "../phone";
 import { DEFAULT_COMMUNICATION_SETTINGS } from "../settings";
 import { getAvailableCustomerActions } from "../action-resolver";
 import { renderMessage } from "../template-engine";
 import { buildUnifiedContext } from "../context-builder";
+import { safeFormatDate, translateStatusToArabic, translatePaymentMethodToArabic } from "../message-formatter";
 
 describe("Communication Engine — Phone Normalization", () => {
   it("converts Eastern Arabic and Persian digits to ASCII", () => {
@@ -50,7 +50,7 @@ describe("Communication Engine — Phone Normalization", () => {
     assert.equal(normalizeWhatsAppPhone(null), null);
     assert.equal(normalizeWhatsAppPhone(""), null);
     assert.equal(normalizeWhatsAppPhone("abc"), null);
-    assert.equal(normalizeWhatsAppPhone("12345"), null); // too short
+    assert.equal(normalizeWhatsAppPhone("12345"), null);
   });
 
   it("never creates wa.me link without recipient", () => {
@@ -66,7 +66,6 @@ describe("Communication Engine — Phone Normalization", () => {
 
 describe("Communication Engine — Available Customer Actions Resolver", () => {
   it("enables payment request and debt reminder ONLY when customer has debt", () => {
-    // 1. Customer with debt
     const actionsWithDebt = getAvailableCustomerActions({
       customer: {
         id: "c1",
@@ -85,7 +84,6 @@ describe("Communication Engine — Available Customer Actions Resolver", () => {
     assert.ok(debtReminder, "Debt reminder must be available when balance > 0");
     assert.equal(debtReminder?.enabled, true);
 
-    // 2. Customer with zero debt
     const actionsZeroDebt = getAvailableCustomerActions({
       customer: {
         id: "c2",
@@ -115,7 +113,7 @@ describe("Communication Engine — Available Customer Actions Resolver", () => {
         name: "عميل جديد",
         phone: "771234567",
         balance: 0,
-        hasLedgerActivity: false, // New customer without movements
+        hasLedgerActivity: false,
       },
     });
 
@@ -176,7 +174,25 @@ describe("Communication Engine — SMS Links", () => {
   });
 });
 
-describe("Communication Engine — Template Engine", () => {
+describe("Communication Engine — Safe Date & Arabic Translations", () => {
+  it("never outputs 'Invalid Date' even with undefined, null, empty or invalid strings", () => {
+    assert.ok(!safeFormatDate(undefined, "ar").includes("Invalid"));
+    assert.ok(!safeFormatDate(null, "ar").includes("Invalid"));
+    assert.ok(!safeFormatDate("Invalid Date", "ar").includes("Invalid"));
+    assert.ok(!safeFormatDate("not-a-date", "ar").includes("Invalid"));
+    assert.ok(!safeFormatDate("", "ar").includes("Invalid"));
+  });
+
+  it("translates payment status and methods to proper Arabic", () => {
+    assert.equal(translateStatusToArabic("paid"), "مدفوع بالكامل");
+    assert.equal(translateStatusToArabic("partial"), "مدفوع جزئياً");
+    assert.equal(translateStatusToArabic("unpaid"), "غير مدفوع (آجل)");
+    assert.equal(translatePaymentMethodToArabic("cash"), "نقداً");
+    assert.equal(translatePaymentMethodToArabic("bank"), "تحويل بنكي");
+  });
+});
+
+describe("Communication Engine — Template Engine & Styles", () => {
   it("renders real company name from profile, never hardcoded brand", () => {
     const ctx = buildUnifiedContext({
       event: "payment_request",
@@ -217,7 +233,7 @@ describe("Communication Engine — Template Engine", () => {
       channels: { ...DEFAULT_COMMUNICATION_SETTINGS.channels, sms: false },
       fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showPrices: false },
     };
-    const rendered = renderMessage(ctx, settings);
+    const rendered = renderMessage(ctx, { settings });
 
     assert.ok(!rendered.text.includes("المبلغ المستلم"));
     assert.ok(!rendered.text.includes("الرصيد المتبقي"));
@@ -225,10 +241,9 @@ describe("Communication Engine — Template Engine", () => {
     assert.equal(rendered.canSendWhatsApp, true);
 
     const disabledEvent = renderMessage(ctx, {
-      ...settings,
-      events: { ...settings.events, payment_received: false },
+      settings: { ...settings, events: { ...settings.events, payment_received: false } },
     });
-    assert.equal(disabledEvent.text, "");
+    assert.equal(disabledEvent.eventEnabled, false);
     assert.equal(disabledEvent.canSendWhatsApp, false);
   });
 
@@ -250,34 +265,113 @@ describe("Communication Engine — Template Engine", () => {
         receiptNumber: "RC-1001",
         date: "2026-10-05",
         amount: 10000,
-        method: "نقداً",
+        method: "cash",
         remainingBalance: 5000,
       },
     });
 
     const rendered = renderMessage(ctx);
     assert.ok(rendered.text.includes("RC-1001"));
-    assert.ok(rendered.text.includes("إشعار استلام دفعة"));
+    assert.ok(rendered.text.includes("سند استلام دفعة (قبض)"));
     assert.ok(rendered.text.includes("مؤسسة النور"));
+    assert.ok(rendered.text.includes("نقداً"));
   });
 
-  it("renders custody delivery as a polished message with delivered and remaining quantities", () => {
+  it("renders custody delivery matching the user's requested template", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
+      company: {
+        name: "البركة",
+        arabicName: "البركة",
+      },
       language: "ar",
-      customer: { id: "c-delivery", name: "أحمد علي", phone: "771234567", balance: 0 },
+      customer: { id: "c-delivery", name: "فيصل الجماعي", phone: "771234567", balance: 0 },
       milling: {
         stage: "delivery",
-        ticketNumber: "DEL-104",
-        status: "مسلّم",
-        items: [{ name: "دقيق بر", bags: 4, weightKg: 200, remainingBags: 2 }],
+        ticketNumber: "CD-202611-0011",
+        date: "2026-11-10",
+        status: "delivered",
+        items: [
+          {
+            name: "حبوب بُر سمراء كيس 50 كيلوجرام",
+            bags: 10,
+            weightKg: 500,
+            remainingBags: 40,
+          },
+        ],
       },
     });
-    const rendered = renderMessage(ctx);
-    assert.ok(rendered.text.includes("إشعار تسليم نواتج الطحن"));
-    assert.ok(rendered.text.includes("DEL-104"));
-    assert.ok(rendered.text.includes("دقيق بر"));
-    assert.ok(rendered.text.includes("المتبقي طرفنا"));
+
+    // Detailed style with default settings
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("*البركة*"));
+    assert.ok(rendered.text.includes("━━━━━━━━━━━━━━━"));
+    assert.ok(rendered.text.includes("📄 *سند تسليم نواتج أمانات*"));
+    assert.ok(rendered.text.includes("CD-202611-0011"));
+    assert.ok(rendered.text.includes("فيصل الجماعي"));
+    assert.ok(!rendered.text.includes("Invalid Date"));
+    assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
+    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 كيس (500 كجم)"));
+    assert.ok(rendered.text.includes("(المتبقي طرفنا: 40 كيس)"));
+    assert.ok(rendered.text.includes("شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"));
     assert.ok(rendered.canSendWhatsApp);
+  });
+
+  it("supports turning off greeting or closing completely", () => {
+    const ctx = buildUnifiedContext({
+      event: "payment_received",
+      company: { name: "البركة", arabicName: "البركة" },
+      customer: { id: "c1", name: "فيصل", phone: "771234567" },
+      payment: { receiptNumber: "REC-1", date: "2026-11-10", amount: 5000, method: "cash" },
+    });
+
+    const settingsNoGreetingNoClosing = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: {
+        ...DEFAULT_COMMUNICATION_SETTINGS.fields,
+        showGreeting: false,
+        showClosing: false,
+      },
+    };
+
+    const rendered = renderMessage(ctx, { settings: settingsNoGreetingNoClosing });
+    assert.ok(!rendered.text.includes("السلام عليكم"));
+    assert.ok(!rendered.text.includes("شكراً لتعاملكم"));
+    assert.ok(rendered.text.includes("REC-1"));
+  });
+
+  it("supports 3 distinct message styles: detailed, standard, and compact", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      company: { name: "البركة", arabicName: "البركة" },
+      customer: { id: "c1", name: "فيصل", phone: "771234567" },
+      invoice: {
+        id: "inv-1",
+        invoiceNumber: "INV-100",
+        date: "2026-11-10",
+        total: 50000,
+        paid: 30000,
+        remaining: 20000,
+        status: "partial",
+      },
+    });
+
+    const detailed = renderMessage(ctx, { forcedStyle: "detailed" });
+    const standard = renderMessage(ctx, { forcedStyle: "standard" });
+    const compact = renderMessage(ctx, { forcedStyle: "compact" });
+
+    // Detailed has decorative separators and emoji blocks
+    assert.ok(detailed.text.includes("━━━━━━━━━━━━━━━"));
+    assert.ok(detailed.text.includes("🧾 *فاتورة مبيعات*"));
+    assert.ok(detailed.text.includes("مدفوع جزئياً"));
+
+    // Standard is clean without decorative borders
+    assert.ok(!standard.text.includes("━━━━━━━━━━━━━━━"));
+    assert.ok(standard.text.includes("فاتورة مبيعات"));
+
+    // Compact is short, suitable for SMS
+    assert.ok(compact.text.length < detailed.text.length);
+    assert.ok(compact.text.includes("INV-100"));
+    assert.ok(compact.text.includes("مدفوع:"));
   });
 });
