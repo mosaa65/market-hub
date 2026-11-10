@@ -2,7 +2,7 @@
 import { ModuleGuard, useModules } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -124,6 +124,44 @@ function WarehousesPage() {
     { table: "warehouses", queryKey: QUERY_KEYS.warehouses, mode: "invalidate", debounceMs: 150 },
     qc,
   );
+
+  /*
+   * الإصلاح الذاتي للمستودع الرئيسي: بعض قواعد البيانات القديمة رست قبل أن
+   * يُلزم seed «المستودع الرئيسي» بالتفعيل والافتراضية، فتظهر واجهة المستودعات
+   * «المستودع الرئيسي — غير نشط وغير افتراضي». هنا نُصلح الحالة تلقائيًا مرة
+   * واحدة عند التحميل إذا وُجد صوب MAIN غير مفعل أو غير افتراضي — نفس الضمانة
+   * التي يفرضها seed 01_system/09_essential_partners.sql.
+   */
+  useEffect(() => {
+    if (!data.length) return;
+    const main = data.find(
+      (r) =>
+        r.code?.toUpperCase() === "MAIN" ||
+        r.name?.trim() === "المستودع الرئيسي" ||
+        r.name?.trim() === "المخزن الرئيسي",
+    );
+    if (!main || (main.is_active && main.is_default)) return;
+    void (async () => {
+      try {
+        await supabase.from("warehouses").update({ is_default: false }).neq("id", main.id);
+        const { error } = await supabase
+          .from("warehouses")
+          .update({ is_default: true, is_active: true })
+          .eq("id", main.id);
+        if (!error) {
+          toast.success(
+            isRtl
+              ? "تمت استعادة المستودع الرئيسي: مفعّل وافتراضي تلقائيًا"
+              : "Main warehouse restored: active and default again",
+          );
+          qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
+        }
+      } catch {
+        // silent: البشري يعالجها يدويًا من نفس الشاشة عند الفشل
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const label = useCallback(
     (r: Row) => (isRtl ? r.name_ar || r.name : r.name || r.name_ar || "—"),

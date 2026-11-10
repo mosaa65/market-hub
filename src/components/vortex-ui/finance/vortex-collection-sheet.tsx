@@ -275,6 +275,9 @@ export function VortexCollectionSheet({
       setReceipt(newReceipt);
       setCustomMessage(buildTemplateMessage(newReceipt, "official"));
       onSuccess?.(newReceipt);
+      /* بعد السداد نُغلق النافذة فورًا: لا نعيد فتح فورم الإدخال مرة ثانية،
+       * ولا نُظهر فورم السند/تفاصيل السند — المستخدم يكمل عمله مباشرة. */
+      onOpenChange(false);
     } finally {
       setIsSubmitting(false);
     }

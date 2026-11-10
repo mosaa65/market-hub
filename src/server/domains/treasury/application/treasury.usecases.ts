@@ -142,18 +142,24 @@ export async function recordCustomerPaymentInner(
     if (inv.total - inv.paid <= 0) {
       throw new BusinessRuleError("Invoice has no outstanding balance");
     }
-    if (amount > inv.total - inv.paid + 0.001) {
-      throw new BusinessRuleError("Payment exceeds the invoice outstanding balance");
-    }
-  } else if (amount > Math.max(ledgerBalance, 0) + 0.001) {
+  }
+  if (amount > Math.max(ledgerBalance, 0) + 0.001) {
     throw new BusinessRuleError(
       `Payment exceeds the customer outstanding balance (ledger ${ledgerBalance.toFixed(2)})`,
     );
   }
 
+  // كل قبض يوزع على أقدم الفواتير أولًا، حتى لو بدأ المستخدم من فاتورة أحدث.
+  const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
+  const requestedInvoiceIsOldest =
+    Boolean(input.invoiceId) &&
+    openInvoices[0]?.id === input.invoiceId &&
+    amount <= openInvoices[0].total - openInvoices[0].paid + 0.001;
+  const allocatedInvoiceId = requestedInvoiceIsOldest ? input.invoiceId! : null;
+
   const paymentId = await insertCustomerPayment(tx, {
     customerId: input.customerId,
-    invoiceId: input.invoiceId ?? null,
+    invoiceId: allocatedInvoiceId,
     amount,
     paymentMethod: storedMethod,
     paymentDate: docDate,
@@ -183,18 +189,17 @@ export async function recordCustomerPaymentInner(
       dueDate: input.chequeDueDate ?? docDate,
       amount,
       customerId: input.customerId,
-      invoiceId: input.invoiceId ?? null,
+      invoiceId: allocatedInvoiceId,
       paymentId,
       notes: input.note ?? null,
       createdBy: userId,
     });
   }
 
-  if (input.invoiceId) {
-    await creditInvoicePayment(tx, input.invoiceId, amount);
+  if (requestedInvoiceIsOldest) {
+    await creditInvoicePayment(tx, allocatedInvoiceId!, amount);
   } else {
-    const invoices = await openInvoicesForCustomer(tx, input.customerId);
-    await applyAdvanceAllocation(tx, invoices, amount);
+    await applyAdvanceAllocation(tx, openInvoices, amount);
   }
 
   const lines: Array<Record<string, unknown>> = [
@@ -319,11 +324,7 @@ export async function recordCustomerPaymentSplitsInner(
     if (!invoice || invoice.customerId !== input.customerId) {
       throw new BusinessRuleError("Invoice not found for this customer");
     }
-    if (
-      invoice.total - invoice.paid <= 0 ||
-      total > invoice.total - invoice.paid + 0.001 ||
-      total > Math.max(ledgerBalance, 0) + 0.001
-    ) {
+    if (invoice.total - invoice.paid <= 0 || total > Math.max(ledgerBalance, 0) + 0.001) {
       throw new BusinessRuleError("Payment exceeds the invoice outstanding balance");
     }
   } else {
@@ -337,6 +338,13 @@ export async function recordCustomerPaymentSplitsInner(
       );
     }
   }
+
+  const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
+  const requestedInvoiceIsOldest =
+    Boolean(input.invoiceId) &&
+    openInvoices[0]?.id === input.invoiceId &&
+    total <= openInvoices[0].total - openInvoices[0].paid + 0.001;
+  const allocatedInvoiceId = requestedInvoiceIsOldest ? input.invoiceId! : null;
 
   let remaining = total;
   let lastId: string | null = null;
@@ -359,7 +367,7 @@ export async function recordCustomerPaymentSplitsInner(
 
     const paymentId = await insertCustomerPayment(tx, {
       customerId: input.customerId,
-      invoiceId: input.invoiceId ?? null,
+      invoiceId: allocatedInvoiceId,
       amount: splitAmount,
       paymentMethod: stored,
       paymentDate: docDate,
@@ -390,7 +398,7 @@ export async function recordCustomerPaymentSplitsInner(
         dueDate: docDate,
         amount: splitAmount,
         customerId: input.customerId,
-        invoiceId: input.invoiceId ?? null,
+        invoiceId: allocatedInvoiceId,
         paymentId,
         notes: input.note ?? null,
         createdBy: userId,
@@ -421,13 +429,8 @@ export async function recordCustomerPaymentSplitsInner(
     });
   }
 
-  if (input.invoiceId && invoice) {
-    await creditInvoicePayment(tx, input.invoiceId, total);
-  } else {
-    const invoices = await openInvoicesForCustomer(tx, input.customerId);
-    await applyAdvanceAllocation(tx, invoices, remaining);
-    remaining = 0;
-  }
+  await applyAdvanceAllocation(tx, openInvoices, remaining);
+  remaining = 0;
 
   await recalculateCustomerBalance(
     tx,

@@ -530,7 +530,12 @@ const SidebarContents = memo(function SidebarContents({
                             collapsed
                               ? "text-muted-foreground hover:bg-surface-2 hover:text-foreground hover:scale-105"
                               : "text-muted-foreground hover:bg-sidebar-accent/40 hover:text-foreground",
+                            /* علامة واضحة للصفحة المفتوحة: خلفية ملونة للقسم النشط */
+                            active && !collapsed && catStyle.activeBg,
+                            active && collapsed && "bg-primary/10 ring-1 ring-primary/30",
+                            active && "text-foreground font-semibold",
                           )}
+                          aria-current={active ? "page" : undefined}
                         >
                           <div
                             className={cn(
@@ -569,6 +574,13 @@ const SidebarContents = memo(function SidebarContents({
                             <span className="truncate leading-tight font-medium group-hover:text-foreground transition-colors">
                               {title}
                             </span>
+                          )}
+                          {/* نقطة إشارة للصفحة المفتوحة (مخفية في العمود المدمج) */}
+                          {!collapsed && active && (
+                            <span
+                              aria-hidden
+                              className={cn("size-1.5 shrink-0 rounded-full", catStyle.accentPill)}
+                            />
                           )}
                         </Link>
                       </Hint>

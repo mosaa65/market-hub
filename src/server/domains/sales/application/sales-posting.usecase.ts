@@ -257,14 +257,10 @@ export async function postSalesInvoiceInner(
     });
   }
 
-  // حارس الإيراد: فاتورة صفرية تُرحَّل بلا قيد مع COGS الصفرية.
+  // لا ترحّل مستند بيع مؤكد بلا قيمة؛ اتركه مسودة إلى أن يضاف بند صحيح.
   if (lines.length === 0) {
-    if (round2(total) === 0) {
-      await postSalesInvoiceCogsInner(tx, session, invoiceId, inv.created_date, invoiceNumber);
-      return null;
-    }
     throw new BusinessRuleError(
-      `الفاتورة ${invoiceNumber} بلا أسطر إيراد: كل بنودها إما بلا صنف محتسب أو قيمتها صفر. أعد فتح الفاتورة وأضف بنداً بقيمة أكبر من صفر قبل الترحيل.`,
+      `الفاتورة ${invoiceNumber} بلا أسطر إيراد: أضف بنداً بقيمة أكبر من صفر قبل الترحيل.`,
     );
   }
 

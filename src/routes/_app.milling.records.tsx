@@ -1044,6 +1044,7 @@ export function MillingRecordsPage() {
         />
 
         <VortexMetricCard
+          currency={false}
           title={isRtl ? "الحبوب المستلمة" : "Grains Received"}
           value={`${metrics.totalIntakeBags.toLocaleString()} ${isRtl ? "كيس" : "bags"}`}
           subtitle={
@@ -1056,6 +1057,7 @@ export function MillingRecordsPage() {
         />
 
         <VortexMetricCard
+          currency={false}
           title={isRtl ? "النواتج المسلّمة" : "Outputs Delivered"}
           value={`${metrics.totalDeliveredBags.toLocaleString()} ${isRtl ? "كيس" : "bags"}`}
           subtitle={
@@ -1179,6 +1181,7 @@ export function MillingRecordsPage() {
       {/* Main Records List / Table / Cards */}
       <RecordsView<UnifiedMillingRecord>
         viewMode={viewMode}
+        cardsGridClassName="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4"
         rows={filteredRows}
         loading={isLoading}
         columns={tableColumns}

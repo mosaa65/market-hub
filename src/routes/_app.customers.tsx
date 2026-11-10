@@ -44,6 +44,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
 import { useDebtIndex } from "@/hooks/use-debts-overview";
+import { statementKeys } from "@/hooks/use-statement";
 import { StatementIntegrityBadge } from "@/components/statements/statement-integrity-badge";
 import { VortexCollectionSheet, VortexMetricCard } from "@/components/vortex-ui";
 import { toast } from "sonner";
@@ -99,6 +100,17 @@ interface Customer {
 
 type FilterType = "all" | "debt" | "credit" | "active";
 type ViewMode = "cards" | "list" | "table";
+interface CustomerActivityItem {
+  id: string;
+  label: string;
+  date: string;
+  amount: number;
+  kind: "sale" | "payment";
+  invoiceNumber?: string;
+  paid?: number;
+  remaining?: number;
+  paymentStatus?: "paid" | "partial" | "unpaid" | "zero";
+}
 
 function handleCustomerSMS(customer: Customer, lang: "ar" | "en") {
   if (!customer.phone) {
@@ -157,9 +169,7 @@ function CustomersPage() {
   const [selected, setSelected] = useState<Customer | null>(null);
   const [collectionCustomer, setCollectionCustomer] = useState<Customer | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
-  const [activity, setActivity] = useState<
-    { label: string; date: string; amount: number; kind: "sale" | "payment" }[]
-  >([]);
+  const [activity, setActivity] = useState<CustomerActivityItem[]>([]);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<"all" | "invoices" | "payments">("all");
@@ -209,6 +219,18 @@ function CustomersPage() {
       table: "customers",
       queryKey: QUERY_KEYS.customers,
       debounceMs: 100,
+    },
+    qc,
+  );
+
+  // أرصدة البطاقات مشتقة من دفتر الذمم؛ تحديث صف customers وحده لا يحدّثها.
+  // استمع لحركة الدفتر ثم أعد جلب ملخص الذمم في الخلفية مع إبقاء البطاقات ظاهرة.
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "customer_ledger",
+      queryKey: statementKeys.debts("customer"),
+      mode: "invalidate",
+      debounceMs: 80,
     },
     qc,
   );
@@ -668,29 +690,65 @@ function CustomersPage() {
     const [sales, payments] = await Promise.all([
       supabase
         .from("sales_invoices")
-        .select("invoice_number,created_at,total")
+        .select("id,invoice_number,created_at,total,paid,payment_status,status")
         .eq("customer_id", customer.id)
         .order("created_at", { ascending: false }),
       supabase
         .from("customer_payments")
-        .select("payment_date,amount,sales_invoices(invoice_number)")
+        .select("id,payment_date,amount,invoice_id,note")
         .eq("customer_id", customer.id)
         .order("payment_date", { ascending: false }),
     ]);
+
+    if (sales.error || payments.error) {
+      toast.error(
+        lang === "ar"
+          ? "تعذر تحميل تفاصيل الفواتير والقبوضات. أعد فتح بطاقة العميل للمحاولة."
+          : "Could not load invoice and receipt details. Reopen the customer card to retry.",
+      );
+      return;
+    }
+
+    const invoiceById = new Map((sales.data ?? []).map((invoice) => [invoice.id, invoice]));
     setActivity(
       [
         ...(sales.data ?? []).map((s) => ({
-          label: `${lang === "ar" ? "فاتورة" : "Invoice"} ${s.invoice_number}`,
+          id: `invoice:${s.id}`,
+          label: `${lang === "ar" ? "فاتورة" : "Invoice"} ${s.invoice_number || "—"}`,
           date: s.created_at,
           amount: Number(s.total),
           kind: "sale" as const,
+          invoiceNumber: s.invoice_number || undefined,
+          paid: Math.max(0, Number(s.paid) || 0),
+          remaining: Math.max(0, (Number(s.total) || 0) - (Number(s.paid) || 0)),
+          paymentStatus:
+            (Number(s.total) || 0) <= 0
+              ? ("zero" as const)
+              : (Number(s.total) || 0) <= (Number(s.paid) || 0)
+                ? ("paid" as const)
+                : (Number(s.paid) || 0) > 0
+                  ? ("partial" as const)
+                  : ("unpaid" as const),
         })),
-        ...(payments.data ?? []).map((p: any) => ({
-          label: `${lang === "ar" ? "سداد" : "Payment"} ${p.sales_invoices?.invoice_number ?? ""}`,
-          date: p.payment_date,
-          amount: Number(p.amount),
-          kind: "payment" as const,
-        })),
+        ...(payments.data ?? []).map((p) => {
+          const invoice = p.invoice_id ? invoiceById.get(p.invoice_id) : undefined;
+          return {
+            id: `payment:${p.id}`,
+            label: invoice
+              ? `${lang === "ar" ? "سداد فاتورة" : "Payment for invoice"} ${invoice.invoice_number || "—"}`
+              : lang === "ar"
+                ? p.note?.includes("مقدمة")
+                  ? "دفعة مقدمة للعميل"
+                  : "تحصيل عام — يوزع على الأقدم"
+                : p.note?.toLowerCase().includes("advance")
+                  ? "Customer advance"
+                  : "General receipt — oldest invoices first",
+            date: p.payment_date,
+            amount: Number(p.amount),
+            kind: "payment" as const,
+            invoiceNumber: invoice?.invoice_number || undefined,
+          };
+        }),
       ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
     );
 
@@ -1041,7 +1099,7 @@ function CustomersPage() {
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}
-        cardsGridClassName="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4"
+        cardsGridClassName="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4"
         loading={loading}
         columns={columns}
         sort={sort}
@@ -1176,13 +1234,13 @@ function CustomersPage() {
                         title={
                           lang === "ar" ? "إجراءات المراسلة والتواصل" : "Communication options"
                         }
-                        className={`flex h-7 sm:h-7.5 w-full items-center justify-center rounded-xl border transition active:scale-95 ${
+                        className={`flex h-9 w-full items-center justify-center rounded-full border transition active:scale-95 ${
                           r.phone
                             ? "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border-emerald-500/20"
                             : "bg-muted/40 text-muted-foreground/50 border-border/60"
                         }`}
                       >
-                        <WhatsAppIcon className="size-3.5" />
+                        <WhatsAppIcon className="size-4.5" />
                       </button>
                     }
                   />
@@ -1192,9 +1250,9 @@ function CustomersPage() {
                     <button
                       onClick={() => goPayment(r)}
                       title={lang === "ar" ? "تحصيل دفعة (F3)" : "Collect payment (F3)"}
-                      className="flex h-7 sm:h-7.5 w-full items-center justify-center rounded-xl bg-primary/10 hover:bg-primary hover:text-primary-foreground border border-primary/20 text-primary transition active:scale-95"
+                      className="flex h-9 w-full items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground border border-primary/20 text-primary transition active:scale-95"
                     >
-                      <Wallet className="size-3.5" />
+                      <Wallet className="size-4.5" />
                     </button>
                   ) : (
                     <div className="h-7 sm:h-7.5 w-full" />
@@ -1204,9 +1262,9 @@ function CustomersPage() {
                   <button
                     onClick={() => goStatement(r)}
                     title={lang === "ar" ? "كشف حساب (F5)" : "Statement (F5)"}
-                    className="flex h-7 sm:h-7.5 w-full items-center justify-center rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-muted-foreground hover:text-foreground transition active:scale-95"
+                    className="flex h-9 w-full items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 border border-border text-muted-foreground hover:text-foreground transition active:scale-95"
                   >
-                    <FileText className="size-3.5" />
+                    <FileText className="size-4.5" />
                   </button>
 
                   {/* Edit Button (F2) or System Lock */}
@@ -1217,17 +1275,17 @@ function CustomersPage() {
                           ? "حساب نظامي رسمي (نقدي) — محمي من التعديل والحذف"
                           : "Official system entity (Cash) — protected"
                       }
-                      className="flex h-7 sm:h-7.5 w-full items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                      className="flex h-9 w-full items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
                     >
-                      <Lock className="size-3.5" />
+                      <Lock className="size-4.5" />
                     </span>
                   ) : (
                     <button
                       onClick={() => setEdit(r)}
                       title={lang === "ar" ? "تعديل (F2)" : "Edit (F2)"}
-                      className="flex h-7 sm:h-7.5 w-full items-center justify-center rounded-xl bg-surface-2 hover:bg-surface-3 border border-border text-muted-foreground hover:text-foreground transition active:scale-95"
+                      className="flex h-9 w-full items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 border border-border text-muted-foreground hover:text-foreground transition active:scale-95"
                     >
-                      <Pencil className="size-3.5" />
+                      <Pencil className="size-4.5" />
                     </button>
                   )}
                 </div>
@@ -1409,8 +1467,20 @@ function CustomersPage() {
             {/* Financial Overview Cards */}
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
               <MiniStat
-                label={lang === "ar" ? "الرصيد الدفتري" : "Ledger Balance"}
-                value={toSystemDigits(money(selectedBalance))}
+                label={
+                  selectedBalance > 0
+                    ? lang === "ar"
+                      ? "المستحق على العميل"
+                      : "Amount due"
+                    : selectedBalance < 0
+                      ? lang === "ar"
+                        ? "رصيد دائن للعميل"
+                        : "Customer credit"
+                      : lang === "ar"
+                        ? "الرصيد الحالي"
+                        : "Current balance"
+                }
+                value={toSystemDigits(money(Math.abs(selectedBalance)))}
                 color={
                   selectedBalance > 0
                     ? "text-amber-400"
@@ -1438,6 +1508,17 @@ function CustomersPage() {
                 </>
               )}
             </div>
+
+            {selectedBalance < 0 && (
+              <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-sky-500/20 bg-sky-500/5 px-3.5 py-3 text-xs leading-5 text-sky-800 dark:text-sky-200">
+                <Wallet className="mt-0.5 size-4 shrink-0" />
+                <p>
+                  {lang === "ar"
+                    ? "هذا رصيد دائن للعميل. يُستخدم تلقائيًا لتسديد أقدم الفواتير المفتوحة عند تسجيل التحصيل؛ وإذا لم توجد فاتورة مفتوحة يبقى رصيدًا على الحساب، ولا يعني وحده أن فاتورة جديدة سُددت. راجع خانة المسدد والمتبقي داخل كل فاتورة."
+                    : "This is customer credit. Receipts are applied to the oldest open invoices; any unused amount remains on account and does not by itself mark a new invoice as paid. Check each invoice's paid and remaining amounts."}
+                </p>
+              </div>
+            )}
 
             {/* Quick Actions Strip */}
             <div className="mt-5 rounded-2xl border border-border/70 bg-card/70 p-3 flex items-center gap-2 flex-wrap">
@@ -1603,7 +1684,7 @@ function CustomersPage() {
             </div>
 
             {/* Activity List */}
-            <div className="mt-3 space-y-2 max-h-[350px] overflow-y-auto">
+            <div className="mt-3 space-y-3 max-h-[430px] overflow-y-auto pe-1">
               {(() => {
                 const items =
                   detailTab === "all"
@@ -1617,39 +1698,122 @@ function CustomersPage() {
                     {lang === "ar" ? "لا توجد حركات مسجلة" : "No activity recorded"}
                   </p>
                 ) : (
-                  items.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between rounded-xl border border-border/60 bg-surface/60 p-3 text-xs"
-                    >
-                      <div className="flex items-center gap-2">
-                        {item.kind === "sale" ? (
-                          <div className="grid size-7 place-items-center rounded-lg bg-rose-500/10 text-rose-400">
-                            <Receipt className="size-3.5" />
-                          </div>
-                        ) : (
-                          <div className="grid size-7 place-items-center rounded-lg bg-emerald-500/10 text-emerald-400">
-                            <CreditCard className="size-3.5" />
-                          </div>
-                        )}
-                        <div>
-                          <p className="font-bold text-foreground">{item.label}</p>
-                          <p className="text-[10px] text-muted-foreground">
-                            <Ltr>{new Date(item.date).toLocaleDateString()}</Ltr>
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`font-mono font-bold ${
-                          item.kind === "sale" ? "text-rose-400" : "text-emerald-400"
+                  items.map((item) => {
+                    const statusTone =
+                      item.paymentStatus === "paid"
+                        ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                        : item.paymentStatus === "partial"
+                          ? "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                          : item.paymentStatus === "zero"
+                            ? "border-border bg-muted text-muted-foreground"
+                            : "border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-300";
+                    const statusText =
+                      item.paymentStatus === "paid"
+                        ? lang === "ar"
+                          ? "مسددة"
+                          : "Paid"
+                        : item.paymentStatus === "partial"
+                          ? lang === "ar"
+                            ? "مسدد جزئيًا"
+                            : "Partially paid"
+                          : item.paymentStatus === "zero"
+                            ? lang === "ar"
+                              ? "بلا قيمة"
+                              : "No value"
+                            : lang === "ar"
+                              ? "غير مسددة"
+                              : "Unpaid";
+
+                    return (
+                      <article
+                        key={item.id}
+                        className={`overflow-hidden rounded-2xl border bg-card shadow-xs ${
+                          item.kind === "sale" ? "border-border/80" : "border-emerald-500/20"
                         }`}
                       >
-                        <Ltr>
-                          {item.kind === "sale" ? "+" : "−"} {money(item.amount)}
-                        </Ltr>
-                      </span>
-                    </div>
-                  ))
+                        <div className="flex items-start justify-between gap-3 p-3.5 sm:p-4">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div
+                              className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+                                item.kind === "sale"
+                                  ? "bg-primary/10 text-primary"
+                                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                              }`}
+                            >
+                              {item.kind === "sale" ? (
+                                <Receipt className="size-4.5" />
+                              ) : (
+                                <CreditCard className="size-4.5" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-foreground">
+                                {item.label}
+                              </p>
+                              <p className="mt-1 text-[11px] text-muted-foreground">
+                                <Ltr>{new Date(item.date).toLocaleDateString()}</Ltr>
+                              </p>
+                            </div>
+                          </div>
+                          {item.kind === "sale" ? (
+                            <span
+                              className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${statusTone}`}
+                            >
+                              {statusText}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="border-t border-border/60 bg-muted/20 px-3.5 py-3 sm:px-4">
+                          {item.kind === "sale" ? (
+                            <>
+                              <div className="mb-3 flex items-baseline justify-between gap-3">
+                                <span className="text-[11px] font-medium text-muted-foreground">
+                                  {lang === "ar" ? "إجمالي الفاتورة" : "Invoice total"}
+                                </span>
+                                <span className="font-mono text-base font-black tabular-nums text-foreground">
+                                  <Ltr>{money(item.amount)}</Ltr>
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="rounded-xl border border-emerald-500/15 bg-emerald-500/5 px-3 py-2">
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {lang === "ar" ? "المسدد على الفاتورة" : "Paid on invoice"}
+                                  </p>
+                                  <p className="mt-1 font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-300">
+                                    <Ltr>{money(item.paid ?? 0)}</Ltr>
+                                  </p>
+                                </div>
+                                <div className="rounded-xl border border-amber-500/15 bg-amber-500/5 px-3 py-2">
+                                  <p className="text-[10px] text-muted-foreground">
+                                    {lang === "ar" ? "المتبقي على الفاتورة" : "Invoice remaining"}
+                                  </p>
+                                  <p className="mt-1 font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-300">
+                                    <Ltr>{money(item.remaining ?? 0)}</Ltr>
+                                  </p>
+                                </div>
+                              </div>
+                            </>
+                          ) : (
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                {item.invoiceNumber
+                                  ? lang === "ar"
+                                    ? `الفاتورة ${item.invoiceNumber}`
+                                    : `Invoice ${item.invoiceNumber}`
+                                  : lang === "ar"
+                                    ? "إجمالي المقبوض"
+                                    : "Receipt total"}
+                              </span>
+                              <span className="font-mono text-base font-black tabular-nums text-emerald-600 dark:text-emerald-300">
+                                <Ltr>{money(item.amount)}</Ltr>
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })
                 );
               })()}
             </div>
@@ -1669,7 +1833,10 @@ function CustomersPage() {
         open={collectionOpen}
         onOpenChange={setCollectionOpen}
         customer={collectionCustomer}
-        onSuccess={() => void load()}
+        onSuccess={() => {
+          void load();
+          if (selected) void openCustomer(selected);
+        }}
       />
     </div>
   );

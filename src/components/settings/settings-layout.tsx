@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Search as SearchIcon, Settings2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Home, Search as SearchIcon, Settings2 } from "lucide-react";
 import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-input";
 import {
   getRegisteredSettingsSections,
@@ -124,7 +124,18 @@ export function SettingsLayout({
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
           <div className="mx-auto w-full max-w-[1400px] space-y-4 p-3 pb-app-safe sm:p-5 lg:p-6">
-            {header}
+            {/* زر رجوع دائم: يخرج من الإعدادات إلى الرئيسية */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => void navigate({ to: "/dashboard" })}
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              >
+                {isAr ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
+                <span>{isAr ? "رجوع للرئيسية" : "Back to dashboard"}</span>
+              </button>
+              {header}
+            </div>
             <div className="lg:hidden">
               <VortexSearchInput
                 value={search}

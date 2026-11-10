@@ -556,6 +556,8 @@ export async function postOpeningBalanceInner(
     account_code: string;
     debit?: number;
     credit?: number;
+    partner_type?: string | null;
+    partner_id?: string | null;
     memo?: string;
   }> = [];
   for (const l of lines) {
@@ -621,6 +623,8 @@ export async function postOpeningBalanceInner(
       jl.push({
         account_code: (l.ledger_account_code as string) ?? "1211",
         debit: roundN(amount, 2),
+        partner_type: "customer",
+        partner_id: l.customer_id as string,
         memo,
       });
     } else if (section === "PAYABLE") {
