@@ -145,14 +145,25 @@ export async function recordCustomerPaymentInner(
     if (inv.total - inv.paid <= 0) {
       throw new BusinessRuleError("Invoice has no outstanding balance");
     }
+  } else {
+    // نفس قاعدة الدالة الأصلية (ومسار الدفع المجزأ): المقبوض لا يتجاوز مجموع
+    // المتبقي على فواتير العميل غير المسددة. زيادة عن ذلك تصبح دفعة مقدمة.
+    const outstanding = await customerOutstandingOnInvoices(tx, input.customerId);
+    if (outstanding > 0 && amount > outstanding + 0.001) {
+      throw new BusinessRuleError(
+        `Payment exceeds the customer outstanding balance (${outstanding.toFixed(2)})`,
+      );
+    }
   }
-  // كل قبض يوزع على أقدم الفواتير أولًا، حتى لو بدأ المستخدم من فاتورة أحدث.
+  // إذا وجّه المستخدم السداد لفاتورة محددة يُخصم من تلك الفاتورة مباشرة
+  // (سواء كانت الأقدم أم لا). الفائض عن متبقيها يوزَّع على أقدم الفواتير.
   const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
-  const requestedInvoiceIsOldest =
-    Boolean(input.invoiceId) &&
-    openInvoices[0]?.id === input.invoiceId &&
-    amount <= openInvoices[0].total - openInvoices[0].paid + 0.001;
-  const allocatedInvoiceId = requestedInvoiceIsOldest ? input.invoiceId! : null;
+  const requestedInvoice = input.invoiceId
+    ? (openInvoices.find((inv) => inv.id === input.invoiceId) ?? null)
+    : null;
+  const directAllocation =
+    requestedInvoice !== null && amount <= requestedInvoice.total - requestedInvoice.paid + 0.001;
+  const allocatedInvoiceId = directAllocation ? input.invoiceId! : null;
 
   const paymentId = await insertCustomerPayment(tx, {
     customerId: input.customerId,
@@ -193,8 +204,19 @@ export async function recordCustomerPaymentInner(
     });
   }
 
-  if (requestedInvoiceIsOldest) {
+  if (directAllocation) {
     await creditInvoicePayment(tx, allocatedInvoiceId!, amount);
+  } else if (requestedInvoice !== null) {
+    // المبلغ أكبر من متبقي الفاتورة المطلوبة: خصم متبقيها أولًا ثم التوزيع
+    // على أقدم الفواتير المتبقية.
+    const overflow = roundN(amount - (requestedInvoice.total - requestedInvoice.paid), 2);
+    await creditInvoicePayment(
+      tx,
+      requestedInvoice.id,
+      requestedInvoice.total - requestedInvoice.paid,
+    );
+    const rest = openInvoices.filter((inv) => inv.id !== requestedInvoice.id);
+    await applyAdvanceAllocation(tx, rest, overflow);
   } else {
     await applyAdvanceAllocation(tx, openInvoices, amount);
   }
@@ -322,10 +344,7 @@ export async function recordCustomerPaymentSplitsInner(
       throw new BusinessRuleError("Invoice not found for this customer");
     }
     if (invoice.total - invoice.paid <= 0) {
-      throw new BusinessRuleError("Payment exceeds the invoice outstanding balance");
-    }
-    if (total > invoice.total - invoice.paid + 0.001) {
-      throw new BusinessRuleError("Payment exceeds the invoice outstanding balance");
+      throw new BusinessRuleError("Invoice has no outstanding balance");
     }
   } else {
     // نفس منطق الدالة الأصلية في القاعدة: المقبوض لا يتجاوز مجموع المتبقي
@@ -339,11 +358,13 @@ export async function recordCustomerPaymentSplitsInner(
   }
 
   const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
-  const requestedInvoiceIsOldest =
-    Boolean(input.invoiceId) &&
-    openInvoices[0]?.id === input.invoiceId &&
-    total <= openInvoices[0].total - openInvoices[0].paid + 0.001;
-  const allocatedInvoiceId = requestedInvoiceIsOldest ? input.invoiceId! : null;
+  // توجيه السداد لفاتورة محددة يُخصم منها مباشرة حتى لو لم تكن الأقدم.
+  const requestedInvoice = input.invoiceId
+    ? (openInvoices.find((inv) => inv.id === input.invoiceId) ?? null)
+    : null;
+  const directAllocation =
+    requestedInvoice !== null && total <= requestedInvoice.total - requestedInvoice.paid + 0.001;
+  const allocatedInvoiceId = directAllocation ? input.invoiceId! : null;
 
   let remaining = total;
   let lastId: string | null = null;
@@ -428,7 +449,20 @@ export async function recordCustomerPaymentSplitsInner(
     });
   }
 
-  await applyAdvanceAllocation(tx, openInvoices, remaining);
+  if (directAllocation) {
+    await creditInvoicePayment(tx, allocatedInvoiceId!, total);
+  } else if (requestedInvoice !== null) {
+    const overflow = roundN(total - (requestedInvoice.total - requestedInvoice.paid), 2);
+    await creditInvoicePayment(
+      tx,
+      requestedInvoice.id,
+      requestedInvoice.total - requestedInvoice.paid,
+    );
+    const rest = openInvoices.filter((inv) => inv.id !== requestedInvoice.id);
+    await applyAdvanceAllocation(tx, rest, overflow);
+  } else {
+    await applyAdvanceAllocation(tx, openInvoices, remaining);
+  }
   remaining = 0;
 
   await recalculateCustomerBalance(
