@@ -118,6 +118,9 @@ export async function recordCustomerPaymentInner(
   const customerBalance = await customerBalanceLock(tx, input.customerId);
   if (customerBalance === null) throw new BusinessRuleError("Customer is unavailable");
 
+  // رصيد الدفتر يُحسب للعرض/التسوية فقط — شرط سقف السداد أصبح على الفواتير
+  // (مطابقًا للدالة الأصلية في القاعدة)، لأن تطابقه مع الدفتر غير مضمون
+  // وكان يمنع سدادات صحيحة عند أي انحراف تاريخي بينه وبين الفواتير.
   const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
 
   const account = await resolveDocumentSettlementAccount(
@@ -143,12 +146,6 @@ export async function recordCustomerPaymentInner(
       throw new BusinessRuleError("Invoice has no outstanding balance");
     }
   }
-  if (amount > Math.max(ledgerBalance, 0) + 0.001) {
-    throw new BusinessRuleError(
-      `Payment exceeds the customer outstanding balance (ledger ${ledgerBalance.toFixed(2)})`,
-    );
-  }
-
   // كل قبض يوزع على أقدم الفواتير أولًا، حتى لو بدأ المستخدم من فاتورة أحدث.
   const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
   const requestedInvoiceIsOldest =
@@ -324,17 +321,19 @@ export async function recordCustomerPaymentSplitsInner(
     if (!invoice || invoice.customerId !== input.customerId) {
       throw new BusinessRuleError("Invoice not found for this customer");
     }
-    if (invoice.total - invoice.paid <= 0 || total > Math.max(ledgerBalance, 0) + 0.001) {
+    if (invoice.total - invoice.paid <= 0) {
+      throw new BusinessRuleError("Payment exceeds the invoice outstanding balance");
+    }
+    if (total > invoice.total - invoice.paid + 0.001) {
       throw new BusinessRuleError("Payment exceeds the invoice outstanding balance");
     }
   } else {
+    // نفس منطق الدالة الأصلية في القاعدة: المقبوض لا يتجاوز مجموع المتبقي
+    // على فواتير العميل غير المسددة (لا شرط على رصيد الدفتر).
     const outstanding = await customerOutstandingOnInvoices(tx, input.customerId);
-    if (
-      total > Math.max(ledgerBalance, 0) + 0.001 ||
-      (outstanding > 0 && total > outstanding + 0.001)
-    ) {
+    if (outstanding > 0 && total > outstanding + 0.001) {
       throw new BusinessRuleError(
-        `Payment exceeds the customer outstanding balance (ledger ${ledgerBalance.toFixed(2)})`,
+        `Payment exceeds the customer outstanding balance (${outstanding.toFixed(2)})`,
       );
     }
   }

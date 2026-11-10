@@ -1233,6 +1233,7 @@ export function MillingRecordsPage() {
                           )}
                         </button>
                       </div>
+                      <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
                       <div className="text-[10px] text-muted-foreground">
                         {r.record_type === "INTAKE"
                           ? isRtl
@@ -1249,10 +1250,7 @@ export function MillingRecordsPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1">
-                    {renderRecordStatusBadge(r)}
-                    <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
-                  </div>
+                  <div className="flex flex-col items-end gap-1">{renderRecordStatusBadge(r)}</div>
                 </div>
 
                 {/* Customer Details */}
