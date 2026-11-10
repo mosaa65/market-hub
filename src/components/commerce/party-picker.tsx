@@ -62,6 +62,21 @@ function nameInitial(name: string): string {
   return trimmed ? trimmed[0] : "؟";
 }
 
+export function PartyAvatar({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br text-[11px] font-extrabold text-white shadow-sm ring-1 ring-black/5",
+        nameColorClass(name),
+        className,
+      )}
+      aria-hidden="true"
+    >
+      {nameInitial(name)}
+    </span>
+  );
+}
+
 /** شارة الرصيد المُحسّنة: أيقونة محفظة + تدرّج لوني معبّر عن حالة الحساب. */
 function BalanceChip({ balance, lang }: { balance: number; lang: string }) {
   const positive = balance > 0;
@@ -302,12 +317,7 @@ export function PartyPicker({
                   className={`min-h-14 items-start gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors ${active ? "bg-primary/[0.09] text-foreground ring-primary/25 shadow-[0_1px_4px_oklch(0_0_0/0.05)]" : "ring-transparent hover:bg-primary/[0.04]"}`}
                 >
                   {/* أفاتار دائري معبّر بلون مشتق من اسم العميل */}
-                  <span
-                    className={`mt-0.5 grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br text-[11px] font-extrabold text-white shadow-sm ring-1 ring-black/5 ${nameColorClass(option.name)}`}
-                    aria-hidden="true"
-                  >
-                    {nameInitial(option.name)}
-                  </span>
+                  <PartyAvatar name={option.name} className="mt-0.5 size-8" />
                   <span className="min-w-0 flex-1">
                     <span
                       className={`block truncate text-xs font-semibold ${active ? "text-primary" : ""}`}

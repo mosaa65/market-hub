@@ -50,6 +50,7 @@ import { toast } from "sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import {
   TableToolbar,
@@ -302,20 +303,12 @@ function CustomersPage() {
         sortValue: (r) => r.name,
         cell: (r) => {
           const meta = getRecordIndicator(r);
-          const limit = Number(r.credit_limit);
           return (
             <div className="flex items-center gap-3 py-0.5">
               <span aria-hidden className={`h-9 w-1.5 shrink-0 rounded-full ${meta.barClass}`} />
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
-                {r.name.slice(0, 1)}
-              </span>
+              <PartyAvatar name={r.name} className="size-9 text-xs" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-bold text-foreground">{r.name}</span>
-                {limit > 0 && (
-                  <span className="block truncate font-mono text-[10px] text-rose-400">
-                    {lang === "ar" ? "حد الائتمان:" : "Credit:"} <Ltr>{money(limit)}</Ltr>
-                  </span>
-                )}
               </div>
             </div>
           );
@@ -1048,6 +1041,7 @@ function CustomersPage() {
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}
+        cardsGridClassName="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4"
         loading={loading}
         columns={columns}
         sort={sort}
@@ -1078,77 +1072,50 @@ function CustomersPage() {
         renderCard={(r, i) => {
           const meta = getRecordIndicator(r);
           const bal = Number(r.balance);
-          const limit = Number(r.credit_limit);
 
           return (
             <div
               onMouseEnter={() => setHoveredRow(r.id)}
               onMouseLeave={() => setHoveredRow(null)}
               style={{ animationDelay: `${i * 30}ms` }}
-              className="card-mullak group relative flex h-full flex-col justify-between p-3.5 sm:p-4 cursor-pointer animate-in fade-in slide-in-from-bottom-2 duration-200 overflow-hidden w-full max-w-full"
+              className="card-mullak group relative flex h-full min-w-0 flex-col justify-between overflow-hidden p-2.5 sm:p-3 cursor-pointer animate-in fade-in slide-in-from-bottom-2 duration-200 w-full max-w-full"
             >
               {/* Top Section: Colored Strip + Avatar + Name + Badges */}
-              <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+              <div className="flex min-w-0 items-start gap-2">
                 {/* Mullak Signature: Rounded colored vertical bar on the right (RTL start) */}
                 <span
                   aria-hidden
-                  className={`h-11 sm:h-12 w-1.5 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
+                  className={`h-9 w-1 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
                 />
 
-                {/* Customer Avatar Squircle */}
-                <div className="grid size-9 sm:size-11 shrink-0 place-items-center rounded-xl sm:rounded-2xl bg-primary/10 text-primary font-bold text-sm sm:text-base border border-primary/20 shadow-xs group-hover:scale-105 transition-transform">
-                  {r.name.slice(0, 1)}
-                </div>
+                <PartyAvatar
+                  name={r.name}
+                  className="size-9 text-xs transition-transform group-hover:scale-105"
+                />
 
                 {/* Customer Information */}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-1.5 min-w-0">
-                    <h4 className="truncate text-xs sm:text-sm font-bold text-foreground group-hover:text-primary transition-colors">
+                    <h4 className="truncate text-xs font-bold text-foreground transition-colors group-hover:text-primary sm:text-sm">
                       {r.name}
                     </h4>
                     {/* Status Tag */}
                     <span
-                      className={`rounded-full px-1.5 sm:px-2 py-0.5 text-[8.5px] sm:text-[9px] font-bold border shrink-0 whitespace-nowrap ${meta.toneClass}`}
+                      className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[8px] font-bold ${meta.toneClass}`}
                     >
                       {meta.label}
                     </span>
                   </div>
 
                   {/* Contact & Extra Details */}
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px] text-muted-foreground min-w-0 max-w-full">
+                  <div className="mt-1 flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
                     {r.phone && (
                       <span
-                        className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5 font-mono text-[10px] sm:text-xs"
+                        className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5 font-mono"
                         dir="ltr"
                       >
                         <Phone className="size-2.5 sm:size-3 text-muted-foreground shrink-0" />
                         <span className="truncate">{toSystemDigits(r.phone)}</span>
-                      </span>
-                    )}
-                    {r.email && (
-                      <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5 text-[10px]">
-                        <Mail className="size-2.5 sm:size-3 text-muted-foreground shrink-0" />
-                        <span className="truncate">{r.email}</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Credit limit / Loyalty pills */}
-                  <div className="mt-1.5 flex items-center gap-1.5 flex-wrap min-w-0 max-w-full">
-                    {limit > 0 && (
-                      <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-mono font-medium text-rose-400 truncate">
-                        <ShieldCheck className="size-2.5 shrink-0" />
-                        <span className="truncate">
-                          {lang === "ar" ? "حد الائتمان:" : "Limit:"} <Ltr>{money(limit)}</Ltr>
-                        </span>
-                      </span>
-                    )}
-                    {Number(r.loyalty_points) > 0 && (
-                      <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-mono font-medium text-amber-400 truncate">
-                        <Star className="size-2.5 fill-amber-400 text-amber-400 shrink-0" />
-                        <span className="truncate">
-                          <Ltr>{r.loyalty_points}</Ltr> {lang === "ar" ? "نقطة" : "pts"}
-                        </span>
                       </span>
                     )}
                   </div>
@@ -1156,7 +1123,7 @@ function CustomersPage() {
               </div>
 
               {/* Balance & Actions Section */}
-              <div className="mt-3 pt-2.5 border-t border-border/60 flex flex-col gap-2 min-w-0">
+              <div className="mt-2 flex min-w-0 flex-col gap-1.5 border-t border-border/60 pt-2">
                 {/* Financial Balance */}
                 <div className="flex items-baseline justify-between gap-2 min-w-0">
                   <span className="text-[10px] sm:text-[11px] text-muted-foreground truncate">

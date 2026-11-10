@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
  *    records toolbar row — never repeated as a second copy elsewhere
  *    (no floating FAB duplicate, no bottom duplicate).
  *  - It matches the toolbar's own controls (filter/sort/view) visually:
- *    circular on a phone, pill with label from `sm` up, glassy surface,
- *    primary tint to mark it as the main verb.
+ *    compact circular icon button at every breakpoint, matching filter/sort
+ *    controls while retaining its accessible label and tooltip.
  *  - Operational-only screens (transfer, purchase invoice, return) use the
  *    same slot and the same component — the *place* is always the toolbar,
  *    regardless of what the verb is.
@@ -43,15 +43,13 @@ export function PrimaryAction({
       aria-label={label}
       title={label}
       className={cn(
-        "relative inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/45 bg-primary/12 text-sm font-semibold text-primary shadow-[var(--shadow-control)] backdrop-blur-xl transition-[background-color,border-color,color,transform] duration-200",
+        "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-primary/45 bg-primary/12 text-sm font-semibold text-primary shadow-[var(--shadow-control)] backdrop-blur-xl transition-[background-color,border-color,color,transform] duration-200",
         "hover:bg-primary/20 active:scale-95",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        "sm:h-11 sm:w-auto sm:px-4",
         className,
       )}
     >
-      {icon ? <span className="[&_svg]:size-4">{icon}</span> : null}
-      <span className="hidden sm:inline">{label}</span>
+      {icon ? <span className="[&_svg]:size-3.5">{icon}</span> : null}
       {badge != null && badge > 0 ? (
         <span className="absolute -end-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground ring-2 ring-surface sm:static sm:ring-0">
           {badge}
