@@ -519,7 +519,7 @@ function MillingIntakePage() {
         />
 
         {/* الكاونتر الرئيسي: شبكة استلام وحبوب (يمين) + سلة فواتير ودفع كاشير (يسار) */}
-        <div className="grid gap-4 lg:grid-cols-12">
+        <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
           {/* الجانب الأيمن: بيانات الاستلام وحبوب العميل (7 أعمدة) */}
           <MillingPanel className="lg:col-span-7">
             <MillingSectionTitle
@@ -750,8 +750,8 @@ function MillingIntakePage() {
           </MillingPanel>
 
           {/* الجانب الأيسر: سلة الفاتورة والدفع بنمط الكاشير ونقطة البيع (POS) */}
-          <MillingPanel className="lg:col-span-5 flex flex-col justify-between lg:sticky lg:top-4 lg:self-start">
-            <div className="flex flex-col flex-1">
+          <MillingPanel className="lg:col-span-5 flex flex-col justify-between lg:sticky lg:top-4 lg:h-[calc(100dvh-6rem)] lg:self-start">
+            <div className="flex min-h-0 flex-1 flex-col">
               <MillingSectionTitle
                 icon={<ReceiptText className="h-4 w-4" />}
                 title="سلة الخدمة والحساب المالي"
@@ -764,7 +764,7 @@ function MillingIntakePage() {
               />
 
               {/* جسم السلة: بطاقة بند الخدمة المعتمد (بدل أصناف المنتجات) */}
-              <div className="flex-1 p-3.5 space-y-3">
+              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
                 <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 dark:border-primary/30 dark:bg-primary/[0.08]">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">

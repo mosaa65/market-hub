@@ -62,6 +62,7 @@ import { useNegativeCustodySetting } from "@/hooks/use-negative-custody-setting"
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/milling/delivery")({
   head: () => ({ meta: [{ title: "تسليم الحبوب والنواتج — فورتكس ERP" }] }),
@@ -362,9 +363,9 @@ function MillingDeliveryPage() {
         />
 
         {/* جسم الشاشة: عمود إدخال التسليم + عمود الرصيد المتبقي */}
-        <div className="grid gap-4 lg:grid-cols-12">
-          {/* العمود الأيمن (7 أعمدة): نموذج التسليم */}
-          <MillingPanel className="lg:col-span-7 space-y-4">
+        <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
+          {/* العمود الأيمن (8 أعمدة): نموذج التسليم */}
+          <MillingPanel className="lg:col-span-8 space-y-4">
             <MillingSectionTitle
               icon={<Truck className="h-4 w-4" />}
               title="نموذج صرف وتسليم المنتجات"
@@ -547,8 +548,8 @@ function MillingDeliveryPage() {
             </div>
           </MillingPanel>
 
-          {/* العمود الأيسر (5 أعمدة): بطاقة رصيد الأمانات الجاهزة للتسليم */}
-          <MillingPanel className="lg:col-span-5 flex flex-col justify-between">
+          {/* العمود الأيسر (4 أعمدة): بطاقة رصيد الأمانات الجاهزة للتسليم */}
+          <MillingPanel className="lg:col-span-4 flex flex-col justify-between">
             <div>
               <MillingSectionTitle
                 icon={<PackageCheck className="h-4 w-4" />}
@@ -569,7 +570,7 @@ function MillingDeliveryPage() {
                 </div>
               )}
 
-              <div className="space-y-3 p-4">
+              <div className="space-y-2 p-3">
                 {!customerId || !warehouseId ? (
                   <MillingEmpty
                     title="حدد العميل والمستودع"
@@ -592,23 +593,42 @@ function MillingDeliveryPage() {
                     </p>
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="max-h-[min(48vh,28rem)] space-y-1.5 overflow-y-auto px-0.5">
                     {available.map((b) => (
                       <div
                         key={b.item_id}
-                        className="rounded-xl border border-border/70 bg-card p-3 shadow-2xs hover:border-emerald-500/40 transition-colors"
+                        className={cn(
+                          "rounded-xl border px-2.5 py-2 shadow-2xs transition-colors",
+                          b.item_class === "RAW_MATERIAL"
+                            ? "border-amber-500/25 bg-amber-500/[0.045] hover:border-amber-500/50"
+                            : "border-emerald-500/25 bg-emerald-500/[0.045] hover:border-emerald-500/50",
+                        )}
                       >
                         <div className="flex items-center justify-between">
-                          <div>
+                          <div className="min-w-0 pe-2">
                             <span className="font-bold text-xs text-foreground block">
                               {b.name_ar}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">
+                            <span
+                              className={cn(
+                                "mt-0.5 inline-flex rounded-full px-1.5 py-0.5 text-[9px] font-bold",
+                                b.item_class === "RAW_MATERIAL"
+                                  ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                  : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                              )}
+                            >
                               {b.item_class === "RAW_MATERIAL" ? "حبوب خام" : "ناتج طحن معبأ"}
                             </span>
                           </div>
                           <div className="text-end">
-                            <span className="font-black text-sm text-emerald-600 dark:text-emerald-400 block">
+                            <span
+                              className={cn(
+                                "block text-sm font-black",
+                                b.item_class === "RAW_MATERIAL"
+                                  ? "text-amber-700 dark:text-amber-300"
+                                  : "text-emerald-600 dark:text-emerald-400",
+                              )}
+                            >
                               {fmtNum(b.bags_balance)} كيس
                             </span>
                             <span className="text-[11px] font-mono text-muted-foreground">

@@ -144,8 +144,6 @@ export function PaymentMethodSelect({
   const searchRef = React.useRef<HTMLInputElement | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
-  const splitOptionIndex = filtered.length;
-  const optionCount = filtered.length + (onChooseSplit ? 1 : 0);
 
   const chooseSplit = React.useCallback(() => {
     setOpen(false);
@@ -288,6 +286,14 @@ export function PaymentMethodSelect({
       );
     });
   }, [options, query, accountFor, isAr]);
+
+  /*
+   * فهرس خيار التوزيع وعدد الخيارات الكلي — بعد تعريف filtered.
+   * (كانا قبلها فجاء الاندماج الصغير في الإنتاج كمرجع قبل التهيئة:
+   *  "Cannot access 'Q' before initialization" وانهيار شاشة /pos.)
+   */
+  const splitOptionIndex = filtered.length;
+  const optionCount = filtered.length + (onChooseSplit ? 1 : 0);
 
   /** اختيار طريقة: يضبط الحساب الافتراضي فورًا كما كانت الشاشات تفعل. */
   const choose = React.useCallback(
