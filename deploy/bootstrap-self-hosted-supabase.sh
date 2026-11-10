@@ -129,7 +129,7 @@ values = {
     "SITE_URL": app_url,
     "ADDITIONAL_REDIRECT_URLS": f"{app_url}/**",
     "DISABLE_SIGNUP": "true",
-    "ENABLE_PHONE_SIGNUP": "false",
+    "ENABLE_PHONE_SIGNUP": "true",
     "ENABLE_EMAIL_AUTOCONFIRM": "false",
     "ENABLE_PHONE_AUTOCONFIRM": "false",
     "ENABLE_ANONYMOUS_USERS": "false",

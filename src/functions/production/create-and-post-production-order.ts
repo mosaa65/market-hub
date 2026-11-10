@@ -3,7 +3,8 @@ import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sessionFromContext } from "@/server/shared/auth/session";
-import { createAndPostProductionOrder } from "@/server/domains/production/application/production.service";
+import { createAndPostProductionOrder } from "@/server/domains/production/application/production.service"
+import { dateInputSchema } from "@/functions/date-input-schema";
 
 const materialSchema = z.object({
   product_id: z.string().uuid(),
@@ -44,11 +45,7 @@ const lossSchema = z.object({
 const inputSchema = z.object({
   warehouseId: z.string().uuid(),
   costCenterId: z.string().uuid(),
-  productionDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  productionDate: dateInputSchema.nullable().optional(),
   notes: z.string().nullable().optional(),
   materials: z.array(materialSchema).min(1),
   outputs: z.array(outputSchema).min(1),

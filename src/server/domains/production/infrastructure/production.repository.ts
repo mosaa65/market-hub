@@ -267,7 +267,7 @@ export async function insertProductionOrder(
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.production_orders
        (order_number, warehouse_id, cost_center_id, production_date, notes, created_by)
-     VALUES ($1, $2::uuid, $3::uuid, $4::date, nullif(btrim(coalesce($5, '')), ''), $6::uuid)
+     VALUES ($1, $2::uuid, $3::uuid, $4::date, nullif(btrim(coalesce($5::text, '')), ''), $6::uuid)
      RETURNING id::text AS id`,
     [a.orderNumber, a.warehouseId, a.costCenterId, a.productionDate, a.notes, a.createdBy],
   );

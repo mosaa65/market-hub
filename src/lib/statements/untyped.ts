@@ -25,7 +25,7 @@ export const UNTYPED_TABLES = {
 
 interface PostgrestResult<T> {
   data: T | null;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
 }
 
 interface UntypedQuery<T> {
@@ -36,6 +36,7 @@ interface UntypedQuery<T> {
   order: (column: string, options?: { ascending?: boolean }) => UntypedQuery<T>;
   limit: (count: number) => UntypedQuery<T>;
   update: (values: Record<string, unknown>) => UntypedQuery<T>;
+  insert: (values: Record<string, unknown>) => UntypedQuery<T>;
   maybeSingle: () => Promise<PostgrestResult<T>>;
   single: () => Promise<PostgrestResult<T>>;
   then: <R = PostgrestResult<T[]>>(onfulfilled?: (value: PostgrestResult<T[]>) => R) => Promise<R>;

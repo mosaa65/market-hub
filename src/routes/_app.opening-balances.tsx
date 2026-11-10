@@ -906,7 +906,7 @@ export function OpeningBalancesPage() {
         )}
 
         {/* ─── بطاقة القيود المسجلة والمرحلة ─── */}
-        <Card className="overflow-hidden">
+        <Card className="overflow-clip">
           <div className="border-b border-border/70 p-4 sm:p-5">
             <MillingSectionTitle
               icon={<Scale className="h-4 w-4 text-emerald-500" />}

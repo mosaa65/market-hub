@@ -37,6 +37,16 @@ const systemSeeds = [
   "13_storage_buckets.sql",
 ];
 
+const platformAdminSeeds = ["06_platform_admins.sql"];
+const localProductionSeeds = [
+  "05_local_production/01_milling_catalog.sql",
+  "05_local_production/02_company_defaults.sql",
+];
+const seedMode = process.argv[2] ?? "all";
+if (seedMode !== "all" && seedMode !== "local-additions") {
+  throw new Error("Unsupported seed mode. Use 'all' or 'local-additions'.");
+}
+
 const repoRoot = process.cwd();
 const client = new Client({
   connectionString,
@@ -51,23 +61,58 @@ try {
     throw new Error("Refusing to seed: connected database identity did not match the expected production database.");
   }
 
+  if (seedMode === "local-additions") {
+    const ledger = await client.query(
+      "SELECT count(*)::int AS count, max(version) AS latest FROM supabase_migrations.schema_migrations",
+    );
+    if (ledger.rows[0]?.count !== 17 || ledger.rows[0]?.latest !== "017") {
+      throw new Error("Refusing local seed: expected all 17 baseline migrations through 017 to be applied.");
+    }
+  }
+
   const readline = createInterface({ input: stdin, output: stdout });
   try {
     const confirmation = await readline.question(
-      "Type SEED SELF-HOSTED PRODUCTION to apply only system reference seeds: ",
+      seedMode === "local-additions"
+        ? "Type SEED LOCAL PRODUCTION ADDITIONS to apply platform admins, document numbering, milling catalog, and company defaults to local Docker: "
+        : "Type SEED SELF-HOSTED PRODUCTION to apply platform admins, system references, milling catalog, and company defaults to local Docker: ",
     );
-    if (confirmation !== "SEED SELF-HOSTED PRODUCTION") {
+    const expectedConfirmation = seedMode === "local-additions"
+      ? "SEED LOCAL PRODUCTION ADDITIONS"
+      : "SEED SELF-HOSTED PRODUCTION";
+    if (confirmation !== expectedConfirmation) {
       throw new Error("Cancelled; no system seeds were applied.");
     }
   } finally {
     readline.close();
   }
 
-  for (const name of systemSeeds) {
+  for (const name of seedMode === "all" ? systemSeeds : []) {
     const path = resolve(repoRoot, "supabase", "seeds", "01_system", name);
     const sql = await readFile(path, "utf8");
     await client.query(sql);
     console.log(`Applied production system seed: ${name}`);
+  }
+
+  for (const name of platformAdminSeeds) {
+    const path = resolve(repoRoot, "supabase", "seeds", "01_system", name);
+    const sql = await readFile(path, "utf8");
+    await client.query(sql);
+    console.log(`Applied local platform administrator seed: ${name}`);
+  }
+
+  for (const name of localProductionSeeds) {
+    const path = resolve(repoRoot, "supabase", "seeds", name);
+    const sql = await readFile(path, "utf8");
+    await client.query(sql);
+    console.log(`Applied local production seed: ${name}`);
+  }
+
+  if (seedMode === "local-additions") {
+    const path = resolve(repoRoot, "supabase", "seeds", "01_system", "07_document_numbering.sql");
+    const sql = await readFile(path, "utf8");
+    await client.query(sql);
+    console.log("Applied production system seed: 07_document_numbering.sql");
   }
 } finally {
   await client.end();

@@ -217,7 +217,7 @@ export function RecordsView<T>({
   return (
     <div
       className={cn(
-        "panel-elevated -mx-1 overflow-hidden rounded-2xl border border-border/70 sm:mx-0",
+        "panel-elevated -mx-1 overflow-clip rounded-2xl border border-border/70 sm:mx-0",
         className,
       )}
     >

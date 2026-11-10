@@ -3,7 +3,8 @@ import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sessionFromContext } from "@/server/shared/auth/session";
-import { createExpense } from "@/server/domains/expenses/application/expense-lifecycle.usecases";
+import { createExpense } from "@/server/domains/expenses/application/expense-lifecycle.usecases"
+import { dateInputSchema } from "@/functions/date-input-schema";
 
 /** DTO قابل للتسلسل عبر حدود server function (jsonb الصف كما هو). */
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
@@ -19,18 +20,12 @@ const lineSchema = z.object({
   note: z.string().nullable().optional(),
 });
 
+// Date-only values may cross a client/server boundary as a Date object in a
+// stale client bundle. Normalize those to YYYY-MM-DD before sending them to SQL.
 const inputSchema = z.object({
   lines: z.array(lineSchema).min(1),
-  expenseDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  expenseDate: dateInputSchema.nullable().optional(),
+  dueDate: dateInputSchema.nullable().optional(),
   entryType: z.string().nullable().optional(),
   payeeType: z.string().nullable().optional(),
   payeeName: z.string().nullable().optional(),

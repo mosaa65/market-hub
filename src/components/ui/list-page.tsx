@@ -119,7 +119,7 @@ export function ListPage<T>({
     <div className={cn("flex min-w-0 flex-col gap-4", className)}>
       {summary}
 
-      <div className="panel-elevated overflow-hidden">
+      <div className="panel-elevated overflow-clip">
         <DataTable
           columns={columns}
           rows={rows}

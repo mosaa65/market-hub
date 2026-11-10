@@ -1,5 +1,6 @@
 /** Transport — المرحلة 10b: انتقالات دورة حياة المصروف (استبدال دوال 010/011). */
 import { z } from "zod";
+import { dateInputSchema } from "@/functions/date-input-schema";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sessionFromContext } from "@/server/shared/auth/session";
@@ -40,16 +41,8 @@ const updateSchema = z.object({
   entryId: z.string().uuid(),
   expectedVersion: z.number().int().nullable().optional(),
   lines: linesSchema,
-  expenseDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  expenseDate: dateInputSchema.nullable().optional(),
+  dueDate: dateInputSchema.nullable().optional(),
   entryType: z.string().nullable().optional(),
   payeeType: z.string().nullable().optional(),
   payeeName: z.string().nullable().optional(),

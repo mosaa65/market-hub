@@ -123,45 +123,15 @@ export function RecordsToolbar({
     columns?.length && columnVisibility && onToggleColumn && onResetColumns,
   );
 
-  /*
-   * Transparent until it actually sticks. A sentinel sits above the bar; an
-   * IntersectionObserver flips `lifted` once it scrolls out — which is exactly
-   * when content starts passing beneath the sticky controls and they need a
-   * glassy layer to stay readable. No tinted surface while the page is at top.
-   */
-  const [lifted, setLifted] = React.useState(false);
-  const sentinelRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (!sticky) return;
-    const sentinel = sentinelRef.current;
-    if (!sentinel) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => setLifted(!entry.isIntersecting),
-      // The app header is a flex sibling above the scrolling <main>, so the
-      // observer must use the viewport just like the sticky toolbar itself.
-      { root: null, rootMargin: "-65px 0px 0px 0px", threshold: 0 },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [sticky]);
-
   return (
-    <>
-      {sticky ? <div ref={sentinelRef} aria-hidden className="h-px w-full" /> : null}
-      <div
-        className={cn(
-          "flex flex-col gap-2",
-          // Transparent by default — no tinted surface behind the search row.
-          sticky &&
-            cn(
-              "sticky top-0 z-20 -mx-1 rounded-2xl px-2 py-2 transition-[background-color,border-color,box-shadow] duration-300 sm:mx-0 sm:px-3",
-              lifted
-                ? "border border-border/60 bg-background/80 shadow-sm backdrop-blur-xl"
-                : "border border-transparent bg-transparent",
-            ),
-          className,
-        )}
-      >
+    <div
+      className={cn(
+        "flex flex-col gap-2",
+        sticky &&
+          "sticky top-0 z-30 -mx-1 rounded-2xl border border-border/70 bg-background/95 px-2 py-2 shadow-sm backdrop-blur-xl sm:mx-0 sm:px-3",
+        className,
+      )}
+    >
         {/* Row 1 — search on a flexible track, then the controls. The action is
          *  last so it always sits on the trailing edge in both directions. */}
         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -249,8 +219,7 @@ export function RecordsToolbar({
         )}
 
         {children}
-      </div>
-    </>
+    </div>
   );
 }
 

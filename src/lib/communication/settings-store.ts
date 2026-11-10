@@ -68,15 +68,46 @@ function writeCloudSettings(settings: CommunicationSettings): Promise<void> {
       .maybeSingle();
 
     if (error) throw new Error(error.message);
-    if (!data) throw new Error("تعذر العثور على إعدادات المنشأة لحفظ إعدادات الرسائل.");
+
+    let companySettings = data;
+    if (!companySettings) {
+      const { data: created, error: createError } = await untypedTable<{
+        id: number;
+        catalog_modules: unknown;
+      }>("company_settings")
+        .insert({ id: 1, catalog_modules: { communications: settings } })
+        .select("id,catalog_modules")
+        .maybeSingle();
+
+      if (createError?.code === "23505") {
+        // Another tab may have created the singleton between SELECT and INSERT.
+        const { data: raced, error: rereadError } = await untypedTable<{
+          id: number;
+          catalog_modules: unknown;
+        }>("company_settings")
+          .select("id,catalog_modules")
+          .eq("id", 1)
+          .maybeSingle();
+        if (rereadError) throw new Error(rereadError.message);
+        companySettings = raced;
+      } else if (createError) {
+        throw new Error(createError.message);
+      } else {
+        companySettings = created;
+      }
+    }
+
+    if (!companySettings) {
+      throw new Error("تعذر إنشاء إعدادات المنشأة لحفظ إعدادات الرسائل. تحقق من صلاحيات حسابك.");
+    }
 
     const catalog =
-      data.catalog_modules && typeof data.catalog_modules === "object"
-        ? (data.catalog_modules as Record<string, unknown>)
+      companySettings.catalog_modules && typeof companySettings.catalog_modules === "object"
+        ? (companySettings.catalog_modules as Record<string, unknown>)
         : {};
     const { data: saved, error: saveError } = await untypedTable("company_settings")
       .update({ catalog_modules: { ...catalog, communications: settings } })
-      .eq("id", data.id)
+      .eq("id", companySettings.id)
       .select("id")
       .maybeSingle();
 

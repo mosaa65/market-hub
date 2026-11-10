@@ -252,7 +252,7 @@ export function TableToolbar({
       className={cn(
         "flex flex-col gap-2",
         sticky &&
-          "sticky top-0 z-20 border border-border/60 bg-background/80 shadow-sm backdrop-blur-xl",
+          "sticky top-0 z-30 border border-border/70 bg-background/95 shadow-sm backdrop-blur-xl",
         className,
       )}
     >

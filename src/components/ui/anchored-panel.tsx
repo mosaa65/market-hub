@@ -22,8 +22,8 @@
  *      (مع هامش ٨px للفوتر والنافذة). النتيجة: القائمة تُفتح دائمًا في مكان
  *      يظهر فيه نصّها كاملًا.
  *
- * العرض يُطابق عرض العنصر المرساة (أو حدًّا أدنى)، ويُعاد القياس عند التمرير
- * وتغيير حجم النافذة ليبقى ملتصقًا بزرّه.
+ * العرض يُطابق عرض العنصر المرساة (أو حدًّا أدنى). التمرير داخل اللوحة يبقيها
+ * مفتوحة؛ أما تمرير الصفحة/النموذج فيغلقها كي لا تنفصل بصريًا عن حقلها.
  */
 
 import * as React from "react";
@@ -119,15 +119,20 @@ export function AnchoredPanel({
     }
     measure();
 
-    const onScrollOrResize = () => measure();
-    window.addEventListener("resize", onScrollOrResize);
-    // `capture` يلتقط تمرير أي حاوية داخلية (لوح النموذج نفسها) لا النافذة فقط.
-    window.addEventListener("scroll", onScrollOrResize, true);
-    return () => {
-      window.removeEventListener("resize", onScrollOrResize);
-      window.removeEventListener("scroll", onScrollOrResize, true);
+    const onResize = () => measure();
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Node && panelRef.current?.contains(target)) return;
+      onDismiss?.();
     };
-  }, [open, measure]);
+    window.addEventListener("resize", onResize);
+    // `capture` يرصد تمرير أي حاوية. تمرير قائمة النتائج نفسها لا يغلق اللوحة.
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open, measure, onDismiss]);
 
   /* إغلاق بالنقر خارج اللوحة وبمفتاح Escape — كما يتوقّع أي منبثقة. */
   React.useEffect(() => {

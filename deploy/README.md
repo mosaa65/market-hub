@@ -12,6 +12,8 @@
 
 استخدم دليل التشغيل التفصيلي في [`docs/deployment/2026-11-04-local-production-docker-runbook.md`](../docs/deployment/2026-11-04-local-production-docker-runbook.md). التطبيق متاح على `http://localhost:3001`، وواجهة Supabase على `http://localhost:8000`، وقاعدة PostgreSQL محلية فقط على `127.0.0.1:5433`.
 
+للوصول الاختياري من هاتف على شبكة Wi-Fi نفسها، شغّل `npm run mobile:local`؛ يكتشف عنوان IPv4 الحالي ويطبع الرابط. يعيد الأمر نشر التطبيق وواجهة API على loopback وعلى عنوان الشبكة المكتشف معًا، لذلك يبقى رابط الكمبيوتر المحلي عاملًا. أوقف الوضع عبر `npm run mobile:local:off`. عند الانتقال إلى Wi-Fi آخر، أعد تشغيل `npm run mobile:local` للحصول على الرابط الجديد. لا تُنشر قاعدة البيانات أو منافذها للهاتف.
+
 تحقق من Compose دون تشغيل أو تعديل البيانات:
 
 ```powershell

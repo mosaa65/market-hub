@@ -557,7 +557,7 @@ export async function insertOpeningBalanceLine(
     `INSERT INTO public.opening_balance_lines
        (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
         customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code)
-     VALUES ($1::uuid, $2, $3::public.journal_side, $4, $5::uuid, $6::uuid, $7::uuid,
+     VALUES ($1::uuid, $2, $3::text, $4, $5::uuid, $6::uuid, $7::uuid,
              $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14)`,
     [
       documentId,
