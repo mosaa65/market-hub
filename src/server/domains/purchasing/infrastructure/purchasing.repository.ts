@@ -3,8 +3,9 @@
  * يعيد إنتاج الوصول للبيانات كما في دوال 008/011/012 الأصلية (create_purchase،
  * post_purchase_invoice، create_purchase_return) مع الحفاظ على الترتيب والأقفال حرفيًا.
  *
- * اعتماديات انتقالية (موثقة في DECISIONS-LOG):
- *  - create_journal_entry / balance_and_post_return (المحاسبة) — حتى المرحلة 9.
+ * اعتماديات (موثقة في DECISIONS-LOG):
+ *  - المحاسبة عبر usecases المنقولة (المرحلة 15): balance_and_post_return_inner
+ *    داخل بابند المحاسبة، بلا جسور SQL.
  *  - resolve_writable_payment_method / resolve_document_settlement_account تبقى
  *    في القاعدة (كتالوج طرق الدفع ومشغلاته).
  */
@@ -501,6 +502,7 @@ export async function paymentMethodLedgerAccount(
   return rows[0]?.a ?? null;
 }
 
+/** المرحلة 15: عبر usecase المحاسبة المنقول بدل دالة القاعدة (balance_and_post_return). */
 export async function balanceAndPostReturn(
   tx: PoolClient,
   args: {
@@ -508,14 +510,21 @@ export async function balanceAndPostReturn(
     sourceType: string;
     sourceId: string;
     lines: Array<Record<string, unknown>>;
+    actorId: string;
   },
 ): Promise<string | null> {
-  const { rows } = await tx.query<{ e: string | null }>(
-    `SELECT public.balance_and_post_return(
-       $1::text, CURRENT_DATE, $2::text, $3::uuid, $4::jsonb)::text AS e`,
-    [args.memo, args.sourceType, args.sourceId, JSON.stringify(args.lines)],
+  const { balanceAndPostReturnInner } = await import("@/server/domains/accounting");
+  return balanceAndPostReturnInner(
+    tx,
+    { userId: args.actorId, claims: { sub: args.actorId, role: "authenticated" } },
+    {
+      memo: args.memo,
+      entryDate: new Date().toISOString().slice(0, 10),
+      sourceType: args.sourceType,
+      sourceId: args.sourceId,
+      lines: args.lines as never,
+    },
   );
-  return rows[0]?.e ?? null;
 }
 
 // ── المرتجعات ───────────────────────────────────────────────────────────────
@@ -771,14 +780,26 @@ export async function returnExpenseByClass(
   }));
 }
 
+/** المرحلة 15: عبر usecase المحاسبة المنقول بدل دالة القاعدة (balance_and_post_return). */
 export async function balanceAndPostPurchaseReturn(
   tx: PoolClient,
-  args: { memo: string; returnId: string; lines: Array<Record<string, unknown>> },
+  args: {
+    memo: string;
+    returnId: string;
+    lines: Array<Record<string, unknown>>;
+    actorId: string;
+  },
 ): Promise<string | null> {
-  const { rows } = await tx.query<{ e: string | null }>(
-    `SELECT public.balance_and_post_return(
-       $1::text, CURRENT_DATE, 'purchase_return', $2::uuid, $3::jsonb)::text AS e`,
-    [args.memo, args.returnId, JSON.stringify(args.lines)],
+  const { balanceAndPostReturnInner } = await import("@/server/domains/accounting");
+  return balanceAndPostReturnInner(
+    tx,
+    { userId: args.actorId, claims: { sub: args.actorId, role: "authenticated" } },
+    {
+      memo: args.memo,
+      entryDate: new Date().toISOString().slice(0, 10),
+      sourceType: "purchase_return",
+      sourceId: args.returnId,
+      lines: args.lines as never,
+    },
   );
-  return rows[0]?.e ?? null;
 }

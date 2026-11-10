@@ -838,6 +838,7 @@ export async function createPurchaseReturnInner(
           memo: `مرتجع مشتريات ${returnNumber}`,
           returnId,
           lines: lines as unknown as Array<Record<string, unknown>>,
+          actorId: userId,
         })
       : null;
 

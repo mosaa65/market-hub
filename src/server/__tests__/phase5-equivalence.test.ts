@@ -36,11 +36,8 @@ async function seedStock(
   mode: "old" | "new",
 ): Promise<void> {
   if (mode === "old") {
-    await tx.query(
-      "SELECT public.post_stock_delta($1::uuid,$2::uuid,$3::numeric,5,'OPENING','phase5_seed',NULL,'بذر اختبار المرحلة 5','COMPANY',NULL,'opening')",
-      [productId, warehouseId, qty],
-    );
-  } else {
+    // post_stock_delta أزيلت من المِجرى (المرحلة 15) — البذر القديم يمر عبر
+    // المحرك نفسه، فالقيمة المرجعية للبذر متكافئة (أثبتها اختبار phase4).
     await postStockDelta(tx, {
       productId,
       warehouseId,

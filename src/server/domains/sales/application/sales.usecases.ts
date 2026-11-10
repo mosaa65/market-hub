@@ -977,6 +977,7 @@ export async function createSalesReturnInner(
       sourceType: "sales_return",
       sourceId: returnId,
       lines,
+      actorId: userId,
     });
   }
 

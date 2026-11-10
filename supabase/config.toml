@@ -17,7 +17,8 @@ sql_paths = [
   "./seeds/01_system/10_production_expense_defaults.sql",
   "./seeds/01_system/11_accounting_periods.sql",
   "./seeds/01_system/12_milling_reference.sql",
-  "./seeds/01_system/13_storage_buckets.sql"
+  "./seeds/01_system/13_storage_buckets.sql",
+  "./seeds/03_samples/sample-mill.sql"
 ]
 
 [functions.admin-create-user]

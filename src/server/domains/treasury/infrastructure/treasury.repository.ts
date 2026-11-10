@@ -390,19 +390,17 @@ export async function insertAudit(
   );
 }
 
-/** إعادة احتساب الرصيد — تبقى دالة القاعدة مصدر الحقيقة: مُشغّل حي
- *  (tg_customer_ledger_sync_balance) يستدعيها، والإسقاط مؤجل حتى مرحلة المحاسبة (قرار موثق). */
+/** المرحلة 15: عبر تنفيذ المِجرى المنقول في مستودع المبيعات (نفس المنطق 007).
+ *  نسخة القاعدة تبقى فقط لمُشغّل tg_customer_ledger_sync_balance. */
 export async function recalculateCustomerBalance(
   tx: PoolClient,
   customerId: string,
   reason: string | null,
   type: string,
 ): Promise<unknown> {
-  const { rows } = await tx.query<{ r: unknown }>(
-    "SELECT public.recalculate_customer_balance($1::uuid, $2::text, $3::text) AS r",
-    [customerId, reason, type],
-  );
-  return rows[0]?.r;
+  const { recalculateCustomerBalanceJson } =
+    await import("@/server/domains/sales/infrastructure/sales.repository");
+  return recalculateCustomerBalanceJson(tx, customerId, reason, type, null);
 }
 
 // ── الموردون ────────────────────────────────────────────────────────────────

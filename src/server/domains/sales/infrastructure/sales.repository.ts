@@ -3,17 +3,26 @@
  * يعيد إنتاج الوصول للبيانات كما في دوال 007/012 الأصلية (create_sale،
  * create_sales_return، adjust_loyalty) مع الحفاظ على الترتيب والأقفال حرفيًا.
  *
- * اعتماديات انتقالية (موثقة في DECISIONS-LOG):
- *  - create_journal_entry / balance_and_post_return (المحاسبة) — حتى المرحلة 9.
- *  - post_sales_invoice (المحاسبة التلقائية عند الترحيل) — انتقالي حتى نقل نطاق
- *    treasury/ledger.
- *  - recalculate_customer_balance / customer_balance_lock تبقى في القاعدة
- *    (مستدعون SQL آخرون + مشغلات الدفتر) وتُستدعى من هنا.
+ * اعتماديات (موثقة في DECISIONS-LOG):
+ *  - المحاسبة عبر usecases المنقولة (المرحلة 15): postSalesInvoice و
+ *    balanceAndPostReturn_inner، بلا جسور SQL.
+ *  - recalculate_customer_balance: النسخة المِجرى المنقولة أدناه (007)، ونسخة
+ *    القاعدة تبقى لمُشغّل tg_customer_ledger_sync_balance حصرًا.
  *  - resolve_writable_payment_method / payment_method_ledger_account تبقى في
  *    القاعدة (فهرس طرق الدفع يحكمها مُشغّلات) وتُستدعى من هنا.
  */
 import type { PoolClient } from "pg";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
+import { BusinessRuleError } from "@/server/shared/errors/domain-error";
+import { NotFoundError } from "@/server/shared/errors/domain-error";
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function num(value: string | null | undefined): number {
+  return value === null || value === undefined ? 0 : Number(value);
+}
 
 /** فحص المخزون للبنود — نفس استعلام الأصل حرفيًا (يشمل تنسيق numeric للرسالة).
  *  المفاتيح تُطبَّع إلى snake_case قبل إرسالها لـ resolve_sale_line. */
@@ -340,18 +349,121 @@ export async function customerBalanceLock(
     : null;
 }
 
-/** إعادة احتساب الرصيد من الدفتر — تبقى دالة القاعدة مصدر الحقيقة (مستدعون آخرون). */
+/** المرحلة 15: تنفيذ المِجرى المنقول (007) — يعيد احتساب الرصيد من الدفتر
+ *  ويُسجّل تسوية عند فرق ≥ 0.005، مع الفحوص التشخيصية نفسها والـ status.
+ *  ملاحظة: نسخة القاعدة تبقى أيضًا لمُشغّل tg_customer_ledger_sync_balance. */
 export async function recalculateCustomerBalance(
   tx: PoolClient,
   customerId: string,
   reason: string,
   type: string,
 ): Promise<void> {
-  await tx.query("SELECT public.recalculate_customer_balance($1::uuid, $2::text, $3::text)", [
-    customerId,
-    reason,
-    type,
-  ]);
+  await recalculateCustomerBalanceJson(tx, customerId, reason, type, null);
+}
+
+export async function recalculateCustomerBalanceJson(
+  tx: PoolClient,
+  customerId: string,
+  reason: string | null,
+  type: string,
+  actorId: string | null,
+): Promise<Record<string, unknown>> {
+  const correctionType = type && type.trim() !== "" ? type : "recalculation";
+  if (!["recalculation", "document_repost"].includes(correctionType)) {
+    throw new BusinessRuleError(`Unknown correction type: ${correctionType}`);
+  }
+  if (customerId === null) {
+    throw new BusinessRuleError("A customer is required");
+  }
+
+  const { rows: customerRows } = await tx.query<{ name: string; balance: string }>(
+    `SELECT name, balance::text FROM public.customers WHERE id = $1::uuid FOR UPDATE`,
+    [customerId],
+  );
+  if (customerRows.length === 0) {
+    throw new NotFoundError("customer", customerId);
+  }
+
+  const { rows: ledgerRows } = await tx.query<{ ledger: string; entries: string }>(
+    `SELECT round(coalesce(sum(l.debit - l.credit), 0), 2)::text AS ledger, count(*)::text AS entries
+       FROM public.customer_ledger l WHERE l.customer_id = $1::uuid`,
+    [customerId],
+  );
+  const ledger = num(ledgerRows[0]?.ledger);
+  const entryCount = Number(ledgerRows[0]?.entries ?? 0);
+
+  const previous = round2(num(customerRows[0].balance));
+  const difference = round2(previous - ledger);
+
+  const { rows: unpostedRows } = await tx.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM public.customer_ledger l
+      WHERE l.customer_id = $1::uuid AND l.reference_type = 'customer_payment'
+        AND NOT EXISTS (SELECT 1 FROM public.customer_payments p WHERE p.id = l.reference_id)`,
+    [customerId],
+  );
+  const unposted = Number(unpostedRows[0].n);
+
+  const { rows: orphanRows } = await tx.query<{ n: string }>(
+    `SELECT count(*)::text AS n FROM public.customer_ledger l
+      WHERE l.customer_id = $1::uuid AND l.reference_type = 'sales_invoice'
+        AND NOT EXISTS (SELECT 1 FROM public.sales_invoices s WHERE s.id = l.reference_id)`,
+    [customerId],
+  );
+  const orphans = Number(orphanRows[0].n);
+
+  const changed = Math.abs(difference) >= 0.005;
+  if (changed) {
+    await tx.query(
+      `UPDATE public.customers SET balance = $2::numeric, updated_at = now() WHERE id = $1::uuid`,
+      [customerId, ledger],
+    );
+    await tx.query(
+      `INSERT INTO public.customer_balance_adjustments (
+          customer_id, previous_balance, new_balance, ledger_balance,
+          difference, reason, correction_type, actor_id, document_payload
+        ) VALUES (
+          $1::uuid, $2::numeric, $3::numeric, $3::numeric, $4::numeric,
+          $5, $6::text, $7::uuid, $8::jsonb
+        )`,
+      [
+        customerId,
+        previous,
+        ledger,
+        difference,
+        reason && reason.trim() !== "" ? reason : "إعادة احتساب الرصيد المخزَّن من دفتر العميل",
+        correctionType,
+        actorId,
+        JSON.stringify({
+          entry_count: entryCount,
+          orphan_documents: orphans,
+          missing_payment_documents: unposted,
+        }),
+      ],
+    );
+  }
+
+  return {
+    customer_id: customerId,
+    customer_name: customerRows[0].name,
+    ledger_balance: ledger,
+    stored_balance: previous,
+    corrected_balance: changed ? ledger : previous,
+    difference,
+    changed,
+    entry_count: entryCount,
+    orphan_documents: orphans,
+    missing_documents: unposted,
+    status:
+      entryCount === 0 && Math.abs(previous) >= 0.005
+        ? "ledger_empty"
+        : entryCount > 0 && Math.abs(previous) < 0.005 && Math.abs(ledger) >= 0.005
+          ? "ledger_only"
+          : orphans > 0 || unposted > 0
+            ? "broken_documents"
+            : changed
+              ? "mismatch"
+              : "matched",
+  };
 }
 
 export interface InsertInvoiceArgs {
@@ -573,19 +685,23 @@ export async function insertAudit(
   );
 }
 
+/** المرحلة 15: عبر usecase المنقول بدل دالة القاعدة (post_sales_invoice).
+ *  توقّع قديم محفوظ (tx, invoiceId, actorId) حتى لا يتغير المستدعون. */
 export async function postSalesInvoiceRpc(
   tx: PoolClient,
   invoiceId: string,
   actorId: string,
 ): Promise<void> {
+  const { postSalesInvoiceInTx } =
+    await import("@/server/domains/sales/application/sales-posting.usecase");
+  // كما في الأصل: مسار POS الداخلي يفتح الترخيص المخصص للكاشير قبل الاستدعاء.
   await tx.query("SELECT set_config('app.payment_split_internal_post', 'on', true)");
-  // post_sales_invoice دالة SECURITY DEFINER تقرأ auth.uid() — claims تُمرَّر
-  // انتقاليًا حتى المرحلة 9 لتحاكي نداءها من داخل معاملة المستخدم (كما الأصل).
-  await tx.query("SELECT set_config('request.jwt.claims', $1, true)", [
-    JSON.stringify({ sub: actorId, role: "authenticated" }),
-  ]);
   try {
-    await tx.query("SELECT public.post_sales_invoice($1::uuid)", [invoiceId]);
+    await postSalesInvoiceInTx(
+      tx,
+      { userId: actorId, claims: { sub: actorId, role: "authenticated" } },
+      invoiceId,
+    );
   } finally {
     try {
       await tx.query("SELECT set_config('app.payment_split_internal_post', 'off', true)");
@@ -887,16 +1003,29 @@ export interface JournalLine {
   memo: string;
 }
 
+/** المرحلة 15: عبر usecase المحاسبة المنقول بدل دالة القاعدة (balance_and_post_return). */
 export async function balanceAndPostReturn(
   tx: PoolClient,
-  args: { memo: string; sourceType: string; sourceId: string; lines: JournalLine[] },
+  args: {
+    memo: string;
+    sourceType: string;
+    sourceId: string;
+    lines: JournalLine[];
+    actorId: string;
+  },
 ): Promise<string | null> {
-  const { rows } = await tx.query<{ e: string | null }>(
-    `SELECT public.balance_and_post_return(
-       $1::text, CURRENT_DATE, $2::text, $3::uuid, $4::jsonb)::text AS e`,
-    [args.memo, args.sourceType, args.sourceId, JSON.stringify(args.lines)],
+  const { balanceAndPostReturnInner } = await import("@/server/domains/accounting");
+  return balanceAndPostReturnInner(
+    tx,
+    { userId: args.actorId, claims: { sub: args.actorId, role: "authenticated" } },
+    {
+      memo: args.memo,
+      entryDate: new Date().toISOString().slice(0, 10),
+      sourceType: args.sourceType,
+      sourceId: args.sourceId,
+      lines: args.lines,
+    },
   );
-  return rows[0]?.e ?? null;
 }
 
 // ── الولاء ──────────────────────────────────────────────────────────────────

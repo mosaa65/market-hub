@@ -82,10 +82,10 @@ IF NOT EXISTS`) تشغّلت المجموعة كاملة `001..017` وتحققت
 - **العقد الحقيقي** هو قائمة `v_*_fns` في `017` (منحة مغلقة ومعلنة).
 - `rpc_allowlist()` تُبقي **فارغة** لتوضيح أن الواجهة لا تنادي أي RPC مباشرة
   بعد نقل المراحل 1..13 إلى الباك اند تحقق الصفر عبر ملفات `src/`.
-- استثناء واحد متعمّد: نداءات الواجهة الحية المتبقية في شاشة المنتجات
-  (`save_product_uom_settings`، `approve_item_policy_change`،
-  `item_effective_policy`) ممنوحة لـ `authenticated` وتعمل — وهي مسجّلة في
-  `v_item_fns` بتعليق صريح.
+- الاستثناءان السابقان في شاشة المنتجات (`save_product_uom_settings`،
+  `approve_item_policy_change`) نُقلتا إلى الباك اند في 2026-11-09 وراجع
+  DECISIONS-LOG؛ لم يعذا في `v_item_fns`. القراءات الباقية (`item_effective_policy`
+  وما شابه) ممنوحة لـ `authenticated` وتعمل.
 - الاختبار الحيّ `phase13c-equivalence.test.ts:327` يتحقق من الأمرين معاً:
   القائمة فارغة، و`anon` بلا تنفيذ على أي دالة.
 

@@ -1117,3 +1117,32 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
   القديم مقابل الجديد في منتج اختبار منسوخ يُنظَّف كليًا، مع سيناريوهات رفض
   (SERVICE غير UNTRACKED، سبب فارغ، تكرار الوحدة/أساس مزدوج، سياق منشأة ≠ 1).
 - بقي غير منفَّذ: تشغيل الاختبار الحي يتطلب قاعدة 5433 العاملة على هذا الجهاز.
+
+## المرحلة 15: نقل الجسور المحاسبية/المخزنية الأخيرة إلى الباك اند (2026-11-09)
+### القرار
+أزيلت من المِجرى النشط بعد أن صار تنفيذها في TS كاملًا (بلا انحراف عن الأصل):
+- 009: create_journal_entry، post_journal_entry، reverse_journal_entry،
+  balance_and_post_return، post_sales_invoice_cogs، post_stock_adjustment
+  (كلا الأخيرين كانا منفذين في stock.usecases وقاما باستدعاء SQL قديم أُصل
+  إلى createJournalEntryInner).
+- 006: post_stock_delta، apply_cost_movement، post_opening_stock
+  (منفذ في stock.usecases؛ مستدعيا post_stock_delta في SQL انتهيا).
+- 011: post_sales_invoice → sales-posting.usecase.ts (بما فيه cogs كاملًا،
+  والأرقام الصريحة JE-SI-/JE-COGS- كما كان post_journal_entry يفعل).
+
+### إصلاحات مسارات TS كانت لا تزال تمر عبر دالة القاعدة
+- stock.usecases (قيد التسوية) وpurchasing.repository (balanceAndPostPurchaseReturn)
+  وsales.repository (postSalesInvoiceRpc، balanceAndPostReturn) وtreasury/sales
+  (recalculateCustomerBalance) صارت كلها تنادي الباك اند مباشرة.
+
+### استثناء موثق: recalculate_customer_balance تبقى في القاعدة
+مُشغّل tg_customer_ledger_sync_balance (007) يستدعيها على كل كتابة في الدفتر،
+والمشغلات مسؤولية القاعدة (ADR-008). النسخة الحديثة في TS
+(recalculateCustomerBalanceJson) مستقلة عنها وتستخدمها الخزينة/المبيعات،
+ونسخة القاعدة تبقى محدودة الاستدعاء داخل المشغل فقط.
+
+### الأدلة
+- استنفاد المستدعين: لا يوجد أي public.<اسم>\( في المجرى ولا في كود الإنتاج؛
+  الاختبارات التكافؤية القديمة (phase4/phase9) تتخطى الجانب القديم عبر fnExists.
+- اختبار تكافؤ حي للمرحلة 15 يبقى مرشحًا للتشغيل على قاعدة 5433 (غير عاملة
+  على هذا الجهاز حاليًا)، على غرار 13د.

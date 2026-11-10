@@ -26,9 +26,12 @@
 --   1. دوال المشغّلات (triggers) — ينفّذها المحرك بصلاحية المالك، لا تحتاج منحاً.
 --   2. دوال سياسات RLS — ينفّذها المستخدم، فتبقى للـ authenticated.
 --   3. مساعدات الباك اند التي تُستدعى من SQL داخل معاملات Use Cases.
---   4. جسور محاسبية/مخزنية صاعدة لم تُنقل بعد إلى TS:
---      create_journal_entry، post_sales_invoice، balance_and_post_return،
---      post_stock_delta، recalculate_customer_balance (وما تستدعيه).
+--   4. (أُزيل البند) الجسور المحاسبية/المخزنية نُقلت إلى TS في المرحلة 15
+--      (create_journal_entry وعائلتها، post_sales_invoice+cogs،
+--      balance_and_post_return، post_stock_delta وapply_cost_movement،
+--      post_stock_adjustment، post_opening_stock، post_journal_entry،
+--      reverse_journal_entry). recalculate_customer_balance تبقى مُشغّلًا
+--      لدفتر العميل (tg_customer_ledger_sync_balance) — قرار موثق.
 --   5. قراءات يستدعيها الباك اند تحت authenticated: item_*، product_uom_*،
 --      business_*، next_journal_number، ومصلحات ترقيم المستندات.
 --   6. (أُزيل البند) السياسات التشغيلية approve_item_policy_change و
@@ -83,12 +86,14 @@ DECLARE
     'next_supplier_voucher_number', 'derive_payment_status'
   ];
 
-  -- المحاسبة والمخزون والمبيعات والخزينة: جسور SQL لم تُنقل بعد.
+  -- المحاسبة والمخزون: قراءات ومساعدات تستدعيها usecases الباك اند أو مشغلات.
+  -- (الجسور create_journal_entry/post_journal_entry/reverse_journal_entry/
+  -- balance_and_post_return/post_sales_invoice(+cogs)/post_stock_delta/
+  -- apply_cost_movement نُقلت إلى TS في المرحلة 15 وأزيلت من المِجرى.
+  -- recalculate_customer_balance تبقى: مُشغّل tg_customer_ledger_sync_balance
+  -- يستدعيها، والنسخة الحديثة في TS مستقلة عنها.)
   v_finance_fns text[] := ARRAY[
-    'create_journal_entry', 'post_journal_entry', 'reverse_journal_entry',
     'assert_period_open', 'set_period_status',
-    'post_sales_invoice', 'post_sales_invoice_cogs', 'balance_and_post_return',
-    'post_stock_delta', 'apply_cost_movement',
     'customer_credit_limit_allows', 'customer_balance_lock',
     'recalculate_customer_balance',
     'resolve_document_settlement_account',

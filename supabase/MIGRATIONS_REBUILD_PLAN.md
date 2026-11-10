@@ -207,7 +207,8 @@ recalculate_customer_balance، save_expense_dimension ×2 — راجع DECISIONS
   `expense_*` المساعدة.
 - صلاحيات: `has_role`, `is_staff`, `is_platform_*`, `can_*`, `expense_role_rank`,
   `expense_actor`, `expense_can`, `expense_assert_capability`, `is_system_customer`.
-- نداءات واجهة حية: `approve_item_policy_change`, `save_product_uom_settings`.
+- نداءات واجهة حية: `approve_item_policy_change`, `save_product_uom_settings`
+  (نُقلتا إلى الباك اند في 2026-11-09 — راجع DECISIONS-LOG؛ لم تعد معرفة).
 - دوال المشغلات — لا تُمنح ولا تحتاج منحاً.
 
 ### البوابات المطلوبة قبل اعتماد أي بناء

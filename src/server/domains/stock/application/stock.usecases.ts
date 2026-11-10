@@ -4,8 +4,8 @@
  * set_company_costing_method — مطابقة لدوال 006/009 الأصلية حرفيًا (التحقق،
  * الترتيب، رسائل الرفض).
  *
- * اعتماديات انتقالية موثقة في DECISIONS-LOG:
- *  - create_journal_entry (المحاسبة) — حتى المرحلة 9.
+ * اعتماديات موثقة في DECISIONS-LOG:
+ *  - المحاسبة عبر createJournalEntryInner المنقولة (المرحلة 15) — بلا جسور SQL.
  *  - item_effective_policy — تبقى في القاعدة (تستخدمها سياسات RLS).
  */
 import type { PoolClient } from "pg";
@@ -319,19 +319,18 @@ export async function postStockAdjustment(
     await fixAdjustmentMovementReason(tx, adjustmentId, input.reason.trim());
     await updateStockAdjustmentTotal(tx, adjustmentId, total);
 
-    // T-09: قيد التسوية في الأستاذ — استدعاء انتقالي لدالة المحاسبة (المرحلة 9)
+    // T-09: قيد التسوية في الأستاذ — عبر usecase المحاسبة المنقول (المرحلة 15).
     let journalEntryId: string | null = null;
     if (total > 0 && journalLines.length >= 2) {
-      const { rows } = await tx.query<{ entry: string }>(
-        `SELECT public.create_journal_entry($1, COALESCE($2::date, CURRENT_DATE), 'stock_adjustment', $3::uuid, true, $4::jsonb) AS entry`,
-        [
-          `تسوية مخزون ${number}`,
-          input.effectiveDate ?? null,
-          adjustmentId,
-          JSON.stringify(journalLines),
-        ],
-      );
-      journalEntryId = rows[0]?.entry ?? null;
+      const entryId = await createJournalEntryInner(tx, session, {
+        memo: `تسوية مخزون ${number}`,
+        entryDate: input.effectiveDate ?? null,
+        sourceType: "stock_adjustment",
+        sourceId: adjustmentId,
+        isSystem: true,
+        lines: journalLines as never,
+      });
+      journalEntryId = entryId;
     }
 
     await insertAudit(tx, {
