@@ -36,6 +36,7 @@ import {
   ShieldCheck,
   Wheat,
   Lock,
+  UserRound,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
@@ -73,7 +74,6 @@ import {
   CustomerFormDialog,
   isSystemCashCustomerName,
 } from "@/components/contacts/customer-form-dialog";
-import { CustomerQuickViewSheet } from "@/components/contacts/customer-detail-sheet";
 import {
   fetchCustodyBalances,
   fetchCustodyServiceMoney,
@@ -172,7 +172,6 @@ function CustomersPage() {
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
   const [edit, setEdit] = useState<Partial<Customer> | null>(null);
   const [selected, setSelected] = useState<Customer | null>(null);
-  const [quickViewCustomer, setQuickViewCustomer] = useState<Customer | null>(null);
   const [collectionCustomer, setCollectionCustomer] = useState<Customer | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [activity, setActivity] = useState<CustomerActivityItem[]>([]);
@@ -1166,7 +1165,7 @@ function CustomersPage() {
         onSortChange={setSort}
         minWidth={1260}
         horizontalScroll={tableUsesHorizontalScroll}
-        onRowClick={(r) => setQuickViewCustomer(r)}
+        onRowClick={(r) => void openCustomer(r)}
         tableRowProps={(r) => ({
           onMouseEnter: () => setHoveredRow(r.id),
           onMouseLeave: () => setHoveredRow(null),
@@ -1205,13 +1204,13 @@ function CustomersPage() {
             <div
               role="button"
               tabIndex={0}
-              aria-label={lang === "ar" ? `عرض ملخص العميل ${r.name}` : `View ${r.name} summary`}
-              onClick={() => setQuickViewCustomer(r)}
+              aria-label={lang === "ar" ? `عرض تفاصيل العميل ${r.name}` : `View ${r.name} details`}
+              onClick={() => void openCustomer(r)}
               onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) return;
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
-                  setQuickViewCustomer(r);
+                  void openCustomer(r);
                 }
               }}
               onMouseEnter={() => setHoveredRow(r.id)}
@@ -1524,22 +1523,6 @@ function CustomersPage() {
         }}
       />
 
-      {quickViewCustomer && (
-        <CustomerQuickViewSheet
-          customer={quickViewCustomer}
-          balance={Number(
-            ledgerIndex.get(quickViewCustomer.id)?.ledgerBalance ?? quickViewCustomer.balance,
-          )}
-          lang={lang}
-          onClose={() => setQuickViewCustomer(null)}
-          onOpenProfile={() => {
-            const customerId = quickViewCustomer.id;
-            setQuickViewCustomer(null);
-            void navigate({ to: "/customers/$customerId", params: { customerId } });
-          }}
-        />
-      )}
-
       {/* ─── Mullak-Style Customer Detail Sheet (Drawer) ─── */}
       {selected && (
         <div
@@ -1691,6 +1674,16 @@ function CustomersPage() {
                 icon={<ShoppingCart className="size-3.5" />}
                 label={lang === "ar" ? "فاتورة جديدة" : "New Sale"}
                 onClick={() => goPOS(selected)}
+              />
+              <DetailActionBtn
+                icon={<UserRound className="size-3.5" />}
+                label={lang === "ar" ? "الملف الشخصي الكامل" : "Full profile"}
+                onClick={() =>
+                  void navigate({
+                    to: "/customers/$customerId",
+                    params: { customerId: selected.id },
+                  })
+                }
               />
             </div>
 

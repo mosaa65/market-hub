@@ -37,6 +37,8 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/sales-returns": { allowedRoles: SALES },
   "/returns": { allowedRoles: SALES },
   "/customers": { allowedRoles: SALES },
+  // ملف العميل الكامل /customers/:customerId يُغطى تلقائياً بمطابقة البادئة
+  // على /customers (getRouteRule). لا حاجة لإدخال منفصل.
   "/payments": { allowedRoles: FINANCE },
   "/debts": { allowedRoles: FINANCE },
   "/loyalty": { allowedRoles: ["owner", "manager", "cashier"] },
