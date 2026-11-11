@@ -1158,14 +1158,19 @@ function CustomersPage() {
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}
-        cardsGridClassName="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4"
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4"
         loading={loading}
         columns={columns}
         sort={sort}
         onSortChange={setSort}
         minWidth={1260}
         horizontalScroll={tableUsesHorizontalScroll}
-        onRowClick={(r) => void openCustomer(r)}
+        onRowClick={(r) =>
+          void navigate({
+            to: "/customers/$customerId",
+            params: { customerId: r.id },
+          })
+        }
         tableRowProps={(r) => ({
           onMouseEnter: () => setHoveredRow(r.id),
           onMouseLeave: () => setHoveredRow(null),
@@ -1189,92 +1194,119 @@ function CustomersPage() {
         renderCard={(r, i) => {
           const meta = getRecordIndicator(r);
           const bal = Number(r.balance);
+          const limit = Number(r.credit_limit);
+          // Accent border color mirrors the products grid: a 4px right strip,
+          // not an inner element, so the card silhouette stays identical.
+          const accentClass = !r.is_active
+            ? "border-r-4 border-r-muted-foreground/40 hover:border-border"
+            : bal > 0
+              ? "border-r-4 border-r-amber-500 hover:border-amber-500/50"
+              : bal < 0
+                ? "border-r-4 border-r-emerald-500 hover:border-emerald-500/50"
+                : "border-r-4 border-r-primary hover:border-primary/50";
 
           return (
             <div
               onMouseEnter={() => setHoveredRow(r.id)}
               onMouseLeave={() => setHoveredRow(null)}
               style={{ animationDelay: `${i * 30}ms` }}
-              className="card-mullak group relative flex h-full min-w-0 flex-col justify-between overflow-hidden p-2.5 sm:p-3 cursor-pointer animate-in fade-in slide-in-from-bottom-2 duration-200 w-full max-w-full"
+              className={`card-mullak group relative overflow-hidden rounded-2xl p-3 sm:p-4.5 flex h-full min-w-0 flex-col justify-between cursor-pointer border border-border/80 transition-all duration-200 hover:shadow-md animate-in fade-in slide-in-from-bottom-2 ${accentClass}`}
             >
-              {/* Top Section: Colored Strip + Avatar + Name + Badges */}
-              <div className="flex min-w-0 items-start gap-2">
-                {/* Mullak Signature: Rounded colored vertical bar on the right (RTL start) */}
+              {/* Top Badges Row — same silhouette as the products card */}
+              <div className="flex items-center justify-between gap-1.5 mb-2">
                 <span
-                  aria-hidden
-                  className={`h-9 w-1 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-[11px] font-bold ${meta.toneClass}`}
+                >
+                  <span className={`size-1.5 rounded-full ${meta.barClass}`} />
+                  {meta.label}
+                </span>
+
+                <span
+                  className={`size-2 shrink-0 rounded-full ${
+                    r.is_active
+                      ? "bg-emerald-500 ring-2 ring-emerald-500/20"
+                      : "bg-muted-foreground/40"
+                  }`}
+                  title={
+                    r.is_active
+                      ? lang === "ar"
+                        ? "نشط"
+                        : "Active"
+                      : lang === "ar"
+                        ? "غير نشط"
+                        : "Inactive"
+                  }
                 />
-
-                <PartyAvatar
-                  name={r.name}
-                  className="size-9 text-xs transition-transform group-hover:scale-105"
-                />
-
-                {/* Customer Information */}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1.5 min-w-0">
-                    <h4 className="truncate text-xs font-bold text-foreground transition-colors group-hover:text-primary sm:text-sm">
-                      {r.name}
-                    </h4>
-                    {/* Status Tag */}
-                    <span
-                      className={`shrink-0 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[8px] font-bold ${meta.toneClass}`}
-                    >
-                      {meta.label}
-                    </span>
-                  </div>
-
-                  {/* Contact & Extra Details */}
-                  <div className="mt-1 flex min-w-0 max-w-full flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-                    {r.phone && (
-                      <span
-                        className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5 font-mono"
-                        dir="ltr"
-                      >
-                        <Phone className="size-2.5 sm:size-3 text-muted-foreground shrink-0" />
-                        <span className="truncate">{toSystemDigits(r.phone)}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
               </div>
 
-              {/* Balance & Actions Section */}
-              <div className="mt-2 flex min-w-0 flex-col gap-1.5 border-t border-border/60 pt-2">
-                {/* Financial Balance */}
-                <div className="flex items-baseline justify-between gap-2 min-w-0">
-                  <span className="text-[10px] sm:text-[11px] text-muted-foreground truncate">
+              {/* Customer Name — same title style as the products card */}
+              <div className="mb-2">
+                <h4
+                  className="font-bold text-foreground text-xs sm:text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors"
+                  dir={lang === "ar" ? "rtl" : "ltr"}
+                >
+                  {r.name}
+                </h4>
+              </div>
+
+              {/* Attribute Pills: Phone, Credit Limit, Loyalty */}
+              <div className="flex flex-wrap items-center gap-1 mb-2.5 text-[10px] text-muted-foreground">
+                {r.phone && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-md bg-surface-2/70 px-1.5 py-0.5 border border-border/50 font-mono truncate max-w-[120px]"
+                    dir="ltr"
+                  >
+                    <Phone className="size-2 shrink-0" />
+                    <span className="truncate">{toSystemDigits(r.phone)}</span>
+                  </span>
+                )}
+                {limit > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 text-rose-500 border border-rose-500/20 px-1.5 py-0.5 font-mono">
+                    <Lock className="size-2" />
+                    <span>
+                      {lang === "ar" ? "حد ≤ " : "Limit ≤ "}
+                      <Ltr>{money(limit)}</Ltr>
+                    </span>
+                  </span>
+                )}
+                {Number(r.loyalty_points) > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 text-amber-500 border border-amber-500/20 px-1.5 py-0.5 font-mono">
+                    <Star className="size-2" />
+                    <span>{toSystemDigits(String(r.loyalty_points))}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Balance & Action Row — same footer contract as products */}
+              <div
+                className="pt-2 border-t border-border/60 flex items-center justify-between gap-1.5 mt-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="min-w-0">
+                  <p className="text-[9px] sm:text-[10px] text-muted-foreground font-medium">
                     {bal > 0
                       ? lang === "ar"
-                        ? "الرصيد المستحق (عليه)"
-                        : "Outstanding Debt"
+                        ? "عليه"
+                        : "Owed"
                       : bal < 0
                         ? lang === "ar"
-                          ? "رصيد دائن (له)"
-                          : "Credit Balance"
+                          ? "له"
+                          : "Credit"
                         : lang === "ar"
-                          ? "الرصيد الحالي"
-                          : "Current Balance"}
-                  </span>
-                  <span
-                    className={`font-mono text-xs sm:text-sm font-bold tracking-tight truncate ${
-                      bal > 0
-                        ? "text-amber-400"
-                        : bal < 0
-                          ? "text-emerald-400"
-                          : "text-muted-foreground"
+                          ? "الرصيد"
+                          : "Balance"}
+                  </p>
+                  <p
+                    className={`font-mono font-bold text-sm sm:text-base tracking-tight truncate ${
+                      bal > 0 ? "text-amber-400" : bal < 0 ? "text-emerald-400" : "text-foreground"
                     }`}
                   >
                     <Ltr>{money(bal)}</Ltr>
-                  </span>
+                  </p>
                 </div>
 
-                {/* Action Buttons Row */}
-                <div
-                  className="grid grid-cols-4 gap-1 w-full pt-0.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {/* Communication Actions Menu */}
+                {/* Quick Action Buttons — same IconButton stack as products */}
+                <div className="flex items-center gap-1 shrink-0">
                   <CustomerCommunicationMenu
                     customer={{
                       id: r.id,
@@ -1288,45 +1320,46 @@ function CustomersPage() {
                     onSelectStatementPdf={() => goStatement(r)}
                     onSelectStatementExcel={() => goStatement(r)}
                     trigger={
-                      <button
-                        type="button"
-                        title={
-                          lang === "ar" ? "إجراءات المراسلة والتواصل" : "Communication options"
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        tooltip
+                        ariaLabel={lang === "ar" ? "إجراءات المراسلة" : "Communication"}
+                        icon={
+                          <WhatsAppIcon
+                            className={`size-3.5 ${r.phone ? "text-emerald-500" : "text-muted-foreground"}`}
+                          />
                         }
-                        className={`flex h-9 w-full items-center justify-center rounded-full border transition active:scale-95 ${
-                          r.phone
-                            ? "bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border-emerald-500/20"
-                            : "bg-muted/40 text-muted-foreground/50 border-border/60"
-                        }`}
-                      >
-                        <WhatsAppIcon className="size-4.5" />
-                      </button>
+                        round
+                      />
                     }
                   />
-
-                  {/* Quick Payment Button (F3) */}
-                  {isModuleEnabled("payments") ? (
-                    <button
-                      onClick={() => goPayment(r)}
-                      title={lang === "ar" ? "تحصيل دفعة (F3)" : "Collect payment (F3)"}
-                      className="flex h-9 w-full items-center justify-center rounded-full bg-primary/10 hover:bg-primary hover:text-primary-foreground border border-primary/20 text-primary transition active:scale-95"
-                    >
-                      <Wallet className="size-4.5" />
-                    </button>
-                  ) : (
-                    <div className="h-7 sm:h-7.5 w-full" />
+                  {isModuleEnabled("payments") && (
+                    <IconButton
+                      size="sm"
+                      variant="outline"
+                      tooltip
+                      ariaLabel={lang === "ar" ? "تحصيل دفعة (F3)" : "Collect payment (F3)"}
+                      icon={<Wallet className="size-3.5" />}
+                      round
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        goPayment(r);
+                      }}
+                    />
                   )}
-
-                  {/* Quick Statement Button (F5) */}
-                  <button
-                    onClick={() => goStatement(r)}
-                    title={lang === "ar" ? "كشف حساب (F5)" : "Statement (F5)"}
-                    className="flex h-9 w-full items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 border border-border text-muted-foreground hover:text-foreground transition active:scale-95"
-                  >
-                    <FileText className="size-4.5" />
-                  </button>
-
-                  {/* Edit Button (F2) or System Lock */}
+                  <IconButton
+                    size="sm"
+                    variant="outline"
+                    tooltip
+                    ariaLabel={lang === "ar" ? "كشف حساب (F5)" : "Statement (F5)"}
+                    icon={<FileText className="size-3.5" />}
+                    round
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      goStatement(r);
+                    }}
+                  />
                   {isSystemCashCustomerName(r.name) ? (
                     <span
                       title={
@@ -1334,18 +1367,23 @@ function CustomersPage() {
                           ? "حساب نظامي رسمي (نقدي) — محمي من التعديل والحذف"
                           : "Official system entity (Cash) — protected"
                       }
-                      className="flex h-9 w-full items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                      className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
                     >
-                      <Lock className="size-4.5" />
+                      <Lock className="size-3.5" />
                     </span>
                   ) : (
-                    <button
-                      onClick={() => setEdit(r)}
-                      title={lang === "ar" ? "تعديل (F2)" : "Edit (F2)"}
-                      className="flex h-9 w-full items-center justify-center rounded-full bg-surface-2 hover:bg-surface-3 border border-border text-muted-foreground hover:text-foreground transition active:scale-95"
-                    >
-                      <Pencil className="size-4.5" />
-                    </button>
+                    <IconButton
+                      size="sm"
+                      variant="outline"
+                      tooltip
+                      ariaLabel={t("common.edit")}
+                      icon={<Pencil className="size-3.5" />}
+                      round
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setEdit(r);
+                      }}
+                    />
                   )}
                 </div>
               </div>
@@ -1368,9 +1406,7 @@ function CustomersPage() {
                   aria-hidden
                   className={`h-10 w-1.5 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
                 />
-                <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary font-bold text-sm border border-primary/20">
-                  {r.name.slice(0, 1)}
-                </div>
+                <PartyAvatar name={r.name} className="size-10 text-sm shrink-0" />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <h4 className="font-bold text-foreground group-hover:text-primary transition-colors text-sm truncate">

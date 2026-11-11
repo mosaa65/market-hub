@@ -6,6 +6,16 @@
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
+$nodeBin = "C:\Program Files\nodejs"
+if (Test-Path $nodeBin) { $env:Path = "$nodeBin;$env:Path" }
+function Resolve-SupabaseCli {
+  $cmd = Get-Command supabase -ErrorAction SilentlyContinue
+  if ($cmd) { return $cmd.Source }
+  Write-Host "Supabase CLI not found on PATH; using npx..." -ForegroundColor Yellow
+  return "npx.cmd"
+}
+$global:SupabaseCli = Resolve-SupabaseCli
+
 function Invoke-Supabase {
   param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
 

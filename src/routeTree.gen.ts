@@ -61,6 +61,7 @@ import { Route as AppTrialBalanceRouteImport } from './routes/_app.trial-balance
 import { Route as AppUsersRouteImport } from './routes/_app.users'
 import { Route as AppVortexUiRouteImport } from './routes/_app.vortex-ui'
 import { Route as AppWarehousesRouteImport } from './routes/_app.warehouses'
+import { Route as AppCustomersCustomerIdRouteImport } from './routes/_app.customers.$customerId'
 import { Route as AppExpensesApprovalsRouteImport } from './routes/_app.expenses.approvals'
 import { Route as AppExpensesArchiveRouteImport } from './routes/_app.expenses.archive'
 import { Route as AppExpensesGuideRouteImport } from './routes/_app.expenses.guide'
@@ -346,6 +347,11 @@ const AppWarehousesRoute = AppWarehousesRouteImport.update({
   path: '/warehouses',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCustomersCustomerIdRoute = AppCustomersCustomerIdRouteImport.update({
+  id: '/$customerId',
+  path: '/$customerId',
+  getParentRoute: () => AppCustomersRoute,
+} as any)
 const AppExpensesApprovalsRoute = AppExpensesApprovalsRouteImport.update({
   id: '/approvals',
   path: '/approvals',
@@ -487,7 +493,7 @@ export interface FileRoutesByFullPath {
   '/batches': typeof AppBatchesRoute
   '/catalog': typeof AppCatalogRoute
   '/chart-of-accounts': typeof AppChartOfAccountsRoute
-  '/customers': typeof AppCustomersRoute
+  '/customers': typeof AppCustomersRouteWithChildren
   '/daily-journal': typeof AppDailyJournalRoute
   '/dashboard': typeof AppDashboardRoute
   '/debts': typeof AppDebtsRoute
@@ -529,6 +535,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
+  '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/expenses/approvals': typeof AppExpensesApprovalsRoute
   '/expenses/archive': typeof AppExpensesArchiveRoute
   '/expenses/guide': typeof AppExpensesGuideRoute
@@ -565,7 +572,7 @@ export interface FileRoutesByTo {
   '/batches': typeof AppBatchesRoute
   '/catalog': typeof AppCatalogRoute
   '/chart-of-accounts': typeof AppChartOfAccountsRoute
-  '/customers': typeof AppCustomersRoute
+  '/customers': typeof AppCustomersRouteWithChildren
   '/daily-journal': typeof AppDailyJournalRoute
   '/dashboard': typeof AppDashboardRoute
   '/debts': typeof AppDebtsRoute
@@ -607,6 +614,7 @@ export interface FileRoutesByTo {
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
+  '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/expenses/approvals': typeof AppExpensesApprovalsRoute
   '/expenses/archive': typeof AppExpensesArchiveRoute
   '/expenses/guide': typeof AppExpensesGuideRoute
@@ -645,7 +653,7 @@ export interface FileRoutesById {
   '/_app/batches': typeof AppBatchesRoute
   '/_app/catalog': typeof AppCatalogRoute
   '/_app/chart-of-accounts': typeof AppChartOfAccountsRoute
-  '/_app/customers': typeof AppCustomersRoute
+  '/_app/customers': typeof AppCustomersRouteWithChildren
   '/_app/daily-journal': typeof AppDailyJournalRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/debts': typeof AppDebtsRoute
@@ -687,6 +695,7 @@ export interface FileRoutesById {
   '/_app/users': typeof AppUsersRoute
   '/_app/vortex-ui': typeof AppVortexUiRoute
   '/_app/warehouses': typeof AppWarehousesRoute
+  '/_app/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/_app/expenses/approvals': typeof AppExpensesApprovalsRoute
   '/_app/expenses/archive': typeof AppExpensesArchiveRoute
   '/_app/expenses/guide': typeof AppExpensesGuideRoute
@@ -767,6 +776,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/vortex-ui'
     | '/warehouses'
+    | '/customers/$customerId'
     | '/expenses/approvals'
     | '/expenses/archive'
     | '/expenses/guide'
@@ -845,6 +855,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/vortex-ui'
     | '/warehouses'
+    | '/customers/$customerId'
     | '/expenses/approvals'
     | '/expenses/archive'
     | '/expenses/guide'
@@ -924,6 +935,7 @@ export interface FileRouteTypes {
     | '/_app/users'
     | '/_app/vortex-ui'
     | '/_app/warehouses'
+    | '/_app/customers/$customerId'
     | '/_app/expenses/approvals'
     | '/_app/expenses/archive'
     | '/_app/expenses/guide'
@@ -1323,6 +1335,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWarehousesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/customers/$customerId': {
+      id: '/_app/customers/$customerId'
+      path: '/$customerId'
+      fullPath: '/customers/$customerId'
+      preLoaderRoute: typeof AppCustomersCustomerIdRouteImport
+      parentRoute: typeof AppCustomersRoute
+    }
     '/_app/expenses/approvals': {
       id: '/_app/expenses/approvals'
       path: '/approvals'
@@ -1501,6 +1520,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppCustomersRouteChildren {
+  AppCustomersCustomerIdRoute: typeof AppCustomersCustomerIdRoute
+}
+
+const AppCustomersRouteChildren: AppCustomersRouteChildren = {
+  AppCustomersCustomerIdRoute: AppCustomersCustomerIdRoute,
+}
+
+const AppCustomersRouteWithChildren = AppCustomersRoute._addFileChildren(
+  AppCustomersRouteChildren,
+)
+
 interface AppExpensesRouteChildren {
   AppExpensesApprovalsRoute: typeof AppExpensesApprovalsRoute
   AppExpensesArchiveRoute: typeof AppExpensesArchiveRoute
@@ -1597,7 +1628,7 @@ interface AppRouteChildren {
   AppBatchesRoute: typeof AppBatchesRoute
   AppCatalogRoute: typeof AppCatalogRoute
   AppChartOfAccountsRoute: typeof AppChartOfAccountsRoute
-  AppCustomersRoute: typeof AppCustomersRoute
+  AppCustomersRoute: typeof AppCustomersRouteWithChildren
   AppDailyJournalRoute: typeof AppDailyJournalRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDebtsRoute: typeof AppDebtsRoute
@@ -1650,7 +1681,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBatchesRoute: AppBatchesRoute,
   AppCatalogRoute: AppCatalogRoute,
   AppChartOfAccountsRoute: AppChartOfAccountsRoute,
-  AppCustomersRoute: AppCustomersRoute,
+  AppCustomersRoute: AppCustomersRouteWithChildren,
   AppDailyJournalRoute: AppDailyJournalRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDebtsRoute: AppDebtsRoute,
