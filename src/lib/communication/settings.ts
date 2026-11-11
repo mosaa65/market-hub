@@ -4,11 +4,11 @@ export const COMMUNICATION_SETTINGS_STORAGE_KEY = "market-hub.communication-sett
 export const COMMUNICATION_SETTINGS_EVENT = "market-hub:communication-settings-changed";
 
 export interface ModuleStyleSettings {
-  pos_sales: MessageStyle;        // نقطة البيع وفواتير المبيعات
-  collections: MessageStyle;      // التحصيل وسندات القبض
-  milling_custody: MessageStyle;  // المطحنة وإدارة الأمانات
+  pos_sales: MessageStyle; // نقطة البيع وفواتير المبيعات
+  collections: MessageStyle; // التحصيل وسندات القبض
+  milling_custody: MessageStyle; // المطحنة وإدارة الأمانات
   debts_statements: MessageStyle; // الديون وكشوفات الحساب
-  purchases: MessageStyle;        // المشتريات وفواتير الموردين
+  purchases: MessageStyle; // المشتريات وفواتير الموردين
 }
 
 export interface CommunicationSettings {
@@ -102,9 +102,10 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
     DEFAULT_COMMUNICATION_SETTINGS.defaultStyle,
   );
 
-  const rawModuleStyles = (candidate.moduleStyles && typeof candidate.moduleStyles === "object")
-    ? (candidate.moduleStyles as Partial<ModuleStyleSettings>)
-    : {};
+  const rawModuleStyles =
+    candidate.moduleStyles && typeof candidate.moduleStyles === "object"
+      ? (candidate.moduleStyles as Partial<ModuleStyleSettings>)
+      : {};
 
   const moduleStyles: ModuleStyleSettings = {
     pos_sales: normalizeStyle(rawModuleStyles.pos_sales, defaultStyle),

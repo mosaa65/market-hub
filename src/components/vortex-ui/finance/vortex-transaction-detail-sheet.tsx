@@ -91,7 +91,7 @@ export function VortexTransactionDetailContent({
           : undefined,
       language: "ar",
     }),
-    settings,
+    { settings },
   );
 
   const shareWhatsApp = () => {

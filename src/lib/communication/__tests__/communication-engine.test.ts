@@ -1,16 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
-  normalizeWhatsAppPhone,
-  buildWhatsAppLink,
-  buildSmsLink,
-  toAsciiDigits,
-} from "../phone";
+import { normalizeWhatsAppPhone, buildWhatsAppLink, buildSmsLink, toAsciiDigits } from "../phone";
 import { DEFAULT_COMMUNICATION_SETTINGS } from "../settings";
 import { getAvailableCustomerActions } from "../action-resolver";
 import { renderMessage } from "../template-engine";
 import { buildUnifiedContext } from "../context-builder";
-import { safeFormatDate, translateStatusToArabic, translatePaymentMethodToArabic } from "../message-formatter";
+import {
+  safeFormatDate,
+  translateStatusToArabic,
+  translatePaymentMethodToArabic,
+} from "../message-formatter";
 
 describe("Communication Engine — Phone Normalization", () => {
   it("converts Eastern Arabic and Persian digits to ASCII", () => {
@@ -384,7 +383,9 @@ describe("Communication Engine — Template Engine & Styles", () => {
         stage: "delivery",
         ticketNumber: "CD-202611-0011",
         date: "2026-11-10",
-        items: [{ name: "حبوب بُر سمراء كيس 50 كيلوجرام", bags: 10, weightKg: 500, remainingBags: 40 }],
+        items: [
+          { name: "حبوب بُر سمراء كيس 50 كيلوجرام", bags: 10, weightKg: 500, remainingBags: 40 },
+        ],
       },
     });
 
@@ -400,5 +401,4 @@ describe("Communication Engine — Template Engine & Styles", () => {
       assert.ok(line.trim().length > 0, "Line must not be blank: " + JSON.stringify(line));
     }
   });
-
 });

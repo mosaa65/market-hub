@@ -67,7 +67,12 @@ import {
   fetchMillingDocumentDetails,
 } from "@/lib/milling/custody";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
-import { buildUnifiedContext, buildWhatsAppLink, isValidWhatsAppPhone, renderMessage } from "@/lib/communication";
+import {
+  buildUnifiedContext,
+  buildWhatsAppLink,
+  isValidWhatsAppPhone,
+  renderMessage,
+} from "@/lib/communication";
 
 export const Route = createFileRoute("/_app/milling/records")({
   validateSearch: (
@@ -599,11 +604,13 @@ export function MillingRecordsPage() {
     const items = record.lines.map((l) => ({
       name: l.item_name || (isRtl ? "صنف" : "Item"),
       bags: isDelivery
-        ? (l.bags_out > 0 ? l.bags_out : l.bags_in)
-        : (l.bags_in > 0 ? l.bags_in : l.bags_out),
-      weightKg: isDelivery
-        ? (l.kg_out > 0 ? l.kg_out : l.kg_in)
-        : (l.kg_in > 0 ? l.kg_in : l.kg_out),
+        ? l.bags_out > 0
+          ? l.bags_out
+          : l.bags_in
+        : l.bags_in > 0
+          ? l.bags_in
+          : l.bags_out,
+      weightKg: isDelivery ? (l.kg_out > 0 ? l.kg_out : l.kg_in) : l.kg_in > 0 ? l.kg_in : l.kg_out,
       remainingBags: remainingCustodyBags,
     }));
 
@@ -630,7 +637,9 @@ export function MillingRecordsPage() {
     });
 
     const rendered = renderMessage(context);
-    const url = rendered.whatsAppUrl || (record.customer_phone ? buildWhatsAppLink(record.customer_phone, rendered.text) : null);
+    const url =
+      rendered.whatsAppUrl ||
+      (record.customer_phone ? buildWhatsAppLink(record.customer_phone, rendered.text) : null);
 
     if (url) {
       whatsappWindow.location.href = url;
@@ -733,7 +742,7 @@ export function MillingRecordsPage() {
   const renderRecordStatusBadge = (r: UnifiedMillingRecord) => {
     if (r.record_type === "DELIVERY" || r.status === "DELIVERED") {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+        <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
           <PackageCheck className="size-3" />
           <span>{isRtl ? "مُسلَّم بالكامل" : "Delivered"}</span>
         </span>
@@ -741,14 +750,14 @@ export function MillingRecordsPage() {
     }
     if (r.status === "PROCESSED") {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+        <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-amber-600 dark:text-amber-400">
           <Clock className="size-3" />
           <span>{isRtl ? "مطحون (بانتظار التسليم)" : "Processed"}</span>
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-600 dark:text-sky-400">
+      <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-sky-600 dark:text-sky-400">
         <Inbox className="size-3" />
         <span>{isRtl ? "الكمية المستلمة" : "Received"}</span>
       </span>
@@ -1207,8 +1216,8 @@ export function MillingRecordsPage() {
             >
               <div>
                 {/* Top Strip */}
-                <div className="flex items-start justify-between gap-2 border-b border-border/60 pb-3 mb-3">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex flex-col items-stretch gap-2 border-b border-border/60 pb-3 mb-3">
+                  <div className="flex min-w-0 items-start gap-2.5">
                     <div
                       className={cn(
                         "grid size-9 shrink-0 place-items-center rounded-xl border shadow-2xs",
@@ -1220,9 +1229,9 @@ export function MillingRecordsPage() {
                       {isIntakeDoc ? <Wheat className="size-4" /> : <Truck className="size-4" />}
                     </div>
 
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-xs font-black text-foreground">
+                        <span className="min-w-0 truncate font-mono text-xs font-black text-foreground">
                           {r.document_number}
                         </span>
                         <button
@@ -1231,7 +1240,7 @@ export function MillingRecordsPage() {
                             e.stopPropagation();
                             copyDocNumber(r.document_number, r.id);
                           }}
-                          className="text-muted-foreground/50 transition hover:text-foreground"
+                          className="shrink-0 text-muted-foreground/50 transition hover:text-foreground"
                         >
                           {copiedDocId === r.id ? (
                             <Check className="size-3 text-emerald-500" />
@@ -1257,7 +1266,7 @@ export function MillingRecordsPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1">{renderRecordStatusBadge(r)}</div>
+                  <div className="flex min-w-0 justify-start">{renderRecordStatusBadge(r)}</div>
                 </div>
 
                 {/* Customer Details */}

@@ -31,7 +31,8 @@ export interface BuildContextOptions {
   company?: CompanyProfile | null;
   language?: MessageLanguage;
   style?: MessageStyle;
-  moduleKey?: "pos_sales" | "collections" | "milling_custody" | "debts_statements" | "purchases" | string;
+  moduleKey?:
+    "pos_sales" | "collections" | "milling_custody" | "debts_statements" | "purchases" | string;
 }
 
 export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommunicationContext {

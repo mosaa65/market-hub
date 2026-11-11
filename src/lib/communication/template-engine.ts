@@ -6,10 +6,7 @@
  * enabled channels, and message styles.
  */
 
-import {
-  getCommunicationSettings,
-  type CommunicationSettings,
-} from "./settings";
+import { getCommunicationSettings, type CommunicationSettings } from "./settings";
 import { formatConfiguredMessage } from "./message-formatter";
 import {
   buildWhatsAppLink,
@@ -38,10 +35,7 @@ export function renderMessage(
 ): RenderedMessage {
   const settings = options?.settings ?? getCommunicationSettings();
   const language: MessageLanguage =
-    options?.language ??
-    context.language ??
-    context.customer?.preferredLanguage ??
-    "ar";
+    options?.language ?? context.language ?? context.customer?.preferredLanguage ?? "ar";
 
   const eventEnabled = settings.events[context.event] ?? true;
 
@@ -51,7 +45,7 @@ export function renderMessage(
   // Render SMS message (compact if preferred)
   const smsStyle: MessageStyle = settings.smsPreferCompact
     ? "compact"
-    : (options?.forcedStyle || context.style || settings.defaultStyle);
+    : options?.forcedStyle || context.style || settings.defaultStyle;
   const smsText = formatConfiguredMessage(context, language, settings, smsStyle);
 
   const rawPhone = context.customer?.phone;
@@ -61,13 +55,9 @@ export function renderMessage(
   const canSendWhatsApp = settings.channels.whatsapp && eventEnabled && isValidRecipient;
   const canSendSms = settings.channels.sms && eventEnabled && isValidRecipient;
 
-  const whatsAppUrl = canSendWhatsApp && rawPhone
-    ? buildWhatsAppLink(rawPhone, text)
-    : null;
+  const whatsAppUrl = canSendWhatsApp && rawPhone ? buildWhatsAppLink(rawPhone, text) : null;
 
-  const smsUrl = canSendSms && rawPhone
-    ? buildSmsLink(rawPhone, smsText)
-    : null;
+  const smsUrl = canSendSms && rawPhone ? buildSmsLink(rawPhone, smsText) : null;
 
   return {
     text,

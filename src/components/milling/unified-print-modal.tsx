@@ -362,7 +362,9 @@ export function UnifiedPrintModal({
       })),
     },
   });
-  const renderedCommunication = renderMessage(messagingContext, getCommunicationSettings());
+  const renderedCommunication = renderMessage(messagingContext, {
+    settings: getCommunicationSettings(),
+  });
 
   const handleWhatsAppShare = () => {
     if (!renderedCommunication.canSendWhatsApp || !renderedCommunication.whatsAppUrl) {

@@ -403,6 +403,13 @@ export function ModulesProvider({ children }: { children: React.ReactNode }) {
           localStorage.setItem(STORAGE_KEY_PLAN, remotePlan);
           localStorage.setItem(STORAGE_KEY_EXTRAS, JSON.stringify(remoteExtras));
         }
+      } else if (!error) {
+        setCurrentPlanId("enterprise");
+        setExtraModules([]);
+        if (typeof window !== "undefined") {
+          localStorage.setItem(STORAGE_KEY_PLAN, "enterprise");
+          localStorage.setItem(STORAGE_KEY_EXTRAS, "[]");
+        }
       }
     } catch {
       // Gracefully silent: fallback to local state/enterprise

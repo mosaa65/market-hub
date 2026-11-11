@@ -76,17 +76,21 @@ export function safeFormatDate(value: unknown, language: MessageLanguage): strin
       ? str
       : isAr
         ? formatLuxuryDate(new Date()).full
-        : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(
-            new Date(),
-          );
+        : new Intl.DateTimeFormat("en-GB", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          }).format(new Date());
   }
 
   if (isAr) {
     return formatLuxuryDate(parsed).full;
   }
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(
-    parsed,
-  );
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(parsed);
 }
 
 function number(value: unknown, _language: MessageLanguage): string {
@@ -206,14 +210,15 @@ function extractMessageData(
       if (fields.showQuantities) {
         if (isDelivery) {
           (milling?.items ?? []).forEach((item) => {
-            const parts = [
-              item.bags != null ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}` : null,
-              item.weightKg != null
-                ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" (") + (item.weightKg != null ? ")" : "");
+            const parts =
+              [
+                item.bags != null ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}` : null,
+                item.weightKg != null
+                  ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" (") + (item.weightKg != null ? ")" : "");
 
             const name = safeLine(item.name) || (ar ? "الناتج" : "Output");
             let line = `• ${name}: ${parts}`;
@@ -247,7 +252,9 @@ function extractMessageData(
             ]
               .filter(Boolean)
               .join(" / ");
-            itemsLines.push(`• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${parts}`);
+            itemsLines.push(
+              `• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${parts}`,
+            );
           }
         }
       }
@@ -609,7 +616,6 @@ function extractMessageData(
   }
 }
 
-
 function cleanMessageLines(text: string): string {
   return text
     .split("\n")
@@ -639,7 +645,9 @@ export function formatConfiguredMessage(
     if (company) parts.push(`*${company}*:`);
     parts.push(data.compactSummary);
     if (fields.showClosing) {
-      parts.push(settings.customClosing || (ar ? "نسعد بخدمتكم دائماً ✨" : "Happy to serve you ✨"));
+      parts.push(
+        settings.customClosing || (ar ? "نسعد بخدمتكم دائماً ✨" : "Happy to serve you ✨"),
+      );
     }
     if (phone) parts.push(`(${phone})`);
     return parts.join(" ").trim();
