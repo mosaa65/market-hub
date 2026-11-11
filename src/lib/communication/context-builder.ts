@@ -12,6 +12,7 @@ import type {
   CustomerContext,
   InvoiceContext,
   MessageLanguage,
+  MessageStyle,
   PaymentContext,
   StatementContext,
   MillingCommunicationContext,
@@ -29,6 +30,8 @@ export interface BuildContextOptions {
   millingStatus?: string | null;
   company?: CompanyProfile | null;
   language?: MessageLanguage;
+  style?: MessageStyle;
+  moduleKey?: "pos_sales" | "collections" | "milling_custody" | "debts_statements" | "purchases" | string;
 }
 
 export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommunicationContext {
@@ -73,12 +76,6 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       receiptNumber: options.payment.receiptNumber || "",
       date: options.payment.date || new Date().toISOString().split("T")[0],
       amount: Number(options.payment.amount ?? 0),
-      //
-      // لا نفترض «نقداً» حين لا تُمرّر الطريقة.
-      //
-      // هذه القيمة تدخل نص رسالة تُرسل للعميل على واتساب/SMS؛ رسالة تقول
-      // «دُفع نقداً» عن عملية لم تُعرف طريقتها قد تكون إقرارًا ماليًا غير صحيح
-      // يبقى في هاتف العميل. الشرطة الصريحة أصدق وأمنع للنزاع.
       method: options.payment.method || "—",
       remainingBalance: options.payment.remainingBalance,
       notes: options.payment.notes,
@@ -141,6 +138,8 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     millingDocumentNumber: options.millingDocumentNumber,
     millingStatus: options.millingStatus,
     language: options.language,
+    style: options.style,
+    moduleKey: options.moduleKey,
   };
 }
 

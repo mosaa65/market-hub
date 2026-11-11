@@ -1,39 +1,106 @@
 import { money } from "@/lib/format";
-import type { CommunicationEventType, MessageLanguage, UnifiedCommunicationContext } from "./types";
+import { formatLuxuryDate, toSystemDigits } from "@/lib/format-preferences";
+import type {
+  CommunicationEventType,
+  MessageLanguage,
+  MessageStyle,
+  UnifiedCommunicationContext,
+} from "./types";
 import type { CommunicationSettings } from "./settings";
 
-interface MessageSection {
-  title: string;
-  rows: string[];
-}
+const SEPARATOR_LINE = "━━━━━━━━━━━━━━━";
 
 const safeLine = (value: unknown): string =>
   String(value ?? "")
     .replace(/[\r\n]+/g, " ")
     .trim();
 
-function number(value: unknown, language: MessageLanguage): string {
+export function translateStatusToArabic(status: unknown): string {
+  if (!status) return "";
+  const s = String(status).trim().toLowerCase();
+  const map: Record<string, string> = {
+    paid: "مدفوع بالكامل",
+    completed: "مدفوع بالكامل",
+    full: "مدفوع بالكامل",
+    fully_paid: "مدفوع بالكامل",
+    partial: "مدفوع جزئياً",
+    partially_paid: "مدفوع جزئياً",
+    partially: "مدفوع جزئياً",
+    unpaid: "غير مدفوع (آجل)",
+    pending: "معلق / غير مدفوع",
+    due: "مستحق السداد",
+    overdue: "متأخر السداد",
+    cancelled: "ملغي",
+    void: "ملغي",
+    draft: "مسودة",
+    received: "تم الاستلام",
+    processed: "تم الطحن والمعالجة",
+    delivered: "تم التسليم",
+    intake: "استلام أمانة",
+    milled: "تم الطحن",
+  };
+  return map[s] || String(status);
+}
+
+export function translatePaymentMethodToArabic(method: unknown): string {
+  if (!method) return "";
+  const m = String(method).trim().toLowerCase();
+  const map: Record<string, string> = {
+    cash: "نقداً",
+    bank: "تحويل بنكي",
+    transfer: "تحويل بنكي",
+    card: "شبكة / بطاقة",
+    network: "شبكة",
+    cheque: "شيك",
+    check: "شيك",
+    credit: "آجل",
+    receivable: "آجل على الحساب",
+  };
+  return map[m] || String(method);
+}
+
+export function safeFormatDate(value: unknown, language: MessageLanguage): string {
+  const isAr = language === "ar";
+  if (!value || String(value).trim() === "Invalid Date" || String(value).trim() === "") {
+    return isAr
+      ? formatLuxuryDate(new Date()).full
+      : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(
+          new Date(),
+        );
+  }
+
+  const str = String(value).trim();
+  const parsed = new Date(str);
+  if (Number.isNaN(parsed.getTime())) {
+    return str.length > 2 && !str.includes("Invalid")
+      ? str
+      : isAr
+        ? formatLuxuryDate(new Date()).full
+        : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(
+            new Date(),
+          );
+  }
+
+  if (isAr) {
+    return formatLuxuryDate(parsed).full;
+  }
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(
+    parsed,
+  );
+}
+
+function number(value: unknown, _language: MessageLanguage): string {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return "";
-  return new Intl.NumberFormat(language === "ar" ? "ar-YE" : "en-US", {
+  const formatted = new Intl.NumberFormat("en-US", {
     maximumFractionDigits: 2,
   }).format(parsed);
+  return toSystemDigits(formatted);
 }
 
 function amount(value: unknown): string {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? money(parsed) : "";
-}
-
-function date(value: string | null | undefined, language: MessageLanguage): string {
-  if (!value) return "";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return safeLine(value);
-  return new Intl.DateTimeFormat(language === "ar" ? "ar-YE" : "en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(parsed);
 }
 
 function companyName(context: UnifiedCommunicationContext, language: MessageLanguage): string {
@@ -48,340 +115,718 @@ function companyPhone(context: UnifiedCommunicationContext): string {
   return safeLine(context.company?.contacts?.find((contact) => Boolean(contact?.trim())));
 }
 
-function section(title: string, rows: Array<string | null | undefined>): MessageSection | null {
-  const visibleRows = rows.filter((row): row is string => Boolean(row));
-  return visibleRows.length ? { title, rows: visibleRows } : null;
+function resolveEffectiveStyle(
+  context: UnifiedCommunicationContext,
+  settings: CommunicationSettings,
+  forcedStyle?: MessageStyle,
+): MessageStyle {
+  if (forcedStyle) return forcedStyle;
+  if (context.style) return context.style;
+
+  if (context.moduleKey) {
+    const key = context.moduleKey as keyof CommunicationSettings["moduleStyles"];
+    if (settings.moduleStyles[key]) {
+      return settings.moduleStyles[key];
+    }
+  }
+
+  switch (context.event) {
+    case "invoice_created":
+    case "invoice_share":
+      return settings.moduleStyles.pos_sales || settings.defaultStyle;
+    case "payment_received":
+    case "payment_request":
+      return settings.moduleStyles.collections || settings.defaultStyle;
+    case "milling_document_share":
+      return settings.moduleStyles.milling_custody || settings.defaultStyle;
+    case "debt_reminder":
+    case "statement_share":
+    case "general_customer_notice":
+      return settings.moduleStyles.debts_statements || settings.defaultStyle;
+    case "purchase_invoice_share":
+    case "supplier_notice":
+      return settings.moduleStyles.purchases || settings.defaultStyle;
+    default:
+      return settings.defaultStyle || "detailed";
+  }
 }
 
-function field(label: string, value: unknown): string | null {
-  const text = safeLine(value);
-  return text ? `- *${label}:* ${text}` : null;
+interface ResolvedMessageData {
+  title: string;
+  icon: string;
+  documentTypeLabel: string;
+  referenceNumber?: string | null;
+  dateStr?: string | null;
+  statusStr?: string | null;
+  methodStr?: string | null;
+  introduction?: string;
+  contentSections: Array<{ title: string; lines: string[] }>;
+  financialSummary?: Array<{ label: string; value: string }>;
+  accountBalance?: string | null;
+  compactSummary: string;
 }
 
-function getEventContent(
+function extractMessageData(
   context: UnifiedCommunicationContext,
   language: MessageLanguage,
   settings: CommunicationSettings,
-): { title: string; introduction?: string; sections: MessageSection[] } {
+): ResolvedMessageData {
   const ar = language === "ar";
   const { fields } = settings;
   const customer = context.customer;
   const invoice = context.invoice;
   const payment = context.payment;
   const statement = context.statement;
-
-  const reference = (label: string, value: unknown) =>
-    fields.showReferences ? field(label, value) : null;
-  const dated = (label: string, value: string | undefined | null) =>
-    fields.showDates ? field(label, date(value, language)) : null;
-  const moneyField = (label: string, value: unknown) =>
-    fields.showPrices ? field(label, amount(value)) : null;
-  const balanceField = (label: string, value: unknown) =>
-    fields.showPrices && fields.showBalances ? field(label, amount(value)) : null;
+  const milling = context.milling;
 
   switch (context.event) {
-    case "payment_request": {
-      const due = Number(customer?.balance ?? invoice?.remaining ?? 0);
-      return {
-        title: ar ? "إشعار رصيد مستحق" : "Outstanding balance notice",
-        introduction: ar
-          ? "نفيدكم بوجود رصيد مستحق على حسابكم، ونرجو التنسيق للسداد."
-          : "There is an outstanding balance on your account. Please contact us to arrange payment.",
-        sections: [
-          section(ar ? "بيانات الرصيد" : "Balance details", [
-            fields.showPrices && fields.showBalances
-              ? field(ar ? "الرصيد المستحق" : "Amount due", amount(due))
-              : null,
-            fields.showDates
-              ? dated(ar ? "تاريخ الإشعار" : "Notice date", new Date().toISOString())
-              : null,
-          ]),
-        ].filter((item): item is MessageSection => Boolean(item)),
-      };
-    }
-    case "debt_reminder": {
-      const due = Number(customer?.balance ?? invoice?.remaining ?? 0);
-      return {
-        title: ar ? "تذكير بالرصيد" : "Balance reminder",
-        introduction: ar
-          ? "نود تذكيركم بوجود رصيد مستحق على حسابكم. يسعدنا التنسيق معكم لتسويته."
-          : "This is a friendly reminder that your account has an outstanding balance. Please contact us to settle it.",
-        sections: [
-          section(ar ? "ملخص الحساب" : "Account summary", [
-            fields.showPrices && fields.showBalances
-              ? field(ar ? "الرصيد الحالي" : "Current balance", amount(due))
-              : null,
-            fields.showDates ? dated(ar ? "التاريخ" : "Date", new Date().toISOString()) : null,
-          ]),
-        ].filter((item): item is MessageSection => Boolean(item)),
-      };
-    }
-    case "payment_received": {
-      const rows = [
-        reference(ar ? "رقم السند" : "Receipt no.", payment?.receiptNumber),
-        dated(ar ? "التاريخ" : "Date", payment?.date),
-        moneyField(ar ? "المبلغ المستلم" : "Amount received", payment?.amount),
-        fields.showPaymentMethods
-          ? field(ar ? "طريقة الدفع" : "Payment method", payment?.method)
-          : null,
-        reference(ar ? "رقم الفاتورة" : "Invoice no.", payment?.invoiceNumber),
-        balanceField(ar ? "الرصيد المتبقي" : "Remaining balance", payment?.remainingBalance),
-        payment?.notes ? field(ar ? "ملاحظات" : "Notes", payment.notes) : null,
-      ];
-      return {
-        title: ar ? "إشعار استلام دفعة" : "Payment receipt",
-        introduction: ar
-          ? "نؤكد استلام دفعتكم، وتم تسجيلها في حسابكم."
-          : "Your payment has been received and recorded on your account.",
-        sections: [section(ar ? "تفاصيل العملية" : "Transaction details", rows)].filter(
-          (item): item is MessageSection => Boolean(item),
-        ),
-      };
-    }
-    case "invoice_created":
-    case "invoice_share":
-    case "purchase_invoice_share": {
-      const isPurchase = context.event === "purchase_invoice_share";
-      const rows = [
-        reference(ar ? "رقم الفاتورة" : "Invoice no.", invoice?.invoiceNumber),
-        dated(ar ? "التاريخ" : "Date", invoice?.date),
-        moneyField(ar ? "الإجمالي" : "Total", invoice?.total),
-        moneyField(ar ? "المدفوع" : "Paid", invoice?.paid),
-        balanceField(ar ? "المتبقي" : "Balance due", invoice?.remaining),
-        fields.showBalances && invoice?.status
-          ? field(ar ? "الحالة" : "Status", safeLine(invoice.status))
-          : null,
-      ];
-      return {
-        title: isPurchase
-          ? ar
-            ? "إشعار فاتورة مشتريات"
-            : "Purchase invoice notice"
-          : ar
-            ? "تفاصيل فاتورة المبيعات"
-            : "Sales invoice details",
-        introduction: isPurchase
-          ? ar
-            ? "نشارككم تفاصيل فاتورة المشتريات المسجلة."
-            : "Here are the details of the recorded purchase invoice."
-          : ar
-            ? "نشارككم تفاصيل الفاتورة المسجلة. شاكرين لكم ثقتكم."
-            : "Here are the details of your invoice. Thank you for your business.",
-        sections: [section(ar ? "بيانات الفاتورة" : "Invoice details", rows)].filter(
-          (item): item is MessageSection => Boolean(item),
-        ),
-      };
-    }
-    case "statement_share": {
-      const rows = [
-        fields.showDates ? field(ar ? "الفترة" : "Period", statement?.periodLabel) : null,
-        moneyField(ar ? "الرصيد الافتتاحي" : "Opening balance", statement?.openingBalance),
-        moneyField(ar ? "إجمالي المدين" : "Total debit", statement?.totalDebit),
-        moneyField(ar ? "إجمالي الدائن" : "Total credit", statement?.totalCredit),
-        balanceField(ar ? "الرصيد الختامي" : "Closing balance", statement?.closingBalance),
-        fields.showReferences
-          ? field(
-              ar ? "عدد الحركات" : "Transactions",
-              number(statement?.transactionsCount, language),
-            )
-          : null,
-      ];
-      return {
-        title: ar ? "ملخص كشف الحساب" : "Account statement summary",
-        introduction: ar
-          ? "مرفق لكم ملخص حركة حسابكم للفترة الموضحة."
-          : "Here is a summary of your account activity for the selected period.",
-        sections: [section(ar ? "ملخص الحركة" : "Activity summary", rows)].filter(
-          (item): item is MessageSection => Boolean(item),
-        ),
-      };
-    }
-    case "supplier_notice": {
-      const rows = [
-        fields.showPrices && fields.showBalances
-          ? field(ar ? "الرصيد الحالي" : "Current balance", amount(customer?.balance))
-          : null,
-        fields.showDates ? dated(ar ? "التاريخ" : "Date", new Date().toISOString()) : null,
-      ];
-      return {
-        title: ar ? "إشعار حساب المورد" : "Supplier account notice",
-        introduction: ar
-          ? "نشارككم ملخص الرصيد المسجل في حساب المورد."
-          : "Here is a summary of the balance recorded on the supplier account.",
-        sections: [section(ar ? "بيانات الحساب" : "Account details", rows)].filter(
-          (item): item is MessageSection => Boolean(item),
-        ),
-      };
-    }
     case "milling_document_share": {
-      const milling = context.milling;
       const isDelivery = milling?.stage === "delivery";
       const isMilled = milling?.stage === "milled";
+
       const title = ar
         ? isDelivery
-          ? "إشعار تسليم نواتج الطحن"
+          ? "سند تسليم نواتج أمانات"
           : isMilled
-            ? "إشعار طحن حبوب العميل"
-            : "إشعار استلام حبوب وفاتورة أجور طحن"
+            ? "سند طحن حبوب الأمانات"
+            : "سند استلام أمانات وأجور طحن"
         : isDelivery
-          ? "Custody output delivery"
+          ? "Custody output delivery voucher"
           : isMilled
-            ? "Custody milling record"
-            : "Custody intake and milling fees";
-      const documentRows = [
-        reference(
-          ar ? "رقم السند" : "Ticket no.",
-          milling?.ticketNumber ?? context.millingDocumentNumber,
-        ),
-        reference(ar ? "رقم فاتورة الأجور" : "Service invoice no.", milling?.invoiceNumber),
-        dated(ar ? "التاريخ" : "Date", milling?.date ?? invoice?.date),
-        field(ar ? "الحالة" : "Status", safeLine(milling?.status ?? context.millingStatus)),
-      ];
-      const grainRows =
-        fields.showQuantities && milling?.grainLines?.length
-          ? milling.grainLines.map((line) => {
-              const details = [
-                line.bags != null ? `${number(line.bags, language)} ${ar ? "كيس" : "bags"}` : null,
-                line.bagSizeKg != null
-                  ? `${number(line.bagSizeKg, language)} ${ar ? "كجم للكيس" : "kg per bag"}`
-                  : null,
-                line.weightKg != null
-                  ? `${number(line.weightKg, language)} ${ar ? "كجم" : "kg"}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join("، ");
-              return field(safeLine(line.name) || (ar ? "نوع الحبوب" : "Grain"), details);
-            })
-          : [
-              field(ar ? "نوع الحبوب" : "Grain type", milling?.grainType),
-              fields.showQuantities && milling?.bagCount != null
-                ? field(ar ? "عدد الأكياس" : "Bags", number(milling.bagCount, language))
-                : null,
-              fields.showQuantities && milling?.bagSizeKg != null
-                ? field(
-                    ar ? "حجم الكيس" : "Bag size",
-                    `${number(milling.bagSizeKg, language)} ${ar ? "كجم" : "kg"}`,
-                  )
-                : null,
-              fields.showQuantities && milling?.totalWeightKg != null
-                ? field(
-                    ar ? "الوزن الإجمالي" : "Total weight",
-                    `${number(milling.totalWeightKg, language)} ${ar ? "كجم" : "kg"}`,
-                  )
-                : null,
-            ];
-      const outputRows = fields.showQuantities
-        ? (milling?.items ?? []).map((item) => {
-            const quantity = [
+            ? "Custody milling voucher"
+            : "Custody intake & milling fees";
+
+      const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
+      const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
+      const dateVal = safeFormatDate(milling?.date ?? invoice?.date, language);
+      const rawStatus = milling?.status ?? context.millingStatus;
+      const statusStr = ar ? translateStatusToArabic(rawStatus) : safeLine(rawStatus);
+
+      const itemsLines: string[] = [];
+      if (fields.showQuantities) {
+        if (isDelivery) {
+          (milling?.items ?? []).forEach((item) => {
+            const parts = [
               item.bags != null ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}` : null,
               item.weightKg != null
                 ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
                 : null,
             ]
               .filter(Boolean)
-              .join("، ");
-            const remaining =
-              item.remainingBags != null
-                ? ` · ${ar ? "المتبقي لدى المطحنة" : "Remaining at the mill"}: ${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"}`
-                : "";
-            return field(
-              safeLine(item.name) || (ar ? "الناتج" : "Output"),
-              `${quantity}${remaining}`,
-            );
-          })
-        : [];
-      const financeRows = [
-        moneyField(ar ? "إجمالي الأجور" : "Total service fees", milling?.grandTotal),
-        moneyField(ar ? "المدفوع" : "Paid", milling?.paidAmount),
-        balanceField(
-          ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due",
-          milling?.remainingAmount,
-        ),
-      ];
-      const accountRows = [
-        balanceField(
-          ar ? "الرصيد الإجمالي على حسابكم" : "Total account balance",
-          context.customer?.balance,
-        ),
-      ];
+              .join(" (") + (item.weightKg != null ? ")" : "");
+
+            const name = safeLine(item.name) || (ar ? "الناتج" : "Output");
+            let line = `• ${name}: ${parts}`;
+            if (item.remainingBags != null) {
+              line += `\n  (${ar ? "المتبقي طرفنا" : "Remaining"}: ${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"})`;
+            }
+            itemsLines.push(line);
+          });
+        } else {
+          if (milling?.grainLines?.length) {
+            milling.grainLines.forEach((g) => {
+              const details = [
+                g.bags != null ? `${number(g.bags, language)} ${ar ? "كيس" : "bags"}` : null,
+                g.bagSizeKg != null
+                  ? `${number(g.bagSizeKg, language)} ${ar ? "كجم للكيس" : "kg/bag"}`
+                  : null,
+                g.weightKg != null ? `${number(g.weightKg, language)} ${ar ? "كجم" : "kg"}` : null,
+              ]
+                .filter(Boolean)
+                .join("، ");
+              itemsLines.push(`• ${safeLine(g.name) || (ar ? "حبوب" : "Grain")}: ${details}`);
+            });
+          } else if (milling?.grainType || milling?.bagCount != null) {
+            const parts = [
+              milling.bagCount != null
+                ? `${number(milling.bagCount, language)} ${ar ? "كيس" : "bags"}`
+                : null,
+              milling.totalWeightKg != null
+                ? `${number(milling.totalWeightKg, language)} ${ar ? "كجم" : "kg"}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" / ");
+            itemsLines.push(`• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${parts}`);
+          }
+        }
+      }
+
+      const contentSections: Array<{ title: string; lines: string[] }> = [];
+      if (itemsLines.length) {
+        contentSections.push({
+          title: isDelivery
+            ? ar
+              ? "📦 *النواتج المسلمة:*"
+              : "📦 *Delivered outputs:*"
+            : isMilled
+              ? ar
+                ? "🌾 *نواتج الطحن الجاهزة:*"
+                : "🌾 *Milled outputs:*"
+              : ar
+                ? "🌾 *الحبوب المستلمة:*"
+                : "🌾 *Received grain:*",
+          lines: itemsLines,
+        });
+      }
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices && !isDelivery && milling?.grandTotal) {
+        financialSummary.push({
+          label: ar ? "إجمالي الأجور" : "Total service fees",
+          value: amount(milling.grandTotal),
+        });
+        if (milling.paidAmount != null) {
+          financialSummary.push({
+            label: ar ? "المدفوع" : "Paid",
+            value: amount(milling.paidAmount),
+          });
+        }
+        if (milling.remainingAmount != null) {
+          financialSummary.push({
+            label: ar ? "المتبقي على هذه الفاتورة" : "Invoice balance due",
+            value: amount(milling.remainingAmount),
+          });
+        }
+      }
+
+      const accountBalance =
+        fields.showBalances && customer?.balance != null ? amount(customer.balance) : null;
+
+      const compactSummary = isDelivery
+        ? ar
+          ? `سند تسليم أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
+          : `Custody delivery ${ref || ""} for ${customer?.name || "Customer"}.`
+        : ar
+          ? `سند أمانة ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.`
+          : `Custody voucher ${ref || ""} for ${customer?.name || "Customer"}.`;
+
       return {
         title,
-        introduction: isDelivery
-          ? ar
-            ? "تم تسجيل تسليم النواتج الموضحة أدناه إليكم."
-            : "The outputs listed below have been recorded as delivered from your custody."
-          : isMilled
-            ? ar
-              ? "تم تسجيل عملية الطحن والنواتج ضمن رصيدكم."
-              : "The milling operation is recorded and its outputs are assigned to your custody."
-            : ar
-              ? "تم تسجيل استلام الحبوب وتفاصيل أجور الطحن."
-              : "The custody intake and service-fee details have been recorded.",
-        sections: [
-          section(ar ? "بيانات السند" : "Document details", documentRows),
-          section(
-            isDelivery
-              ? ar
-                ? "النواتج المسلمة"
-                : "Delivered outputs"
-              : ar
-                ? "تفاصيل الحبوب"
-                : "Grain details",
-            isDelivery ? outputRows : grainRows,
-          ),
-          isDelivery ? null : section(ar ? "تفاصيل الأجور" : "Service fees", financeRows),
-          section(ar ? "ملخص الحساب" : "Account summary", accountRows),
-        ].filter((item): item is MessageSection => Boolean(item)),
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        dateStr: dateVal,
+        statusStr,
+        contentSections,
+        financialSummary: financialSummary.length ? financialSummary : undefined,
+        accountBalance,
+        compactSummary,
       };
     }
-    case "general_customer_notice":
+
+    case "invoice_created":
+    case "invoice_share":
+    case "purchase_invoice_share": {
+      const isPurchase = context.event === "purchase_invoice_share";
+      const title = isPurchase
+        ? ar
+          ? "فاتورة مشتريات"
+          : "Purchase invoice"
+        : ar
+          ? "فاتورة مبيعات"
+          : "Sales invoice";
+      const icon = isPurchase ? "📑" : "🧾";
+      const ref = invoice?.invoiceNumber;
+      const dateVal = safeFormatDate(invoice?.date, language);
+      const rawStatus = invoice?.status;
+      const statusStr = rawStatus
+        ? ar
+          ? translateStatusToArabic(rawStatus)
+          : safeLine(rawStatus)
+        : null;
+      const rawMethod = payment?.method;
+      const methodStr = rawMethod
+        ? ar
+          ? translatePaymentMethodToArabic(rawMethod)
+          : safeLine(rawMethod)
+        : null;
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices) {
+        if (invoice?.total != null) {
+          financialSummary.push({
+            label: ar ? "الإجمالي" : "Total",
+            value: amount(invoice.total),
+          });
+        }
+        if (invoice?.paid != null) {
+          financialSummary.push({
+            label: ar ? "المدفوع" : "Paid",
+            value: amount(invoice.paid),
+          });
+        }
+        if (invoice?.remaining != null) {
+          financialSummary.push({
+            label: ar ? "المتبقي" : "Balance due",
+            value: amount(invoice.remaining),
+          });
+        }
+      }
+
+      const accountBalance =
+        fields.showBalances && customer?.balance != null ? amount(customer.balance) : null;
+
+      const compactSummary = ar
+        ? `${title} ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"} بقيمة ${amount(invoice?.total)} (المدفوع: ${amount(invoice?.paid)} - المتبقي: ${amount(invoice?.remaining)}${statusStr ? ` - ${statusStr}` : ""}).`
+        : `${title} ${ref || ""} for ${customer?.name || "Customer"}: Total ${amount(invoice?.total)}, Paid ${amount(invoice?.paid)}, Remaining ${amount(invoice?.remaining)}.`;
+
       return {
-        title: ar ? "رسالة إلى العميل" : "Customer notice",
+        title,
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        dateStr: dateVal,
+        statusStr,
+        methodStr,
+        contentSections: [],
+        financialSummary,
+        accountBalance,
+        compactSummary,
+      };
+    }
+
+    case "payment_received": {
+      const title = ar ? "سند استلام دفعة (قبض)" : "Payment receipt";
+      const icon = "💵";
+      const ref = payment?.receiptNumber;
+      const dateVal = safeFormatDate(payment?.date, language);
+      const rawMethod = payment?.method;
+      const methodStr = rawMethod
+        ? ar
+          ? translatePaymentMethodToArabic(rawMethod)
+          : safeLine(rawMethod)
+        : null;
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices) {
+        if (payment?.amount != null) {
+          financialSummary.push({
+            label: ar ? "المبلغ المستلم" : "Amount received",
+            value: amount(payment.amount),
+          });
+        }
+        if (fields.showPaymentMethods && methodStr) {
+          financialSummary.push({
+            label: ar ? "طريقة الدفع" : "Payment method",
+            value: methodStr,
+          });
+        }
+        if (payment?.invoiceNumber) {
+          financialSummary.push({
+            label: ar ? "رقم الفاتورة" : "Invoice no.",
+            value: payment.invoiceNumber,
+          });
+        }
+        if (fields.showBalances && payment?.remainingBalance != null) {
+          financialSummary.push({
+            label: ar ? "الرصيد المتبقي" : "Remaining balance",
+            value: amount(payment.remainingBalance),
+          });
+        }
+        if (payment?.notes) {
+          financialSummary.push({
+            label: ar ? "ملاحظات" : "Notes",
+            value: safeLine(payment.notes),
+          });
+        }
+      }
+
+      const accountBalance =
+        fields.showBalances && customer?.balance != null ? amount(customer.balance) : null;
+
+      const compactSummary = ar
+        ? `تم استلام دفعة بقيمة ${amount(payment?.amount)} ${ref ? `(سند: ${ref})` : ""} من ${customer?.name || "العميل"}.${payment?.remainingBalance != null ? ` الرصيد المتبقي: ${amount(payment.remainingBalance)}.` : ""}`
+        : `Payment received: ${amount(payment?.amount)} (Receipt ${ref || ""}) from ${customer?.name || "Customer"}. Remaining: ${amount(payment?.remainingBalance)}.`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        dateStr: dateVal,
+        methodStr,
+        contentSections: [],
+        financialSummary,
+        accountBalance,
+        compactSummary,
+      };
+    }
+
+    case "payment_request":
+    case "debt_reminder": {
+      const isRequest = context.event === "payment_request";
+      const title = isRequest
+        ? ar
+          ? "إشعار رصيد مستحق"
+          : "Outstanding balance notice"
+        : ar
+          ? "تذكير بسداد رصيد مستحق"
+          : "Balance settlement reminder";
+      const icon = isRequest ? "⚠️" : "🔔";
+      const dateVal = safeFormatDate(new Date().toISOString(), language);
+      const due = Number(customer?.balance ?? invoice?.remaining ?? 0);
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices && fields.showBalances) {
+        financialSummary.push({
+          label: isRequest
+            ? ar
+              ? "الرصيد المستحق"
+              : "Amount due"
+            : ar
+              ? "الرصيد الحالي"
+              : "Current balance",
+          value: amount(due),
+        });
+      }
+
+      const compactSummary = isRequest
+        ? ar
+          ? `نفيدكم بوجود رصيد مستحق على حسابكم بقيمة ${amount(due)}. نرجو التكرم بالتنسيق للسداد.`
+          : `Notice: You have an outstanding balance of ${amount(due)}. Please arrange settlement.`
+        : ar
+          ? `نود تذكيركم بوجود رصيد مستحق بقيمة ${amount(due)}. نسعد بتواصلكم معنا لتسويته.`
+          : `Reminder: Your account balance is ${amount(due)}. Please contact us to settle.`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        dateStr: dateVal,
+        introduction: isRequest
+          ? ar
+            ? "نفيدكم بوجود رصيد مستحق على حسابكم، ونرجو التنسيق للسداد."
+            : "There is an outstanding balance on your account. Please contact us to arrange payment."
+          : ar
+            ? "نود تذكيركم بوجود رصيد مستحق على حسابكم. يسعدنا التنسيق معكم لتسويته."
+            : "This is a friendly reminder that your account has an outstanding balance. Please contact us to settle it.",
+        contentSections: [],
+        financialSummary,
+        accountBalance: amount(due),
+        compactSummary,
+      };
+    }
+
+    case "statement_share": {
+      const title = ar ? "ملخص كشف الحساب" : "Account statement summary";
+      const icon = "📊";
+      const dateVal = statement?.periodLabel || safeFormatDate(new Date().toISOString(), language);
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices) {
+        financialSummary.push({
+          label: ar ? "الرصيد الافتتاحي" : "Opening balance",
+          value: amount(statement?.openingBalance),
+        });
+        financialSummary.push({
+          label: ar ? "إجمالي المدين (+)" : "Total debit (+)",
+          value: amount(statement?.totalDebit),
+        });
+        financialSummary.push({
+          label: ar ? "إجمالي الدائن (-)" : "Total credit (-)",
+          value: amount(statement?.totalCredit),
+        });
+        if (fields.showBalances) {
+          financialSummary.push({
+            label: ar ? "الرصيد الختامي" : "Closing balance",
+            value: amount(statement?.closingBalance),
+          });
+        }
+        if (fields.showReferences && statement?.transactionsCount != null) {
+          financialSummary.push({
+            label: ar ? "عدد الحركات" : "Transactions count",
+            value: number(statement.transactionsCount, language),
+          });
+        }
+      }
+
+      const compactSummary = ar
+        ? `كشف حساب للفترة (${statement?.periodLabel}): الرصيد الختامي ${amount(statement?.closingBalance)} (${number(statement?.transactionsCount, language)} حركة).`
+        : `Statement (${statement?.periodLabel}): Closing balance ${amount(statement?.closingBalance)} (${number(statement?.transactionsCount, language)} txns).`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        dateStr: dateVal,
+        contentSections: [],
+        financialSummary,
+        accountBalance: amount(statement?.closingBalance),
+        compactSummary,
+      };
+    }
+
+    case "supplier_notice": {
+      const title = ar ? "إشعار حساب المورد" : "Supplier account notice";
+      const icon = "🏢";
+      const dateVal = safeFormatDate(new Date().toISOString(), language);
+      const bal = customer?.balance != null ? amount(customer.balance) : "";
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices && fields.showBalances && bal) {
+        financialSummary.push({
+          label: ar ? "الرصيد الحالي" : "Current balance",
+          value: bal,
+        });
+      }
+
+      const compactSummary = ar
+        ? `إشعار حساب المورد ${customer?.name || ""}: الرصيد المسجل ${bal}.`
+        : `Supplier notice for ${customer?.name || ""}: Recorded balance ${bal}.`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        dateStr: dateVal,
+        contentSections: [],
+        financialSummary,
+        compactSummary,
+      };
+    }
+
+    case "general_customer_notice":
+    default: {
+      const title = ar ? "إشعار للعميل" : "Customer notice";
+      const icon = "📢";
+      const dateVal = safeFormatDate(new Date().toISOString(), language);
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        dateStr: dateVal,
         introduction: ar
           ? "نتواصل معكم بخصوص حسابكم. يرجى التواصل معنا عند الحاجة إلى أي توضيح."
           : "We are contacting you regarding your account. Please reach out if you need any clarification.",
-        sections: [],
+        contentSections: [],
+        compactSummary: ar
+          ? `نتواصل معكم من ${companyName(context, language)}. يسعدنا خدمتكم دائماً.`
+          : `Notice from ${companyName(context, language)}. We are happy to assist you.`,
       };
+    }
   }
+}
+
+
+function cleanMessageLines(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/\r/g, ""))
+    .filter((line) => line.trim().length > 0)
+    .join("\n");
 }
 
 export function formatConfiguredMessage(
   context: UnifiedCommunicationContext,
   language: MessageLanguage,
   settings: CommunicationSettings,
+  forcedStyle?: MessageStyle,
 ): string {
-  const content = getEventContent(context, language, settings);
   const ar = language === "ar";
-  const parts: string[] = [];
+  const { fields } = settings;
+  const style = resolveEffectiveStyle(context, settings, forcedStyle);
+  const data = extractMessageData(context, language, settings);
+  const company = fields.showCompanyName ? companyName(context, language) : "";
+  const phone = fields.showCompanyPhone ? companyPhone(context) : "";
 
-  if (settings.fields.showGreeting) {
-    parts.push(ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.");
+  // ─────────────────────────────────────────────────────────────
+  // 1. Compact Style (موجزة ومختصرة — ملائمة لـ SMS والرسائل السريعة)
+  // ─────────────────────────────────────────────────────────────
+  if (style === "compact") {
+    const parts: string[] = [];
+    if (company) parts.push(`*${company}*:`);
+    parts.push(data.compactSummary);
+    if (fields.showClosing) {
+      parts.push(settings.customClosing || (ar ? "نسعد بخدمتكم دائماً ✨" : "Happy to serve you ✨"));
+    }
+    if (phone) parts.push(`(${phone})`);
+    return parts.join(" ").trim();
   }
-  if (settings.fields.showCustomerName && context.customer?.name) {
-    parts.push(
-      ar
-        ? `الأستاذ/ ${safeLine(context.customer.name)} المحترم،`
-        : `Dear ${safeLine(context.customer.name)},`,
+
+  // ─────────────────────────────────────────────────────────────
+  // 2. Standard Style (قياسية ومتوازنة — أسطر متتالية دون أسطر فارغة)
+  // ─────────────────────────────────────────────────────────────
+  if (style === "standard") {
+    const blocks: string[] = [];
+
+    if (company) {
+      blocks.push(`*${company}*`);
+    }
+
+    if (fields.showGreeting) {
+      const greeting =
+        settings.customGreeting ||
+        (ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.");
+      blocks.push(greeting);
+    }
+
+    blocks.push(`${data.icon} *${data.title}*`);
+
+    const metaLines: string[] = [];
+    if (fields.showReferences && data.referenceNumber) {
+      metaLines.push(`${ar ? "رقم المرجع" : "Ref no."}: ${data.referenceNumber}`);
+    }
+    if (fields.showCustomerName && context.customer?.name) {
+      metaLines.push(`${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
+    }
+    if (fields.showDates && data.dateStr) {
+      metaLines.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
+    }
+    if (data.statusStr && fields.showBalances) {
+      metaLines.push(`${ar ? "الحالة" : "Status"}: ${data.statusStr}`);
+    }
+    if (metaLines.length) {
+      blocks.push(metaLines.join(" | "));
+    }
+
+    if (data.introduction) {
+      blocks.push(safeLine(data.introduction));
+    }
+
+    for (const section of data.contentSections) {
+      blocks.push(section.title);
+      for (const line of section.lines) {
+        blocks.push(line);
+      }
+    }
+
+    if (data.financialSummary?.length) {
+      blocks.push(`*${ar ? "البيانات المالية" : "Financial summary"}*`);
+      for (const f of data.financialSummary) {
+        blocks.push(`• ${f.label}: ${f.value}`);
+      }
+    }
+
+    if (
+      data.accountBalance &&
+      fields.showBalances &&
+      context.event !== "payment_request" &&
+      context.event !== "debt_reminder"
+    ) {
+      blocks.push(`${ar ? "الرصيد الحالي طرفكم" : "Current balance"}: ${data.accountBalance}`);
+    }
+
+    if (fields.showClosing) {
+      const closing =
+        settings.customClosing ||
+        (ar ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨" : "Thank you for your business ✨");
+      blocks.push(closing);
+      if (phone) {
+        blocks.push(`${ar ? "للتواصل" : "Contact"}: ${phone}`);
+      }
+    }
+
+    return cleanMessageLines(blocks.join("\n"));
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 3. Detailed Style (مفصلة واحترافية — أسطر متتالية دون هوامش فارغة)
+  // ─────────────────────────────────────────────────────────────
+  const sections: string[] = [];
+
+  // Top header (Company name)
+  if (company) {
+    sections.push(`*${company}*`);
+  }
+
+  // Top Greeting (if enabled)
+  if (fields.showGreeting) {
+    const greeting =
+      settings.customGreeting ||
+      (ar ? "السلام عليكم ورحمة الله وبركاته،" : "Hello, and warm regards.");
+    sections.push(greeting);
+  }
+
+  // Separator after header
+  if (settings.showSeparators) {
+    sections.push(SEPARATOR_LINE);
+  }
+
+  // Document Title with Icon
+  const titleBlock = `${data.icon} *${data.title}*`;
+  sections.push(titleBlock);
+
+  // Key Header Fields with distinct Emojis
+  if (fields.showReferences && data.referenceNumber) {
+    sections.push(`🔢 ${ar ? "رقم السند" : "Ref no."}: ${data.referenceNumber}`);
+  }
+  if (fields.showCustomerName && context.customer?.name) {
+    sections.push(`👤 ${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
+  }
+  if (fields.showDates && data.dateStr) {
+    sections.push(`📅 ${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
+  }
+  if (data.statusStr && fields.showBalances) {
+    sections.push(`🏷️ ${ar ? "حالة الدفع" : "Status"}: ${data.statusStr}`);
+  }
+  if (fields.showPaymentMethods && data.methodStr) {
+    sections.push(`💵 ${ar ? "طريقة الدفع" : "Payment method"}: ${data.methodStr}`);
+  }
+
+  if (data.introduction) {
+    sections.push(safeLine(data.introduction));
+  }
+
+  // Items or detailed content sections
+  for (const section of data.contentSections) {
+    sections.push(section.title);
+    for (const line of section.lines) {
+      sections.push(line);
+    }
+  }
+
+  // Financial Summary Section
+  if (data.financialSummary?.length && context.event !== "milling_document_share") {
+    const finTitle =
+      context.event === "payment_received"
+        ? ar
+          ? "💳 *تفاصيل العملية:*"
+          : "💳 *Transaction details:*"
+        : ar
+          ? "💳 *بيانات الفاتورة:*"
+          : "💳 *Invoice details:*";
+    sections.push(finTitle);
+    for (const f of data.financialSummary) {
+      sections.push(`• ${f.label}: ${f.value}`);
+    }
+  } else if (data.financialSummary?.length && context.event === "milling_document_share") {
+    sections.push(`💳 *${ar ? "تفاصيل أجور الطحن:" : "Service fees:"}*`);
+    for (const f of data.financialSummary) {
+      sections.push(`• ${f.label}: ${f.value}`);
+    }
+  }
+
+  // Account Balance
+  if (
+    data.accountBalance &&
+    fields.showBalances &&
+    context.event !== "payment_request" &&
+    context.event !== "debt_reminder"
+  ) {
+    sections.push(
+      `⚖️ *${ar ? "الرصيد الإجمالي على حسابكم:" : "Total account balance:"}* ${data.accountBalance}`,
     );
   }
-  const name = settings.fields.showCompanyName ? companyName(context, language) : "";
-  if (name) parts.push(`*${name}*`);
 
-  parts.push(`*${content.title}*`);
-  if (content.introduction) parts.push(safeLine(content.introduction));
-
-  for (const item of content.sections) {
-    parts.push(`*${item.title}*\n${item.rows.join("\n")}`);
+  // Separator before closing
+  if (settings.showSeparators) {
+    sections.push(SEPARATOR_LINE);
   }
 
-  if (settings.fields.showClosing) {
-    const closing = ar
-      ? "شاكرين لكم ثقتكم، ويسعدنا خدمتكم دائماً."
-      : "Thank you for your continued trust. We are always happy to help.";
-    const contact = settings.fields.showCompanyPhone ? companyPhone(context) : "";
-    parts.push(contact ? `${closing}\n${ar ? "للاستفسار" : "Contact"}: ${contact}` : closing);
+  // Closing & Signature
+  if (fields.showClosing) {
+    const closing =
+      settings.customClosing ||
+      (ar
+        ? "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"
+        : "Thank you for your business — we are always pleased to serve you ✨");
+    sections.push(closing);
+    if (phone) {
+      sections.push(`📞 ${ar ? "للتواصل" : "Contact"}: ${phone}`);
+    }
   }
 
-  return parts.filter(Boolean).join("\n\n");
+  return cleanMessageLines(sections.join("\n"));
 }

@@ -1,7 +1,15 @@
-import { COMMUNICATION_EVENT_TYPES, type CommunicationEventType } from "./types";
+import { COMMUNICATION_EVENT_TYPES, type CommunicationEventType, type MessageStyle } from "./types";
 
 export const COMMUNICATION_SETTINGS_STORAGE_KEY = "market-hub.communication-settings.v1";
 export const COMMUNICATION_SETTINGS_EVENT = "market-hub:communication-settings-changed";
+
+export interface ModuleStyleSettings {
+  pos_sales: MessageStyle;        // نقطة البيع وفواتير المبيعات
+  collections: MessageStyle;      // التحصيل وسندات القبض
+  milling_custody: MessageStyle;  // المطحنة وإدارة الأمانات
+  debts_statements: MessageStyle; // الديون وكشوفات الحساب
+  purchases: MessageStyle;        // المشتريات وفواتير الموردين
+}
 
 export interface CommunicationSettings {
   version: 1;
@@ -9,6 +17,12 @@ export interface CommunicationSettings {
     whatsapp: boolean;
     sms: boolean;
   };
+  defaultStyle: MessageStyle;
+  moduleStyles: ModuleStyleSettings;
+  customGreeting: string;
+  customClosing: string;
+  showSeparators: boolean;
+  smsPreferCompact: boolean;
   fields: {
     showCustomerName: boolean;
     showPrices: boolean;
@@ -28,6 +42,18 @@ export interface CommunicationSettings {
 export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
   version: 1,
   channels: { whatsapp: true, sms: true },
+  defaultStyle: "detailed",
+  moduleStyles: {
+    pos_sales: "detailed",
+    collections: "detailed",
+    milling_custody: "detailed",
+    debts_statements: "detailed",
+    purchases: "detailed",
+  },
+  customGreeting: "السلام عليكم ورحمة الله وبركاته،",
+  customClosing: "شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨",
+  showSeparators: true,
+  smsPreferCompact: true,
   fields: {
     showCustomerName: true,
     showPrices: true,
@@ -55,12 +81,38 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
   },
 };
 
+function normalizeStyle(value: unknown, fallback: MessageStyle = "detailed"): MessageStyle {
+  if (value === "detailed" || value === "standard" || value === "compact") {
+    return value;
+  }
+  return fallback;
+}
+
 export function normalizeCommunicationSettings(value: unknown): CommunicationSettings {
   if (!value || typeof value !== "object") return DEFAULT_COMMUNICATION_SETTINGS;
 
   const candidate = value as Partial<CommunicationSettings>;
-  const booleanValue = (value: unknown, fallback: boolean) =>
-    typeof value === "boolean" ? value : fallback;
+  const booleanValue = (val: unknown, fallback: boolean) =>
+    typeof val === "boolean" ? val : fallback;
+  const stringValue = (val: unknown, fallback: string) =>
+    typeof val === "string" ? val : fallback;
+
+  const defaultStyle = normalizeStyle(
+    candidate.defaultStyle,
+    DEFAULT_COMMUNICATION_SETTINGS.defaultStyle,
+  );
+
+  const rawModuleStyles = (candidate.moduleStyles && typeof candidate.moduleStyles === "object")
+    ? (candidate.moduleStyles as Partial<ModuleStyleSettings>)
+    : {};
+
+  const moduleStyles: ModuleStyleSettings = {
+    pos_sales: normalizeStyle(rawModuleStyles.pos_sales, defaultStyle),
+    collections: normalizeStyle(rawModuleStyles.collections, defaultStyle),
+    milling_custody: normalizeStyle(rawModuleStyles.milling_custody, defaultStyle),
+    debts_statements: normalizeStyle(rawModuleStyles.debts_statements, defaultStyle),
+    purchases: normalizeStyle(rawModuleStyles.purchases, defaultStyle),
+  };
 
   return {
     version: 1,
@@ -71,18 +123,69 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
       ),
       sms: booleanValue(candidate.channels?.sms, DEFAULT_COMMUNICATION_SETTINGS.channels.sms),
     },
+    defaultStyle,
+    moduleStyles,
+    customGreeting: stringValue(
+      candidate.customGreeting,
+      DEFAULT_COMMUNICATION_SETTINGS.customGreeting,
+    ),
+    customClosing: stringValue(
+      candidate.customClosing,
+      DEFAULT_COMMUNICATION_SETTINGS.customClosing,
+    ),
+    showSeparators: booleanValue(
+      candidate.showSeparators,
+      DEFAULT_COMMUNICATION_SETTINGS.showSeparators,
+    ),
+    smsPreferCompact: booleanValue(
+      candidate.smsPreferCompact,
+      DEFAULT_COMMUNICATION_SETTINGS.smsPreferCompact,
+    ),
     fields: {
-      showCustomerName: booleanValue(candidate.fields?.showCustomerName, true),
-      showPrices: booleanValue(candidate.fields?.showPrices, true),
-      showDates: booleanValue(candidate.fields?.showDates, true),
-      showReferences: booleanValue(candidate.fields?.showReferences, true),
-      showPaymentMethods: booleanValue(candidate.fields?.showPaymentMethods, true),
-      showBalances: booleanValue(candidate.fields?.showBalances, true),
-      showQuantities: booleanValue(candidate.fields?.showQuantities, true),
-      showCompanyName: booleanValue(candidate.fields?.showCompanyName, true),
-      showCompanyPhone: booleanValue(candidate.fields?.showCompanyPhone, true),
-      showGreeting: booleanValue(candidate.fields?.showGreeting, true),
-      showClosing: booleanValue(candidate.fields?.showClosing, true),
+      showCustomerName: booleanValue(
+        candidate.fields?.showCustomerName,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showCustomerName,
+      ),
+      showPrices: booleanValue(
+        candidate.fields?.showPrices,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showPrices,
+      ),
+      showDates: booleanValue(
+        candidate.fields?.showDates,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showDates,
+      ),
+      showReferences: booleanValue(
+        candidate.fields?.showReferences,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showReferences,
+      ),
+      showPaymentMethods: booleanValue(
+        candidate.fields?.showPaymentMethods,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showPaymentMethods,
+      ),
+      showBalances: booleanValue(
+        candidate.fields?.showBalances,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showBalances,
+      ),
+      showQuantities: booleanValue(
+        candidate.fields?.showQuantities,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showQuantities,
+      ),
+      showCompanyName: booleanValue(
+        candidate.fields?.showCompanyName,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showCompanyName,
+      ),
+      showCompanyPhone: booleanValue(
+        candidate.fields?.showCompanyPhone,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showCompanyPhone,
+      ),
+      showGreeting: booleanValue(
+        candidate.fields?.showGreeting,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showGreeting,
+      ),
+      showClosing: booleanValue(
+        candidate.fields?.showClosing,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showClosing,
+      ),
     },
     events: Object.fromEntries(
       COMMUNICATION_EVENT_TYPES.map((event) => [

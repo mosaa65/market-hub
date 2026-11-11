@@ -37,6 +37,7 @@ import {
   buildWhatsAppLink,
   buildSmsLink,
   renderMessage,
+  type MessageStyle,
 } from "@/lib/communication";
 
 /** Catalogue id from the business's configured payment-method list. */
@@ -163,7 +164,18 @@ export function VortexCollectionSheet({
   // اسم حقل المرجع من الكتالوج الموحّد — لا نسخة محلية ثانية.
   const referenceLabel = paymentReferenceLabel(selectedPaymentMethod, "ar");
 
-  const buildReceiptContext = (r: CollectionReceipt) => {
+  const templateToStyle = (tpl: MessageTemplateType): MessageStyle => {
+    switch (tpl) {
+      case "official":
+        return "detailed";
+      case "reminder":
+        return "standard";
+      case "short":
+        return "compact";
+    }
+  };
+
+  const buildReceiptContext = (r: CollectionReceipt, tpl: MessageTemplateType = selectedTemplate) => {
     const destination = r.bankAccountName
       ? ` (${r.bankAccountName})`
       : r.cashboxName
@@ -172,6 +184,8 @@ export function VortexCollectionSheet({
 
     return buildUnifiedContext({
       event: "payment_received",
+      moduleKey: "collections",
+      style: templateToStyle(tpl),
       customer: {
         id: customer?.id || "",
         name: r.customerName,
@@ -190,10 +204,11 @@ export function VortexCollectionSheet({
     });
   };
 
-  const renderReceiptMessage = (r: CollectionReceipt) => renderMessage(buildReceiptContext(r));
+  const renderReceiptMessage = (r: CollectionReceipt, tpl: MessageTemplateType = selectedTemplate) =>
+    renderMessage(buildReceiptContext(r, tpl));
 
-  const buildTemplateMessage = (r: CollectionReceipt, _tpl: MessageTemplateType) =>
-    renderReceiptMessage(r).text;
+  const buildTemplateMessage = (r: CollectionReceipt, tpl: MessageTemplateType) =>
+    renderReceiptMessage(r, tpl).text;
 
   const handleTemplateChange = (tpl: MessageTemplateType) => {
     setSelectedTemplate(tpl);
