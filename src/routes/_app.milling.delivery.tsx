@@ -105,6 +105,13 @@ function MillingDeliveryPage() {
   const [deliverySuccess, setDeliverySuccess] = useState<{
     number: string;
     customer: CustomerOption | undefined;
+    items: Array<{
+      name: string;
+      bags: number;
+      weightKg: number;
+      remainingBags: number;
+      remainingWeightKg: number;
+    }>;
   } | null>(null);
 
   // جلب العملاء
@@ -266,7 +273,6 @@ function MillingDeliveryPage() {
 
       const docNumber = (res.data as string) || `DEL-${Date.now().toString().slice(-6)}`;
       toast.success(`تم تسجيل التسليم بنجاح — سند رقم ${docNumber}`);
-      setDeliverySuccess({ number: docNumber, customer: selectedCustomer });
 
       // تجهيز بيانات سند التسليم الفاخر مع توضيح الكميات السابقة، المسلمة، والمتبقية
       const deliveryLinesPayload = lines
@@ -291,6 +297,20 @@ function MillingDeliveryPage() {
             unit: delBags > 0 ? "كيس" : "كجم",
           };
         });
+
+      const itemsSnapshot = deliveryLinesPayload.map((l) => ({
+        name: l.itemName,
+        bags: l.deliveredBags,
+        weightKg: l.deliveredKg,
+        remainingBags: l.remainingBags,
+        remainingWeightKg: l.remainingKg,
+      }));
+
+      setDeliverySuccess({
+        number: docNumber,
+        customer: selectedCustomer,
+        items: itemsSnapshot,
+      });
 
       const uDoc = buildCustodyDeliveryDoc({
         docNumber,
@@ -679,17 +699,7 @@ function MillingDeliveryPage() {
               stage: "delivery",
               ticketNumber: deliverySuccess.number,
               status: "مسلّم",
-              items: lines
-                .filter((line) => line.itemId && (line.bags > 0 || line.kg > 0))
-                .map((line) => {
-                  const balance = balanceFor(line.itemId);
-                  return {
-                    name: balance?.name_ar || "صنف ناتج",
-                    bags: line.bags,
-                    weightKg: line.kg,
-                    remainingBags: Math.max(0, Number(balance?.bags_balance ?? 0) - line.bags),
-                  };
-                }),
+              items: deliverySuccess.items,
             }}
           />
         )}

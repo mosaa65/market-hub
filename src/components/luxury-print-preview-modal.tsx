@@ -452,9 +452,13 @@ export function LuxuryPrintPreviewModal({
   const invoiceRemaining = Number(
     invoiceData.remaining ?? invoiceData.balance ?? Math.max(invoiceTotal - invoicePaid, 0),
   );
+  const isDelivery = documentType === "delivery_note" || unifiedDoc.docType === "delivery_note";
+  const isMilling = documentType === "mill_document" || unifiedDoc.docType === "mill_document";
+  const docLines = Array.isArray(unifiedDoc.lines) ? unifiedDoc.lines : [];
+
   const renderedInvoiceMessage = renderMessage(
     buildUnifiedContext({
-      event: "invoice_share",
+      event: isDelivery || isMilling ? "milling_document_share" : "invoice_share",
       language: rtl ? "ar" : "en",
       customer: {
         id: "",
@@ -472,6 +476,37 @@ export function LuxuryPrintPreviewModal({
         remaining: invoiceRemaining,
         status: invoiceData.status,
       },
+      milling: isDelivery
+        ? {
+            stage: "delivery",
+            ticketNumber: String(unifiedDoc.number || ""),
+            status: unifiedDoc.status || "تم التسليم",
+            items: docLines.map((l: any) => ({
+              name: l.product,
+              bags: l.unit === "كيس" ? l.qty : undefined,
+              weightKg: l.currentKg || (l.unit === "كجم" ? l.qty : undefined),
+              remainingBags: l.remainingQty,
+              remainingWeightKg: l.remainingKg,
+            })),
+          }
+        : isMilling
+          ? {
+              stage: "intake",
+              ticketNumber: String(unifiedDoc.number || ""),
+              status: unifiedDoc.status || "تم الاستلام",
+              grainLines: docLines
+                .filter((l: any) => !l.price || String(l.product || "").includes("حبوب"))
+                .map((l: any) => ({
+                  name: String(l.product || "").replace(/^حبوب مستلمة:\s*/, ""),
+                  bags: l.unit === "كيس" ? l.qty : undefined,
+                  weightKg: l.remainingKg || (l.unit === "كجم" ? l.qty : undefined),
+                })),
+              grandTotal: invoiceTotal,
+              paidAmount: invoicePaid,
+              remainingAmount: invoiceRemaining,
+            }
+          : undefined,
+      millingDocumentNumber: String(unifiedDoc.number || ""),
     }),
   );
 

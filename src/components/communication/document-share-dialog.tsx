@@ -19,6 +19,7 @@ import {
   type CustomerContext,
   type InvoiceContext,
   type StatementContext,
+  type MillingCommunicationContext,
 } from "@/lib/communication";
 import { useI18n } from "@/lib/i18n";
 import { toast } from "sonner";
@@ -31,6 +32,7 @@ export interface DocumentShareDialogProps {
   customer?: CustomerContext | null;
   invoice?: InvoiceContext | null;
   statement?: StatementContext | null;
+  millingContext?: Partial<MillingCommunicationContext> | null;
   millingDocumentNumber?: string | null;
   millingStatus?: string | null;
   onPrintPdf?: () => void;
@@ -47,6 +49,7 @@ export function DocumentShareDialog({
   customer,
   invoice,
   statement,
+  millingContext,
   millingDocumentNumber,
   millingStatus,
   onPrintPdf,
@@ -71,11 +74,12 @@ export function DocumentShareDialog({
       customer,
       invoice,
       statement,
+      milling: millingContext,
       millingDocumentNumber,
       millingStatus,
       language: isAr ? "ar" : "en",
     });
-  }, [eventType, customer, invoice, statement, millingDocumentNumber, millingStatus, isAr]);
+  }, [eventType, customer, invoice, statement, millingContext, millingDocumentNumber, millingStatus, isAr]);
 
   const rendered = React.useMemo(() => {
     return renderMessage(messageContext);

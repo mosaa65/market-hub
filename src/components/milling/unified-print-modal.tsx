@@ -359,6 +359,7 @@ export function UnifiedPrintModal({
         bags: item.bags,
         weightKg: item.kg,
         remainingBags: item.remainingBags,
+        remainingWeightKg: item.remainingKg,
       })),
     },
   });

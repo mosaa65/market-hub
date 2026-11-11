@@ -80,6 +80,7 @@ export interface MillingOutputContext {
   bags?: number | null;
   weightKg?: number | null;
   remainingBags?: number | null;
+  remainingWeightKg?: number | null;
 }
 
 export interface MillingGrainLineContext {

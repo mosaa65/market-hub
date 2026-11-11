@@ -220,10 +220,19 @@ function extractMessageData(
                 .filter(Boolean)
                 .join(" (") + (item.weightKg != null ? ")" : "");
 
-            const name = safeLine(item.name) || (ar ? "الناتج" : "Output");
-            let line = `• ${name}: ${parts}`;
+            const name = safeLine(item.name) || (ar ? "الناتج المسلّم" : "Delivered output");
+            let line = `• ${name}: ${parts || (ar ? "تم التسليم" : "Delivered")}`;
+
+            const remDetails: string[] = [];
             if (item.remainingBags != null) {
-              line += `\n  (${ar ? "المتبقي طرفنا" : "Remaining"}: ${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"})`;
+              remDetails.push(`${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"}`);
+            }
+            if (item.remainingWeightKg != null && item.remainingWeightKg > 0) {
+              remDetails.push(`${number(item.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`);
+            }
+
+            if (remDetails.length > 0) {
+              line += `\n  (${ar ? "المتبقي طرفنا" : "Remaining"}: ${remDetails.join(ar ? " / " : " / ")})`;
             }
             itemsLines.push(line);
           });
@@ -255,6 +264,18 @@ function extractMessageData(
             itemsLines.push(
               `• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${parts}`,
             );
+          } else if (milling?.items?.length) {
+            milling.items.forEach((item) => {
+              const parts = [
+                item.bags != null ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}` : null,
+                item.weightKg != null
+                  ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" (") + (item.weightKg != null ? ")" : "");
+              itemsLines.push(`• ${safeLine(item.name) || (ar ? "حبوب" : "Grain")}: ${parts}`);
+            });
           }
         }
       }
@@ -303,10 +324,10 @@ function extractMessageData(
       const compactSummary = isDelivery
         ? ar
           ? `سند تسليم أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
-          : `Custody delivery ${ref || ""} for ${customer?.name || "Customer"}.`
+          : `Custody delivery ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
         : ar
-          ? `سند أمانة ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.`
-          : `Custody voucher ${ref || ""} for ${customer?.name || "Customer"}.`;
+          ? `سند استلام أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
+          : `Custody intake ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`;
 
       return {
         title,
