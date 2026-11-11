@@ -1,0 +1,1 @@
+SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg_%' AND nspname NOT IN ('information_schema','auth','storage','realtime','extensions','graphql','graphql_public','net','vault','supabase_functions','supabase_realtime','events','cron','pgsodium','public');

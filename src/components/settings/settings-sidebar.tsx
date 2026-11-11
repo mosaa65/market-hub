@@ -5,6 +5,7 @@ interface SettingsSidebarProps {
   activeSectionId: SettingsSectionId | null;
   onSelectSection: (id: SettingsSectionId) => void;
   lang: string;
+  iconShape: "rounded" | "circle";
 }
 
 /**
@@ -15,6 +16,7 @@ export function SettingsSidebar({
   activeSectionId,
   onSelectSection,
   lang,
+  iconShape,
 }: SettingsSidebarProps) {
   const isAr = lang === "ar";
 
@@ -32,24 +34,30 @@ export function SettingsSidebar({
             type="button"
             onClick={() => onSelectSection(sec.id)}
             aria-current={isActive ? "page" : undefined}
-            className={`group flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+            className={`group relative flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-[13px] font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
               isActive
-                ? "bg-primary/10 text-primary"
-                : "text-muted-foreground hover:bg-sidebar-accent/50 hover:text-foreground"
+                ? "border border-teal-500/20 bg-gradient-to-r from-teal-500/15 via-teal-500/5 to-transparent font-semibold text-foreground"
+                : "border border-transparent text-muted-foreground hover:bg-sidebar-accent/40 hover:text-foreground"
             }`}
           >
             <div
-              className={`grid size-8 shrink-0 place-items-center rounded-lg transition-colors ${
+              className={`grid size-7 shrink-0 place-items-center transition-all duration-200 ${
+                iconShape === "circle" ? "rounded-full" : "rounded-lg"
+              } ${
                 isActive
-                  ? "bg-primary/15 text-primary"
-                  : "bg-sidebar-accent/50 text-muted-foreground group-hover:text-foreground"
+                  ? "bg-teal-500/20 text-teal-500 ring-1 ring-teal-500/40"
+                  : "bg-teal-500/10 text-teal-600 group-hover:bg-teal-500/20 group-hover:text-teal-500 dark:text-teal-400"
               }`}
             >
-              <Icon className="size-4" />
+              <Icon
+                className={`size-4 ${isActive ? "stroke-[2.4]" : "transition-transform group-hover:scale-110"}`}
+              />
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-bold truncate">{title}</span>
+                <span className="truncate leading-tight font-medium group-hover:text-foreground">
+                  {title}
+                </span>
                 {badge && (
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                     {badge}
@@ -57,6 +65,9 @@ export function SettingsSidebar({
                 )}
               </div>
             </div>
+            {isActive && (
+              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-teal-500" />
+            )}
           </button>
         );
       })}

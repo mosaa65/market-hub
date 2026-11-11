@@ -278,6 +278,7 @@ const SidebarContents = memo(function SidebarContents({
     suppliers: "suppliers",
     expenses: "expenses",
     finance: "finance",
+    opening_balances: "opening-balances",
     reports: "reports",
     statements: "statement-cash",
     admin: "users",

@@ -174,6 +174,15 @@ check(
   "every sidebar section has entries",
   sidebarSections.every((section) => section.entries.length > 0),
 );
+const openingBalancesSection = sidebarSections.find(
+  (section) => section.category === "opening_balances",
+);
+const financeSection = sidebarSections.find((section) => section.category === "finance");
+check(
+  "opening balances has its own sidebar section",
+  openingBalancesSection?.entries.some((entry) => entry.id === "opening-balances") === true &&
+    !financeSection?.entries.some((entry) => entry.id === "opening-balances"),
+);
 
 /**
  * «التقارير» هو الأب في القائمة، وتحته المجالات الستة فقط. التقرير الفردي

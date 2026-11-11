@@ -1240,9 +1240,10 @@ function CustomersPage() {
               </div>
 
               {/* Customer Name — same title style as the products card */}
-              <div className="mb-2">
+              <div className="mb-2 flex min-w-0 items-center gap-2">
+                <PartyAvatar name={r.name} className="size-9 shrink-0 text-xs" />
                 <h4
-                  className="font-bold text-foreground text-xs sm:text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors"
+                  className="min-w-0 font-bold text-foreground text-xs sm:text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors"
                   dir={lang === "ar" ? "rtl" : "ltr"}
                 >
                   {r.name}

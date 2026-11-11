@@ -65,6 +65,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "finance",
   },
   {
+    key: "opening_balances",
+    titleAr: "الأرصدة الافتتاحية",
+    titleEn: "Opening Balances",
+    styleCategory: "opening_balances",
+    matches: (entry) => entry.category === "opening_balances",
+  },
+  {
     key: "reports",
     titleAr: "التقارير",
     titleEn: "Reports",
@@ -142,15 +149,22 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "finance",
   },
   {
+    key: "opening_balances",
+    titleAr: "الأرصدة الافتتاحية",
+    titleEn: "Opening Balances",
+    styleCategory: "opening_balances",
+    matches: (entry) => entry.category === "opening_balances",
+  },
+  {
     key: "statements",
     titleAr: "الكشوفات",
     titleEn: "Statements",
     styleCategory: "statements",
     matches: (entry) => entry.category === "statements",
   },
-  DAILY_GROUPS[7],
-  DAILY_GROUPS[9],
+  DAILY_GROUPS[8],
   DAILY_GROUPS[10],
+  DAILY_GROUPS[11],
 ];
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {
@@ -174,7 +188,9 @@ export function buildSidebarView(
   const availableFocusGroups = materializeGroups(entries, definitions);
   const groups =
     mode === "explorer"
-      ? availableFocusGroups
+      ? focusGroup
+        ? availableFocusGroups.filter((group) => group.key === focusGroup)
+        : []
       : mode === "focus"
         ? [
             ...availableFocusGroups.filter((group) => group.key === "command_center"),

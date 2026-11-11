@@ -31,6 +31,7 @@ export type RouteCategory =
   | "procurement"
   | "expenses"
   | "finance"
+  | "opening_balances"
   | "milling"
   | "admin"
   | "settings";
@@ -632,7 +633,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     descriptionAr: "إدخال الأرصدة الافتتاحية للحسابات",
     descriptionEn: "Enter opening account balances",
     keywords: ["افتتاحي", "أرصدة", "opening", "balances"],
-    category: "finance",
+    category: "opening_balances",
     moduleId: "expenses",
     requiredRoles: FINANCE,
     i18nKey: "nav.opening_balances",
@@ -1346,6 +1347,7 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
   { category: "procurement", titleKey: "nav.section.procurement" },
   { category: "expenses", titleKey: "nav.section.expenses" },
   { category: "finance", titleKey: "nav.section.finance" },
+  { category: "opening_balances", titleKey: "nav.section.opening_balances" },
   { category: "admin", titleKey: "nav.section.admin" },
   /**
    * قسم الإعدادات كان غائباً من هذا الترتيب تماماً.

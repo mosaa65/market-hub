@@ -54,8 +54,20 @@ export function getPool(): Pool {
       max: isCloudRuntime ? 1 : 10,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,
-      // اتصال TLS مباشر مع التحقق من سلسلة الشهادات.
-      ...(isCloudRuntime ? { ssl: { rejectUnauthorized: true } } : {}),
+      /*
+       * اتصال TLS مع التحقق من الشهادة افتراضياً. يمكن تعطيل التحقق
+       * الصارم عبر SUPABASE_DB_SSL_REJECT_UNAUTHORIZED=false للبيئات
+       * التي تتدخل فيها سلسلة شهادات الشبكة (بروكسي/جدار حماية مؤسسي)
+       * أو حيث لا يرسل الـ pooler الشهادة الوسيطة. TLS يبقى مفروضاً.
+       */
+      ...(isCloudRuntime
+        ? {
+            ssl: {
+              rejectUnauthorized:
+                process.env.SUPABASE_DB_SSL_REJECT_UNAUTHORIZED?.trim() !== "false",
+            },
+          }
+        : {}),
       // لا نطبع أخطاء الاتصال مع connection string
       log: undefined,
     });

@@ -9,6 +9,8 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, Home, Search as SearchIcon, Settings2 } from "lucide-react";
 import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-input";
+import { useAuth } from "@/lib/auth";
+import { useSidebarPreferences } from "@/lib/navigation/sidebar-preferences";
 import {
   getRegisteredSettingsSections,
   getSettingsSection,
@@ -50,6 +52,8 @@ export function SettingsLayout({
 }: SettingsLayoutProps) {
   const isAr = lang === "ar";
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { preferences } = useSidebarPreferences(user?.id);
   const sections = useMemo(() => getRegisteredSettingsSections(), []);
 
   const activeSectionId =
@@ -87,38 +91,59 @@ export function SettingsLayout({
   return (
     <div className="flex h-full min-h-0 min-w-0 bg-background">
       <aside
-        className="hidden h-full w-[min(19rem,26vw)] min-w-64 shrink-0 flex-col border-e border-sidebar-border/70 bg-sidebar text-sidebar-foreground lg:flex"
+        className="hidden h-full w-64 shrink-0 flex-col border-e border-sidebar-border/70 bg-sidebar text-sidebar-foreground lg:flex"
         aria-label={isAr ? "أقسام الإعدادات" : "Settings categories"}
       >
-        <div className="border-b border-sidebar-border/60 px-4 py-4">
+        <div className="flex h-16 shrink-0 flex-col justify-center border-b border-sidebar-border/60 px-4">
           <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary">
+            <span className="grid size-9 place-items-center rounded-lg bg-teal-500/15 text-teal-500">
               <Settings2 className="size-4" />
             </span>
-            <span className="text-sm font-bold">{isAr ? "الإعدادات" : "Settings"}</span>
+            <span className="text-base font-extrabold text-foreground">
+              {isAr ? "الإعدادات" : "Settings"}
+            </span>
           </div>
+        </div>
+        <div className="shrink-0 border-b border-sidebar-border/60 px-3 py-2">
+          <button
+            type="button"
+            onClick={() => void navigate({ to: "/dashboard" })}
+            className="group flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-[13px] font-medium text-muted-foreground transition-all duration-200 hover:bg-sidebar-accent/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          >
+            <span
+              className={`grid size-7 shrink-0 place-items-center bg-teal-500/10 text-teal-600 transition-all group-hover:bg-teal-500/20 group-hover:text-teal-500 dark:text-teal-400 ${preferences.iconShape === "circle" ? "rounded-full" : "rounded-lg"}`}
+            >
+              <Home className="size-4 transition-transform group-hover:scale-110" />
+            </span>
+            <span className="truncate leading-tight font-medium">
+              {isAr ? "رجوع للرئيسية" : "Back to dashboard"}
+            </span>
+          </button>
+        </div>
+        <div className="shrink-0 border-b border-sidebar-border/60 px-3 py-3">
           <VortexSearchInput
             value={search}
             onValueChange={setSearch}
             enableSlashShortcut={false}
             placeholder={isAr ? "ابحث في الأقسام..." : "Search sections..."}
             aria-label={isAr ? "ابحث في الإعدادات" : "Search settings"}
-            className="mt-4 w-full"
+            className="w-full"
           />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 custom-scrollbar">
+        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 custom-scrollbar">
           <SettingsSidebar
             sections={filteredSections}
             activeSectionId={activeSectionId}
             onSelectSection={selectSection}
             lang={lang}
+            iconShape={preferences.iconShape}
           />
           {filteredSections.length === 0 && (
             <div className="px-3 py-8 text-center text-sm text-muted-foreground">
               {isAr ? "لا توجد أقسام تطابق البحث." : "No settings match your search."}
             </div>
           )}
-        </div>
+        </nav>
       </aside>
 
       <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
@@ -129,7 +154,7 @@ export function SettingsLayout({
               <button
                 type="button"
                 onClick={() => void navigate({ to: "/dashboard" })}
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 lg:hidden"
               >
                 {isAr ? <ArrowRight className="size-4" /> : <ArrowLeft className="size-4" />}
                 <span>{isAr ? "رجوع للرئيسية" : "Back to dashboard"}</span>

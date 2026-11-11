@@ -266,15 +266,21 @@ async function computeLines(tx: PoolClient, input: CreateSaleInput): Promise<Com
       if (facts.sellable !== true) {
         throw new BusinessRuleError(`Item ${resolved.productId} is not marked as sellable`);
       }
-      const conversionFactor = await productUomFactor(tx, resolved.productId, uomId, "SALE");
-      enteredPrice = await productUomPrice(tx, resolved.productId, uomId, "SALE");
-      baseQuantity = await productQuantityInBase(
-        tx,
-        resolved.productId,
-        line.quantity,
-        uomId,
-        "SALE",
-      );
+      /*
+       * سعر السطر: القاعدة الأصلية (RPC القديم) أن السعر يُؤخذ من المدخل
+       * كما كتبه الكاشير — تعديل السعر في نقطة البيع قرار تشغيلي مشروع.
+       * نرجع لهذا العقد: إن أُرسل سعر صريح نستخدمه كما هو (بنفس وحدة
+       * الإدخال)، وإلا نرجع لسعر الكتالوج.
+       */
+      const inputPriceGiven = typeof line.unitPrice === "number" && line.unitPrice > 0;
+      const [conversionFactor, inputBaseQuantity] = await Promise.all([
+        productUomFactor(tx, resolved.productId, uomId, "SALE"),
+        productQuantityInBase(tx, resolved.productId, line.quantity, uomId, "SALE"),
+      ]);
+      enteredPrice = inputPriceGiven
+        ? line.unitPrice
+        : await productUomPrice(tx, resolved.productId, uomId, "SALE");
+      baseQuantity = inputBaseQuantity;
       price = roundN(enteredPrice / conversionFactor, 6);
       taxRate = facts.taxRate;
       if (enteredPrice < 0 || taxRate < 0 || taxRate > 100) {
@@ -424,19 +430,24 @@ export async function createSaleInner(
       });
       continue;
     }
-    const taxRate = await productTaxRate(tx, c.resolved.productId);
-    const conversionFactor = await productUomFactor(tx, c.resolved.productId, c.uomId, "SALE");
-    const quantityIncrement = await productUomQuantityIncrement(tx, c.resolved.productId, c.uomId);
-    const enteredPrice = await productUomPrice(tx, c.resolved.productId, c.uomId, "SALE");
+    /*
+     * الأداء: كل استعلامات السطر مستقلة عن بعضها (قراءات فقط) —
+     * تُنفَّذ بالتوازي بدل 5 جولات متتالية عبر قاعدة سحابية بعيدة.
+     */
+    const [taxRate, conversionFactor, quantityIncrement, baseQty, lineType] = await Promise.all([
+      productTaxRate(tx, c.resolved.productId),
+      productUomFactor(tx, c.resolved.productId, c.uomId, "SALE"),
+      productUomQuantityIncrement(tx, c.resolved.productId, c.uomId),
+      productQuantityInBase(tx, c.resolved.productId, c.resolved.quantity, c.uomId, "SALE"),
+      itemLineType(tx, c.resolved.productId, false),
+    ]);
+    /*
+     * سعر السطر المُخزن = السعر المحسوب في المرحلة الأولى (الذي يحترم
+     * تعديل الكاشير لسعر البيع) — لا إعادة جلب من الكتالوج هنا وإلا
+     * اختلفت أرقام الفاتورة المخزنة عن الإجمالي الذي رآه الكاشير.
+     */
+    const enteredPrice = c.enteredPrice;
     const price = roundN(enteredPrice / conversionFactor, 6);
-    const baseQty = await productQuantityInBase(
-      tx,
-      c.resolved.productId,
-      c.resolved.quantity,
-      c.uomId,
-      "SALE",
-    );
-    const lineType = await itemLineType(tx, c.resolved.productId, false);
     const effect = await itemStockEffect(tx, c.resolved.productId, "out");
 
     if (effect === "STOCK_ISSUE") {
