@@ -73,7 +73,7 @@ import {
   CustomerFormDialog,
   isSystemCashCustomerName,
 } from "@/components/contacts/customer-form-dialog";
-import { CustomerDetailSheet } from "@/components/contacts/customer-detail-sheet";
+import { CustomerQuickViewSheet } from "@/components/contacts/customer-detail-sheet";
 import {
   fetchCustodyBalances,
   fetchCustodyServiceMoney,
@@ -172,6 +172,7 @@ function CustomersPage() {
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
   const [edit, setEdit] = useState<Partial<Customer> | null>(null);
   const [selected, setSelected] = useState<Customer | null>(null);
+  const [quickViewCustomer, setQuickViewCustomer] = useState<Customer | null>(null);
   const [collectionCustomer, setCollectionCustomer] = useState<Customer | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [activity, setActivity] = useState<CustomerActivityItem[]>([]);
@@ -1165,12 +1166,7 @@ function CustomersPage() {
         onSortChange={setSort}
         minWidth={1260}
         horizontalScroll={tableUsesHorizontalScroll}
-        onRowClick={(r) =>
-          void navigate({
-            to: "/customers/$customerId",
-            params: { customerId: r.id },
-          })
-        }
+        onRowClick={(r) => setQuickViewCustomer(r)}
         tableRowProps={(r) => ({
           onMouseEnter: () => setHoveredRow(r.id),
           onMouseLeave: () => setHoveredRow(null),
@@ -1207,6 +1203,17 @@ function CustomersPage() {
 
           return (
             <div
+              role="button"
+              tabIndex={0}
+              aria-label={lang === "ar" ? `عرض ملخص العميل ${r.name}` : `View ${r.name} summary`}
+              onClick={() => setQuickViewCustomer(r)}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  setQuickViewCustomer(r);
+                }
+              }}
               onMouseEnter={() => setHoveredRow(r.id)}
               onMouseLeave={() => setHoveredRow(null)}
               style={{ animationDelay: `${i * 30}ms` }}
@@ -1516,6 +1523,22 @@ function CustomersPage() {
           );
         }}
       />
+
+      {quickViewCustomer && (
+        <CustomerQuickViewSheet
+          customer={quickViewCustomer}
+          balance={Number(
+            ledgerIndex.get(quickViewCustomer.id)?.ledgerBalance ?? quickViewCustomer.balance,
+          )}
+          lang={lang}
+          onClose={() => setQuickViewCustomer(null)}
+          onOpenProfile={() => {
+            const customerId = quickViewCustomer.id;
+            setQuickViewCustomer(null);
+            void navigate({ to: "/customers/$customerId", params: { customerId } });
+          }}
+        />
+      )}
 
       {/* ─── Mullak-Style Customer Detail Sheet (Drawer) ─── */}
       {selected && (

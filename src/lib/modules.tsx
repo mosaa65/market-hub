@@ -197,6 +197,7 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/trial-balance",
       "/income-statement",
       "/balance-sheet",
+      "/chart-of-accounts",
     ],
     routes: [
       "/_app/daily-journal",
@@ -204,6 +205,7 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/_app/income-statement",
       "/_app/balance-sheet",
       "/_app/general-ledger",
+      "/_app/chart-of-accounts",
     ],
   },
   {

@@ -10,6 +10,7 @@ import {
   CreditCard,
   FileText,
   ShoppingCart,
+  Users,
   MessageSquareText,
   UserCheck,
   UserX,
@@ -21,13 +22,14 @@ import {
   Wheat,
   Clock,
   ExternalLink,
+  Eye,
 } from "lucide-react";
 import { money } from "@/lib/format";
 import { Ltr } from "@/components/ltr-value";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
-import { WhatsAppIcon } from "@/components/icons";
-import { isModuleEnabled } from "@/lib/modules";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { useModules } from "@/lib/modules-context";
 
 export interface CustomerDetailRecord {
   id: string;
@@ -92,6 +94,7 @@ export function CustomerDetailSheet({
   onOpenMillingStatement,
 }: CustomerDetailSheetProps) {
   const isAr = lang === "ar";
+  const { isModuleEnabled } = useModules();
   const [tab, setTab] = useState<"all" | "invoices" | "payments">("all");
 
   const invoices = activity.filter((a) => a.kind === "sale");
@@ -650,6 +653,150 @@ export function CustomerDetailSheet({
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+interface CustomerQuickViewSheetProps {
+  customer: CustomerDetailRecord;
+  balance: number;
+  lang: "ar" | "en";
+  onClose: () => void;
+  onOpenProfile: () => void;
+}
+
+export function CustomerQuickViewSheet({
+  customer,
+  balance,
+  lang,
+  onClose,
+  onOpenProfile,
+}: CustomerQuickViewSheetProps) {
+  const isAr = lang === "ar";
+  const creditLimit = Number(customer.credit_limit) || 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label={isAr ? `ملخص العميل ${customer.name}` : `${customer.name} summary`}
+        className="flex h-full w-full max-w-md flex-col border-s border-border/70 bg-background shadow-2xl animate-in slide-in-from-right duration-200"
+        dir={isAr ? "rtl" : "ltr"}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-center justify-between border-b border-border/70 px-5 py-4">
+          <div className="flex items-center gap-2">
+            <Users className="size-4 text-primary" aria-hidden="true" />
+            <h2 className="text-sm font-bold text-foreground">
+              {isAr ? "ملخص العميل" : "Customer summary"}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid size-9 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            aria-label={isAr ? "إغلاق" : "Close"}
+          >
+            <X className="size-4" />
+          </button>
+        </header>
+
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          <section className="flex items-center gap-3">
+            <PartyAvatar name={customer.name} className="size-14 shrink-0 text-lg" />
+            <div className="min-w-0 flex-1">
+              <h3 className="truncate text-lg font-bold text-foreground">{customer.name}</h3>
+              <span
+                className={`mt-1 inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                  customer.is_active
+                    ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "border-border bg-muted text-muted-foreground"
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${customer.is_active ? "bg-emerald-500" : "bg-muted-foreground"}`}
+                />
+                {customer.is_active ? (isAr ? "نشط" : "Active") : isAr ? "غير نشط" : "Inactive"}
+              </span>
+            </div>
+          </section>
+
+          <section
+            className={`rounded-xl border p-4 ${
+              balance > 0
+                ? "border-amber-500/25 bg-amber-500/5"
+                : balance < 0
+                  ? "border-emerald-500/25 bg-emerald-500/5"
+                  : "border-border/70 bg-card"
+            }`}
+          >
+            <p className="text-xs font-medium text-muted-foreground">
+              {balance > 0
+                ? isAr
+                  ? "المستحق على العميل"
+                  : "Amount due"
+                : balance < 0
+                  ? isAr
+                    ? "رصيد دائن للعميل"
+                    : "Customer credit"
+                  : isAr
+                    ? "الرصيد الحالي"
+                    : "Current balance"}
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+              <Ltr>{money(Math.abs(balance))}</Ltr>
+            </p>
+          </section>
+
+          <section className="divide-y divide-border/60 rounded-xl border border-border/70 bg-card px-4">
+            {customer.phone && (
+              <div className="flex items-center gap-3 py-3 text-sm">
+                <Phone className="size-4 shrink-0 text-primary" />
+                <Ltr>{customer.phone}</Ltr>
+              </div>
+            )}
+            {customer.email && (
+              <div className="flex min-w-0 items-center gap-3 py-3 text-sm">
+                <Mail className="size-4 shrink-0 text-primary" />
+                <span className="truncate">{customer.email}</span>
+              </div>
+            )}
+            {customer.address && (
+              <div className="flex min-w-0 items-center gap-3 py-3 text-sm">
+                <MapPin className="size-4 shrink-0 text-primary" />
+                <span className="truncate">{customer.address}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-3 py-3 text-sm">
+              <span className="text-muted-foreground">{isAr ? "حد الائتمان" : "Credit limit"}</span>
+              <span className="font-mono font-semibold text-foreground">
+                <Ltr>{money(creditLimit)}</Ltr>
+              </span>
+            </div>
+          </section>
+
+          {customer.notes && (
+            <p className="rounded-xl border border-border/70 bg-muted/30 p-3 text-sm leading-relaxed text-muted-foreground">
+              {customer.notes}
+            </p>
+          )}
+        </div>
+
+        <footer className="border-t border-border/70 p-4">
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
+          >
+            <Eye className="size-4" />
+            {isAr ? "عرض الملف الشخصي الكامل" : "View full profile"}
+          </button>
+        </footer>
+      </aside>
     </div>
   );
 }
