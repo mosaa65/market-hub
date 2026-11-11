@@ -1095,6 +1095,7 @@ export type Database = {
           note: string | null;
           paid: number;
           payment_method: Database["public"]["Enums"]["payment_method"] | null;
+          payment_status: Database["public"]["Enums"]["payment_status"];
           status: Database["public"]["Enums"]["invoice_status"];
           subtotal: number;
           tax: number;
@@ -1112,6 +1113,7 @@ export type Database = {
           note?: string | null;
           paid?: number;
           payment_method?: Database["public"]["Enums"]["payment_method"] | null;
+          payment_status?: Database["public"]["Enums"]["payment_status"];
           status?: Database["public"]["Enums"]["invoice_status"];
           subtotal?: number;
           tax?: number;
@@ -1129,6 +1131,7 @@ export type Database = {
           note?: string | null;
           paid?: number;
           payment_method?: Database["public"]["Enums"]["payment_method"] | null;
+          payment_status?: Database["public"]["Enums"]["payment_status"];
           status?: Database["public"]["Enums"]["invoice_status"];
           subtotal?: number;
           tax?: number;
@@ -2470,6 +2473,7 @@ export type Database = {
         | "sale_return";
       payment_method:
         "cash" | "card" | "bank_transfer" | "credit" | "mobile_money" | "split" | "cheque";
+      payment_status: "unpaid" | "partial" | "paid" | "overpaid";
     };
     CompositeTypes: {
       [_ in never]: never;
