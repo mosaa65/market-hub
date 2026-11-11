@@ -1,54 +1,61 @@
 import { ModuleGuard } from "@/lib/modules";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   ArrowUpRight,
-  CalendarDays,
+  Calendar,
   CheckCircle2,
   CircleDollarSign,
+  CreditCard,
+  Eye,
   FileText,
+  Landmark,
   Loader2,
   Plus,
-  ReceiptText,
+  Printer,
+  Receipt,
   Search,
+  Share2,
   User,
   Users,
   Wallet,
-  Layers,
 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { recordCustomerPaymentFn } from "@/functions/treasury/record-customer-payment";
 import { recordCustomerPaymentSplitsFn } from "@/functions/treasury/record-customer-payment-splits";
 import { PageHeader } from "@/components/page-header";
-import { todayKey, dateOnlyIso } from "@/lib/time/business-date";
+import { PrimaryAction } from "@/components/ui/primary-action";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
+import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
-import {
-  paymentMethodLabel,
-  paymentReferenceLabel,
-  requiresPaymentReference,
-} from "@/lib/payments/payment-methods";
-import { PaymentMethodPicker, DynamicPaymentSelector } from "@/components/ui/payment-method";
+import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
+import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { PaymentMethodPicker } from "@/components/ui/payment-method";
+import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { AmountInput } from "@/components/ui/amount-input";
-import {
-  SplitPaymentDialog,
-  type SplitPaymentValues,
-} from "@/components/ui/payment-method/split-payment-dialog";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { toast } from "sonner";
-import { VoiceInputButton } from "@/components/voice/voice-input-button";
-import { WhatsAppButton } from "@/components/whatsapp-button";
-import { debtReminderMessage } from "@/lib/whatsapp-templates";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
+  VortexMetricCard,
+  VortexSearchInput,
   VortexDateBadge,
   VortexDrawerDialog,
   VortexTransactionDetailSheet,
-  VortexSearchInput,
 } from "@/components/vortex-ui";
+import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
+import { buildReceiptVoucherDocument } from "@/lib/printing/voucher-document";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
+import { useCommunicationSettings } from "@/lib/communication/settings-store";
 
 const paymentsSearchSchema = z.object({
   customerId: z.string().optional(),
@@ -56,1051 +63,1041 @@ const paymentsSearchSchema = z.object({
 
 export const Route = createFileRoute("/_app/payments")({
   validateSearch: (search: Record<string, unknown>) => paymentsSearchSchema.parse(search),
-  head: () => ({ meta: [{ title: "Customer Payments — Vortex ERP" }] }),
+  head: () => ({ meta: [{ title: "سندات القبض والتحصيل — فورتيكس ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="payments">
-      <PaymentsPage />
+      <CustomerReceiptsPage />
     </ModuleGuard>
   ),
 });
 
-interface Customer {
+interface CustomerPaymentRecord {
+  id: string;
+  customer_id: string;
+  invoice_id: string | null;
+  amount: number;
+  payment_method: string;
+  payment_date: string;
+  note: string | null;
+  payment_reference: string | null;
+  cashbox_id: string | null;
+  bank_account_id: string | null;
+  created_at: string;
+  customers?: {
+    id: string;
+    name: string;
+    phone: string | null;
+    balance?: number | null;
+  } | null;
+  sales_invoices?: {
+    id: string;
+    invoice_number: string;
+    total: number;
+    paid: number;
+  } | null;
+}
+
+interface CustomerOption {
   id: string;
   name: string;
   phone: string | null;
   balance: number;
-  is_system?: boolean | null;
 }
-interface Invoice {
+
+interface OpenInvoiceOption {
   id: string;
   invoice_number: string;
   total: number;
   paid: number;
+  remaining: number;
   created_at: string;
-  status: string;
-}
-interface Payment {
-  id: string;
-  amount: number;
-  payment_date: string;
-  payment_method: string;
-  note: string | null;
-  invoice_id: string | null;
-  cashbox_id?: string | null;
-  bank_account_id?: string | null;
-  payment_method_id?: string | null;
-  payment_reference?: string | null;
-  sales_invoices?: { invoice_number: string } | null;
 }
 
-function PaymentsPage() {
-  const { t, lang } = useI18n();
+function CustomerReceiptsPage() {
+  const { lang } = useI18n();
+  const isAr = lang === "ar";
   const navigate = useNavigate();
   const searchParams = Route.useSearch();
-  const customerId = searchParams?.customerId;
-  const [customerSearch, setCustomerSearch] = useState("");
-  const [customers, setCustomers] = useState<Customer[]>([]);
-  const [selected, setSelected] = useState<Customer | null>(null);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [payments, setPayments] = useState<Payment[]>([]);
-  const [invoiceId, setInvoiceId] = useState<string>("");
+  const { currencySymbol } = useCompanyCurrency();
+  const { settings: commSettings } = useCommunicationSettings();
+
+  // View mode (table or cards)
+  const [viewMode, setViewMode] = usePersistedViewMode("vortex-receipts-view-mode", "table");
+
+  // Filter & Search states
+  const [activeTab, setActiveTab] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [payments, setPayments] = useState<CustomerPaymentRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Cashboxes and bank accounts
+  const { activeCashboxes } = useCashboxes();
+  const { banks, wallets } = useCompanyBankAccounts();
+
+  // Create Voucher Modal / Drawer state
+  const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(
+    searchParams?.customerId || "",
+  );
+  const [customerInvoices, setCustomerInvoices] = useState<OpenInvoiceOption[]>([]);
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>("");
   const [amount, setAmount] = useState("");
-  /**
-   * A CATALOGUE ID, held as a plain string.
-   *
-   * This used to be the union `"cash" | "card" | "bank_transfer"` and was sent
-   * to `record_customer_payment` unconverted — so the collection screen could
-   * only ever take three kinds of money, never a wallet, and had no way to name
-   * بنك الكريمي. The picker now decides what exists and the database validates
-   * that exact id before converting it to the value stored on the payment.
-   */
-  const [method, setMethod] = useState<string>("cash");
+  const [paymentDate, setPaymentDate] = useState(todayKey);
+  const [method, setMethod] = useState("cash");
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
     paymentMethodId: "cash",
   });
-  // الوعاء المالي لكل صندوق/حساب — يُستخدم في جدول الحركات لعرض الوجهة بجانب طريقة الدفع.
-  const { activeCashboxes } = useCashboxes();
-  const { banks, wallets } = useCompanyBankAccounts();
-  const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
-  // التاريخ المحلي لليوم. `toISOString()` يحوّل إلى UTC فيتصحّر اليوم في اليمن
-  // (UTC+3) بين منتصف الليل والثالثة صباحًا، فيُسجّل التحصيل بتاريخ الأمس.
-  const [date, setDate] = useState(todayKey);
   const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-  const [paymentFormOpen, setPaymentFormOpen] = useState(false);
-  const [splitCollectionOpen, setSplitCollectionOpen] = useState(false);
-  const [splitCollectionValues, setSplitCollectionValues] = useState<SplitPaymentValues>({
-    cash: 0,
-    credit: 0,
-    bank_transfer: 0,
-    mobile_money: 0,
-  });
-  const [isSplitCollection, setIsSplitCollection] = useState(false);
+
+  // Post-save & details modal states
   const [selectedTx, setSelectedTx] = useState<any>(null);
-  const { methods: collectionMethods } = usePaymentMethodsForContext("customer_collection", {
-    includeCredit: false,
-  });
-  const selectedMethod = collectionMethods.find((item) => item.id === method);
-  const needsReference = selectedMethod?.requiresReference ?? requiresPaymentReference(method);
-  // اسم حقل المرجع يُشتق من الكتالوج، لا من نسخة محلية — نفس الصياغة في كل شاشة.
-  const referenceLabel = paymentReferenceLabel(selectedMethod, lang === "ar" ? "ar" : "en");
+  const [successReceipt, setSuccessReceipt] = useState<any>(null);
 
-  useEffect(() => {
-    if (collectionMethods.length > 0 && !collectionMethods.some((item) => item.id === method)) {
-      setMethod(collectionMethods[0].id);
-    }
-  }, [collectionMethods, method]);
+  // Print Preview Modal state
+  const [printDoc, setPrintDoc] = useState<any>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
-  useEffect(() => {
-    if (!needsReference) setReference("");
-  }, [needsReference]);
-
-  useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from("customers")
-        .select("id,name,phone,balance,is_system")
-        .eq("is_active", true)
-        .order("name")
+  // Load all payments
+  const fetchPayments = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from("customer_payments")
+        .select(
+          `
+          id, customer_id, invoice_id, amount, payment_method, payment_date, note,
+          payment_reference, cashbox_id, bank_account_id, created_at,
+          customers ( id, name, phone, balance ),
+          sales_invoices ( id, invoice_number, total, paid )
+        `,
+        )
+        .order("created_at", { ascending: false })
         .limit(200);
-      const list = ((data ?? []) as Customer[]).filter((customer) => !customer.is_system);
-      setCustomers(list);
-      if (customerId) {
-        let target = list.find((c) => c.id === customerId);
-        if (!target) {
-          const { data: c } = await supabase
-            .from("customers")
-            .select("id,name,phone,balance,is_system")
-            .eq("id", customerId)
-            .maybeSingle();
-          if (c && !(c as Customer).is_system) target = c as Customer;
-        }
-        if (target) {
-          void loadCustomer(target);
-        }
-      }
-    })();
-  }, [customerId]);
-
-  const filteredCustomers = useMemo(() => {
-    const q = customerSearch.trim().toLowerCase();
-    if (!q) return customers.slice(0, 50);
-    return customers
-      .filter((c) => c.name.toLowerCase().includes(q) || (c.phone ?? "").includes(q))
-      .slice(0, 50);
-  }, [customers, customerSearch]);
-
-  async function loadCustomer(c: Customer) {
-    setSelected(c);
-    setPaymentFormOpen(false);
-    setInvoiceId("");
-    setAmount("");
-    setIsSplitCollection(false);
-    setSplitCollectionValues({ cash: 0, credit: 0, bank_transfer: 0, mobile_money: 0 });
-    setReference("");
-    setNote("");
-
-    let invData: any[] = [];
-    let payData: any[] = [];
-
-    try {
-      const [inv, pay] = await Promise.all([
-        supabase
-          .from("sales_invoices")
-          .select("id,invoice_number,total,paid,created_at,status")
-          .eq("customer_id", c.id)
-          .order("created_at", { ascending: false }),
-        (supabase.from as any)("customer_payments")
-          .select(
-            "id,amount,payment_date,payment_method,note,invoice_id,cashbox_id,bank_account_id,payment_method_id,payment_reference,sales_invoices(invoice_number)",
-          )
-          .eq("customer_id", c.id)
-          .order("payment_date", { ascending: false })
-          .limit(50),
-      ]);
-      invData = inv.data ?? [];
-      payData = pay.data ?? [];
-    } catch {
-      const [inv, pay] = await Promise.all([
-        supabase
-          .from("sales_invoices")
-          .select("id,invoice_number,total,paid,created_at,status")
-          .eq("customer_id", c.id)
-          .order("created_at", { ascending: false }),
-        (supabase.from as any)("customer_payments")
-          .select(
-            "id,amount,payment_date,payment_method,note,invoice_id,sales_invoices(invoice_number)",
-          )
-          .eq("customer_id", c.id)
-          .order("payment_date", { ascending: false })
-          .limit(50),
-      ]);
-      invData = inv.data ?? [];
-      payData = pay.data ?? [];
-    }
-
-    setInvoices(invData as Invoice[]);
-    setPayments(payData as Payment[]);
-  }
-
-  async function refresh(customerId: string = selected?.id ?? ""): Promise<Customer | null> {
-    if (!customerId) return null;
-    const { data: c } = await supabase
-      .from("customers")
-      .select("id,name,phone,balance")
-      .eq("id", customerId)
-      .maybeSingle();
-    const customer = c ? (c as Customer) : null;
-    if (customer) {
-      setSelected(customer);
-      setCustomers((prev) => prev.map((x) => (x.id === customer.id ? customer : x)));
-      await loadCustomer(customer);
-    }
-    return customer;
-  }
-
-  const outstanding = invoices.filter((i) => Number(i.total) - Number(i.paid) > 0.001);
-  const selectedInvoice = outstanding.find((i) => i.id === invoiceId);
-  const remaining = selectedInvoice
-    ? Number(selectedInvoice.total) - Number(selectedInvoice.paid)
-    : 0;
-
-  async function submit() {
-    if (savingRef.current || !selected) return;
-    savingRef.current = true;
-    setSaving(true);
-    const amt = Number(amount);
-    if (!amt || amt <= 0) {
-      savingRef.current = false;
-      setSaving(false);
-      return toast.error(
-        t("payments.invalid_amount") || (lang === "ar" ? "أدخل مبلغ صحيح" : "Enter a valid amount"),
-      );
-    }
-    // التحقق من متبقي الفاتورة المحددة فقط؛ أما في التحصيل العام فيُقبل المبلغ كدفعة على الحساب أو دفعة مقدمة
-    if (selectedInvoice && amt > remaining + 0.001) {
-      savingRef.current = false;
-      setSaving(false);
-      return toast.error(
-        t("payments.exceeds_remaining") ||
-          (lang === "ar"
-            ? "المبلغ يتجاوز متبقي الفاتورة المحددة"
-            : "Amount exceeds invoice remaining"),
-      );
-    }
-    if (!isSplitCollection && needsReference && !reference.trim()) {
-      savingRef.current = false;
-      setSaving(false);
-      return toast.error(
-        lang === "ar" ? "أدخل رقم الحوالة أو المرجع" : "Enter the payment reference",
-      );
-    }
-    try {
-      const paymentNote = [
-        reference.trim() ? `مرجع: ${reference.trim()}` : null,
-        note.trim() || null,
-      ]
-        .filter(Boolean)
-        .join(" | ");
-
-      let error: any = null;
-      let resultPaymentId: string | null = null;
-      if (isSplitCollection) {
-        const splitRows = [
-          { method: "cash", methodId: "cash", amount: splitCollectionValues.cash },
-          {
-            method: "bank_transfer",
-            methodId: "bank_transfer",
-            amount: splitCollectionValues.bank_transfer,
-            reference: splitCollectionValues.bankReference,
-          },
-          {
-            method: "mobile_money",
-            methodId: "mobile_money",
-            amount: splitCollectionValues.mobile_money,
-            reference: splitCollectionValues.walletReference,
-          },
-        ].filter((line) => line.amount > 0);
-        if (splitRows.length < 2) {
-          savingRef.current = false;
-          setSaving(false);
-          return toast.error(
-            lang === "ar"
-              ? "أدخل مبلغًا في طريقتين على الأقل، واستخدم طريقة واحدة للدفع المفرد"
-              : "Enter amounts for at least two tenders; use single payment for one tender",
-          );
-        }
-        const res = await recordCustomerPaymentSplitsFn({
-          data: {
-            customerId: selected.id,
-            invoiceId: invoiceId || null,
-            amount: amt,
-            paymentDate: date,
-            note: paymentNote || null,
-            splits: splitRows,
-          },
-        });
-        error = null;
-        resultPaymentId = res.paymentId;
-      } else {
-        const res = await recordCustomerPaymentFn({
-          data: {
-            customerId: selected.id,
-            invoiceId: invoiceId || null,
-            amount: amt,
-            // The server function validates this exact catalogue id (including its
-            // enabled state and allowed context), then stores its legacy ENUM value.
-            method: settlement.paymentMethodId || method,
-            paymentDate: date,
-            note: paymentNote || null,
-            cashboxId: settlement.cashboxId || null,
-            bankAccountId: settlement.bankAccountId || null,
-            paymentMethodId: settlement.paymentMethodId || null,
-            chequeNumber: settlement.chequeNumber || settlement.cheque?.chequeNumber || null,
-            chequeBank: settlement.chequeBank || settlement.cheque?.bankName || null,
-            chequeDueDate: settlement.chequeDueDate || settlement.cheque?.dueDate || null,
-            chequeDrawer: settlement.chequeDrawer || settlement.cheque?.drawerName || null,
-          },
-        });
-        error = null;
-        resultPaymentId = res.paymentId;
-      }
 
       if (error) throw error;
-      if (!resultPaymentId) {
-        throw new Error(
-          lang === "ar"
-            ? "لم يتم إرجاع رقم سند القبض؛ لم يتم تأكيد التحصيل. حدّث الصفحة وتحقق من سجل العميل قبل إعادة المحاولة."
-            : "No receipt ID was returned. Verify the customer ledger before retrying.",
+      setPayments((data as any) ?? []);
+    } catch (err: any) {
+      console.error("Failed to load customer payments:", err);
+      toast.error(isAr ? "تعذر تحميل سندات القبض" : "Failed to load receipts");
+    } finally {
+      setLoading(false);
+    }
+  }, [isAr]);
+
+  // Load customer options for create voucher drawer
+  const fetchCustomers = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from("customers")
+        .select("id, name, phone, balance")
+        .eq("is_active", true)
+        .order("name");
+
+      if (!error && data) {
+        setCustomers(
+          data.map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            phone: c.phone,
+            balance: Number(c.balance || 0),
+          })),
         );
       }
-      const updatedCustomer = await refresh(selected.id);
-      const updatedBalance = Number(updatedCustomer?.balance ?? selected.balance);
-      const receiptNumber = resultPaymentId;
-      const resolvedMethodLabel = settlement.bankAccountName
-        ? `${pmLabel(method)} (${settlement.bankAccountName})`
-        : settlement.cashboxName
-          ? `${pmLabel(method)} (${settlement.cashboxName})`
-          : pmLabel(method);
-      setSelectedTx({
-        id: receiptNumber,
-        type: "payment",
-        title: selectedInvoice ? "سند قبض تحصيل فاتورة" : "سند قبض بتوزيع تلقائي",
-        amount: amt,
-        date,
-        customerName: selected.name,
-        customerPhone: selected.phone,
-        referenceNumber: settlement.reference || receiptNumber,
-        method: isSplitCollection
-          ? lang === "ar"
-            ? "دفع بأكثر من طريقة"
-            : "Split payment"
-          : resolvedMethodLabel,
-        cashboxName: settlement.cashboxName,
-        bankAccountName: settlement.bankAccountName,
-        notes: paymentNote || undefined,
-        remainingBalance: updatedBalance,
+    } catch (err) {
+      console.error("Failed to load customers:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPayments();
+    fetchCustomers();
+  }, [fetchPayments, fetchCustomers]);
+
+  // Load customer open invoices when customer is selected
+  useEffect(() => {
+    if (!selectedCustomerId) {
+      setCustomerInvoices([]);
+      setSelectedInvoiceId("");
+      return;
+    }
+
+    let isMounted = true;
+    supabase
+      .from("sales_invoices")
+      .select("id, invoice_number, total, paid, created_at")
+      .eq("customer_id", selectedCustomerId)
+      .neq("status", "cancelled")
+      .neq("status", "returned")
+      .order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (!isMounted || error || !data) return;
+        const openList = data
+          .map((inv: any) => {
+            const tot = Number(inv.total) || 0;
+            const pd = Number(inv.paid) || 0;
+            return {
+              id: inv.id,
+              invoice_number: inv.invoice_number,
+              total: tot,
+              paid: pd,
+              remaining: Math.max(0, tot - pd),
+              created_at: inv.created_at,
+            };
+          })
+          .filter((inv) => inv.remaining > 0.01);
+        setCustomerInvoices(openList);
       });
-      setPaymentFormOpen(false);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedCustomerId]);
+
+  const selectedCustomer = useMemo(
+    () => customers.find((c) => c.id === selectedCustomerId) ?? null,
+    [customers, selectedCustomerId],
+  );
+
+  // Resolve cashbox or bank account names
+  const getDestinationName = useCallback(
+    (p: CustomerPaymentRecord) => {
+      if (p.bank_account_id) {
+        const b = banks.find((acc) => acc.id === p.bank_account_id);
+        if (b) return b.name;
+        const w = wallets.find((acc) => acc.id === p.bank_account_id);
+        if (w) return w.name;
+      }
+      if (p.cashbox_id) {
+        const c = activeCashboxes.find((box) => box.id === p.cashbox_id);
+        if (c) return c.name;
+      }
+      return null;
+    },
+    [banks, wallets, activeCashboxes],
+  );
+
+  // Format voucher number: uses payment_reference if present, or formatted prefix fallback
+  const getVoucherDisplayNumber = useCallback((p: CustomerPaymentRecord) => {
+    if (p.payment_reference && p.payment_reference.trim().length > 0) {
+      return p.payment_reference;
+    }
+    const year = p.payment_date ? p.payment_date.slice(0, 4) : "2026";
+    return `REC-${year}-${p.id.slice(0, 6).toUpperCase()}`;
+  }, []);
+
+  // Filter payments
+  const filteredPayments = useMemo(() => {
+    let list = payments;
+
+    // Filter by tab
+    if (activeTab === "cash") {
+      list = list.filter((p) => p.payment_method === "cash");
+    } else if (activeTab === "bank") {
+      list = list.filter(
+        (p) => p.payment_method === "bank_transfer" || p.payment_method === "card",
+      );
+    } else if (activeTab === "wallet") {
+      list = list.filter((p) => p.payment_method === "mobile_money");
+    } else if (activeTab === "cheque") {
+      list = list.filter((p) => p.payment_method === "cheque");
+    }
+
+    // Filter by search
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim();
+      list = list.filter((p) => {
+        const voucherNo = getVoucherDisplayNumber(p).toLowerCase();
+        const custName = p.customers?.name?.toLowerCase() || "";
+        const custPhone = p.customers?.phone || "";
+        const invNo = p.sales_invoices?.invoice_number?.toLowerCase() || "";
+        const memo = p.note?.toLowerCase() || "";
+        return (
+          voucherNo.includes(q) ||
+          custName.includes(q) ||
+          custPhone.includes(q) ||
+          invNo.includes(q) ||
+          memo.includes(q)
+        );
+      });
+    }
+
+    return list;
+  }, [payments, activeTab, searchQuery, getVoucherDisplayNumber]);
+
+  // Metrics
+  const metrics = useMemo(() => {
+    const totalAmount = payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const count = payments.length;
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayPayments = payments.filter((p) => p.payment_date === todayStr);
+    const todayAmount = todayPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const todayCount = todayPayments.length;
+
+    const cashAmount = payments
+      .filter((p) => p.payment_method === "cash")
+      .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
+    const bankAmount = payments
+      .filter((p) => p.payment_method !== "cash")
+      .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+
+    return {
+      totalAmount,
+      count,
+      todayAmount,
+      todayCount,
+      cashAmount,
+      bankAmount,
+    };
+  }, [payments]);
+
+  // Handle Create Voucher Submission
+  const handleSaveVoucher = async () => {
+    if (!selectedCustomerId) {
+      toast.error(isAr ? "يرجى اختيار العميل أولاً" : "Please select a customer");
+      return;
+    }
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount <= 0) {
+      toast.error(isAr ? "يرجى إدخال مبلغ صحيح أكبر من الصفر" : "Please enter a valid amount");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await recordCustomerPaymentFn({
+        data: {
+          customerId: selectedCustomerId,
+          invoiceId: selectedInvoiceId || null,
+          amount: numAmount,
+          method: settlement.paymentMethodId || method,
+          paymentDate,
+          note: note.trim() || null,
+          cashboxId: settlement.cashboxId || null,
+          bankAccountId: settlement.bankAccountId || null,
+          paymentMethodId: settlement.paymentMethodId || null,
+          paymentReference: settlement.reference || null,
+        },
+      });
+
+      if (!res?.ok || !res.paymentId) {
+        throw new Error(isAr ? "لم يتم إرجاع رقم السند" : "No receipt ID returned");
+      }
+
+      const generatedReceiptNo =
+        res.receiptNumber || `REC-${res.paymentId.slice(0, 6).toUpperCase()}`;
+      toast.success(
+        isAr
+          ? `تم إصدار سند القبض بنجاح (${generatedReceiptNo})`
+          : `Receipt issued (${generatedReceiptNo})`,
+      );
+
+      // Refresh data
+      await fetchPayments();
+      await fetchCustomers();
+
+      // Show luxury success modal with direct print and WhatsApp options
+      const custObj = customers.find((c) => c.id === selectedCustomerId);
+      const remainingCustBal = Math.max(0, (custObj?.balance ?? 0) - numAmount);
+
+      setSuccessReceipt({
+        id: res.paymentId,
+        receiptNumber: generatedReceiptNo,
+        amount: numAmount,
+        currency: currencySymbol,
+        customerName: custObj?.name || "عميل",
+        customerPhone: custObj?.phone || null,
+        method: paymentMethodLabel(method, isAr ? "ar" : "en"),
+        paymentDate,
+        notes: note.trim() || undefined,
+        remainingBalance: remainingCustBal,
+      });
+
+      // Reset form
+      setCreateDrawerOpen(false);
       setAmount("");
-      setReference("");
       setNote("");
-      setIsSplitCollection(false);
-      setSplitCollectionValues({ cash: 0, credit: 0, bank_transfer: 0, mobile_money: 0 });
-    } catch (e: any) {
-      toast.error(e.message ?? t("common.failed"));
+      setSelectedInvoiceId("");
+    } catch (err: any) {
+      console.error("Save voucher error:", err);
+      toast.error(err.message || (isAr ? "فشل حفظ سند القبض" : "Failed to record payment"));
     } finally {
-      savingRef.current = false;
       setSaving(false);
     }
-  }
+  };
 
-  /** الانتقال إلى شاشة كشف الحساب — بلا منطق حسابي محلي */
-  function goStatement(customerId: string) {
-    void navigate({
-      to: "/statements/$entityType",
-      params: { entityType: "customer" },
-      search: { customerId } as never,
+  // Open Print Preview for any voucher
+  const handlePrintVoucher = (p: CustomerPaymentRecord) => {
+    const voucherNo = getVoucherDisplayNumber(p);
+    const destName = getDestinationName(p);
+    const docData = buildReceiptVoucherDocument(
+      {
+        id: p.id,
+        receiptNumber: voucherNo,
+        date: p.payment_date,
+        amount: Number(p.amount),
+        currency: currencySymbol,
+        method: paymentMethodLabel(p.payment_method, isAr ? "ar" : "en"),
+        customer: {
+          name: p.customers?.name || (isAr ? "عميل نقدي" : "Cash Customer"),
+          phone: p.customers?.phone,
+          balance: p.customers?.balance,
+        },
+        cashboxName: p.cashbox_id ? destName : null,
+        bankAccountName: p.bank_account_id ? destName : null,
+        invoiceNumber: p.sales_invoices?.invoice_number || null,
+        notes: p.note,
+        remainingBalance: p.customers?.balance ?? 0,
+      },
+      "Vortex ERP",
+      currencySymbol,
+    );
+    setPrintDoc(docData);
+    setPrintOpen(true);
+  };
+
+  // Share via WhatsApp
+  const handleShareWhatsApp = (p: CustomerPaymentRecord) => {
+    const voucherNo = getVoucherDisplayNumber(p);
+    const cust = p.customers;
+    const ctx = buildUnifiedContext({
+      event: "payment_received",
+      customer: {
+        id: cust?.id || "",
+        name: cust?.name || (isAr ? "العميل الكريم" : "Customer"),
+        phone: cust?.phone || null,
+        balance: cust?.balance ?? 0,
+      },
+      payment: {
+        id: p.id,
+        receiptNumber: voucherNo,
+        date: p.payment_date,
+        amount: Number(p.amount),
+        method: paymentMethodLabel(p.payment_method, isAr ? "ar" : "en"),
+        remainingBalance: cust?.balance ?? 0,
+        notes: p.note || undefined,
+      },
+      language: isAr ? "ar" : "en",
     });
-  }
 
-  function beginPayment(invoice?: Invoice) {
-    setInvoiceId(invoice?.id ?? "");
-    setAmount(invoice ? String(Number(invoice.total) - Number(invoice.paid)) : "");
-    setIsSplitCollection(false);
-    setSplitCollectionValues({ cash: 0, credit: 0, bank_transfer: 0, mobile_money: 0 });
-    setPaymentFormOpen(true);
-  }
+    const rendered = renderMessage(ctx, { settings: commSettings });
+    if (!rendered.canSendWhatsApp || !rendered.whatsAppUrl) {
+      toast.error(
+        isAr
+          ? "لا يوجد رقم هاتف صالح للعميل لإرسال رسالة واتساب"
+          : "No valid phone number for WhatsApp",
+      );
+      return;
+    }
+    window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+  };
 
-  // The catalogue, not a local map: a map defaulted everything it did not know
-  // to the raw key, and it did not know mobile_money or a tenant-created method.
-  const pmLabel = (m: string) => paymentMethodLabel(m, lang === "ar" ? "ar" : "en");
+  // Open Details Sheet
+  const handleOpenDetails = (p: CustomerPaymentRecord) => {
+    const voucherNo = getVoucherDisplayNumber(p);
+    const destName = getDestinationName(p);
+    setSelectedTx({
+      id: voucherNo,
+      type: "payment",
+      title: p.sales_invoices
+        ? `سند قبض تحصيل فاتورة #${p.sales_invoices.invoice_number}`
+        : "سند قبض تحصيل عميل",
+      amount: Number(p.amount),
+      date: p.payment_date,
+      customerName: p.customers?.name || "عميل",
+      customerPhone: p.customers?.phone,
+      referenceNumber: voucherNo,
+      method: paymentMethodLabel(p.payment_method, isAr ? "ar" : "en"),
+      cashboxName: p.cashbox_id ? destName : undefined,
+      bankAccountName: p.bank_account_id ? destName : undefined,
+      notes: p.note || undefined,
+      remainingBalance: p.customers?.balance ?? undefined,
+    });
+  };
 
   return (
-    <>
+    <div className="space-y-6 pb-16">
+      {/* Page Header matching Sales Invoices */}
       <PageHeader
-        title={lang === "ar" ? "تحصيل دفعات العملاء" : "Customer Payments"}
+        title={isAr ? "سندات القبض والتحصيل" : "Customer Receipts & Collections"}
         subtitle={
-          lang === "ar"
-            ? "اختر عميلاً، راجع مستحقاته، ثم سجّل الدفعة."
-            : "Pick a customer, review what they owe, then record the payment."
+          isAr
+            ? "سجل شامل لكافة سندات القبض والتحصيلات النقدية والبنكية مع إمكانية إعادة الطباعة والمشاركة عبر واتساب"
+            : "Complete registry of customer receipt vouchers with instant re-printing and WhatsApp notifications"
+        }
+        actions={
+          <PrimaryAction
+            label={isAr ? "إضافة سند قبض" : "New Receipt"}
+            icon={<Plus className="size-4" />}
+            onClick={() => setCreateDrawerOpen(true)}
+          />
         }
       />
 
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[330px_minmax(0,1fr)]">
-        {/* دليل العملاء */}
-        <aside className="panel-elevated overflow-hidden border-primary/15 bg-primary/[0.025] p-0 shadow-md shadow-primary/[0.06] lg:sticky lg:top-4">
-          <div className="border-b border-primary/10 bg-primary/[0.045] p-4">
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm shadow-primary/25">
-                  <Users className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="text-sm font-black">
-                    {lang === "ar" ? "دليل العملاء" : "Customer directory"}
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    {lang === "ar"
-                      ? "اختر عميلاً لبدء التحصيل"
-                      : "Pick a customer to start collecting"}
-                  </div>
-                </div>
-              </div>
-              <span className="rounded-full border border-primary/15 bg-card px-2 py-1 font-mono text-[10px] font-bold text-primary tabular-nums">
-                {filteredCustomers.length}
-              </span>
-            </div>
-            <VortexSearchInput
-              value={customerSearch}
-              onValueChange={setCustomerSearch}
-              placeholder={
-                lang === "ar" ? "ابحث بالاسم أو رقم الهاتف..." : "Search customer or phone..."
-              }
-              resultCount={filteredCustomers.length}
-              className="w-full"
-            />
-          </div>
-          <div className="max-h-[calc(100vh-250px)] space-y-1.5 overflow-y-auto bg-primary/[0.015] p-3 pe-2 max-lg:max-h-[45vh]">
-            {filteredCustomers.length === 0 ? (
-              <div className="grid place-items-center gap-2 py-8 text-center">
-                <Search className="h-6 w-6 text-muted-foreground/50" />
-                <div className="text-sm text-muted-foreground">
-                  {lang === "ar" ? "لا يوجد عميل مطابق" : "No matching customer"}
-                </div>
-              </div>
-            ) : (
-              filteredCustomers.map((c) => {
-                const active = selected?.id === c.id;
-                const hasBalance = Number(c.balance) > 0;
-                return (
-                  <button
-                    key={c.id}
-                    onClick={() => loadCustomer(c)}
-                    className={`group flex min-h-[70px] w-full items-center gap-3 rounded-2xl border p-3 text-start transition-all duration-200 ${active ? "border-primary/35 bg-primary/[0.1] shadow-md shadow-primary/[0.1]" : "border-primary/[0.06] bg-card/80 hover:border-primary/20 hover:bg-primary/[0.045]"}`}
-                  >
-                    <div
-                      className={`grid h-10 w-10 shrink-0 place-items-center rounded-2xl text-sm font-black transition-transform group-hover:scale-105 ${active ? "bg-primary text-primary-foreground shadow-sm shadow-primary/30" : "bg-surface-2 text-muted-foreground"}`}
-                    >
-                      {c.name.trim().slice(0, 1).toUpperCase() || <User className="h-4 w-4" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-bold">{c.name}</div>
-                      <div className="text-[11px] text-muted-foreground">{c.phone ?? "—"}</div>
-                    </div>
-                    <span
-                      className={`shrink-0 rounded-xl px-2 py-1.5 text-end ${hasBalance ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" : "bg-muted/60 text-muted-foreground"}`}
-                    >
-                      <span className="block text-[9px] font-medium opacity-70">
-                        {hasBalance
-                          ? lang === "ar"
-                            ? "مستحق"
-                            : "Due"
-                          : lang === "ar"
-                            ? "خالص"
-                            : "Settled"}
-                      </span>
-                      <span className="block font-mono text-xs font-bold tabular-nums">
-                        {money(Number(c.balance))}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </aside>
-
-        {/* Detail */}
-        {!selected ? (
-          <section className="panel-elevated relative min-h-[520px] overflow-hidden border-primary/15 bg-card p-6 sm:p-8">
-            <div className="absolute inset-x-0 top-0 h-1.5 bg-primary" />
-            <div className="mx-auto flex max-w-xl flex-col items-center pt-8 text-center sm:pt-14">
-              <div className="grid h-20 w-20 place-items-center rounded-3xl bg-primary/10 text-primary shadow-lg shadow-primary/10">
-                <Wallet className="h-9 w-9" />
-              </div>
-              <div className="mt-5 text-xl font-black tracking-tight text-foreground">
-                {lang === "ar" ? "مركز تحصيل دفعات العملاء" : "Customer payment centre"}
-              </div>
-              <div className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">
-                {lang === "ar"
-                  ? "اختر عميلاً من الدليل، ثم راجع مستحقاته وسجّل الدفعة من مساحة عمل واحدة واضحة."
-                  : "Choose a customer, review their outstanding amounts, then record the payment from one clear workspace."}
-              </div>
-            </div>
-            <div className="mx-auto mt-10 grid max-w-3xl gap-3 sm:grid-cols-3">
-              {[
-                {
-                  icon: <Users className="h-5 w-5" />,
-                  title: lang === "ar" ? "1. اختر العميل" : "1. Pick customer",
-                  text: lang === "ar" ? "ابحث بالاسم أو الهاتف" : "Search by name or phone",
-                },
-                {
-                  icon: <ReceiptText className="h-5 w-5" />,
-                  title: lang === "ar" ? "2. راجع الفواتير" : "2. Review invoices",
-                  text:
-                    lang === "ar"
-                      ? "حدّد فاتورة أو وزّع تلقائياً"
-                      : "Select an invoice or allocate automatically",
-                },
-                {
-                  icon: <CircleDollarSign className="h-5 w-5" />,
-                  title: lang === "ar" ? "3. رحّل الدفعة" : "3. Post payment",
-                  text:
-                    lang === "ar" ? "اختر الطريقة وأصدر السند" : "Choose method and issue receipt",
-                },
-              ].map((step) => (
-                <div
-                  key={step.title}
-                  className="rounded-2xl border border-border/70 bg-surface-2/40 p-4 text-start"
-                >
-                  <div className="mb-4 grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary">
-                    {step.icon}
-                  </div>
-                  <div className="text-sm font-bold">{step.title}</div>
-                  <div className="mt-1 text-xs leading-5 text-muted-foreground">{step.text}</div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : (
-          <main className="space-y-5">
-            {/* شريط السياق المالي */}
-            <section className="relative grid overflow-hidden rounded-[var(--radius-panel)] bg-primary grid-cols-1 items-center gap-4 p-5 text-primary-foreground shadow-lg shadow-primary/20 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
-              <div className="pointer-events-none absolute -end-16 -top-20 h-52 w-52 rounded-full border-[28px] border-white/10" />
-              <div className="pointer-events-none absolute -bottom-24 start-[35%] h-40 w-40 rounded-full bg-white/[0.06]" />
-              <div className="relative flex items-center gap-3">
-                <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-white/15 bg-white/15 text-white shadow-sm backdrop-blur">
-                  <User className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs text-white/70">
-                    {lang === "ar" ? "العميل" : "Customer"}
-                  </div>
-                  <div className="truncate text-xl font-black tracking-tight">{selected.name}</div>
-                  <div className="text-xs text-white/75">{selected.phone ?? "—"}</div>
-                </div>
-              </div>
-              <div className="relative rounded-2xl border border-white/15 bg-white/10 px-5 py-3 text-end shadow-sm backdrop-blur">
-                <div className="text-[10px] uppercase text-white/70">
-                  {lang === "ar" ? "إجمالي المستحق الآن" : "Total due now"}
-                </div>
-                <div className="font-mono text-2xl font-black tabular-nums text-white">
-                  {money(Number(selected.balance))}
-                </div>
-              </div>
-              <div className="relative flex items-center gap-2">
-                {Number(selected.balance) > 0 && (
-                  <WhatsAppButton
-                    phone={selected.phone}
-                    label={lang === "ar" ? "تذكير واتساب" : "WhatsApp reminder"}
-                    message={debtReminderMessage({
-                      name: selected.name,
-                      balance: money(Number(selected.balance)),
-                      lang,
-                    })}
-                    className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/15 px-4 text-xs font-medium text-white transition hover:bg-white/25 disabled:cursor-not-allowed disabled:opacity-40 lg:flex-none"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => goStatement(selected.id)}
-                  className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-4 text-xs font-medium text-white/90 transition-colors hover:bg-white/20 hover:text-white lg:flex-none"
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  {lang === "ar" ? "كشف الحساب" : "Statement"}
-                </button>
-              </div>
-            </section>
-
-            <div>
-              {/* منطقة تسجيل الدفعة */}
-              {paymentFormOpen && (
-                <VortexDrawerDialog
-                  open={paymentFormOpen}
-                  onOpenChange={(open) => {
-                    setPaymentFormOpen(open);
-                    if (!open) {
-                      setInvoiceId("");
-                      setAmount("");
-                    }
-                  }}
-                  size="lg"
-                  eyebrow={lang === "ar" ? "سند قبض جديد" : "New receipt"}
-                  title={
-                    selectedInvoice
-                      ? lang === "ar"
-                        ? "تحصيل فاتورة"
-                        : "Invoice collection"
-                      : lang === "ar"
-                        ? "تحصيل عام / دفعة مقدمة"
-                        : "General collection / Advance payment"
-                  }
-                  subtitle={
-                    selectedInvoice
-                      ? lang === "ar"
-                        ? `سداد الفاتورة ${selectedInvoice.invoice_number}`
-                        : `Payment for invoice ${selectedInvoice.invoice_number}`
-                      : lang === "ar"
-                        ? "سداد الفواتير المستحقة تلقائياً وقيد الفائض كدفعة مقدمة"
-                        : "Settle due invoices and credit surplus as advance payment"
-                  }
-                  icon={<Wallet className="h-5 w-5" />}
-                  className="border-primary/30 shadow-primary/20"
-                  bodyClassName="bg-primary/[0.025]"
-                >
-                  <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-primary/15 bg-primary/[0.06] p-3 text-xs">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-primary/15 bg-card text-primary shadow-sm">
-                        <ReceiptText className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="block truncate font-bold text-foreground">
-                          {selectedInvoice
-                            ? `${selectedInvoice.invoice_number}`
-                            : lang === "ar"
-                              ? "توزيع تلقائي"
-                              : "Automatic allocation"}
-                        </span>
-                        <span className="block text-[11px] text-muted-foreground">
-                          {selectedInvoice
-                            ? `${lang === "ar" ? "المتبقي" : "Remaining"}: ${money(remaining)}`
-                            : lang === "ar"
-                              ? "تُوزع على أقدم الفواتير المستحقة"
-                              : "Applied to oldest outstanding invoices"}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary">
-                      {lang === "ar" ? "سند جديد" : "New receipt"}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <div className="mb-1.5 flex items-center justify-between gap-2">
-                        <label className="text-xs font-bold text-foreground">
-                          {lang === "ar" ? "المبلغ المحصل" : "Collected amount"}
-                        </label>
-                        {selectedInvoice && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAmount(String(remaining));
-                              setIsSplitCollection(false);
-                            }}
-                            className="text-[11px] font-bold text-primary hover:underline"
-                          >
-                            {lang === "ar" ? "سداد كامل" : "Full payment"}
-                          </button>
-                        )}
-                      </div>
-                      {/* المبلغ المُوحّد: فاصلة آلاف + تفقيط تحت الرقم. */}
-                      <AmountInput
-                        min={0}
-                        value={toNumberOrNull(amount)}
-                        onValueChange={(v) => {
-                          setAmount(v == null ? "" : String(v));
-                          setIsSplitCollection(false);
-                        }}
-                        placeholder="0.00"
-                        aria-label={lang === "ar" ? "المبلغ المحصل" : "Collected amount"}
-                        wordsClassName="text-xs"
-                        containerClassName="[&_input]:h-11 [&_input]:rounded-xl [&_input]:border-primary/20 [&_input]:text-base [&_input]:font-black"
-                      />
-                      {Number(amount) > 0 && (
-                        <div className="mt-1.5 flex justify-between px-1 text-[11px] text-muted-foreground">
-                          <span>
-                            {lang === "ar" ? "المتبقي بعد التحصيل" : "Remaining after payment"}
-                          </span>
-                          <span className="font-mono font-bold text-foreground">
-                            {money(
-                              Math.max(
-                                (selectedInvoice ? remaining : Number(selected.balance)) -
-                                  Number(amount),
-                                0,
-                              ),
-                            )}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-muted-foreground">
-                        {lang === "ar"
-                          ? "طريقة الدفع والتوجيه المالي"
-                          : "Payment method & settlement"}
-                      </label>
-                      <DynamicPaymentSelector
-                        context="customer_collection"
-                        value={method}
-                        onChange={(methodId) => {
-                          setMethod(methodId);
-                          setReference("");
-                          setIsSplitCollection(false);
-                        }}
-                        settlement={settlement}
-                        onSettlementChange={(next) => {
-                          setSettlement(next);
-                          if (next.reference) setReference(next.reference);
-                        }}
-                        includeCredit={false}
-                        /*
-                          «تجزئة التحصيل» خيار في القائمة فقط. لا زر منفصل،
-                          ولا سطر حالة تحت الحقل — الملخص يظهر في الحقل نفسه.
-                        */
-                        onChooseSplit={() => setSplitCollectionOpen(true)}
-                        isSplitMode={isSplitCollection}
-                        splitSummary={
-                          isSplitCollection
-                            ? `${
-                                [
-                                  splitCollectionValues.cash,
-                                  splitCollectionValues.bank_transfer,
-                                  splitCollectionValues.mobile_money,
-                                ].filter((v) => Number(v) > 0).length
-                              } ${lang === "ar" ? "طرق" : "methods"}`
-                            : undefined
-                        }
-                      />
-                    </div>
-                    <Field label={lang === "ar" ? "تاريخ السند" : "Receipt date"}>
-                      <div className="relative">
-                        <CalendarDays className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <input
-                          type="date"
-                          value={date}
-                          max={todayKey()}
-                          onChange={(e) => setDate(e.target.value)}
-                          className="h-11 w-full rounded-xl border border-primary/20 bg-card ps-10 pe-3 text-sm focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-                        />
-                      </div>
-                    </Field>
-                    <Field label={lang === "ar" ? "ملاحظات" : "Notes"}>
-                      <div className="relative">
-                        <input
-                          value={note}
-                          onChange={(e) => setNote(e.target.value)}
-                          placeholder={
-                            lang === "ar" ? "بيان وسند الدفع..." : "Payment notes / memo..."
-                          }
-                          className="h-11 w-full rounded-xl border border-primary/20 bg-card ps-3 pe-11 text-sm focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-                        />
-                        <div className="absolute end-2.5 top-1/2 -translate-y-1/2 z-10">
-                          <VoiceInputButton
-                            fieldLabel={lang === "ar" ? "ملاحظات وبيان الدفع" : "Payment Notes"}
-                            currentValue={note}
-                            onTranscript={(text) => setNote(text)}
-                          />
-                        </div>
-                      </div>
-                    </Field>
-                  </div>
-                  <div className="mt-5 flex items-center justify-between gap-3 border-t border-primary/10 pt-4">
-                    <span className="hidden text-xs text-muted-foreground sm:block">
-                      {lang === "ar"
-                        ? "تحقق من المبلغ وطريقة الدفع قبل الترحيل"
-                        : "Review amount and method before posting"}
-                    </span>
-                    <button
-                      onClick={submit}
-                      disabled={saving}
-                      className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-primary px-5 text-sm font-semibold text-primary-foreground shadow-sm shadow-primary/20 hover:opacity-90 disabled:opacity-60 sm:w-auto"
-                    >
-                      {saving ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Plus className="h-4 w-4" />
-                      )}
-                      {lang === "ar" ? "تسجيل وترحيل الدفعة" : "Record and post payment"}
-                    </button>
-                  </div>
-                </VortexDrawerDialog>
-              )}
-
-              {/* الفواتير المستحقة */}
-              <section className="panel-elevated overflow-hidden border-primary/15 bg-primary/[0.02] p-0 shadow-sm shadow-primary/[0.04]">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-primary/15 bg-primary/[0.07] px-5 py-4">
-                  <h3 className="flex items-center gap-2 text-sm font-bold">
-                    {lang === "ar" ? "الفواتير المستحقة" : "Outstanding invoices"}
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums">
-                      {outstanding.length}
-                    </span>
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-muted-foreground">
-                      {lang === "ar"
-                        ? "حدّد فاتورة لفتح التحصيل"
-                        : "Select an invoice to start collection"}
-                    </span>
-                    {Number(selected.balance) > 0 && !paymentFormOpen && (
-                      <button
-                        type="button"
-                        onClick={() => beginPayment()}
-                        className="rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-[11px] font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
-                      >
-                        {lang === "ar" ? "تحصيل تلقائي" : "Automatic collection"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {outstanding.length === 0 ? (
-                  <div className="grid place-items-center gap-2 py-6 text-center">
-                    <CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-                    <div className="text-sm text-muted-foreground">
-                      {lang === "ar"
-                        ? "لا توجد فواتير مستحقة لهذا العميل"
-                        : "No outstanding invoices for this customer"}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto p-2">
-                    <table className="w-full text-sm">
-                      <thead className="text-xs uppercase text-muted-foreground">
-                        <tr className="border-b border-primary/10 bg-primary/[0.05]">
-                          <th className="rounded-t-xl px-3 py-2 text-start font-medium">#</th>
-                          <th className="px-3 py-2 text-start font-medium">
-                            {lang === "ar" ? "التاريخ" : "Date"}
-                          </th>
-                          <th className="px-3 py-2 text-end font-medium">
-                            {lang === "ar" ? "الإجمالي" : "Total"}
-                          </th>
-                          <th className="px-3 py-2 text-end font-medium">
-                            {lang === "ar" ? "المدفوع" : "Paid"}
-                          </th>
-                          <th className="px-3 py-2 text-end font-medium">
-                            {lang === "ar" ? "المتبقي" : "Remaining"}
-                          </th>
-                          <th className="rounded-t-xl px-3 py-2"></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {outstanding.map((i) => {
-                          const rem = Number(i.total) - Number(i.paid);
-                          const isSelected = invoiceId === i.id;
-                          return (
-                            <tr
-                              key={i.id}
-                              className={`border-b border-primary/[0.08] transition-colors ${isSelected ? "bg-primary/[0.12] shadow-sm" : "bg-card/45 hover:bg-primary/[0.05]"}`}
-                            >
-                              <td className="px-3 py-2 font-mono text-xs">{i.invoice_number}</td>
-                              <td className="px-3 py-2 text-muted-foreground">
-                                {new Date(i.created_at).toLocaleDateString()}
-                              </td>
-                              <td className="px-3 py-2 text-end font-mono tabular-nums text-muted-foreground">
-                                {money(Number(i.total))}
-                              </td>
-                              <td className="px-3 py-2 text-end font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                                {money(Number(i.paid))}
-                              </td>
-                              <td className="px-3 py-2 text-end font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                                {money(rem)}
-                              </td>
-                              <td className="px-3 py-2 text-end">
-                                <button
-                                  onClick={() => beginPayment(i)}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs transition ${isSelected ? "border-primary/40 bg-primary/15 font-medium text-primary" : "border-primary/30 bg-primary/10 text-primary hover:bg-primary/20"}`}
-                                >
-                                  {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
-                                  {isSelected
-                                    ? lang === "ar"
-                                      ? "قيد التحصيل"
-                                      : "Collecting"
-                                    : lang === "ar"
-                                      ? "تحصيل"
-                                      : "Collect"}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            </div>
-
-            {/* آخر التحصيلات */}
-            <section className="panel-elevated overflow-hidden border-primary/15 bg-primary/[0.02] p-0 shadow-sm shadow-primary/[0.04]">
-              <div className="border-b border-primary/15 bg-primary/[0.07] px-5 py-4">
-                <h3 className="text-sm font-bold">
-                  {lang === "ar" ? "آخر التحصيلات" : "Recent collections"}
-                </h3>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {lang === "ar" ? "اضغط على أي صف لعرض السند" : "Tap any row to open the receipt"}
-                </p>
-              </div>
-              {payments.length === 0 ? (
-                <div className="py-6 text-center text-sm text-muted-foreground">
-                  {lang === "ar"
-                    ? "لم تُسجل تحصيلات لهذا العميل بعد"
-                    : "No collections recorded for this customer yet"}
-                </div>
-              ) : (
-                <div className="overflow-x-auto p-2">
-                  <table className="w-full text-sm">
-                    <thead className="text-xs uppercase text-muted-foreground">
-                      <tr className="border-b border-border">
-                        <th className="px-3 py-2 text-start font-medium">
-                          {lang === "ar" ? "التاريخ" : "Date"}
-                        </th>
-                        <th className="px-3 py-2 text-start font-medium">
-                          {lang === "ar" ? "الفاتورة" : "Invoice"}
-                        </th>
-                        <th className="px-3 py-2 text-start font-medium">
-                          {lang === "ar" ? "الطريقة" : "Method"}
-                        </th>
-                        <th className="px-3 py-2 text-start font-medium">
-                          {lang === "ar" ? "ملاحظة" : "Note"}
-                        </th>
-                        <th className="px-3 py-2 text-end font-medium">
-                          {lang === "ar" ? "المبلغ" : "Amount"}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {payments.map((p) => {
-                        const destinationName =
-                          (p.cashbox_id &&
-                            activeCashboxes.find((c) => c.id === p.cashbox_id)?.name_ar) ||
-                          (p.bank_account_id &&
-                            [...banks, ...wallets].find((b) => b.id === p.bank_account_id)
-                              ?.name_ar);
-                        const displayMethod = destinationName
-                          ? `${pmLabel(p.payment_method)} (${destinationName})`
-                          : pmLabel(p.payment_method);
-
-                        return (
-                          <tr
-                            key={p.id}
-                            onClick={() => {
-                              setSelectedTx({
-                                id: p.id,
-                                type: "payment",
-                                title: `سند تحصيل ${p.id.slice(-6)}`,
-                                amount: Number(p.amount),
-                                date: p.payment_date,
-                                customerName: selected.name,
-                                customerPhone: selected.phone,
-                                referenceNumber: p.payment_reference || p.id.slice(-6),
-                                method: displayMethod,
-                                cashboxName: p.cashbox_id
-                                  ? activeCashboxes.find((c) => c.id === p.cashbox_id)?.name_ar
-                                  : undefined,
-                                bankAccountName: p.bank_account_id
-                                  ? [...banks, ...wallets].find((b) => b.id === p.bank_account_id)
-                                      ?.name_ar
-                                  : undefined,
-                                notes: p.note || undefined,
-                                remainingBalance: Number(selected.balance),
-                              });
-                            }}
-                            className="min-h-[56px] cursor-pointer border-b border-border/50 transition-all hover:bg-surface-2/60 hover:shadow-sm hover:outline hover:outline-1 hover:outline-border/60"
-                          >
-                            <td className="px-3 py-2">
-                              {/* payment_date عمود date بلا وقت: عرضه كطابع زمني
-                                  يُظهر ساعة مستنبتة وتاريخًا قد ينزاح يومًا. */}
-                              <VortexDateBadge
-                                date={dateOnlyIso(p.payment_date)}
-                                size="sm"
-                                showTime={false}
-                              />
-                            </td>
-                            <td className="px-3 py-2 font-mono text-xs">
-                              <span className="rounded-full bg-muted/70 px-2 py-0.5 text-muted-foreground">
-                                {p.sales_invoices?.invoice_number ??
-                                  (lang === "ar" ? "على الحساب" : "On account")}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2">
-                              <span className="rounded-full border border-border/60 bg-surface-2 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                {displayMethod}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2 max-w-[220px] truncate text-xs text-muted-foreground/80">
-                              {p.note ?? "—"}
-                            </td>
-                            <td className="px-3 py-2 text-end font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <span>{money(Number(p.amount))}</span>
-                                <ArrowUpRight className="size-3.5 opacity-60" />
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          </main>
-        )}
+      {/* KPI Metric Cards */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <VortexMetricCard
+          title={isAr ? "إجمالي المقبوضات" : "Total Receipts"}
+          value={`${formatSystemNumber(metrics.totalAmount)} ${currencySymbol}`}
+          subtext={isAr ? `من ${metrics.count} سند قبض مسجل` : `From ${metrics.count} vouchers`}
+          icon={<Receipt className="size-5 text-emerald-500" />}
+        />
+        <VortexMetricCard
+          title={isAr ? "مقبوضات اليوم" : "Today's Receipts"}
+          value={`${formatSystemNumber(metrics.todayAmount)} ${currencySymbol}`}
+          subtext={
+            isAr ? `${metrics.todayCount} سند صادر اليوم` : `${metrics.todayCount} issued today`
+          }
+          icon={<Calendar className="size-5 text-sky-500" />}
+        />
+        <VortexMetricCard
+          title={isAr ? "مقبوضات نقدية (كاش)" : "Cash Receipts"}
+          value={`${formatSystemNumber(metrics.cashAmount)} ${currencySymbol}`}
+          subtext={isAr ? "توريد الصناديق والخزن" : "Cashbox inflows"}
+          icon={<Wallet className="size-5 text-amber-500" />}
+        />
+        <VortexMetricCard
+          title={isAr ? "تحويلات وبنوك ومحافظ" : "Bank & Wallets"}
+          value={`${formatSystemNumber(metrics.bankAmount)} ${currencySymbol}`}
+          subtext={isAr ? "إيداعات بنكية وإلكترونية" : "Bank deposits"}
+          icon={<Landmark className="size-5 text-indigo-500" />}
+        />
       </div>
 
+      {/* Filter and Search Bar */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <QuickFilterBar
+          items={[
+            { id: "all", label: isAr ? "الكل" : "All", count: payments.length },
+            { id: "cash", label: isAr ? "نقداً (كاش)" : "Cash" },
+            { id: "bank", label: isAr ? "بنوك وبطاقات" : "Bank / Card" },
+            { id: "wallet", label: isAr ? "محافظ وشبكات" : "Mobile Money" },
+            { id: "cheque", label: isAr ? "شيكات" : "Cheques" },
+          ]}
+          activeId={activeTab}
+          onSelect={setActiveTab}
+        />
+
+        <div className="flex items-center gap-2">
+          <div className="w-full md:w-64">
+            <VortexSearchInput
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder={
+                isAr ? "بحث برقم السند، العميل، البيان..." : "Search receipt #, customer..."
+              }
+            />
+          </div>
+          <RecordsViewToggle
+            mode={viewMode}
+            onChange={(m) => setViewMode(m as any)}
+            totalCount={filteredPayments.length}
+          />
+        </div>
+      </div>
+
+      {/* Main Records Display: Table or Cards */}
+      {loading ? (
+        <div className="flex min-h-[300px] items-center justify-center rounded-3xl border border-border/70 bg-card p-12">
+          <div className="flex flex-col items-center gap-3 text-muted-foreground">
+            <Loader2 className="size-8 animate-spin text-primary" />
+            <span className="text-xs font-semibold">
+              {isAr ? "جارٍ تحميل سندات القبض..." : "Loading receipts..."}
+            </span>
+          </div>
+        </div>
+      ) : filteredPayments.length === 0 ? (
+        <div className="flex min-h-[300px] flex-col items-center justify-center rounded-3xl border border-dashed border-border/80 bg-card/60 p-12 text-center">
+          <div className="grid size-14 place-items-center rounded-3xl bg-muted/60 text-muted-foreground mb-3">
+            <Receipt className="size-7 opacity-60" />
+          </div>
+          <h3 className="text-base font-extrabold text-foreground">
+            {isAr ? "لا توجد سندات قبض مطابقة" : "No receipt vouchers found"}
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground max-w-sm leading-relaxed">
+            {isAr
+              ? "لم يتم العثور على أي سندات قبض مطابقة لخيارات البحث المحددة. يمكنك إضافة سند جديد الآن."
+              : "No receipts match the selected filters. Issue a new customer receipt."}
+          </p>
+          <button
+            type="button"
+            onClick={() => setCreateDrawerOpen(true)}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-2xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-95"
+          >
+            <Plus className="size-4" />
+            <span>{isAr ? "إضافة سند قبض جديد" : "Add New Receipt"}</span>
+          </button>
+        </div>
+      ) : viewMode === "table" ? (
+        /* ─── TABLE VIEW ─── */
+        <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-start text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-border/60 bg-muted/30 text-muted-foreground font-semibold">
+                  <th className="px-4 py-3 text-start">{isAr ? "رقم السند" : "Receipt #"}</th>
+                  <th className="px-3 py-3 text-start">{isAr ? "التاريخ" : "Date"}</th>
+                  <th className="px-3 py-3 text-start">{isAr ? "العميل" : "Customer"}</th>
+                  <th className="px-3 py-3 text-start">
+                    {isAr ? "المرجع / الفاتورة" : "Reference"}
+                  </th>
+                  <th className="px-3 py-3 text-start">{isAr ? "طريقة القبض" : "Method"}</th>
+                  <th className="px-3 py-3 text-start">
+                    {isAr ? "الخزينة / الحساب" : "Destination"}
+                  </th>
+                  <th className="px-3 py-3 text-start">{isAr ? "البيان / الملاحظات" : "Notes"}</th>
+                  <th className="px-4 py-3 text-end">{isAr ? "المبلغ" : "Amount"}</th>
+                  <th className="px-4 py-3 text-center">{isAr ? "الإجراءات" : "Actions"}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/40">
+                {filteredPayments.map((p) => {
+                  const voucherNo = getVoucherDisplayNumber(p);
+                  const destName = getDestinationName(p);
+                  return (
+                    <tr key={p.id} className="group transition-colors hover:bg-muted/40">
+                      {/* Voucher # */}
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="font-mono text-xs font-bold text-primary px-2 py-0.5 rounded-lg bg-primary/10 border border-primary/20">
+                          #{toSystemDigits(voucherNo)}
+                        </span>
+                      </td>
+
+                      {/* Date */}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <VortexDateBadge date={p.payment_date} showWeekday size="sm" />
+                      </td>
+
+                      {/* Customer */}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="font-bold text-foreground">
+                          {p.customers?.name || (isAr ? "عميل نقدي" : "Cash Customer")}
+                        </div>
+                        {p.customers?.phone && (
+                          <div className="text-[11px] font-mono text-muted-foreground" dir="ltr">
+                            {p.customers.phone}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Linked Invoice */}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        {p.sales_invoices ? (
+                          <span className="font-mono text-[11px] font-bold text-foreground/80 px-1.5 py-0.5 rounded bg-muted">
+                            #{toSystemDigits(p.sales_invoices.invoice_number)}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground/70">
+                            {isAr ? "دفعة على الحساب" : "Account deposit"}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Payment Method */}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <PaymentMethodChip method={p.payment_method} />
+                      </td>
+
+                      {/* Destination / Cashbox */}
+                      <td className="px-3 py-3 whitespace-nowrap text-muted-foreground font-medium">
+                        {destName || "—"}
+                      </td>
+
+                      {/* Notes */}
+                      <td className="px-3 py-3 max-w-[200px] truncate text-muted-foreground/80 font-normal">
+                        {p.note || "—"}
+                      </td>
+
+                      {/* Amount */}
+                      <td className="px-4 py-3 text-end whitespace-nowrap">
+                        <div className="font-mono text-sm font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {money(Number(p.amount))} {currencySymbol}
+                        </div>
+                      </td>
+
+                      {/* Actions */}
+                      <td className="px-4 py-3 whitespace-nowrap text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {/* Print Voucher Button */}
+                          <button
+                            type="button"
+                            title={isAr ? "طباعة سند القبض" : "Print Receipt"}
+                            onClick={() => handlePrintVoucher(p)}
+                            className="p-1.5 rounded-xl border border-border/80 bg-card hover:bg-primary/10 hover:text-primary hover:border-primary/30 transition text-muted-foreground cursor-pointer shadow-xs"
+                          >
+                            <Printer className="size-3.5" />
+                          </button>
+
+                          {/* WhatsApp Share Button */}
+                          <button
+                            type="button"
+                            title={isAr ? "إرسال السند عبر واتساب" : "Send Receipt via WhatsApp"}
+                            onClick={() => handleShareWhatsApp(p)}
+                            className="p-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-emerald-600 hover:bg-emerald-500/20 transition cursor-pointer shadow-xs"
+                          >
+                            <WhatsAppIcon className="size-3.5" />
+                          </button>
+
+                          {/* View Details Sheet */}
+                          <button
+                            type="button"
+                            title={isAr ? "عرض تفاصيل السند" : "View Details"}
+                            onClick={() => handleOpenDetails(p)}
+                            className="p-1.5 rounded-xl border border-border/80 bg-card hover:bg-muted transition text-muted-foreground cursor-pointer shadow-xs"
+                          >
+                            <Eye className="size-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        /* ─── CARDS VIEW ─── */
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          {filteredPayments.map((p) => {
+            const voucherNo = getVoucherDisplayNumber(p);
+            const destName = getDestinationName(p);
+            return (
+              <div
+                key={p.id}
+                className="flex flex-col justify-between rounded-3xl border border-border/80 bg-card p-4 shadow-xs transition hover:shadow-md"
+              >
+                <div className="space-y-3">
+                  {/* Card Header: Voucher # and Date */}
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-primary px-2.5 py-0.5 rounded-xl bg-primary/10 border border-primary/20">
+                      #{toSystemDigits(voucherNo)}
+                    </span>
+                    <VortexDateBadge date={p.payment_date} showWeekday size="sm" />
+                  </div>
+
+                  {/* Customer Info */}
+                  <div>
+                    <h4 className="text-sm font-extrabold text-foreground">
+                      {p.customers?.name || (isAr ? "عميل نقدي" : "Cash Customer")}
+                    </h4>
+                    {p.customers?.phone && (
+                      <p className="text-[11px] font-mono text-muted-foreground mt-0.5" dir="ltr">
+                        {p.customers.phone}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Amount Hero */}
+                  <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-center">
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase">
+                      {isAr ? "المبلغ المقبوض" : "Collected Amount"}
+                    </span>
+                    <div className="font-mono text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {money(Number(p.amount))}{" "}
+                      <span className="text-xs font-bold text-muted-foreground">
+                        {currencySymbol}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Details Badges */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <PaymentMethodChip method={p.payment_method} />
+                    {destName && (
+                      <span className="rounded-lg bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {destName}
+                      </span>
+                    )}
+                    {p.sales_invoices && (
+                      <span className="rounded-lg bg-muted px-2 py-0.5 text-[11px] font-mono font-medium text-foreground">
+                        فاتورة #{toSystemDigits(p.sales_invoices.invoice_number)}
+                      </span>
+                    )}
+                  </div>
+
+                  {p.note && (
+                    <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
+                      {p.note}
+                    </p>
+                  )}
+                </div>
+
+                {/* Card Actions */}
+                <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handlePrintVoucher(p)}
+                    className="flex-1 h-9 rounded-xl border border-border/80 bg-background hover:bg-muted text-xs font-bold text-foreground flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Printer className="size-3.5" />
+                    <span>{isAr ? "طباعة" : "Print"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleShareWhatsApp(p)}
+                    className="flex-1 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
+                  >
+                    <WhatsAppIcon className="size-3.5" />
+                    <span>{isAr ? "واتساب" : "WhatsApp"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDetails(p)}
+                    className="size-9 rounded-xl border border-border/80 bg-background hover:bg-muted text-muted-foreground flex items-center justify-center transition cursor-pointer"
+                  >
+                    <Eye className="size-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ─── CREATE VOUCHER DRAWER ─── */}
+      <VortexDrawerDialog
+        open={createDrawerOpen}
+        onOpenChange={setCreateDrawerOpen}
+        size="md"
+        title={isAr ? "إصدار سند قبض جديد" : "New Receipt Voucher"}
+        subtitle={
+          isAr
+            ? "تسجيل تحصيل مالي من العميل وتوليد رقم سند رسمي مع خيارات الطباعة والإرسال"
+            : "Record customer payment and generate official receipt with print and share options"
+        }
+        icon={
+          <div className="grid size-10 place-items-center rounded-2xl bg-foreground text-background shadow-md">
+            <Receipt className="size-5" />
+          </div>
+        }
+      >
+        <div className="space-y-4 py-2">
+          {/* Customer Selection */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-foreground block">
+              {isAr ? "العميل المستلم منه *" : "Customer *"}
+            </label>
+            <select
+              value={selectedCustomerId}
+              onChange={(e) => setSelectedCustomerId(e.target.value)}
+              className="w-full h-11 rounded-2xl border border-border/80 bg-card px-3 text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+            >
+              <option value="">{isAr ? "— اختر العميل —" : "— Select Customer —"}</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}{" "}
+                  {c.balance > 0
+                    ? `(مديونية: ${money(c.balance)} ${currencySymbol})`
+                    : "(رصيد صفر)"}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Customer Balance Banner */}
+          {selectedCustomer && selectedCustomer.balance > 0 && (
+            <div className="flex items-center justify-between rounded-2xl border border-amber-500/20 bg-amber-500/5 px-4 py-2.5 text-xs">
+              <span className="font-semibold text-amber-700 dark:text-amber-400">
+                {isAr ? "المديونية الحالية على العميل:" : "Current Customer Debt:"}
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-sm">
+                  {money(selectedCustomer.balance)} {currencySymbol}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAmount(String(selectedCustomer.balance))}
+                  className="rounded-lg bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/20 cursor-pointer"
+                >
+                  {isAr ? "سداد كامل" : "Full Pay"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Optional Invoice Allocation */}
+          {customerInvoices.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-foreground block">
+                {isAr ? "تخصيص على فاتورة محددة (اختياري)" : "Link to Invoice (Optional)"}
+              </label>
+              <select
+                value={selectedInvoiceId}
+                onChange={(e) => {
+                  const invId = e.target.value;
+                  setSelectedInvoiceId(invId);
+                  if (invId) {
+                    const found = customerInvoices.find((i) => i.id === invId);
+                    if (found) setAmount(String(found.remaining));
+                  }
+                }}
+                className="w-full h-11 rounded-2xl border border-border/80 bg-card px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">
+                  {isAr
+                    ? "— تحصيل عام على الحساب (توزيع تلقائي FIFO) —"
+                    : "— General Account Payment —"}
+                </option>
+                {customerInvoices.map((inv) => (
+                  <option key={inv.id} value={inv.id}>
+                    فاتورة #{inv.invoice_number} (المتبقي: {money(inv.remaining)} {currencySymbol})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Amount Input */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-foreground block">
+              {isAr ? "المبلغ المقبوض *" : "Collected Amount *"}
+            </label>
+            <AmountInput
+              value={amount === "" ? null : Number(amount)}
+              onValueChange={(val) => setAmount(val != null ? String(val) : "")}
+              placeholder="0.00"
+              className="h-12 text-lg font-mono font-bold"
+            />
+          </div>
+
+          {/* Payment Method & Cashbox / Bank Selector */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-bold text-foreground block">
+              {isAr ? "طريقة ومصدر القبض *" : "Payment Method & Destination *"}
+            </label>
+            <PaymentMethodPicker
+              context="customer_collection"
+              includeCredit={false}
+              value={settlement}
+              onChange={(next) => {
+                setSettlement(next);
+                setMethod(next.method || "cash");
+              }}
+            />
+          </div>
+
+          {/* Payment Date & Notes */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-foreground block">
+                {isAr ? "تاريخ السند *" : "Receipt Date *"}
+              </label>
+              <input
+                type="date"
+                value={paymentDate}
+                onChange={(e) => setPaymentDate(e.target.value)}
+                className="w-full h-11 rounded-2xl border border-border/80 bg-card px-3 text-xs font-bold text-foreground focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-foreground block">
+                {isAr ? "بيان / ملاحظات السند" : "Notes / Memo"}
+              </label>
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={isAr ? "بيان السند أو رقم الشيك/الحوالة..." : "Memo or notes..."}
+                className="w-full h-11 rounded-2xl border border-border/80 bg-card px-3 text-xs font-medium text-foreground focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Submit Button */}
+          <div className="pt-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSaveVoucher}
+              className="w-full h-12 rounded-2xl bg-primary hover:bg-primary/95 text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 shadow-md active:scale-98 transition cursor-pointer disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Receipt className="size-4" />
+              )}
+              <span>
+                {saving
+                  ? isAr
+                    ? "جارٍ حفظ وترحيل السند..."
+                    : "Recording..."
+                  : isAr
+                    ? "اعتماد وإصدار سند القبض"
+                    : "Issue Receipt Voucher"}
+              </span>
+            </button>
+          </div>
+        </div>
+      </VortexDrawerDialog>
+
+      {/* ─── SUCCESS MODAL AFTER ISSUING VOUCHER ─── */}
+      {successReceipt && (
+        <OperationSuccessModal
+          open={Boolean(successReceipt)}
+          onClose={() => setSuccessReceipt(null)}
+          title={isAr ? "تم إصدار سند القبض بنجاح" : "Receipt Issued Successfully"}
+          subtitle={
+            isAr
+              ? `تم تحصيل المبلغ وقيد السند رقم #${successReceipt.receiptNumber}`
+              : `Receipt #${successReceipt.receiptNumber} recorded`
+          }
+          amount={successReceipt.amount}
+          currency={successReceipt.currency}
+          referenceNumber={successReceipt.receiptNumber}
+          customer={{
+            id: "",
+            name: successReceipt.customerName,
+            phone: successReceipt.customerPhone,
+            balance: successReceipt.remainingBalance,
+          }}
+          payment={{
+            id: successReceipt.id,
+            receiptNumber: successReceipt.receiptNumber,
+            date: successReceipt.paymentDate,
+            amount: successReceipt.amount,
+            method: successReceipt.method,
+            remainingBalance: successReceipt.remainingBalance,
+            notes: successReceipt.notes,
+          }}
+          eventType="payment_received"
+          onPrint={() => {
+            const pObj = payments.find((p) => p.id === successReceipt.id);
+            if (pObj) {
+              setSuccessReceipt(null);
+              handlePrintVoucher(pObj);
+            }
+          }}
+        />
+      )}
+
+      {/* ─── TRANSACTION DETAILS SHEET ─── */}
       <VortexTransactionDetailSheet
-        open={!!selectedTx}
+        open={Boolean(selectedTx)}
         onOpenChange={(op) => !op && setSelectedTx(null)}
         transaction={selectedTx}
       />
-      <SplitPaymentDialog
-        open={splitCollectionOpen}
-        onOpenChange={setSplitCollectionOpen}
-        total={Number(amount) || 0}
-        initialValues={splitCollectionValues}
-        methods={["cash", "bank_transfer", "mobile_money"]}
-        isCreditAllowed={false}
-        onConfirm={(values) => {
-          setSplitCollectionValues(values);
-          setAmount(
-            String(
-              Math.round((values.cash + values.bank_transfer + values.mobile_money) * 100) / 100,
-            ),
-          );
-          setIsSplitCollection(true);
-        }}
-      />
-    </>
-  );
-}
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="mb-1.5 block text-xs font-medium text-muted-foreground">{label}</label>
-      {children}
+      {/* ─── LUXURY PRINT PREVIEW MODAL ─── */}
+      {printDoc && (
+        <LuxuryPrintPreviewModal
+          open={printOpen}
+          onClose={() => {
+            setPrintOpen(false);
+            setPrintDoc(null);
+          }}
+          doc={printDoc}
+          documentType="payment_receipt"
+          title={isAr ? "معاينة وطباعة سند القبض" : "Print Receipt Voucher"}
+        />
+      )}
     </div>
   );
-}
-
-/** جسر التحويل بين سلسلة النموذج وقيمة `AmountInput` (`number | null`). */
-function toNumberOrNull(value: string | number | null | undefined): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed.replace(/,/g, ""));
-  return Number.isFinite(parsed) ? parsed : null;
 }

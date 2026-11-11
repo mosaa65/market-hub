@@ -57,6 +57,8 @@ function SettingsPage() {
     email: "",
     invoice_prefix: "INV-",
     purchase_invoice_prefix: "PO-",
+    receipt_prefix: "REC-",
+    payment_voucher_prefix: "PV-",
     invoice_number_period: "year_month",
     invoice_number_digits: 4,
     logo_url: null,

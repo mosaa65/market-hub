@@ -1,4 +1,4 @@
-﻿/**
+/**
  * مستودع الخزينة — المرحلة 7 (ADR-004: SQL داخل infrastructure فقط).
  * يعيد إنتاج الوصول للبيانات كما في دوال 007/011 الأصلية (record_customer_payment،
  * record_customer_payment_splits، record_customer_advance_payment،
@@ -234,6 +234,27 @@ export async function insertCustomerPayment(
   return rows[0].id;
 }
 
+export async function nextCustomerReceiptNumber(tx: PoolClient): Promise<string> {
+  try {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('customer_payment') AS n",
+    );
+    if (rows[0]?.n) return rows[0].n;
+  } catch {
+    // fallback if sequence or function is absent
+  }
+  const year = new Date().getFullYear();
+  try {
+    const { rows } = await tx.query<{ c: string }>(
+      "SELECT count(*) + 1 AS c FROM public.customer_payments",
+    );
+    const count = String(rows[0]?.c || 1).padStart(4, "0");
+    return `REC-${year}-${count}`;
+  } catch {
+    return `REC-${year}-${Date.now().toString().slice(-4)}`;
+  }
+}
+
 export async function insertCustomerLedgerPayment(
   tx: PoolClient,
   args: {
@@ -406,10 +427,35 @@ export async function recalculateCustomerBalance(
 // ── الموردون ────────────────────────────────────────────────────────────────
 
 export async function nextSupplierVoucherNumber(tx: PoolClient): Promise<string> {
-  const { rows } = await tx.query<{ n: string }>(
-    "SELECT public.next_supplier_voucher_number() AS n",
-  );
-  return rows[0].n;
+  try {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('supplier_payment') AS n",
+    );
+    if (rows[0]?.n) return rows[0].n;
+  } catch {
+    // fall through
+  }
+
+  try {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.next_supplier_voucher_number() AS n",
+    );
+    if (rows[0]?.n) return rows[0].n;
+  } catch {
+    // fall through
+  }
+
+  try {
+    const { rows } = await tx.query<{ count: string }>(
+      "SELECT COUNT(*)::text AS count FROM public.supplier_payments",
+    );
+    const count = parseInt(rows[0]?.count ?? "0", 10) + 1;
+    const year = new Date().getFullYear();
+    return `PV-${year}-${String(count).padStart(4, "0")}`;
+  } catch {
+    const year = new Date().getFullYear();
+    return `PV-${year}-0001`;
+  }
 }
 
 export async function supplierName(tx: PoolClient, supplierId: string): Promise<string | null> {

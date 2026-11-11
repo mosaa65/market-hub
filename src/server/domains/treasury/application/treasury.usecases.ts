@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Use Cases: الخزينة — المرحلة 7.
  * record_customer_payment، record_customer_payment_splits،
  * record_customer_advance_payment، record_supplier_payment (9-معاملات كاملة)،
@@ -39,6 +39,7 @@ import {
   insertSupplierLedgerPayment,
   insertSupplierPayment,
   lockInvoiceById,
+  nextCustomerReceiptNumber,
   nextSupplierVoucherNumber,
   openInvoicesForCustomer,
   paymentMethodLedgerAccount,
@@ -75,6 +76,7 @@ export interface RecordCustomerPaymentInput {
   cashboxId?: string | null;
   bankAccountId?: string | null;
   paymentMethodId?: string | null;
+  paymentReference?: string | null;
   chequeNumber?: string | null;
   chequeBank?: string | null;
   chequeDueDate?: string | null;
@@ -176,7 +178,7 @@ export async function recordCustomerPaymentInner(
     cashboxId: input.cashboxId ?? null,
     bankAccountId: input.bankAccountId ?? null,
     paymentMethodId: methodId,
-    paymentReference: input.chequeNumber ?? null,
+    paymentReference: input.paymentReference ?? input.chequeNumber ?? null,
   });
 
   await insertCustomerLedgerPayment(tx, {
@@ -257,10 +259,15 @@ export async function recordCustomerPaymentInner(
 export function recordCustomerPayment(
   session: ServerSession,
   input: RecordCustomerPaymentInput,
-): Promise<{ paymentId: string }> {
-  return withTransaction((tx) =>
-    recordCustomerPaymentInner(tx, session, input).then((paymentId) => ({ paymentId })),
-  );
+): Promise<{ paymentId: string; receiptNumber: string }> {
+  return withTransaction(async (tx) => {
+    const receiptNumber = input.paymentReference?.trim() || (await nextCustomerReceiptNumber(tx));
+    const paymentId = await recordCustomerPaymentInner(tx, session, {
+      ...input,
+      paymentReference: receiptNumber,
+    });
+    return { paymentId, receiptNumber };
+  });
 }
 
 // ── record_customer_payment_splits ──────────────────────────────────────────
@@ -478,10 +485,12 @@ export async function recordCustomerPaymentSplitsInner(
 export function recordCustomerPaymentSplits(
   session: ServerSession,
   input: RecordCustomerPaymentSplitsInput,
-): Promise<{ paymentId: string }> {
-  return withTransaction((tx) =>
-    recordCustomerPaymentSplitsInner(tx, session, input).then((r) => ({ paymentId: r })),
-  );
+): Promise<{ paymentId: string; receiptNumber: string }> {
+  return withTransaction(async (tx) => {
+    const receiptNumber = await nextCustomerReceiptNumber(tx);
+    const paymentId = await recordCustomerPaymentSplitsInner(tx, session, input);
+    return { paymentId, receiptNumber };
+  });
 }
 
 // ── record_customer_advance_payment ─────────────────────────────────────────
