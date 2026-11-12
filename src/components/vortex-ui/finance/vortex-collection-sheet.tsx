@@ -28,10 +28,7 @@ import { PaymentMethodPicker } from "@/components/ui/payment-method";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { AmountInput } from "@/components/ui/amount-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
-import {
-  paymentMethodLabel,
-  requiresPaymentReference,
-} from "@/lib/payments/payment-methods";
+import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import {
   buildUnifiedContext,
   buildWhatsAppLink,
@@ -168,9 +165,7 @@ export function VortexCollectionSheet({
 
   React.useEffect(() => {
     if (needsReference) return;
-    setSettlement((current) =>
-      current.reference ? { ...current, reference: "" } : current,
-    );
+    setSettlement((current) => (current.reference ? { ...current, reference: "" } : current));
   }, [needsReference]);
 
   const labelForMethod = (methodId: string) => {

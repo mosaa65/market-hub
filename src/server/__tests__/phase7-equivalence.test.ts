@@ -15,6 +15,7 @@ process.env.SERVER_DATABASE_URL =
 import { closePool, getPool } from "@/server/shared/db/pool";
 import { withTransaction } from "@/server/shared/db/transaction";
 import {
+  recordCustomerAdvancePaymentInner,
   recordCustomerPaymentInner,
   recordCustomerPaymentSplitsInner,
   recordSupplierPaymentInner,
@@ -223,6 +224,84 @@ async function main() {
       PRODUCT: product,
     };
   }
+
+  const { rows: routingMethods } = await pool.query<{
+    id: string;
+    ledger_kind: string;
+    default_account_id: string;
+    account_code: string;
+    bank_account_id: string | null;
+  }>(`
+    SELECT m.id, m.ledger_kind, s.default_account_id::text,
+           a.code AS account_code, cba.id::text AS bank_account_id
+      FROM public.payment_methods m
+      JOIN public.payment_method_settings s ON s.payment_method_id = m.id
+      JOIN public.accounts a ON a.id = s.default_account_id
+      LEFT JOIN public.company_bank_accounts cba
+        ON cba.account_id = s.default_account_id
+       AND cba.kind = m.ledger_kind
+       AND cba.is_active
+     WHERE m.is_active
+       AND s.enabled
+       AND m.ledger_kind IN ('BANK', 'WALLET')
+       AND m.allowed_contexts @> ARRAY['customer_collection']::text[]
+       AND s.enabled_contexts @> ARRAY['customer_collection']::text[]
+     ORDER BY CASE m.ledger_kind WHEN 'WALLET' THEN 0 ELSE 1 END, m.sort_order
+  `);
+
+  await run(
+    "[توجيه] الدفعة المقدمة البنكية/المحفظة تُرحّل إلى حسابها المهيأ",
+    routingMethods.length > 0
+      ? async () => {
+          for (const method of routingMethods) {
+            await txWithClaims(async (tx) => {
+              const { rows: customers } = await tx.query<{ id: string }>(
+                "SELECT id::text FROM public.customers WHERE is_system IS NOT TRUE AND is_active ORDER BY created_at LIMIT 1",
+              );
+              assert.ok(customers[0], "يوجد عميل فعّال للاختبار");
+              const customerId = customers[0].id;
+              const paymentReference = `LOCAL-ROLLBACK-${method.ledger_kind}`;
+              const paymentId = await recordCustomerAdvancePaymentInner(tx, session, {
+                customerId,
+                amount: 1.25,
+                method: method.id,
+                paymentMethodId: method.id,
+                bankAccountId: method.bank_account_id,
+                paymentReference,
+                paymentDate: new Date().toISOString().slice(0, 10),
+                note: "اختبار توجيه محلي قابل للتراجع",
+              });
+
+              const { rows: payments } = await tx.query<{
+                payment_method_id: string;
+                bank_account_id: string | null;
+                payment_reference: string | null;
+              }>(
+                `SELECT payment_method_id, bank_account_id::text, payment_reference
+                   FROM public.customer_payments WHERE id = $1::uuid`,
+                [paymentId],
+              );
+              assert.equal(payments[0]?.payment_method_id, method.id);
+              assert.equal(payments[0]?.bank_account_id, method.bank_account_id);
+              assert.equal(payments[0]?.payment_reference, paymentReference);
+
+              const { rows: debitLines } = await tx.query<{ account_code: string; debit: string }>(
+                `SELECT a.code AS account_code, jl.debit::text
+                   FROM public.journal_entries je
+                   JOIN public.journal_lines jl ON jl.entry_id = je.id
+                   JOIN public.accounts a ON a.id = jl.account_id
+                  WHERE je.source_type = 'customer_advance_payment'
+                    AND je.source_id = $1::uuid
+                    AND jl.debit > 0`,
+                [paymentId],
+              );
+              assert.equal(debitLines[0]?.account_code, method.account_code);
+              assert.equal(Number(debitLines[0]?.debit), 1.25);
+            });
+          }
+        }
+      : null,
+  );
 
   // ── 1) record_customer_payment بفاتورة
   await run(

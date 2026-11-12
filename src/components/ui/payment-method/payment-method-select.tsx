@@ -835,6 +835,7 @@ export function PaymentMethodSelect({
                 <input
                   {...(navProps ?? {})}
                   data-form-nav
+                  required={selected.requiresReference}
                   value={settlement.reference ?? ""}
                   onChange={(e) => onSettlementChange({ ...settlement, reference: e.target.value })}
                   placeholder={t("referencePlaceholder")}

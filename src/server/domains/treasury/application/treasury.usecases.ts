@@ -41,7 +41,6 @@ import {
   lockInvoiceById,
   nextSupplierVoucherNumber,
   openInvoicesForCustomer,
-  paymentMethodLedgerAccount,
   recalculateCustomerBalance,
   resolveDocumentSettlementAccount,
   resolveWritablePaymentMethod,
