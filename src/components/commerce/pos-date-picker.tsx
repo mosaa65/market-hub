@@ -4,12 +4,14 @@ import { CalendarDays, ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 
 interface PosDatePickerProps {
   value: string;
   onChange: (value: string) => void;
   lang: string;
   label: string;
+  className?: string;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -48,7 +50,7 @@ function localDateValue(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function PosDatePicker({ value, onChange, lang, label }: PosDatePickerProps) {
+export function PosDatePicker({ value, onChange, lang, label, className }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
   const isArabic = lang.toLowerCase().startsWith("ar");
 
@@ -60,11 +62,16 @@ export function PosDatePicker({ value, onChange, lang, label }: PosDatePickerPro
           variant="outline"
           aria-label={label}
           aria-expanded={open}
-          className="h-9 min-w-0 shrink-0 justify-start gap-2 rounded-full border-border/80 bg-surface px-2.5 text-xs font-medium shadow-2xs hover:border-primary/40 hover:bg-primary/5 sm:px-3"
+          className={cn(
+            "h-9 min-w-0 shrink-0 justify-start gap-2 rounded-full border-border/80 bg-surface px-2.5 text-xs font-medium shadow-2xs hover:border-primary/40 hover:bg-primary/5 sm:px-3",
+            className,
+          )}
         >
           <CalendarDays className="size-4 shrink-0 text-primary" />
-          <span className="hidden max-w-32 truncate sm:inline">{formatDate(value, lang)}</span>
-          <ChevronDown className="hidden size-3.5 shrink-0 opacity-50 sm:inline" />
+          <span className={cn("truncate", !className && "hidden max-w-32 sm:inline")}>
+            {formatDate(value, lang)}
+          </span>
+          <ChevronDown className="size-3.5 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
       <PopoverContent

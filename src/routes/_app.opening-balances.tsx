@@ -77,6 +77,7 @@ import { type DataTableColumn } from "@/components/ui/data-table";
 import { ProductPicker, type ProductPickerItem } from "@/components/products/product-picker";
 import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
 import { WarehousePicker, type WarehouseOption } from "@/components/warehouse/warehouse-picker";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { VortexMetricCard } from "@/components/vortex-ui";
@@ -669,12 +670,28 @@ export function OpeningBalancesPage() {
 
   return (
     <ModuleGuard moduleId="expenses">
-      <div className="mx-auto max-w-7xl space-y-5 p-3 sm:p-5" dir="rtl">
-        {/* Page Header */}
-        <PageHeader
-          title="الأرصدة الافتتاحية للمنشأة"
-          subtitle="تسجيل وموازنة قيد افتتاح الدفاتر المحاسبية والمخازن لضبط الجرد المستمر والأستاذ العام."
-        />
+      <div className="w-full space-y-3 px-2 sm:px-5 py-1.5 sm:py-3" dir="rtl">
+        {/* شريط العنوان المرفوع لأعلى بدون هوامش وبدون نص الشرح المحذوف */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
+            الأرصدة الافتتاحية للمنشأة
+          </h1>
+
+          {activeTab === "records" && (
+            <button
+              type="button"
+              onClick={() => {
+                setDraft([]);
+                setEditingDocumentId(null);
+                setActiveTab("compose");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>قيد افتتاحي جديد</span>
+            </button>
+          )}
+        </div>
 
         {/* Global Errors / Notices */}
         <QueryErrorGuard
@@ -688,73 +705,56 @@ export function OpeningBalancesPage() {
         />
 
         {error && (
-          <div className="flex items-start gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-bold text-rose-700 dark:text-rose-300 animate-in fade-in">
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs font-bold text-rose-700 dark:text-rose-300 animate-in fade-in">
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
             <p>{error}</p>
           </div>
         )}
 
         {notice && !error && (
-          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-700 dark:text-emerald-300 animate-in fade-in">
+          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 animate-in fade-in">
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
             <p>{notice}</p>
           </div>
         )}
 
         {/* ─── Top Tabs Switcher (سجل القيود / إعداد قيد جديد) ─── */}
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab("records")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition cursor-pointer ${
-                activeTab === "records"
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                  : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
-              }`}
-            >
-              <Scale className="h-4 w-4" />
-              <span>سجل القيود والمستندات</span>
-              <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">
-                {documents.data?.length ?? 0}
-              </span>
-            </button>
+        <div className="flex items-center gap-2 border-b border-border/60 pb-2.5 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab("records")}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer shrink-0 ${
+              activeTab === "records"
+                ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
+                : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
+            }`}
+          >
+            <Scale className="h-4 w-4" />
+            <span>سجل القيود والمستندات</span>
+            <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">
+              {documents.data?.length ?? 0}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab("compose")}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition cursor-pointer ${
-                activeTab === "compose"
-                  ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                  : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
-              }`}
-            >
-              <Plus className="h-4 w-4" />
-              <span>
-                {editingDocumentId ? "تعديل مسودة القيد" : "إعداد وإضافة قيد افتتاحي"}
+          <button
+            type="button"
+            onClick={() => setActiveTab("compose")}
+            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer shrink-0 ${
+              activeTab === "compose"
+                ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
+                : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
+            }`}
+          >
+            <Plus className="h-4 w-4" />
+            <span>
+              {editingDocumentId ? "تعديل مسودة القيد" : "إعداد وإضافة قيد افتتاحي"}
+            </span>
+            {draft.length > 0 && (
+              <span className="rounded-full bg-amber-500 text-white px-2 py-0.5 text-[10px] font-mono">
+                {draft.length}
               </span>
-              {draft.length > 0 && (
-                <span className="rounded-full bg-amber-500 text-white px-2 py-0.5 text-[10px] font-mono">
-                  {draft.length}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {activeTab === "records" && (
-            <button
-              type="button"
-              onClick={() => {
-                setDraft([]);
-                setEditingDocumentId(null);
-                setActiveTab("compose");
-              }}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>قيد افتتاحي جديد</span>
-            </button>
-          )}
+            )}
+          </button>
         </div>
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
@@ -1036,24 +1036,25 @@ export function OpeningBalancesPage() {
                 </div>
               </div>
 
-              <div className="space-y-5 p-4 sm:p-6 bg-gradient-to-b from-primary/[0.02] to-transparent">
-                {/* الصف الأول: التاريخ والقسم وملاحظات القيد */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 rounded-2xl border border-border/70 bg-card/70 p-4">
-                  <div>
+              <div className="space-y-4 p-3.5 sm:p-5 bg-gradient-to-b from-primary/[0.02] to-transparent">
+                {/* الصف الأول: التاريخ والقسم بدون علامة النجمة وبدون مسافات فارغة زائدة */}
+                <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 rounded-2xl border border-border/70 bg-card/70 p-3 sm:p-4">
+                  <div className="w-full">
                     <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      تاريخ سريان القيد الافتتاحي *
+                      تاريخ السريان
                     </label>
-                    <input
-                      type="date"
+                    <PosDatePicker
                       value={effectiveDate}
-                      onChange={(e) => setEffectiveDate(e.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60"
+                      onChange={setEffectiveDate}
+                      lang="ar"
+                      label="تاريخ السريان"
+                      className="h-10 w-full justify-between rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground shadow-xs"
                     />
                   </div>
 
-                  <div>
+                  <div className="w-full">
                     <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      قسم الرصيد الافتتاحي *
+                      قسم الرصيد الافتتاحي
                     </label>
                     <select
                       value={section}
@@ -1066,7 +1067,7 @@ export function OpeningBalancesPage() {
                         setUnitCost("");
                         setSelectedAccountCode("");
                       }}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
+                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer shadow-xs"
                     >
                       {OPENING_SECTIONS.map((s) => (
                         <option key={s.value} value={s.value}>
@@ -1074,19 +1075,6 @@ export function OpeningBalancesPage() {
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      ملاحظات أو بيان المستند العام
-                    </label>
-                    <input
-                      type="text"
-                      value={documentNotes}
-                      onChange={(e) => setDocumentNotes(e.target.value)}
-                      placeholder="مثال: القيد الافتتاحي لبداية النشاط لعام 2026..."
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none transition focus:border-primary/60"
-                    />
                   </div>
                 </div>
 
@@ -1433,8 +1421,8 @@ export function OpeningBalancesPage() {
 
               {/* ─── جدول مسودة البنود الحالية وبطاقة الموازنة الآلية ─── */}
               {draft.length > 0 && (
-                <div className="border-t border-border/70 p-4 sm:p-5 space-y-4 bg-surface/50">
-                  <div className="flex items-center justify-between">
+                <div className="border-t border-border/70 p-3.5 sm:p-5 space-y-4 bg-surface/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
                       <Layers className="h-4 w-4 text-primary" />
                       بنود مسودة القيد الحالية ({draft.length})
@@ -1464,7 +1452,7 @@ export function OpeningBalancesPage() {
                   </div>
 
                   <div className="overflow-x-auto rounded-2xl border border-border/70 bg-surface">
-                    <table className="w-full text-xs">
+                    <table className="w-full min-w-[550px] text-xs">
                       <thead>
                         <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
                           <th className="p-3 text-start font-semibold">القسم</th>
@@ -1522,9 +1510,26 @@ export function OpeningBalancesPage() {
                       </tbody>
                     </table>
                   </div>
+                </div>
+              )}
 
-                  {/* بطاقة ملخص توازن القيد والأزرار */}
-                  <div className="grid gap-3 rounded-2xl border border-border/80 bg-surface/80 p-4 sm:grid-cols-4 items-center">
+              {/* ─── مكون ملاحظة وبيان المستند في أسفل الفورم مع بطاقة الموازنة والأزرار ─── */}
+              <div className="border-t border-border/70 p-3.5 sm:p-5 bg-card/40 space-y-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-foreground">
+                    ملاحظات أو بيان المستند العام
+                  </label>
+                  <input
+                    type="text"
+                    value={documentNotes}
+                    onChange={(e) => setDocumentNotes(e.target.value)}
+                    placeholder="اكتب هنا أي ملاحظات أو بيان توضيحي للمستند..."
+                    className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none transition focus:border-primary/60"
+                  />
+                </div>
+
+                {draft.length > 0 ? (
+                  <div className="grid gap-3 rounded-2xl border border-border/80 bg-surface/80 p-3.5 sm:p-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-center">
                     <div>
                       <span className="text-[11px] text-muted-foreground block">
                         إجمالي المدين (الأصول)
@@ -1558,12 +1563,12 @@ export function OpeningBalancesPage() {
                           : `يُوازن برأس المال: ${yer(draftTotals.diff)}`}
                       </Mono>
                     </div>
-                    <div className="flex justify-end gap-2">
+                    <div className="flex flex-col sm:flex-row justify-stretch sm:justify-end gap-2 col-span-1 sm:col-span-2 lg:col-span-1">
                       <button
                         type="button"
                         onClick={() => save.mutate({ postImmediate: false })}
                         disabled={save.isPending || draft.length === 0}
-                        className="rounded-xl border border-border px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted transition disabled:opacity-40 cursor-pointer"
+                        className="w-full sm:w-auto rounded-xl border border-border px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted transition disabled:opacity-40 cursor-pointer text-center"
                       >
                         {save.isPending ? "جارٍ الحفظ…" : "حفظ كمسودة"}
                       </button>
@@ -1572,15 +1577,19 @@ export function OpeningBalancesPage() {
                         type="button"
                         onClick={() => save.mutate({ postImmediate: true })}
                         disabled={save.isPending || draft.length === 0}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:opacity-95 transition disabled:opacity-40 cursor-pointer"
+                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:opacity-95 transition disabled:opacity-40 cursor-pointer"
                       >
                         <Check className="h-4 w-4" />
                         <span>حفظ وترحيل فوري</span>
                       </button>
                     </div>
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    💡 أضف بنداً واحداً على الأقل بالضغط على «إضافة البند إلى مسودة القيد» أعلاه لتفعيل الحفظ والترحيل المالي.
+                  </p>
+                )}
+              </div>
             </Card>
           </div>
         )}
