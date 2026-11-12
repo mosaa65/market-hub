@@ -40,6 +40,11 @@ export interface RecordsToolbarProps {
   /** Optional formatted text override (e.g. "60 / 1500"). */
   resultCountText?: string;
   searchLoading?: boolean;
+  /**
+   * Narrow the search field so sort / filter / columns controls fit beside it.
+   * Opt-in: screens that want a full-width search keep the default.
+   */
+  compactSearch?: boolean;
   /** Slot rendered inside the search row, before the controls (e.g. a hint). */
   searchAdornment?: React.ReactNode;
   /** Optional ref to the search input — screens with a keyboard shortcut (F2) need it. */
@@ -92,6 +97,7 @@ export function RecordsToolbar({
   resultCount,
   resultCountText,
   searchLoading,
+  compactSearch = false,
   searchAdornment,
   searchRef,
   onSearchKeyDown,
@@ -132,93 +138,94 @@ export function RecordsToolbar({
         className,
       )}
     >
-        {/* Row 1 — search on a flexible track, then the controls. The action is
-         *  last so it always sits on the trailing edge in both directions. */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <SearchInput
-            ref={searchRef}
-            onKeyDown={onSearchKeyDown}
-            value={searchValue}
-            onValueChange={onSearchChange}
-            placeholder={searchPlaceholder}
-            resultCountText={
-              resultCountText !== undefined
-                ? resultCountText
-                : resultCount == null
-                  ? undefined
-                  : String(resultCount)
-            }
-            clearLabel={t("common.clear")}
-            loading={searchLoading}
-            enableSlashShortcut
-            containerClassName="flex-1 min-w-0"
+      {/* Row 1 — search on a flexible track, then the controls. The action is
+       *  last so it always sits on the trailing edge in both directions. */}
+      <div className="flex items-center gap-1.5 sm:gap-2">
+        <SearchInput
+          ref={searchRef}
+          onKeyDown={onSearchKeyDown}
+          value={searchValue}
+          onValueChange={onSearchChange}
+          placeholder={searchPlaceholder}
+          resultCountText={
+            resultCountText !== undefined
+              ? resultCountText
+              : resultCount == null
+                ? undefined
+                : String(resultCount)
+          }
+          clearLabel={t("common.clear")}
+          loading={searchLoading}
+          enableSlashShortcut
+          compact={compactSearch}
+          containerClassName={compactSearch ? "min-w-0" : "flex-1 min-w-0"}
+        />
+        {searchAdornment}
+
+        {!hideFilter && onFilterOpen ? (
+          <ToolbarIconAction
+            label={filterLabel ?? t("common.filter")}
+            onClick={onFilterOpen}
+            active={activeFilterCount > 0}
+            badge={activeFilterCount}
+            controls="records-filter-panel"
+            icon={<FilterIcon />}
           />
-          {searchAdornment}
+        ) : null}
 
-          {!hideFilter && onFilterOpen ? (
-            <ToolbarIconAction
-              label={filterLabel ?? t("common.filter")}
-              onClick={onFilterOpen}
-              active={activeFilterCount > 0}
-              badge={activeFilterCount}
-              controls="records-filter-panel"
-              icon={<FilterIcon />}
-            />
+        {onSortOpen ? (
+          <ToolbarIconAction
+            label={sortLabel ?? t("common.sort")}
+            onClick={onSortOpen}
+            active={sortActive}
+            controls="records-sort-panel"
+            icon={<ArrowDownUp />}
+          />
+        ) : null}
+
+        {viewMode && onViewModeChange ? (
+          <RecordsViewToggle
+            value={viewMode}
+            onChange={onViewModeChange}
+            modes={viewModes}
+            cycle={viewModeCycle}
+          />
+        ) : null}
+
+        {showColumns ? (
+          <RecordsColumnPicker
+            columns={columns!}
+            visibility={columnVisibility!}
+            onToggle={onToggleColumn!}
+            onReset={onResetColumns!}
+          />
+        ) : null}
+
+        {end ? <div className="hidden items-center gap-2 xl:flex">{end}</div> : null}
+
+        {action}
+      </div>
+
+      {/* Row 2 — active filters. Deliberately OUTSIDE the view-mode branch:
+       *  the plan requires the filter bar to be present in cards, list and
+       *  table alike. */}
+      {(activeFilterCount > 0 || filterChips) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {filterChips}
+          {activeFilterCount > 0 && onClearFilters ? (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <X className="size-3" aria-hidden />
+              {t("records.filters.clear_all")}
+            </button>
           ) : null}
-
-          {onSortOpen ? (
-            <ToolbarIconAction
-              label={sortLabel ?? t("common.sort")}
-              onClick={onSortOpen}
-              active={sortActive}
-              controls="records-sort-panel"
-              icon={<ArrowDownUp />}
-            />
-          ) : null}
-
-          {viewMode && onViewModeChange ? (
-            <RecordsViewToggle
-              value={viewMode}
-              onChange={onViewModeChange}
-              modes={viewModes}
-              cycle={viewModeCycle}
-            />
-          ) : null}
-
-          {showColumns ? (
-            <RecordsColumnPicker
-              columns={columns!}
-              visibility={columnVisibility!}
-              onToggle={onToggleColumn!}
-              onReset={onResetColumns!}
-            />
-          ) : null}
-
-          {end ? <div className="hidden items-center gap-2 xl:flex">{end}</div> : null}
-
-          {action}
         </div>
+      )}
 
-        {/* Row 2 — active filters. Deliberately OUTSIDE the view-mode branch:
-         *  the plan requires the filter bar to be present in cards, list and
-         *  table alike. */}
-        {(activeFilterCount > 0 || filterChips) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {filterChips}
-            {activeFilterCount > 0 && onClearFilters ? (
-              <button
-                type="button"
-                onClick={onClearFilters}
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                <X className="size-3" aria-hidden />
-                {t("records.filters.clear_all")}
-              </button>
-            ) : null}
-          </div>
-        )}
-
-        {children}
+      {children}
     </div>
   );
 }

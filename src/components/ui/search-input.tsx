@@ -30,6 +30,12 @@ export interface SearchInputProps extends Omit<
   searchLabel?: string;
   size?: FieldSize;
   containerClassName?: string;
+  /**
+   * Compact width: the field stops stretching and caps at a narrow width, so a
+   * toolbar can fit sort / filter / columns controls beside it. Opt-in, so
+   * screens that want a full-width search are unaffected.
+   */
+  compact?: boolean;
   /** Focuses the field when the user presses `/` anywhere on the page. */
   enableSlashShortcut?: boolean;
   /** Enables integrated voice search button (default true). */
@@ -71,6 +77,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       size = "md",
       className,
       containerClassName,
+      compact = false,
       enableSlashShortcut = false,
       enableVoice = true,
       placeholder,
@@ -127,7 +134,11 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
 
     return (
       <div
-        className={cn("group isolate relative w-full min-w-0", containerClassName)}
+        className={cn(
+          "group isolate relative min-w-0",
+          compact ? "w-full max-w-[15rem] sm:max-w-[18rem]" : "w-full",
+          containerClassName,
+        )}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
       >

@@ -1100,6 +1100,7 @@ export function OpeningBalancesPage() {
               searchValue={searchQuery}
               onSearchChange={setSearchQuery}
               searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
+              compactSearch
               resultCount={sortedRows.length}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
