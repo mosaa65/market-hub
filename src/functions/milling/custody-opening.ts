@@ -12,12 +12,31 @@ import {
 const lineSchema = z.object({
   customerId: z.string().uuid(),
   warehouseId: z.string().uuid(),
-  itemId: z.string().uuid(),
-  stage: z.enum(["RAW_PENDING", "IN_PROCESS", "OUTPUT_READY"]),
-  bags: z.number().min(0),
-  kg: z.number().min(0),
+  itemId: z.string().uuid().optional().nullable(),
+  stage: z.enum(["RAW_PENDING", "IN_PROCESS", "OUTPUT_READY", "COMPOSITE"]).optional(),
+  bags: z.number().min(0).optional(),
+  kg: z.number().min(0).optional(),
   legacyReference: z.string().max(100).nullable().optional(),
   notes: z.string().nullable().optional(),
+
+  // الحقول المركبة
+  grainItemId: z.string().uuid().optional().nullable(),
+  outputItemId: z.string().uuid().optional().nullable(),
+  bagCapacityKg: z.number().min(0).optional(),
+  receivedBags: z.number().min(0).optional(),
+  receivedKg: z.number().min(0).optional(),
+  milledBags: z.number().min(0).optional(),
+  milledKg: z.number().min(0).optional(),
+  deliveredBags: z.number().min(0).optional(),
+  deliveredKg: z.number().min(0).optional(),
+  remainingRawBags: z.number().min(0).optional(),
+  remainingRawKg: z.number().min(0).optional(),
+  remainingOutputBags: z.number().min(0).optional(),
+  remainingOutputKg: z.number().min(0).optional(),
+  millingFeePerBag: z.number().min(0).optional(),
+  totalMillingFee: z.number().min(0).optional(),
+  paidAmount: z.number().min(0).optional(),
+  remainingAmount: z.number().optional(),
 });
 
 export const createCustodyOpeningBalanceFn = createServerFn({ method: "POST" })
