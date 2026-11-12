@@ -310,7 +310,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("فيصل الجماعي"));
     assert.ok(!rendered.text.includes("Invalid Date"));
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 كيس (500 كجم)"));
+    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 كيس"));
     assert.ok(rendered.text.includes("(المتبقي طرفنا: 40 كيس)"));
     assert.ok(rendered.text.includes("شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"));
     assert.ok(rendered.canSendWhatsApp);
@@ -350,7 +350,10 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("REC-202611-0022"));
     assert.ok(rendered.text.includes("علي محمد"));
     assert.ok(rendered.text.includes("🌾 *الحبوب المستلمة:*"));
-    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10 كيس، 50 كجم للكيس، 500 كجم"));
+    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10 كيس"));
+    assert.ok(!rendered.text.includes("50 كجم للكيس"));
+    assert.ok(!rendered.text.includes("نوفمبر"));
+    assert.ok(rendered.text.includes("2026/11/10"));
     assert.ok(rendered.text.includes("💳 *تفاصيل أجور الطحن:*"));
     assert.ok(rendered.canSendWhatsApp);
 
@@ -385,8 +388,12 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("دقيق بر فاخر: 5 كيس (250 كجم)"));
-    assert.ok(rendered.text.includes("(المتبقي طرفنا: 15 كيس / 750 كجم)"));
+    assert.ok(rendered.text.includes("دقيق بر فاخر: 5 كيس"));
+    assert.ok(rendered.text.includes("(المتبقي طرفنا: 15 كيس)"));
+    assert.ok(!rendered.text.includes("250 كجم"));
+    assert.ok(!rendered.text.includes("750 كجم"));
+    assert.ok(!rendered.text.includes("نوفمبر"));
+    assert.ok(rendered.text.includes("2026/11/10"));
   });
 
   it("supports turning off greeting or closing completely", () => {
