@@ -174,6 +174,19 @@ export interface CustodyOpeningDocument {
   created_at: string;
 }
 
+/** سطر أمانة افتتاحية كما هو مخزَّن (أسماء الأطراف تُحل في الواجهة). */
+export interface CustodyOpeningLine {
+  id: string;
+  customer_id: string;
+  warehouse_id: string;
+  item_id: string;
+  stage: CustodyOpeningStage;
+  bags: number;
+  kg: number;
+  legacy_reference: string | null;
+  notes: string | null;
+}
+
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
   if (result.error) throw new Error(`${what}: ${result.error.message}`);
   return result.data as T;
@@ -339,6 +352,22 @@ export async function fetchCustodyOpeningDocuments(): Promise<CustodyOpeningDocu
       .limit(100),
     "تعذّر تحميل أرصدة أمانات المطحنة الافتتاحية",
   ) as CustodyOpeningDocument[];
+}
+
+export async function fetchCustodyOpeningLines(documentId: string): Promise<CustodyOpeningLine[]> {
+  const rows = unwrap(
+    await db
+      .from("milling_custody_opening_lines")
+      .select("id, customer_id, warehouse_id, item_id, stage, bags, kg, legacy_reference, notes")
+      .eq("document_id", documentId)
+      .order("id"),
+    "تعذّر تحميل بنود أمانات المطحنة الافتتاحية",
+  ) as CustodyOpeningLine[];
+  return rows.map((row) => ({
+    ...row,
+    bags: Number(row.bags) || 0,
+    kg: Number(row.kg) || 0,
+  }));
 }
 
 /* --------------------------------------------------------------- writes */
