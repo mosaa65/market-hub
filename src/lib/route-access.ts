@@ -95,6 +95,11 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
 
   // المالية والمحاسبة
   "/expenses": { allowedRoles: FINANCE },
+  "/expenses/new": { allowedRoles: ["owner", "manager", "accountant", "cashier"] },
+  "/expenses/approvals": { allowedRoles: FINANCE },
+  "/expenses/archive": { allowedRoles: FINANCE },
+  "/expenses/service-costs": { allowedRoles: FINANCE },
+  "/expenses/guide": { allowedRoles: FINANCE },
   "/expenses/setup": { allowedRoles: FINANCE },
   "/payment-vouchers": { allowedRoles: FINANCE },
   "/finance": { allowedRoles: FINANCE },

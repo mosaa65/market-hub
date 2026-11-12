@@ -25,7 +25,7 @@ import { PartyAvatar } from "@/components/commerce/party-picker";
 import { useFinancialPosting } from "@/hooks/use-financial-posting";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { PaymentMethodPicker } from "@/components/ui/payment-method";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { AmountInput } from "@/components/ui/amount-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
@@ -131,22 +131,21 @@ export function VortexCollectionSheet({
   const remaining = Math.max(0, currentBalance - payAmount);
   const balanceAfterPayment = currentBalance - payAmount;
   const isOverpayment = collectionMode === "receivable" && payAmount > currentBalance;
-  const { methods: paymentMethods } = usePaymentMethodsForContext("customer_collection", {
-    includeCredit: false,
-  });
-  const selectedPaymentMethod = paymentMethods.find(
-    (item) => item.id === method || item.legacyValue === method,
+  const { methods: paymentMethods, isLoading: paymentMethodsLoading } = usePaymentMethodsForContext(
+    "customer_collection",
+    { includeCredit: false },
   );
+  const selectedPaymentMethod =
+    paymentMethods.find((item) => item.id === method) ??
+    paymentMethods.find((item) => item.legacyValue === method);
   const needsReference =
     selectedPaymentMethod?.requiresReference ?? requiresPaymentReference(method);
 
   React.useEffect(() => {
     if (paymentMethods.length === 0) return;
-    const activeMethod =
-      paymentMethods.find((item) => item.id === method || item.legacyValue === method) ??
-      paymentMethods[0];
+    const activeMethod = paymentMethods.find((item) => item.id === method) ?? paymentMethods[0];
 
-    if (method !== activeMethod.legacyValue) setMethod(activeMethod.legacyValue);
+    if (method !== activeMethod.id) setMethod(activeMethod.id);
     setSettlement((current) => {
       if (current.paymentMethodId === activeMethod.id) return current;
       return {
@@ -169,9 +168,9 @@ export function VortexCollectionSheet({
   }, [needsReference]);
 
   const labelForMethod = (methodId: string) => {
-    const configuredMethod = paymentMethods.find(
-      (item) => item.id === methodId || item.legacyValue === methodId,
-    );
+    const configuredMethod =
+      paymentMethods.find((item) => item.id === methodId) ??
+      paymentMethods.find((item) => item.legacyValue === methodId);
     return configuredMethod?.nameAr || paymentMethodLabel(methodId, "ar");
   };
 
@@ -239,7 +238,8 @@ export function VortexCollectionSheet({
     e.preventDefault();
     const effectiveReference = (settlement.reference ?? "").trim();
     const resolvedMethod =
-      paymentMethods.find((item) => item.id === method || item.legacyValue === method) ??
+      paymentMethods.find((item) => item.id === method) ??
+      paymentMethods.find((item) => item.legacyValue === method) ??
       paymentMethods[0];
     const paymentMethodId = resolvedMethod?.id ?? settlement.paymentMethodId ?? method;
     if (!customer || payAmount <= 0 || isOverpayment || (needsReference && !effectiveReference))
@@ -609,10 +609,12 @@ export function VortexCollectionSheet({
               <label className="block truncate text-xs font-bold text-foreground">
                 طريقة الدفع ومصدر التحصيل
               </label>
-              <DynamicPaymentSelector
+              <PaymentMethodSelect
                 context="customer_collection"
+                methods={paymentMethods}
+                loading={paymentMethodsLoading}
                 value={method}
-                onChange={setMethod}
+                onChange={(selectedMethod) => setMethod(selectedMethod.id)}
                 settlement={settlement}
                 onSettlementChange={(next) =>
                   setSettlement((current) =>

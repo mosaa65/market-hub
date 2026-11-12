@@ -1,6 +1,6 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { useModules } from "@/lib/modules";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -83,8 +83,14 @@ import {
 
 export const Route = createFileRoute("/_app/customers")({
   head: () => ({ meta: [{ title: "العملاء — فورتيكس ERP" }] }),
-  component: CustomersPage,
+  component: CustomersRouteContent,
 });
+
+function CustomersRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/customers") return <Outlet />;
+  return <CustomersPage />;
+}
 
 interface Customer {
   id: string;
@@ -1312,35 +1318,8 @@ function CustomersPage() {
                   </p>
                 </div>
 
-                {/* Quick Action Buttons — same IconButton stack as products */}
+                {/* Keep the card footer focused so the balance remains readable. */}
                 <div className="flex items-center gap-1 shrink-0">
-                  <CustomerCommunicationMenu
-                    customer={{
-                      id: r.id,
-                      name: r.name,
-                      phone: r.phone,
-                      balance: bal,
-                      hasLedgerActivity: Boolean(
-                        ledgerIndex.get(r.id)?.lastMovementAt || bal !== 0,
-                      ),
-                    }}
-                    onSelectStatementPdf={() => goStatement(r)}
-                    onSelectStatementExcel={() => goStatement(r)}
-                    trigger={
-                      <IconButton
-                        size="sm"
-                        variant="ghost"
-                        tooltip
-                        ariaLabel={lang === "ar" ? "إجراءات المراسلة" : "Communication"}
-                        icon={
-                          <WhatsAppIcon
-                            className={`size-3.5 ${r.phone ? "text-emerald-500" : "text-muted-foreground"}`}
-                          />
-                        }
-                        round
-                      />
-                    }
-                  />
                   {isModuleEnabled("payments") && (
                     <IconButton
                       size="sm"
@@ -1352,43 +1331,6 @@ function CustomersPage() {
                       onClick={(event) => {
                         event.stopPropagation();
                         goPayment(r);
-                      }}
-                    />
-                  )}
-                  <IconButton
-                    size="sm"
-                    variant="outline"
-                    tooltip
-                    ariaLabel={lang === "ar" ? "كشف حساب (F5)" : "Statement (F5)"}
-                    icon={<FileText className="size-3.5" />}
-                    round
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      goStatement(r);
-                    }}
-                  />
-                  {isSystemCashCustomerName(r.name) ? (
-                    <span
-                      title={
-                        lang === "ar"
-                          ? "حساب نظامي رسمي (نقدي) — محمي من التعديل والحذف"
-                          : "Official system entity (Cash) — protected"
-                      }
-                      className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                    >
-                      <Lock className="size-3.5" />
-                    </span>
-                  ) : (
-                    <IconButton
-                      size="sm"
-                      variant="outline"
-                      tooltip
-                      ariaLabel={t("common.edit")}
-                      icon={<Pencil className="size-3.5" />}
-                      round
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setEdit(r);
                       }}
                     />
                   )}

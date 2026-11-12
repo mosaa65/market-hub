@@ -1,21 +1,16 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+﻿import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  BookOpen,
   ClipboardCheck,
   FileClock,
   FilePlus2,
-  Gauge,
   Landmark,
-  ReceiptText,
-  Settings2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { ExpenseDetailDrawer } from "@/components/expenses/expense-detail-drawer";
-import { ExpenseFormDialog } from "@/components/expenses/expense-form";
 import { ExpenseRegister } from "@/components/expenses/expense-register";
 import { ExpenseSummaryCards } from "@/components/expenses/expense-summary-cards";
 import {
@@ -32,80 +27,27 @@ import {
   today,
   type ExpenseListFilters,
 } from "@/lib/expenses/query-keys";
-import type { ExpenseDetail, ExpenseListRow, ExpenseReportGroupBy } from "@/lib/expenses/types";
+import type { ExpenseListRow, ExpenseReportGroupBy } from "@/lib/expenses/types";
 import { useI18n } from "@/lib/i18n";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 
-type ExpenseWorkspaceSection =
-  "dashboard" | "new" | "approvals" | "archive" | "service-costs" | "guide";
-const expensePaths: Record<ExpenseWorkspaceSection, string> = {
-  dashboard: "/expenses",
-  new: "/expenses/new",
+/* التنقل بين شاشات المصروفات من القائمة الجانبية فقط — أُزيل شريط التنقل الداخلي. */
+const expensePaths = {
   approvals: "/expenses/approvals",
   archive: "/expenses/archive",
-  "service-costs": "/expenses/service-costs",
-  guide: "/expenses/guide",
+  setup: "/expenses/setup",
 };
 
-export function ExpenseWorkspaceNav({ active }: { active?: ExpenseWorkspaceSection }) {
-  return null;
-}
-
-function LegacyExpenseWorkspaceNav({ active }: { active: ExpenseWorkspaceSection }) {
-  const { lang } = useI18n();
-  const isAr = lang === "ar";
-  const items: { id: ExpenseWorkspaceSection; label: string; icon: typeof ReceiptText }[] = [
-    { id: "dashboard", label: isAr ? "لوحة المصروفات" : "Dashboard", icon: ReceiptText },
-    { id: "new", label: isAr ? "مصروف جديد" : "New expense", icon: FilePlus2 },
-    { id: "approvals", label: isAr ? "الاعتمادات" : "Approvals", icon: ClipboardCheck },
-    { id: "archive", label: isAr ? "الأرشيف والتقارير" : "Archive & reports", icon: FileClock },
-    { id: "service-costs", label: isAr ? "تكلفة خدمة الطحن" : "Milling service cost", icon: Gauge },
-    { id: "guide", label: isAr ? "دليل المصروفات" : "Expense guide", icon: BookOpen },
-  ];
-  return (
-    <nav
-      aria-label={isAr ? "شاشات المصروفات" : "Expense screens"}
-      className="mb-5 flex gap-2 overflow-x-auto rounded-2xl border border-border/70 bg-card/60 p-2"
-    >
-      {items.map(({ id, label, icon: Icon }) => (
-        <Link
-          key={id}
-          to={expensePaths[id] as any}
-          aria-current={active === id ? "page" : undefined}
-          className={`inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-semibold transition sm:px-4 sm:text-sm ${active === id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
-        >
-          <Icon className="size-4" aria-hidden="true" />
-          {label}
-        </Link>
-      ))}
-      <Link
-        to={"/expenses/setup" as any}
-        className="ms-auto inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground sm:text-sm"
-      >
-        <Settings2 className="size-4" aria-hidden="true" />
-        <span className="hidden sm:inline">{isAr ? "الإعدادات" : "Setup"}</span>
-      </Link>
-    </nav>
-  );
-}
-
-export function ExpenseDashboardPage({
-  create = false,
-  initialCostCenterId,
-  initialCategoryId,
-}: {
-  create?: boolean;
-  initialCostCenterId?: string;
-  initialCategoryId?: string;
-}) {
+export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const navigate = useNavigate();
-  const [formOpen, setFormOpen] = useState(create);
+  /* «مصروف جديد» واجهة مستقلة (/expenses/new) — لا فورم منبثق يطمس لوحة التحكم. */
+  useEffect(() => {
+    if (create) void navigate({ to: "/expenses/new" as any, replace: true });
+  }, [create, navigate]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [editing, setEditing] = useState<ExpenseDetail | null>(null);
-  const lookups = useExpenseLookups();
   const summary = useExpenseSummary(startOfMonth(), today(), null);
   const categoryReport = useExpenseReport("category", startOfMonth(), today());
   const realtime = useExpenseRealtime();
@@ -123,7 +65,6 @@ export function ExpenseDashboardPage({
 
   return (
     <div className="space-y-5">
-      <ExpenseWorkspaceNav active="dashboard" />
       <PageHeader
         title={isAr ? "لوحة المصروفات" : "Expense dashboard"}
         subtitle={
@@ -252,76 +193,12 @@ export function ExpenseDashboardPage({
         )}
       </section>
 
-      <ExpenseFormDialog
-        open={formOpen}
-        initialCostCenterId={initialCostCenterId}
-        initialCategoryId={initialCategoryId}
-        onOpenChange={(open) => setFormOpen(open)}
-        lookups={lookups.data}
-        lookupsError={lookups.error}
-        isLoadingLookups={lookups.isLoading}
-        onRetryLookups={() => void lookups.refetch()}
-        editing={editing}
-        onSaved={(entryId) => {
-          if (entryId) {
-            setDetailId(entryId);
-            setDetailOpen(true);
-          }
-        }}
-      />
       <ExpenseDetailDrawer
         entryId={detailId}
         open={detailOpen}
         onOpenChange={(open) => {
           setDetailOpen(open);
           if (!open) setDetailId(null);
-        }}
-        onEdit={(detail) => {
-          setEditing(detail);
-          setFormOpen(true);
-        }}
-      />
-    </div>
-  );
-}
-
-export function ExpenseNewPage({ initialCostCenterId }: { initialCostCenterId?: string }) {
-  const { lang } = useI18n();
-  const isAr = lang === "ar";
-  const navigate = useNavigate();
-  const lookups = useExpenseLookups();
-  const saved = useRef(false);
-  return (
-    <div className="space-y-4">
-      <ExpenseWorkspaceNav active="new" />
-      <PageHeader
-        title={isAr ? "تسجيل مصروف" : "Record an expense"}
-        subtitle={
-          isAr
-            ? "أدخل المصروف الفعلي أو فاتورة المورد. الاعتماد والصرف والترحيل مراحل منفصلة."
-            : "Record an incurred expense or supplier bill. Approval, payment, and posting are separate steps."
-        }
-      />
-      <div className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-muted-foreground">
-        {isAr
-          ? "الفاتورة الآجلة تثبت الالتزام عند اعتمادها، ثم تسجل الدفعات من تفاصيل المصروف. رقم فاتورة المورد يمنع تسجيل الفاتورة نفسها مرتين."
-          : "An approved supplier bill recognizes the payable; record its payments from the expense details. Supplier invoice numbers are checked for duplicates."}
-      </div>
-      <ExpenseFormDialog
-        open
-        initialCostCenterId={initialCostCenterId}
-        onOpenChange={(open) => {
-          if (!open) {
-            void navigate({ to: (saved.current ? "/expenses/archive" : "/expenses") as any });
-            saved.current = false;
-          }
-        }}
-        lookups={lookups.data}
-        lookupsError={lookups.error}
-        isLoadingLookups={lookups.isLoading}
-        onRetryLookups={() => void lookups.refetch()}
-        onSaved={(id) => {
-          saved.current = Boolean(id);
         }}
       />
     </div>
@@ -338,11 +215,10 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
     dateFrom: mode === "approvals" ? null : startOfMonth(),
     dateTo: mode === "approvals" ? null : today(),
   }));
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingDetail, setEditingDetail] = useState<ExpenseDetail | null>(null);
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const [groupBy, setGroupBy] = useState<ExpenseReportGroupBy>("category");
+  /* لا فورم منبثق هنا: الإنشاء والتعديل من واجهتيهما المستقلتين (/expenses/new وتفاصيل المصروف). */
   const lookups = useExpenseLookups();
   const summary = useExpenseSummary(filters.dateFrom, filters.dateTo, filters.warehouseId);
   const list = useExpenseList(filters);
@@ -383,7 +259,7 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
 
   return (
     <div className="space-y-5">
-      <ExpenseWorkspaceNav active={mode} />
+      <PageHeader title={pageTitle} subtitle={pageSubtitle} />
       {mode === "archive" ? (
         <section className="rounded-2xl border border-border/70 bg-card/70 p-4">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
@@ -462,7 +338,6 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
         onLoadMore={() => void list.fetchNextPage()}
         error={list.error}
         onCreate={() => {
-          setEditingDetail(null);
           void navigate({ to: "/expenses/new" as any });
         }}
         onOpen={(row: ExpenseListRow) => {
@@ -478,31 +353,12 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
           setDetailOpen(true);
         }}
       />
-      <ExpenseFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        lookups={lookups.data}
-        lookupsError={lookups.error}
-        isLoadingLookups={lookups.isLoading}
-        onRetryLookups={() => void lookups.refetch()}
-        editing={editingDetail}
-        onSaved={(entryId) => {
-          if (entryId) {
-            setOpenEntryId(entryId);
-            setDetailOpen(true);
-          }
-        }}
-      />
       <ExpenseDetailDrawer
         entryId={openEntryId}
         open={detailOpen}
         onOpenChange={(open) => {
           setDetailOpen(open);
           if (!open) setOpenEntryId(null);
-        }}
-        onEdit={(detail) => {
-          setEditingDetail(detail);
-          setFormOpen(true);
         }}
       />
     </div>
@@ -536,7 +392,6 @@ export function ExpenseServiceCostingPage() {
 
   return (
     <div className="space-y-5">
-      <ExpenseWorkspaceNav active="service-costs" />
       <PageHeader
         title={isAr ? "تكلفة خدمة الطحن" : "Milling service costing"}
         subtitle={
@@ -737,8 +592,6 @@ export function ExpenseServiceCostingPage() {
             <Link
               to="/expenses/new"
               search={{
-                create: true,
-                section: undefined,
                 costCenterId: costCenterId ?? undefined,
                 categoryId: undefined,
               }}
@@ -759,7 +612,6 @@ export function ExpenseGuidePage() {
   const isAr = lang === "ar";
   return (
     <div className="space-y-5">
-      <ExpenseWorkspaceNav active="guide" />
       <PageHeader
         title={isAr ? "دليل المصروفات" : "Expense guide"}
         subtitle={

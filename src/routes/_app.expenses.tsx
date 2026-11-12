@@ -30,11 +30,5 @@ function ExpensesRouteContent() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const search = Route.useSearch();
   if (pathname !== "/expenses") return <Outlet />;
-  return (
-    <ExpenseDashboardPage
-      create={search.create}
-      initialCostCenterId={search.costCenterId}
-      initialCategoryId={search.categoryId}
-    />
-  );
+  return <ExpenseDashboardPage create={search.create} />;
 }

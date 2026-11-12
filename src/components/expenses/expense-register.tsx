@@ -13,7 +13,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Settings2 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { moneyCell } from "@/lib/format";
 import { cn } from "@/lib/utils";

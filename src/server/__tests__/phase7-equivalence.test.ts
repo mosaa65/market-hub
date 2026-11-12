@@ -303,6 +303,83 @@ async function main() {
       : null,
   );
 
+  await run(
+    "[توجيه] تحصيل المستحق البنكي/المحفظة يُرحّل إلى الحساب المهيأ",
+    routingMethods.length > 0
+      ? async () => {
+          for (const method of routingMethods) {
+            await txWithClaims(async (tx) => {
+              const { rows: customerRows } = await tx.query<{ id: string }>(
+                "SELECT id::text FROM public.customers WHERE is_system IS NOT TRUE AND is_active ORDER BY created_at LIMIT 1",
+              );
+              const { rows: warehouseRows } = await tx.query<{ id: string }>(
+                "SELECT id::text FROM public.warehouses LIMIT 1",
+              );
+              const { rows: productRows } = await tx.query<{ id: string }>(
+                `SELECT p.id::text FROM public.products p
+                  WHERE p.inventory_policy='TRACKED' AND p.item_nature <> 'SERVICE'
+                    AND p.is_active AND p.is_sellable
+                    AND EXISTS (SELECT 1 FROM public.product_uoms pu
+                                WHERE pu.product_id = p.id AND pu.unit_id = coalesce(p.base_uom_id, p.unit_id)
+                                  AND pu.can_sell AND pu.is_active)
+                  ORDER BY p.created_at LIMIT 1`,
+              );
+              assert.ok(customerRows[0], "يوجد عميل فعّال للاختبار");
+              assert.ok(warehouseRows[0], "يوجد مستودع للاختبار");
+              assert.ok(productRows[0], "يوجد منتج قابل للبيع للاختبار");
+              const CUSTOMER = customerRows[0].id;
+              const WAREHOUSE = warehouseRows[0].id;
+              const PRODUCT = productRows[0].id;
+              await tx.query("UPDATE public.products SET sale_price = 10 WHERE id = $1::uuid", [
+                PRODUCT,
+              ]);
+              await tx.query(
+                "UPDATE public.product_uoms SET can_sell = true, is_active = true WHERE product_id = $1::uuid",
+                [PRODUCT],
+              );
+              const invoiceId = await seedStockAndInvoice(tx, CUSTOMER, WAREHOUSE, PRODUCT);
+              const paymentReference = `LOCAL-ROLLBACK-RECEIVABLE-${method.ledger_kind}`;
+              const paymentId = await recordCustomerPaymentInner(tx, session, {
+                customerId: CUSTOMER,
+                invoiceId,
+                amount: 1.25,
+                method: method.id,
+                paymentMethodId: method.id,
+                bankAccountId: method.bank_account_id,
+                chequeNumber: paymentReference,
+                paymentDate: new Date().toISOString().slice(0, 10),
+                note: paymentReference,
+              });
+
+              const { rows: payments } = await tx.query<{
+                payment_method_id: string;
+                bank_account_id: string | null;
+              }>(
+                `SELECT payment_method_id, bank_account_id::text
+                   FROM public.customer_payments WHERE id = $1::uuid`,
+                [paymentId],
+              );
+              assert.equal(payments[0]?.payment_method_id, method.id);
+              assert.equal(payments[0]?.bank_account_id, method.bank_account_id);
+
+              const { rows: debitLines } = await tx.query<{ account_code: string; debit: string }>(
+                `SELECT a.code AS account_code, jl.debit::text
+                   FROM public.journal_entries je
+                   JOIN public.journal_lines jl ON jl.entry_id = je.id
+                   JOIN public.accounts a ON a.id = jl.account_id
+                  WHERE je.source_type = 'customer_payment'
+                    AND je.source_id = $1::uuid
+                    AND jl.debit > 0`,
+                [paymentId],
+              );
+              assert.equal(debitLines[0]?.account_code, method.account_code);
+              assert.equal(Number(debitLines[0]?.debit), 1.25);
+            });
+          }
+        }
+      : null,
+  );
+
   // ── 1) record_customer_payment بفاتورة
   await run(
     "[تكافؤ] record_customer_payment (فاتورة) — السند والدفتر والرصيد",

@@ -71,6 +71,30 @@ function ExpenseSetupPage() {
         }
       />
 
+      {/* شرح النموذج المحاسبي: بند يحدد نوع المصروف، الحساب يحدد مكان القيد ويُربط آلياً، مركز التكلفة يحدد النشاط */}
+      <div className="grid gap-2 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-muted-foreground sm:grid-cols-3">
+        <p>
+          <span className="font-bold text-foreground">{isAr ? "بند المصروف" : "Expense item"}</span>{" "}
+          {isAr
+            ? "تصنيف المصروف الذي يراه المستخدم عند التسجيل (كهرباء، أجور، تعبئة)."
+            : "What the user picks when recording an expense."}
+        </p>
+        <p>
+          <span className="font-bold text-foreground">
+            {isAr ? "الحساب في الدليل" : "Ledger account"}
+          </span>{" "}
+          {isAr
+            ? "حساب 5xxx الذي يُرحّل إليه القيد آلياً — يُربط عند إنشاء البند ولا يجوز تغييره بعد أول ترحيل حمايةً من أخطاء القيود."
+            : "The 5xxx account that journals post to automatically."}
+        </p>
+        <p>
+          <span className="font-bold text-foreground">{isAr ? "مركز التكلفة" : "Cost center"}</span>{" "}
+          {isAr
+            ? "النشاط أو الجهة التي تُحمّل عليها تكلفة البند (الطحن، الإدارة، مشروع…). اختياري وللتحليل."
+            : "Which activity absorbs the cost. Optional, for analysis."}
+        </p>
+      </div>
+
       <nav
         aria-label={isAr ? "إعدادات المصروفات" : "Expense settings"}
         className="flex flex-wrap gap-2 rounded-2xl border border-border/70 bg-card/70 p-2"

@@ -30,7 +30,6 @@ import {
   CircleDollarSign,
   RefreshCw,
 } from "lucide-react";
-import { ExpenseFormDialog } from "@/components/expenses/expense-form";
 import { ExpenseDetailDrawer } from "@/components/expenses/expense-detail-drawer";
 import {
   ExpenseStatusBadge,
@@ -73,7 +72,6 @@ function FinancePage() {
   const [creditors, setCreditors] = useState<any[]>([]);
 
   // Dialog and drawer states
-  const [formOpen, setFormOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
 
@@ -167,22 +165,19 @@ function FinancePage() {
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/expenses"
-              search={{
-                create: true,
-                costCenterId: undefined,
-                categoryId: undefined,
-                section: undefined,
-              }}
-            >
+            <Link to="/expenses/archive" search={{} as any}>
               <ActionButton tone="outline" size="sm" icon={<Receipt />}>
                 {ar ? "سجل المصروفات الكامل" : "Expense register"}
               </ActionButton>
             </Link>
-            <ActionButton size="sm" icon={<Plus />} onClick={() => setFormOpen(true)}>
+            <Link
+              to="/expenses/new"
+              search={{} as any}
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground hover:bg-primary/90"
+            >
+              <Plus className="size-3.5" />
               {ar ? "مصروف جديد" : "New expense"}
-            </ActionButton>
+            </Link>
           </div>
         }
       />
@@ -291,15 +286,7 @@ function FinancePage() {
                 <CardTitle className="text-base">
                   {ar ? "آخر المصروفات المسجلة" : "Recent expenses"}
                 </CardTitle>
-                <Link
-                  to="/expenses"
-                  search={{
-                    create: true,
-                    costCenterId: undefined,
-                    categoryId: undefined,
-                    section: undefined,
-                  }}
-                >
+                <Link to="/expenses/archive" search={{} as any}>
                   <Button variant="ghost" size="sm" className="text-xs">
                     {ar ? "عرض السجل التفصيلي" : "View full register"}
                     <ArrowUpRight className="h-3.5 w-3.5 ms-1" />
@@ -411,31 +398,13 @@ function FinancePage() {
         </Tabs>
       </div>
 
-      {/* Unified Expense Form Dialog */}
-      <ExpenseFormDialog
-        open={formOpen}
-        onOpenChange={setFormOpen}
-        lookups={lookups.data}
-        onSaved={(id) => {
-          void load();
-          if (id) {
-            setSelectedEntryId(id);
-            setDetailOpen(true);
-          }
-        }}
-      />
-
-      {/* Unified Expense Detail Drawer */}
+      {/* تفاصيل المصروف — الإنشاء والتعديل من واجهتيهما المستقلتين */}
       <ExpenseDetailDrawer
         entryId={selectedEntryId}
         open={detailOpen}
         onOpenChange={(open) => {
           setDetailOpen(open);
           if (!open) setSelectedEntryId(null);
-        }}
-        onEdit={() => {
-          setDetailOpen(false);
-          setFormOpen(true);
         }}
       />
     </>
