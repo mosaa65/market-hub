@@ -55,7 +55,7 @@ export function RecordsColumnPicker({
         <button
           type="button"
           className={cn(
-            "inline-flex size-10 shrink-0 items-center justify-center gap-1.5 rounded-full border text-sm font-medium shadow-[var(--shadow-control)] backdrop-blur-xl transition-colors sm:h-11 sm:w-auto sm:px-4",
+            "inline-flex size-9 shrink-0 items-center justify-center gap-1.5 rounded-full border text-xs font-medium shadow-[var(--shadow-control)] backdrop-blur-xl transition-colors sm:h-9 sm:w-auto sm:px-3",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-95",
             open
               ? "border-primary/45 bg-primary/12 text-primary"
@@ -67,7 +67,7 @@ export function RecordsColumnPicker({
           aria-haspopup="dialog"
           aria-expanded={open}
         >
-          <Columns3 className="size-4" aria-hidden />
+          <Columns3 className="size-3.5" aria-hidden />
           <span className="hidden sm:inline">{t("records.columns")}</span>
         </button>
       </PopoverTrigger>
