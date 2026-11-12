@@ -1,20 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ExpenseNewPage } from "@/components/expenses/expense-workspace-pages";
+import { ExpenseCreatePage } from "@/components/expenses/expense-create-page";
 import { ModuleGuard } from "@/lib/modules";
 
 export const Route = createFileRoute("/_app/expenses/new")({
-  validateSearch: (search: Record<string, unknown>): { costCenterId?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { costCenterId?: string; categoryId?: string } => ({
     costCenterId: typeof search.costCenterId === "string" ? search.costCenterId : undefined,
+    categoryId: typeof search.categoryId === "string" ? search.categoryId : undefined,
   }),
-  head: () => ({ meta: [{ title: "تسجيل مصروف — Vortex ERP" }] }),
+  head: () => ({ meta: [{ title: "تسجيل مصروف جديد — فورتكس ERP" }] }),
   component: ExpenseNewRoute,
 });
 
 function ExpenseNewRoute() {
-  const { costCenterId } = Route.useSearch();
+  const { costCenterId, categoryId } = Route.useSearch();
   return (
     <ModuleGuard moduleId="expenses">
-      <ExpenseNewPage initialCostCenterId={costCenterId} />
+      <ExpenseCreatePage initialCostCenterId={costCenterId} initialCategoryId={categoryId} />
     </ModuleGuard>
   );
 }

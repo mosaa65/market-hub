@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -6,7 +6,6 @@ import { PageHeader } from "@/components/page-header";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
-import { StockAdjustmentDialog } from "@/components/stock/stock-adjustment-dialog";
 import { formatQuantity, money } from "@/lib/format";
 import { formatFormalDateTime } from "@/lib/format-preferences";
 import {
@@ -51,6 +50,7 @@ import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-t
 import { useBreakpoint } from "@/design/breakpoints";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { useRealtimeTable } from "@/lib/realtime";
+import { RealtimeStatusNotice } from "@/components/ui/realtime-status";
 import { SETTLEMENTS_COLUMNS } from "@/lib/records/registries";
 
 export const Route = createFileRoute("/_app/settlements")({
@@ -307,7 +307,7 @@ function SettlementsPage() {
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("settlements", "cards");
   const settlementColumns = useColumnVisibility("settlements", SETTLEMENTS_COLUMNS);
-  const [isAdjustmentOpen, setIsAdjustmentOpen] = useState(false);
+  const navigate = useNavigate();
   const [selectedMovement, setSelectedMovement] = useState<SettlementRow | null>(null);
 
   useEffect(() => {
@@ -321,7 +321,7 @@ function SettlementsPage() {
   }, [selectedMovement]);
 
   // اشتراك لحظي في أي حركة مخزون جديدة أو معدلة
-  useRealtimeTable<SettlementRow>(
+  const { status: realtimeStatus } = useRealtimeTable<SettlementRow>(
     { table: "stock_movements", queryKey: QUERY_KEYS.settlements, debounceMs: 150 },
     queryClient,
   );
@@ -744,7 +744,7 @@ function SettlementsPage() {
           <PrimaryAction
             label={isRtl ? "تسوية مخزون" : "Stock adjustment"}
             icon={<Plus />}
-            onClick={() => setIsAdjustmentOpen(true)}
+            onClick={() => navigate({ to: "/stock-settlement" })}
           />
         </div>
       </div>
@@ -814,6 +814,7 @@ function SettlementsPage() {
         }}
         viewToggle={
           <>
+            <RealtimeStatusNotice status={realtimeStatus} lang={lang} />
             <RecordsViewToggle value={viewMode} onChange={setViewMode} />
             <RecordsColumnPicker
               columns={settlementColumns.available}
@@ -859,17 +860,6 @@ function SettlementsPage() {
               : "Record a stock movement or adjustment to see it here.",
         }}
       />
-
-      {isAdjustmentOpen && (
-        <StockAdjustmentDialog
-          onClose={() => setIsAdjustmentOpen(false)}
-          onSaved={() => {
-            setIsAdjustmentOpen(false);
-            queryClient.invalidateQueries({ queryKey: QUERY_KEYS.settlements });
-            queryClient.invalidateQueries({ queryKey: ["inventory"] });
-          }}
-        />
-      )}
 
       {/* ─── نافذة تفاصيل حركة المخزون من اليمين (مستوحاة من شاشة العملاء) ─── */}
       {selectedMovement && (

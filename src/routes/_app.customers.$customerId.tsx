@@ -1,6 +1,6 @@
 ﻿﻿import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Wallet,
@@ -27,6 +27,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useRealtimeTable } from "@/lib/realtime";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
@@ -84,6 +85,7 @@ function CustomerProfilePage() {
   const { isModuleEnabled } = useModules();
   const { index: ledgerIndex } = useDebtIndex("customer");
   const [tab, setTab] = useState<"all" | "invoices" | "payments">("all");
+  const queryClient = useQueryClient();
 
   // ─── بيانات العميل ───
   const { data: customer, isLoading: loadingCustomer } = useQuery({
@@ -97,7 +99,7 @@ function CustomerProfilePage() {
       if (error) throw error;
       return data as Customer;
     },
-    staleTime: 30_000,
+    staleTime: 0,
   });
 
   // ─── الفواتير وسندات القبض ───
@@ -226,8 +228,38 @@ function CustomerProfilePage() {
         }),
       ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     },
-    staleTime: 30_000,
+    staleTime: 0,
   });
+
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "customers",
+      filter: `id=eq.${customerId}`,
+      queryKey: ["customer", customerId],
+      mode: "invalidate",
+    },
+    queryClient,
+  );
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "sales_invoices",
+      filter: `customer_id=eq.${customerId}`,
+      queryKey: ["customer-activity", customerId],
+      mode: "invalidate",
+      debounceMs: 100,
+    },
+    queryClient,
+  );
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "customer_payments",
+      filter: `customer_id=eq.${customerId}`,
+      queryKey: ["customer-activity", customerId],
+      mode: "invalidate",
+      debounceMs: 100,
+    },
+    queryClient,
+  );
 
   // ─── أمانات المطحنة ───
   const custodyEnabled = isModuleEnabled("milling_operations");

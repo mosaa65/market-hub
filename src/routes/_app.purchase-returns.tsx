@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { useRealtimeTable } from "@/lib/realtime";
 import { createPurchaseReturnFn } from "@/functions/purchasing/create-purchase-return";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -154,8 +155,18 @@ function PurchaseReturnsPage() {
       if (error) throw error;
       return (data ?? []) as PurchaseReturn[];
     },
-    staleTime: 60_000,
+    staleTime: 0,
   });
+
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "purchase_returns",
+      queryKey: ["purchase-returns"],
+      mode: "invalidate",
+      debounceMs: 150,
+    },
+    qc,
+  );
 
   /* ---------------- search + filter ---------------- */
   const searched = useMemo(() => {

@@ -183,14 +183,22 @@ const FIELD_OPTIONS = [
 ] as const;
 
 const EVENT_OPTIONS: Array<{ key: CommunicationEventType; ar: string; en: string }> = [
-  { key: "milling_document_share", ar: "سندات المطحنة والأمانات", en: "Milling and custody documents" },
+  {
+    key: "milling_document_share",
+    ar: "سندات المطحنة والأمانات",
+    en: "Milling and custody documents",
+  },
   { key: "invoice_created", ar: "إصدار فاتورة مبيعات", en: "Invoice issued" },
   { key: "invoice_share", ar: "مشاركة فاتورة مبيعات", en: "Share sales invoice" },
   { key: "payment_received", ar: "إشعار استلام دفعة (سند قبض)", en: "Payment receipt" },
   { key: "payment_request", ar: "طلب سداد مستحقات", en: "Payment request" },
   { key: "debt_reminder", ar: "تذكير بالرصيد المستحق", en: "Balance reminder" },
   { key: "statement_share", ar: "ملخص كشف الحساب", en: "Account statement summary" },
-  { key: "purchase_invoice_share", ar: "إشعار فاتورة مشتريات للمورد", en: "Purchase invoice notice" },
+  {
+    key: "purchase_invoice_share",
+    ar: "إشعار فاتورة مشتريات للمورد",
+    en: "Purchase invoice notice",
+  },
   { key: "supplier_notice", ar: "إشعار حساب المورد", en: "Supplier account notice" },
   { key: "general_customer_notice", ar: "رسالة عامة للعميل", en: "General customer notice" },
 ];
@@ -494,7 +502,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           {saveState === "saving" ? (
             <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
           ) : null}
-          {saveState === "saved" ? <Check className="size-3.5 text-emerald-600" aria-hidden="true" /> : null}
+          {saveState === "saved" ? (
+            <Check className="size-3.5 text-emerald-600" aria-hidden="true" />
+          ) : null}
           {saveState === "error" ? <AlertCircle className="size-3.5" aria-hidden="true" /> : null}
           <span className="font-medium">
             {isLoading
@@ -569,7 +579,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           <div className="flex items-start gap-3">
             <Layers className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <CardTitle>{isArabic ? "أنماط الرسائل (3 أنواع)" : "Message Styles (3 Types)"}</CardTitle>
+              <CardTitle>
+                {isArabic ? "أنماط الرسائل (3 أنواع)" : "Message Styles (3 Types)"}
+              </CardTitle>
               <CardDescription className="mt-1">
                 {isArabic
                   ? "اختر النمط العام الافتراضي لشكل وتنسيق الرسائل في النظام."
@@ -787,9 +799,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           <ToggleRow
             id="comm-separators"
             label={
-              isArabic
-                ? "إظهار الفواصل التجميلية (━━━━━━━━━━━━━━━)"
-                : "Show decorative dividers"
+              isArabic ? "إظهار الفواصل التجميلية (━━━━━━━━━━━━━━━)" : "Show decorative dividers"
             }
             description={
               isArabic
@@ -839,7 +849,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           <div className="flex items-start gap-3">
             <Smartphone className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
             <div>
-              <CardTitle>{isArabic ? "قوالب العمليات المفعلة" : "Active Event Templates"}</CardTitle>
+              <CardTitle>
+                {isArabic ? "قوالب العمليات المفعلة" : "Active Event Templates"}
+              </CardTitle>
               <CardDescription className="mt-1">
                 {isArabic
                   ? "تعطيل نوع محدد يخفي زر إرساله في شاشته الخاصة دون التأثير على بقية العمليات."
@@ -874,7 +886,9 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             <div className="flex items-start gap-3">
               <Eye className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden="true" />
               <div>
-                <CardTitle>{isArabic ? "معاينة حية ومباشرة" : "Live Interactive Preview"}</CardTitle>
+                <CardTitle>
+                  {isArabic ? "معاينة حية ومباشرة" : "Live Interactive Preview"}
+                </CardTitle>
                 <CardDescription className="mt-1">
                   {isArabic
                     ? "شاهد كيف تبدو رسائلك فوراً بعد تطبيق كل الإعدادات والأنماط."

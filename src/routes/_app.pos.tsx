@@ -572,14 +572,18 @@ function POSPage() {
     // Granular updates for stock levels (inventory)
     channel.on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "inventory_balances" },
+      { event: "*", schema: "public", table: "inventory" },
       (payload) => {
-        const row = (payload.new || payload.old) as any;
+        const row = (payload.eventType === "DELETE" ? payload.old : payload.new) as any;
         if (row && row.product_id && (!warehouseId || row.warehouse_id === warehouseId)) {
-          setStockMap((prev) => ({
-            ...prev,
-            [row.product_id]: Number(row.balance ?? row.available_quantity ?? 0),
-          }));
+          setStockMap((prev) => {
+            if (payload.eventType === "DELETE") {
+              const next = { ...prev };
+              delete next[row.product_id];
+              return next;
+            }
+            return { ...prev, [row.product_id]: Number(row.quantity ?? 0) };
+          });
         }
       },
     );

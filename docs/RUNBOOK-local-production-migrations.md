@@ -80,6 +80,27 @@ $env:DATABASE_URL = "postgresql://postgres:PASSWORD@127.0.0.1:5433/postgres"
 npm run test:equivalence    # أو الأمر المعرّف في package.json
 ```
 
+## 6. ترحيلات أمامية على قاعدة Docker قائمة
+
+السكربت `db:selfhosted:push:local` يبني خط الأساس `001..017` فقط، ويرفض قاعدة
+فيها كائنات عامة. لا تستخدمه لتحديث هذه القاعدة القائمة. عند اعتماد ترحيل
+أمامي جديد مثل `018_realtime_business_publication.sql`:
+
+1. راجع SQL وتأكد أن الهدف هو Docker المحلي، ثم أنشئ نسخة كاملة عبر
+  `npm run db:backup` واحفظ مجلد النسخة بسرية؛ فهو يحتوي ملفات البيئة الخاصة.
+2. حمّل كلمة مرور `POSTGRES_PASSWORD` من
+  `deploy/supabase-stack/.env` إلى متغير `PGPASSWORD` في جلسة PowerShell دون
+  طباعتها أو وضعها في سطر الأمر.
+3. نفذ dry-run باستخدام Supabase CLI على هذا الرابط المحلي فقط:
+  `postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable`.
+  لا تتابع إذا لم يعرض CLI الترحيل الأمامي المتوقع وحده.
+4. بعد مراجعة dry-run، طبّق الترحيل عبر `supabase db push` على الرابط نفسه، ثم
+  تحقق من سجل `supabase_migrations.schema_migrations` ومن كائنات/إعدادات القاعدة
+  باستعلامات قراءة فقط.
+
+لا تستخدم `--linked` في هذا المسار؛ رابط القاعدة يجب أن يبقى صريحًا على
+`127.0.0.1:5433`. لا تشغّل `reset`، ولا تتجاوز dry-run أو النسخة الاحتياطية.
+
 الاختبارات تحتاج القاعدة حيّة على `5433`. إن لم تكن تعمل، لن تُشغّل.
 
 ## ماذا لو فشل الترحيل في المنتصف؟

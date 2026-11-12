@@ -1,12 +1,11 @@
 import { useModules } from "@/lib/modules";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
-import { StockAdjustmentDialog } from "@/components/stock/stock-adjustment-dialog";
 import {
   Warehouse,
   Search,
@@ -140,6 +139,7 @@ function InventoryPage() {
     hasRole("manager") ||
     hasRole("accountant");
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const breakpoint = useBreakpoint();
   const tableUsesHorizontalScroll =
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
@@ -150,7 +150,6 @@ function InventoryPage() {
   const [quickFilter, setQuickFilter] = useState<"all" | "low" | "out" | "healthy">("all");
   const [viewMode, setViewMode] = usePersistedViewMode("inventory", "cards");
   const [warehouseId, setWarehouseId] = useState<string>("");
-  const [adjust, setAdjust] = useState<{ product: Row } | null>(null);
 
   const { data: warehouses } = useQuery({
     queryKey: QUERY_KEYS.warehouses,
@@ -182,7 +181,7 @@ function InventoryPage() {
    * This guarantees that even newly added products or products currently at 0 stock
    * appear in the inventory list as "out of stock" instead of vanishing completely.
    */
-  const { data: allWarehouses } = useQuery({
+  const { data: allWarehouses, isFetching: isFetchingProductIds } = useQuery({
     queryKey: ["inventory", "item-ids"],
     queryFn: async () => {
       const { data, error: idsError } = await (supabase.from("products") as any)
@@ -196,7 +195,7 @@ function InventoryPage() {
       if (idsError) throw idsError;
       return ((data ?? []) as { id: string }[]).map((p) => p.id);
     },
-    staleTime: 30_000,
+    staleTime: 0,
   });
 
   const {
@@ -323,7 +322,8 @@ function InventoryPage() {
       return { rows, hasMore: from + INVENTORY_PAGE_SIZE < orderedIds.length };
     },
     getNextPageParam: (lastPage, pages) => (lastPage.hasMore ? pages.length : undefined),
-    enabled: allWarehouses !== undefined,
+    enabled: allWarehouses !== undefined && !isFetchingProductIds,
+    staleTime: 0,
   });
 
   // The stream never knows the catalogue size, so the total comes from the
@@ -345,7 +345,7 @@ function InventoryPage() {
       if (valueError) throw valueError;
       return (data ?? []) as ValueRow[];
     },
-    staleTime: 5 * 60_000,
+    staleTime: 0,
   });
 
   const rows = useMemo(() => rowPages?.pages.flatMap((page) => page.rows) ?? [], [rowPages]);
@@ -362,7 +362,10 @@ function InventoryPage() {
     { table: "inventory", queryKey: QUERY_KEYS.inventory(warehouseId), debounceMs: 150 },
     qc,
   );
-  useRealtimeTable({ table: "products", queryKey: ["inventory", "item-ids"], debounceMs: 250 }, qc);
+  useRealtimeTable(
+    { table: "products", queryKey: ["inventory"], mode: "invalidate", debounceMs: 250 },
+    qc,
+  );
 
   const label = (en?: string | null, ar?: string | null) =>
     (lang === "ar" ? ar || en : en || ar) ?? "—";
@@ -539,19 +542,14 @@ function InventoryPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayRows, sort, lang, warehouseId]);
 
+  /** التنقل إلى واجهة التسوية الكاملة مع الصنف والمستودع الحاليين. */
   const openAdjust = (r: Row) => {
     if (!warehouseId) {
       toast.error(t("inventory.select_warehouse"));
       return;
     }
-    setAdjust({ product: r });
+    navigate({ to: "/stock-settlement", search: { productId: r.id, warehouseId } });
   };
-
-  /**
-   * The adjust dialog needs both ids; warehouseId is guaranteed here because
-   * openAdjust refuses to open without a warehouse.
-   */
-  const adjustTarget = adjust ? { productId: adjust.product.id, warehouseId } : null;
 
   /* ---------------- classic table columns ---------------- */
   const columns = useMemo<DataTableColumn<Row>[]>(() => {
@@ -1149,19 +1147,6 @@ function InventoryPage() {
       />
 
       <p className="px-1 text-[11px] text-muted-foreground/70">{t("inventory.scope_hint")}</p>
-
-      {adjustTarget && (
-        <StockAdjustmentDialog
-          initialProductId={adjustTarget.productId}
-          initialWarehouseId={adjustTarget.warehouseId}
-          onClose={() => setAdjust(null)}
-          onSaved={() => {
-            setAdjust(null);
-            qc.invalidateQueries({ queryKey: ["inventory"] });
-            qc.invalidateQueries({ queryKey: ["settlements"] });
-          }}
-        />
-      )}
     </div>
   );
 }

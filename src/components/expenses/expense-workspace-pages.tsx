@@ -47,7 +47,11 @@ const expensePaths: Record<ExpenseWorkspaceSection, string> = {
   guide: "/expenses/guide",
 };
 
-export function ExpenseWorkspaceNav({ active }: { active: ExpenseWorkspaceSection }) {
+export function ExpenseWorkspaceNav({ active }: { active?: ExpenseWorkspaceSection }) {
+  return null;
+}
+
+function LegacyExpenseWorkspaceNav({ active }: { active: ExpenseWorkspaceSection }) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const items: { id: ExpenseWorkspaceSection; label: string; icon: typeof ReceiptText }[] = [
@@ -96,6 +100,7 @@ export function ExpenseDashboardPage({
 }) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
+  const navigate = useNavigate();
   const [formOpen, setFormOpen] = useState(create);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -127,14 +132,11 @@ export function ExpenseDashboardPage({
             : "Track expenses, approvals, and payments in one place."
         }
         actions={
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
-          >
-            <FilePlus2 className="me-1.5 size-4" />
-            {isAr ? "تسجيل مصروف" : "Record expense"}
+          <Button asChild>
+            <Link to={"/expenses/new" as any}>
+              <FilePlus2 className="me-1.5 size-4" />
+              {isAr ? "تسجيل مصروف جديد" : "Record New Expense"}
+            </Link>
           </Button>
         }
       />
@@ -443,6 +445,7 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
       <ExpenseRegister
         title={pageTitle}
         subtitle={pageSubtitle}
+        mode={mode}
         showSummary={mode === "archive"}
         totalCount={list.totalCount}
         rows={list.rows}
@@ -460,7 +463,7 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
         error={list.error}
         onCreate={() => {
           setEditingDetail(null);
-          setFormOpen(true);
+          void navigate({ to: "/expenses/new" as any });
         }}
         onOpen={(row: ExpenseListRow) => {
           setOpenEntryId(row.id);

@@ -175,7 +175,10 @@ export function VortexCollectionSheet({
     }
   };
 
-  const buildReceiptContext = (r: CollectionReceipt, tpl: MessageTemplateType = selectedTemplate) => {
+  const buildReceiptContext = (
+    r: CollectionReceipt,
+    tpl: MessageTemplateType = selectedTemplate,
+  ) => {
     const destination = r.bankAccountName
       ? ` (${r.bankAccountName})`
       : r.cashboxName
@@ -204,8 +207,10 @@ export function VortexCollectionSheet({
     });
   };
 
-  const renderReceiptMessage = (r: CollectionReceipt, tpl: MessageTemplateType = selectedTemplate) =>
-    renderMessage(buildReceiptContext(r, tpl));
+  const renderReceiptMessage = (
+    r: CollectionReceipt,
+    tpl: MessageTemplateType = selectedTemplate,
+  ) => renderMessage(buildReceiptContext(r, tpl));
 
   const buildTemplateMessage = (r: CollectionReceipt, tpl: MessageTemplateType) =>
     renderReceiptMessage(r, tpl).text;

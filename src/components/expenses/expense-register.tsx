@@ -69,9 +69,11 @@ export interface ExpenseRegisterProps {
   subtitle?: string;
   showSummary?: boolean;
   totalCount?: number;
+  mode?: "approvals" | "archive";
 }
 
 export function ExpenseRegister({
+  mode,
   rows,
   summary,
   summaryError,
@@ -418,32 +420,23 @@ export function ExpenseRegister({
         subtitle={subtitle ?? t("expenses.subtitle")}
         actions={
           <div className="flex items-center gap-2">
-            <Link
-              to="/expenses/setup"
-              search={{
-                section: "categories",
-                create: false,
-                costCenterId: undefined,
-                categoryId: undefined,
-              }}
-              aria-label={ar ? "إعدادات المصروفات" : "Expense setup"}
-              className="inline-flex min-h-9 items-center gap-2 rounded-md border border-input px-3 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
-            >
-              <Settings2 className="size-4" aria-hidden="true" />
-              <span className="hidden sm:inline">{ar ? "إعدادات المصروفات" : "Expense setup"}</span>
-            </Link>
-            <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
-              <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
-              <span className="hidden sm:inline">{t("common.retry")}</span>
-            </Button>
-            <Button variant="outline" size="sm" onClick={exportCsv}>
-              <ArrowDownToLine className="size-3.5" />
-              <span className="hidden sm:inline">{t("expenses.export")}</span>
-            </Button>
-            <Button size="sm" onClick={onCreate}>
-              <Plus className="size-4" />
-              {t("expenses.new")}
-            </Button>
+            {mode === "approvals" ? (
+              <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
+                <RefreshCw className={cn("size-3.5", isFetching && "animate-spin")} />
+                <span className="hidden sm:inline">{ar ? "تحديث الصندوق" : "Refresh"}</span>
+              </Button>
+            ) : (
+              <>
+                <Button variant="outline" size="sm" onClick={exportCsv}>
+                  <ArrowDownToLine className="size-3.5" />
+                  <span className="hidden sm:inline">{t("expenses.export")}</span>
+                </Button>
+                <Button size="sm" onClick={onCreate}>
+                  <Plus className="size-4" />
+                  {t("expenses.new")}
+                </Button>
+              </>
+            )}
           </div>
         }
       />

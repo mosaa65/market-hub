@@ -53,6 +53,7 @@ import { Route as AppSalesInvoiceRouteImport } from './routes/_app.sales-invoice
 import { Route as AppSalesReturnsRouteImport } from './routes/_app.sales-returns'
 import { Route as AppSettingsRouteImport } from './routes/_app.settings'
 import { Route as AppSettlementsRouteImport } from './routes/_app.settlements'
+import { Route as AppStockSettlementRouteImport } from './routes/_app.stock-settlement'
 import { Route as AppSupplierLedgerRouteImport } from './routes/_app.supplier-ledger'
 import { Route as AppSuppliersRouteImport } from './routes/_app.suppliers'
 import { Route as AppTaxDeclarationsRouteImport } from './routes/_app.tax-declarations'
@@ -307,6 +308,11 @@ const AppSettlementsRoute = AppSettlementsRouteImport.update({
   path: '/settlements',
   getParentRoute: () => AppRoute,
 } as any)
+const AppStockSettlementRoute = AppStockSettlementRouteImport.update({
+  id: '/stock-settlement',
+  path: '/stock-settlement',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSupplierLedgerRoute = AppSupplierLedgerRouteImport.update({
   id: '/supplier-ledger',
   path: '/supplier-ledger',
@@ -527,6 +533,7 @@ export interface FileRoutesByFullPath {
   '/sales-returns': typeof AppSalesReturnsRoute
   '/settings': typeof AppSettingsRoute
   '/settlements': typeof AppSettlementsRoute
+  '/stock-settlement': typeof AppStockSettlementRoute
   '/supplier-ledger': typeof AppSupplierLedgerRoute
   '/suppliers': typeof AppSuppliersRoute
   '/tax-declarations': typeof AppTaxDeclarationsRoute
@@ -606,6 +613,7 @@ export interface FileRoutesByTo {
   '/sales-returns': typeof AppSalesReturnsRoute
   '/settings': typeof AppSettingsRoute
   '/settlements': typeof AppSettlementsRoute
+  '/stock-settlement': typeof AppStockSettlementRoute
   '/supplier-ledger': typeof AppSupplierLedgerRoute
   '/suppliers': typeof AppSuppliersRoute
   '/tax-declarations': typeof AppTaxDeclarationsRoute
@@ -687,6 +695,7 @@ export interface FileRoutesById {
   '/_app/sales-returns': typeof AppSalesReturnsRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/settlements': typeof AppSettlementsRoute
+  '/_app/stock-settlement': typeof AppStockSettlementRoute
   '/_app/supplier-ledger': typeof AppSupplierLedgerRoute
   '/_app/suppliers': typeof AppSuppliersRoute
   '/_app/tax-declarations': typeof AppTaxDeclarationsRoute
@@ -768,6 +777,7 @@ export interface FileRouteTypes {
     | '/sales-returns'
     | '/settings'
     | '/settlements'
+    | '/stock-settlement'
     | '/supplier-ledger'
     | '/suppliers'
     | '/tax-declarations'
@@ -847,6 +857,7 @@ export interface FileRouteTypes {
     | '/sales-returns'
     | '/settings'
     | '/settlements'
+    | '/stock-settlement'
     | '/supplier-ledger'
     | '/suppliers'
     | '/tax-declarations'
@@ -927,6 +938,7 @@ export interface FileRouteTypes {
     | '/_app/sales-returns'
     | '/_app/settings'
     | '/_app/settlements'
+    | '/_app/stock-settlement'
     | '/_app/supplier-ledger'
     | '/_app/suppliers'
     | '/_app/tax-declarations'
@@ -1277,6 +1289,13 @@ declare module '@tanstack/react-router' {
       path: '/settlements'
       fullPath: '/settlements'
       preLoaderRoute: typeof AppSettlementsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/stock-settlement': {
+      id: '/_app/stock-settlement'
+      path: '/stock-settlement'
+      fullPath: '/stock-settlement'
+      preLoaderRoute: typeof AppStockSettlementRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/supplier-ledger': {
@@ -1662,6 +1681,7 @@ interface AppRouteChildren {
   AppSalesReturnsRoute: typeof AppSalesReturnsRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSettlementsRoute: typeof AppSettlementsRoute
+  AppStockSettlementRoute: typeof AppStockSettlementRoute
   AppSupplierLedgerRoute: typeof AppSupplierLedgerRoute
   AppSuppliersRoute: typeof AppSuppliersRoute
   AppTaxDeclarationsRoute: typeof AppTaxDeclarationsRoute
@@ -1715,6 +1735,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSalesReturnsRoute: AppSalesReturnsRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSettlementsRoute: AppSettlementsRoute,
+  AppStockSettlementRoute: AppStockSettlementRoute,
   AppSupplierLedgerRoute: AppSupplierLedgerRoute,
   AppSuppliersRoute: AppSuppliersRoute,
   AppTaxDeclarationsRoute: AppTaxDeclarationsRoute,

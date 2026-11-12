@@ -1,12 +1,30 @@
-import { useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, Plus, Tags } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Landmark,
+  Pencil,
+  Plus,
+  Search,
+  Tags,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   expenseCategoriesFn,
   expenseCategoryAccountsFn,
@@ -15,6 +33,7 @@ import {
   setProductionExpenseEligibilityFn,
 } from "@/functions/expenses/expense-settings";
 import { expenseKeys } from "@/lib/expenses/query-keys";
+import { cn } from "@/lib/utils";
 
 interface ExpenseCategory {
   id: string;
@@ -48,34 +67,30 @@ const emptyForm = (): FormState => ({
   account_id: "",
 });
 
-export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
+export function ExpenseCategoriesSection({
+  canEdit = false,
+  lang = "ar",
+}: {
+  canEdit?: boolean;
+  lang?: string;
+}) {
   const isAr = lang === "ar";
   const client = useQueryClient();
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
   const categories = useQuery({
     queryKey: ["expense-category-management"],
     enabled: canEdit,
     queryFn: async () => (await expenseCategoriesFn()) as unknown as ExpenseCategory[],
   });
+
   const accounts = useQuery({
     queryKey: ["expense-category-accounts"],
     enabled: canEdit,
     queryFn: async () => (await expenseCategoryAccountsFn()) as unknown as ExpenseAccount[],
   });
-
-  useEffect(() => {
-    if (!form.id) return;
-    const current = categories.data?.find((category) => category.id === form.id);
-    if (current) {
-      setForm({
-        id: current.id,
-        name: current.name,
-        name_ar: current.name_ar ?? "",
-        notes: current.notes ?? "",
-        account_id: current.account_id ?? "",
-      });
-    }
-  }, [categories.data, form.id]);
 
   const save = useMutation({
     mutationFn: async (input: FormState) => {
@@ -98,8 +113,9 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
       return categoryId as string;
     },
     onSuccess: async () => {
-      toast.success(isAr ? "تم حفظ تصنيف المصروف" : "Expense category saved");
+      toast.success(isAr ? "تم حفظ بند المصروف بنجاح" : "Expense category saved");
       setForm(emptyForm());
+      setDialogOpen(false);
       await Promise.all([
         client.invalidateQueries({ queryKey: ["expense-category-management"] }),
         client.invalidateQueries({ queryKey: ["company-production"] }),
@@ -107,7 +123,7 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
       ]);
     },
     onError: (error: any) => {
-      toast.error(error?.message || (isAr ? "تعذر حفظ تصنيف المصروف" : "Could not save category"));
+      toast.error(error?.message || (isAr ? "تعذر حفظ بند المصروف" : "Could not save category"));
     },
   });
 
@@ -121,11 +137,12 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["expense-category-management"] }),
         client.invalidateQueries({ queryKey: ["company-production"] }),
+        client.invalidateQueries({ queryKey: expenseKeys.lookups() }),
       ]);
     },
     onError: (error: any) => {
       toast.error(
-        error?.message || (isAr ? "تعذر تحديث أهلية التصنيف" : "Could not update eligibility"),
+        error?.message || (isAr ? "تعذر تحديث أهلية البند" : "Could not update eligibility"),
       );
     },
   });
@@ -143,248 +160,350 @@ export function ExpenseCategoriesSection({ canEdit = false, lang = "ar" }) {
         },
       });
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ["expense-category-management"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["expense-category-management"] });
+      void client.invalidateQueries({ queryKey: expenseKeys.lookups() });
+    },
     onError: (error: any) => {
       toast.error(
-        error?.message || (isAr ? "تعذر تحديث حالة التصنيف" : "Could not update category"),
+        error?.message || (isAr ? "تعذر تحديث حالة البند" : "Could not update category status"),
       );
     },
   });
 
+  const openCreateDialog = () => {
+    // اختيار أول حساب مصروف افتراضي تلقائياً إن وُجد لتفادي البنود اليتيمة
+    const defaultAcc = accounts.data?.[0]?.id ?? "";
+    setForm({ ...emptyForm(), account_id: defaultAcc });
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (category: ExpenseCategory) => {
+    setForm({
+      id: category.id,
+      name: category.name,
+      name_ar: category.name_ar ?? "",
+      notes: category.notes ?? "",
+      account_id: category.account_id ?? "",
+    });
+    setDialogOpen(true);
+  };
+
+  const filteredCategories = useMemo(() => {
+    const list = categories.data ?? [];
+    if (!searchQuery.trim()) return list;
+    const q = searchQuery.trim().toLowerCase();
+    return list.filter((c) => {
+      const name = (c.name_ar || c.name || "").toLowerCase();
+      const code = accounts.data?.find((a) => a.id === c.account_id)?.code?.toLowerCase() ?? "";
+      return name.includes(q) || code.includes(q);
+    });
+  }, [categories.data, accounts.data, searchQuery]);
+
   return (
-    <Card>
+    <Card className="border-border/70 bg-card/80">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Tags className="size-4 text-primary" />
-          {isAr ? "تصنيفات المصروفات" : "Expense categories"}
-        </CardTitle>
-        <CardDescription>
-          {isAr
-            ? "أنشئ تصنيفات تناسب نشاطك واربط كل تصنيف بحساب مصروف. أهلية الإنتاج لا تعني رسملة كل المبلغ؛ تُحمّل التشغيلة فقط الجزء المباشر الموثق."
-            : "Create categories for your business and map each one to an expense account. Production eligibility does not capitalize the full expense; only the documented production share is allocated."}
-        </CardDescription>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Tags className="size-5 text-primary" />
+              {isAr ? "دليل بنود وتصنيفات المصروفات" : "Expense Categories & Items"}
+            </CardTitle>
+            <CardDescription className="mt-1">
+              {isAr
+                ? "إدارة بنود المصروفات وربطها التلقائي بحسابات شجرة المصروفات (5xxx) وأهليتها لتكاليف الإنتاج."
+                : "Manage expense items, their chart of accounts mappings (5xxx), and production eligibility."}
+            </CardDescription>
+          </div>
+
+          {canEdit && (
+            <Button onClick={openCreateDialog} className="rounded-xl font-bold shadow-sm">
+              <Plus className="size-4 me-1.5" />
+              {isAr ? "إضافة بند مصروف جديد" : "Add Expense Item"}
+            </Button>
+          )}
+        </div>
       </CardHeader>
-      <CardContent className="space-y-5">
-        {canEdit ? (
-          <div className="space-y-3 rounded-xl border border-border/70 bg-muted/20 p-4">
-            <p className="text-sm font-semibold">
-              {form.id
-                ? isAr
-                  ? "تعديل تصنيف"
-                  : "Edit category"
-                : isAr
-                  ? "إضافة تصنيف"
-                  : "Add category"}
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-category-name-ar">
-                  {isAr ? "الاسم بالعربية" : "Arabic name"}
+
+      <CardContent className="space-y-4">
+        {/* شريط البحث والتصفية */}
+        <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-surface/50 px-3 py-1.5">
+          <Search className="size-4 text-muted-foreground" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isAr
+                ? "بحث في بنود المصروفات أو رمز الحساب…"
+                : "Search expense items or account codes…"
+            }
+            className="w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* الجدول الاحترافي على نسق واجهة العملاء */}
+        {categories.isLoading ? (
+          <p className="py-8 text-center text-xs text-muted-foreground">
+            {isAr ? "جارٍ تحميل البنود…" : "Loading items…"}
+          </p>
+        ) : categories.error ? (
+          <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-xs text-destructive">
+            {isAr ? "تعذر تحميل دليل بنود المصروفات." : "Could not load expense items."}
+          </div>
+        ) : filteredCategories.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground">
+            {isAr ? "لا توجد بنود مصروفات تطابق البحث." : "No expense items found."}
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border/60 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
+                    <th className="px-4 py-3 text-start">{isAr ? "بند المصروف" : "Item Name"}</th>
+                    <th className="px-4 py-3 text-start">
+                      {isAr ? "الحساب المحاسبي التابع له" : "Ledger Account"}
+                    </th>
+                    <th className="px-4 py-3 text-center">
+                      {isAr ? "أهلية الإنتاج" : "Production Cost"}
+                    </th>
+                    <th className="px-4 py-3 text-center">{isAr ? "الحالة" : "Status"}</th>
+                    {canEdit && (
+                      <th className="px-4 py-3 text-end">{isAr ? "الإجراءات" : "Actions"}</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {filteredCategories.map((cat) => {
+                    const matchedAcc = accounts.data?.find((a) => a.id === cat.account_id);
+                    return (
+                      <tr key={cat.id} className="transition-colors hover:bg-muted/20">
+                        {/* الاسم والبيان */}
+                        <td className="px-4 py-3">
+                          <span className="block font-bold text-foreground">
+                            {isAr ? cat.name_ar || cat.name : cat.name}
+                          </span>
+                          {cat.notes && (
+                            <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                              {cat.notes}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* الحساب المحاسبي */}
+                        <td className="px-4 py-3">
+                          {matchedAcc ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-mono font-semibold text-primary">
+                              <Landmark className="size-3" />
+                              {matchedAcc.code} · {matchedAcc.name_ar || matchedAcc.code}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                              <AlertTriangle className="size-3" />
+                              {isAr ? "غير مربوط بحساب" : "Unmapped"}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* أهلية تكاليف الإنتاج */}
+                        <td className="px-4 py-3 text-center">
+                          {canEdit && cat.is_active ? (
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <Switch
+                                checked={cat.production_cost_eligible}
+                                disabled={eligibility.isPending || !cat.account_id}
+                                onCheckedChange={(eligible) =>
+                                  eligibility.mutate({ id: cat.id, eligible })
+                                }
+                              />
+                              <span className="text-[10px] text-muted-foreground">
+                                {cat.production_cost_eligible
+                                  ? isAr
+                                    ? "مؤهل"
+                                    : "Eligible"
+                                  : isAr
+                                    ? "غير مؤهل"
+                                    : "Not eligible"}
+                              </span>
+                            </label>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">
+                              {cat.production_cost_eligible ? "✓" : "—"}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* الحالة */}
+                        <td className="px-4 py-3 text-center">
+                          {cat.is_active ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                              <CheckCircle2 className="size-2.5" />
+                              {isAr ? "نشط" : "Active"}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                              {isAr ? "مؤرشف" : "Archived"}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* إجراءات */}
+                        {canEdit && (
+                          <td className="px-4 py-3 text-end">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => openEditDialog(cat)}
+                                className="h-8 rounded-lg px-2 text-xs"
+                              >
+                                <Pencil className="size-3.5 me-1" />
+                                {isAr ? "تعديل" : "Edit"}
+                              </Button>
+
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setActive.mutate(cat)}
+                                disabled={setActive.isPending}
+                                className="h-8 rounded-lg px-2 text-xs"
+                              >
+                                {cat.is_active
+                                  ? isAr
+                                    ? "أرشفة"
+                                    : "Archive"
+                                  : isAr
+                                    ? "إعادة تفعيل"
+                                    : "Activate"}
+                              </Button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Modal لإضافة وتعديل بند المصروف */}
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogContent className="max-w-md rounded-2xl p-6">
+            <DialogHeader>
+              <DialogTitle className="text-base font-bold">
+                {form.id
+                  ? isAr
+                    ? "تعديل بند المصروف"
+                    : "Edit Expense Item"
+                  : isAr
+                    ? "إضافة بند مصروف جديد"
+                    : "Add New Expense Item"}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                {isAr
+                  ? "حدد اسم البند والحساب المحاسبي الذي ترحل إليه القيود تلقائياً."
+                  : "Specify item name and the corresponding chart of accounts mapping."}
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3.5 py-2">
+              <div className="space-y-1">
+                <Label htmlFor="cat-name-ar" className="text-xs font-bold">
+                  {isAr ? "اسم البند بالعربية *" : "Arabic Name *"}
                 </Label>
                 <Input
-                  id="expense-category-name-ar"
+                  id="cat-name-ar"
                   value={form.name_ar}
-                  onChange={(event) => setForm({ ...form, name_ar: event.target.value })}
-                  placeholder={
-                    isAr ? "مثال: أجور مباشرة للإنتاج" : "Example: Direct production labour"
-                  }
+                  onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
+                  placeholder={isAr ? "مثال: كهرباء ومياه المطحنة" : "e.g. Electricity & Water"}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-category-name">
-                  {isAr ? "اسم التصنيف *" : "Category name *"}
+
+              <div className="space-y-1">
+                <Label htmlFor="cat-name-en" className="text-xs font-bold">
+                  {isAr ? "الاسم اللاتيني / الرمز *" : "Name / Identifier *"}
                 </Label>
                 <Input
-                  id="expense-category-name"
+                  id="cat-name-en"
                   value={form.name}
-                  onChange={(event) => setForm({ ...form, name: event.target.value })}
-                  placeholder={isAr ? "اسم واضح ومميز" : "A clear, distinct name"}
-                  dir="auto"
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  placeholder={isAr ? "اسم بالإنجليزية أو مختصر" : "English name"}
                 />
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="expense-category-account">
-                  {isAr
-                    ? "الحساب المحاسبي (مطلوب لأهلية الإنتاج)"
-                    : "Posting account (required for production eligibility)"}
+
+              <div className="space-y-1">
+                <Label htmlFor="cat-account" className="text-xs font-bold">
+                  {isAr ? "الحساب المحاسبي في الدليل (فئة 5xxx) *" : "Chart Account (5xxx) *"}
                 </Label>
                 <select
-                  id="expense-category-account"
+                  id="cat-account"
                   value={form.account_id}
-                  onChange={(event) => setForm({ ...form, account_id: event.target.value })}
-                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-                  disabled={accounts.isLoading || Boolean(accounts.error)}
+                  onChange={(e) => setForm({ ...form, account_id: e.target.value })}
+                  className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
                 >
-                  <option value="">
-                    {isAr ? "استخدم الحساب الافتراضي للمصروف" : "Use the default expense account"}
-                  </option>
-                  {(accounts.data ?? []).map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.code} · {account.name_ar || account.code}
+                  <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
+                  {(accounts.data ?? []).map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.code} · {acc.name_ar || acc.code}
                     </option>
                   ))}
                 </select>
-                {accounts.error && (
-                  <p className="text-xs text-destructive">
-                    {isAr ? "تعذر تحميل حسابات المصروف." : "Could not load expense accounts."}
-                  </p>
-                )}
+                <p className="text-[10px] text-muted-foreground">
+                  {isAr
+                    ? "ربط البند بحساب مصروف نشط إلزامي لضمان ترحيل القيود اليومية بدقة ودون أخطاء."
+                    : "Mapping to an active expense account guarantees automated posting."}
+                </p>
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="expense-category-notes">
-                  {isAr ? "ملاحظة الاستخدام" : "Usage note"}
+
+              <div className="space-y-1">
+                <Label htmlFor="cat-notes" className="text-xs font-bold">
+                  {isAr ? "ملاحظة الاستخدام" : "Usage Notes"}
                 </Label>
                 <Input
-                  id="expense-category-notes"
+                  id="cat-notes"
                   value={form.notes}
-                  onChange={(event) => setForm({ ...form, notes: event.target.value })}
-                  placeholder={
-                    isAr
-                      ? "مثال: جزء الأجور الخاص بخط الإنتاج فقط"
-                      : "Example: Labour for the production line only"
-                  }
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder={isAr ? "ملاحظات إضافية اختيارية" : "Optional notes"}
                 />
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              {form.id && (
-                <Button type="button" variant="outline" onClick={() => setForm(emptyForm())}>
-                  {isAr ? "إلغاء" : "Cancel"}
-                </Button>
-              )}
+
+            <DialogFooter className="flex flex-row items-center justify-end gap-2 pt-2">
               <Button
                 type="button"
-                disabled={save.isPending || !form.name.trim()}
-                onClick={() => save.mutate(form)}
+                variant="ghost"
+                size="sm"
+                onClick={() => setDialogOpen(false)}
+                disabled={save.isPending}
               >
-                {form.id ? <Check className="me-2 size-4" /> : <Plus className="me-2 size-4" />}
-                {save.isPending
-                  ? isAr
-                    ? "جارٍ الحفظ…"
-                    : "Saving…"
-                  : isAr
-                    ? "حفظ التصنيف"
-                    : "Save category"}
+                {isAr ? "إلغاء" : "Cancel"}
               </Button>
-            </div>
-          </div>
-        ) : (
-          <p className="rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">
-            {isAr
-              ? "إدارة التصنيفات متاحة للمالك والمدير."
-              : "Category management is available to owners and managers."}
-          </p>
-        )}
-
-        <div className="rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 text-xs leading-6 text-muted-foreground">
-          {isAr
-            ? "أمثلة: الأجور المباشرة والطاقة والمواد المستهلكة في التشغيل والخدمات الإنتاجية المحددة قد تدخل بقدر استخدامها. الإيجار والاستهلاك والصيانة الصناعية تحتاج توزيعاً منتظماً على الطاقة الطبيعية؛ أما الإدارة والمبيعات والتسويق والتوصيل للعملاء فلا تُحمّل على المخزون. مواد التعبئة المشتراة كأصناف مخزنية تُضاف كمواد مصروفة للتشغيلة، لا كمصروف ثانٍ."
-            : "Direct labour, production energy, consumables, and specific production services may be allocated to the extent used. Factory rent, depreciation, and maintenance need systematic allocation based on normal capacity; administration, selling, marketing, and customer delivery stay out of inventory. Packaging held as stock should be issued as a production material, not expensed twice."}
-        </div>
-
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold">
-            {isAr ? "التصنيفات المسجلة" : "Registered categories"}
-          </h3>
-          {categories.isLoading ? (
-            <p className="py-4 text-sm text-muted-foreground">
-              {isAr ? "جارٍ التحميل…" : "Loading…"}
-            </p>
-          ) : categories.error ? (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-              {isAr ? "تعذر تحميل التصنيفات." : "Could not load categories."}
-            </p>
-          ) : (categories.data ?? []).length === 0 ? (
-            <p className="rounded-lg border border-dashed p-5 text-center text-sm text-muted-foreground">
-              {isAr ? "لا توجد تصنيفات مصروفات." : "No expense categories yet."}
-            </p>
-          ) : (
-            <ul className="divide-y rounded-xl border">
-              {(categories.data ?? []).map((category) => (
-                <li key={category.id} className="flex flex-wrap items-center gap-3 p-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">
-                      {category.name_ar || category.name}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {accounts.data?.find((account) => account.id === category.account_id)?.code ??
-                        (isAr ? "الحساب الافتراضي" : "Default expense account")}
-                      {category.notes ? ` · ${category.notes}` : ""}
-                      {!category.is_active ? ` · ${isAr ? "مؤرشف" : "Archived"}` : ""}
-                    </p>
-                  </div>
-                  {canEdit && category.is_active && (
-                    <>
-                      <label className="flex items-center gap-2 text-xs">
-                        <Switch
-                          checked={category.production_cost_eligible}
-                          disabled={eligibility.isPending || !category.account_id}
-                          onCheckedChange={(eligible) =>
-                            eligibility.mutate({ id: category.id, eligible })
-                          }
-                        />
-                        <span>
-                          {category.production_cost_eligible
-                            ? isAr
-                              ? "مؤهل لتخصيص الإنتاج"
-                              : "Production eligible"
-                            : isAr
-                              ? "غير مؤهل لتخصيص الإنتاج"
-                              : "Not production eligible"}
-                        </span>
-                      </label>
-                      {!category.account_id && (
-                        <span className="text-[10px] text-amber-700">
-                          {isAr ? "اربط حساب مصروف أولاً" : "Map an expense account first"}
-                        </span>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={
-                          isAr
-                            ? `تعديل ${category.name_ar || category.name}`
-                            : `Edit ${category.name}`
-                        }
-                        onClick={() =>
-                          setForm({
-                            id: category.id,
-                            name: category.name,
-                            name_ar: category.name_ar ?? "",
-                            notes: category.notes ?? "",
-                            account_id: category.account_id ?? "",
-                          })
-                        }
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={setActive.isPending}
-                        onClick={() => setActive.mutate(category)}
-                      >
-                        {isAr ? "أرشفة" : "Archive"}
-                      </Button>
-                    </>
-                  )}
-                  {canEdit && !category.is_active && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setActive.mutate(category)}
-                    >
-                      {isAr ? "إعادة تفعيل" : "Reactivate"}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={save.isPending || (!form.name.trim() && !form.name_ar.trim())}
+                loading={save.isPending}
+                onClick={() => save.mutate(form)}
+                className="rounded-xl font-bold"
+              >
+                <Check className="size-3.5 me-1" />
+                {isAr ? "حفظ البند" : "Save Item"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </CardContent>
     </Card>
   );

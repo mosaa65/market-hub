@@ -154,6 +154,7 @@ type StatusTab = "all" | "paid" | "partial" | "unpaid" | "cancelled" | "cash";
 type ViewMode = RecordsViewMode;
 
 const INVOICES_PAGE_SIZE = 50;
+const SALES_INVOICE_COUNT_QUERY_KEY = ["sales-invoices-total-count"] as const;
 
 export function SalesPage() {
   const { customerId: searchCustomerId } = useSearch({ from: "/_app/sales" });
@@ -270,7 +271,7 @@ export function SalesPage() {
 
   // Total invoice count for accurate counters beside search
   const { data: totalInvoiceCount } = useQuery({
-    queryKey: ["sales-invoices-total-count"],
+    queryKey: SALES_INVOICE_COUNT_QUERY_KEY,
     queryFn: async () => {
       const { count, error } = await supabase
         .from("sales_invoices")
@@ -278,7 +279,7 @@ export function SalesPage() {
       if (error) throw error;
       return count ?? 0;
     },
-    staleTime: 30_000,
+    staleTime: 0,
   });
 
   const rows = useMemo(
@@ -317,6 +318,18 @@ export function SalesPage() {
       table: "sales_invoices",
       queryKey: QUERY_KEYS.invoices,
       debounceMs: 100,
+      onInsert: (_, client) => {
+        void client?.invalidateQueries({
+          queryKey: SALES_INVOICE_COUNT_QUERY_KEY,
+          refetchType: "active",
+        });
+      },
+      onDelete: (_, client) => {
+        void client?.invalidateQueries({
+          queryKey: SALES_INVOICE_COUNT_QUERY_KEY,
+          refetchType: "active",
+        });
+      },
     },
     qc,
   );

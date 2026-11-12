@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+﻿import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWhatsAppPhone, buildWhatsAppLink, buildSmsLink, toAsciiDigits } from "../phone";
 import { DEFAULT_COMMUNICATION_SETTINGS } from "../settings";
@@ -282,6 +282,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
       company: {
         name: "البركة",
         arabicName: "البركة",
+        contacts: [],
       },
       language: "ar",
       customer: { id: "c-delivery", name: "فيصل الجماعي", phone: "771234567", balance: 0 },
@@ -319,7 +320,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
   it("supports turning off greeting or closing completely", () => {
     const ctx = buildUnifiedContext({
       event: "payment_received",
-      company: { name: "البركة", arabicName: "البركة" },
+      company: { name: "البركة", arabicName: "البركة", contacts: [] },
       customer: { id: "c1", name: "فيصل", phone: "771234567" },
       payment: { receiptNumber: "REC-1", date: "2026-11-10", amount: 5000, method: "cash" },
     });
@@ -342,7 +343,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
   it("supports 3 distinct message styles: detailed, standard, and compact", () => {
     const ctx = buildUnifiedContext({
       event: "invoice_share",
-      company: { name: "البركة", arabicName: "البركة" },
+      company: { name: "البركة", arabicName: "البركة", contacts: [] },
       customer: { id: "c1", name: "فيصل", phone: "771234567" },
       invoice: {
         id: "inv-1",
@@ -377,7 +378,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
   it("ensures no blank/empty lines between consecutive lines in messages", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
-      company: { name: "البركة", arabicName: "البركة" },
+      company: { name: "البركة", arabicName: "البركة", contacts: [] },
       customer: { id: "c1", name: "فيصل الجماعي", phone: "771234567" },
       milling: {
         stage: "delivery",

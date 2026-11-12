@@ -25,6 +25,7 @@ import {
 import { ProductPicker } from "@/components/products/product-picker";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import {
   createAndPostProductionOrder,
@@ -95,6 +96,7 @@ export function CompanyProductionPage() {
   const [outputs, setOutputs] = useState<OutputDraft[]>([blankOutput()]);
   const [expenses, setExpenses] = useState<ExpenseDraft[]>([]);
   const [losses, setLosses] = useState<LossDraft[]>([]);
+  const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
 
   useEffect(() => {
     if (!data) return;
@@ -759,13 +761,13 @@ export function CompanyProductionPage() {
                   </p>
                 </div>
                 {costCenterId && (
-                  <Link
-                    to="/expenses"
-                    search={{ create: true, costCenterId, categoryId: undefined } as any}
-                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90"
+                  <button
+                    type="button"
+                    onClick={() => setQuickExpenseOpen(true)}
+                    className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 transition"
                   >
                     <Plus className="size-4" /> إضافة مصروف لهذا المركز
-                  </Link>
+                  </button>
                 )}
               </div>
             )}
@@ -1057,6 +1059,16 @@ export function CompanyProductionPage() {
             {submit.isPending ? "جارٍ ترحيل التشغيلة…" : "ترحيل تشغيلة الإنتاج"}
           </button>
         </div>
+        <QuickProductionExpenseDialog
+          open={quickExpenseOpen}
+          onOpenChange={setQuickExpenseOpen}
+          costCenterId={costCenterId}
+          costCenterName={selectedCostCenterLabel}
+          warehouseId={warehouseId}
+          onExpenseAdded={async () => {
+            await query.refetch();
+          }}
+        />
       </div>
     </ModuleGuard>
   );

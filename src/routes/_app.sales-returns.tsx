@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { useRealtimeTable } from "@/lib/realtime";
 import { createSalesReturnFn } from "@/functions/sales/create-sales-return";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -132,8 +133,18 @@ function SalesReturnsPage() {
       if (qError) throw qError;
       return (data ?? []) as SalesReturn[];
     },
-    staleTime: 60_000,
+    staleTime: 0,
   });
+
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "sales_returns",
+      queryKey: ["sales-returns"],
+      mode: "invalidate",
+      debounceMs: 150,
+    },
+    qc,
+  );
 
   const refundLabel = useCallback(
     (method: string | null) => paymentMethodLabel(method ?? "cash", isRtl ? "ar" : "en", overrides),

@@ -25,10 +25,7 @@ function createSupabaseClient() {
     }
   }
 
-  const SUPABASE_URL = validateSupabaseTargetUrl(
-    target,
-    configuredUrl,
-  );
+  const SUPABASE_URL = validateSupabaseTargetUrl(target, configuredUrl);
   const SUPABASE_PUBLISHABLE_KEY =
     (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
     (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||

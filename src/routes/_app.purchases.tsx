@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { ModuleGuard, useModules } from "@/lib/modules";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingCart,
   Plus,
@@ -67,6 +68,8 @@ import {
   toLegacyPaymentValue,
 } from "@/lib/payments/payment-methods";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { purchaseKeys } from "@/lib/query-keys";
+import { useRealtimeTable } from "@/lib/realtime";
 
 export const Route = createFileRoute("/_app/purchases")({
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
@@ -170,11 +173,32 @@ function PurchasesPage() {
   const { isModuleEnabled } = useModules();
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const { t, lang } = useI18n();
+  const queryClient = useQueryClient();
   const isRtl = lang === "ar";
   const whName = (w?: { name: string; name_ar: string | null } | null) =>
     !w ? "—" : lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar || "—";
-  const [rows, setRows] = useState<Invoice[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    data: rows = [],
+    isLoading: loading,
+    isFetching,
+    error: purchasesError,
+    refetch: load,
+  } = useQuery<Invoice[]>({
+    queryKey: purchaseKeys.list(),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("purchase_invoices")
+        .select(
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,suppliers(name,phone),warehouses(name,name_ar)",
+        )
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return (data ?? []) as unknown as Invoice[];
+    },
+    // Reconcile on return to this screen; cached rows remain visible meanwhile.
+    staleTime: 0,
+  });
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [filters, setFilters] = useState<FilterValues>({});
@@ -267,48 +291,29 @@ function PurchasesPage() {
     );
   };
 
-  async function load() {
-    setLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from("purchase_invoices")
-        .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,suppliers(name,phone),warehouses(name,name_ar)",
-        )
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) {
-        console.error("Error loading purchases:", error);
-        toast.error(
-          translateRpcError(
-            error,
-            isRtl ? "ar" : "en",
-            isRtl
-              ? "تعذر تحميل فواتير المشتريات. تحقق من الاتصال وأعد المحاولة."
-              : "Could not load purchase invoices. Check connectivity and retry.",
-          ),
-        );
-      }
-      setRows((data ?? []) as any);
-    } catch (err) {
-      console.error("Failed to load purchases:", err);
-      toast.error(
-        translateRpcError(
-          err,
-          isRtl ? "ar" : "en",
-          isRtl
-            ? "تعذر تحميل فواتير المشتريات. تحقق من الاتصال وأعد المحاولة."
-            : "Could not load purchase invoices. Check connectivity and retry.",
-        ),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
-
   useEffect(() => {
-    void load();
-  }, []);
+    if (!purchasesError) return;
+    console.error("Failed to load purchases:", purchasesError);
+    toast.error(
+      translateRpcError(
+        purchasesError,
+        isRtl ? "ar" : "en",
+        isRtl
+          ? "تعذر تحميل فواتير المشتريات. تحقق من الاتصال وأعد المحاولة."
+          : "Could not load purchase invoices. Check connectivity and retry.",
+      ),
+    );
+  }, [purchasesError, isRtl]);
+
+  useRealtimeTable<Invoice>(
+    {
+      table: "purchase_invoices",
+      queryKey: purchaseKeys.list(),
+      mode: "invalidate",
+      debounceMs: 150,
+    },
+    queryClient,
+  );
 
   async function openInvoice(inv: Invoice) {
     setSelected(inv);
@@ -869,13 +874,13 @@ function PurchasesPage() {
           <button
             type="button"
             onClick={() => void load()}
-            disabled={loading}
+            disabled={isFetching}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-2.5 sm:px-3.5 text-xs font-medium text-foreground transition hover:bg-surface-2 hover:border-primary/40 disabled:opacity-50 shadow-xs"
             title={t("common.refresh") || (isRtl ? "تحديث الفواتير" : "Refresh")}
             aria-label={t("common.refresh") || (isRtl ? "تحديث" : "Refresh")}
           >
             <RefreshCw
-              className={cn("h-3.5 w-3.5 shrink-0", loading && "animate-spin text-primary")}
+              className={cn("h-3.5 w-3.5 shrink-0", isFetching && "animate-spin text-primary")}
             />
             <span className="hidden sm:inline font-semibold">
               {t("common.refresh") || (isRtl ? "تحديث" : "Refresh")}
@@ -1510,7 +1515,7 @@ function PurchasesPage() {
           onClose={() => setCreating(false)}
           onDone={() => {
             setCreating(false);
-            void load();
+            void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
           }}
           hasMultiWarehouse={hasMultiWarehouse}
         />

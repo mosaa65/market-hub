@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 export interface RealtimeTableConfig<T extends { id: string | number } = any> {
   table: string;
   schema?: string;
+  filter?: string;
   queryKey?: readonly unknown[];
   onInsert?: (newItem: T, queryClient?: QueryClient) => void;
   onUpdate?: (updatedItem: T, queryClient?: QueryClient) => void;
@@ -244,10 +245,11 @@ export function useRealtimeTable<T extends { id: string | number }>(
     }, configRef.current.debounceMs ?? 0);
   }, []);
 
-  const { table, schema } = config;
+  const { table, schema, filter } = config;
 
   useEffect(() => {
-    const channelName = `realtime-${schema ?? "public"}-${table}`;
+    const filterSuffix = filter ? `-${filter.replace(/[^a-zA-Z0-9_-]/g, "_")}` : "";
+    const channelName = `realtime-${schema ?? "public"}-${table}${filterSuffix}`;
     const client = queryClientRef.current;
     const channel = supabase.channel(channelName);
     let cancelled = false;
@@ -258,6 +260,7 @@ export function useRealtimeTable<T extends { id: string | number }>(
         event: "*",
         schema: schema ?? "public",
         table,
+        ...(filter ? { filter } : {}),
       },
       (payload: RealtimePostgresChangesPayload<T>) => {
         const currentConfig = configRef.current;
@@ -328,7 +331,7 @@ export function useRealtimeTable<T extends { id: string | number }>(
       setStatus("closed");
       void supabase.removeChannel(channel);
     };
-  }, [table, schema, scheduleReconcile]);
+  }, [table, schema, filter, scheduleReconcile]);
 
   return { status };
 }

@@ -200,7 +200,8 @@ export function DataTable<T>({
   stickyFirstColumn = false,
   stickyTop,
 }: DataTableProps<T>) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isRtl = lang === "ar";
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const headerScrollRef = React.useRef<HTMLDivElement>(null);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
@@ -561,6 +562,7 @@ export function DataTable<T>({
                     sort={sort}
                     onSortChange={onSortChange}
                     pinFirst={pinFirst}
+                    isRtl={isRtl}
                   />
                 </table>
               </div>
@@ -586,6 +588,7 @@ export function DataTable<T>({
                 sort={sort}
                 onSortChange={onSortChange}
                 pinFirst={pinFirst}
+                isRtl={isRtl}
                 sticky={stickyHeader && !detachedHeader}
                 visuallyHidden={detachedHeader}
               />
@@ -605,7 +608,7 @@ export function DataTable<T>({
                               className={cn(
                                 "px-3 py-3 align-middle first:ps-4 last:pe-5",
                                 col.align === "end"
-                                  ? "text-end"
+                                  ? "text-right"
                                   : col.align === "center"
                                     ? "text-center"
                                     : "text-start",
@@ -618,7 +621,7 @@ export function DataTable<T>({
                                 className={cn(
                                   "shimmer h-3.5 rounded-md bg-surface-3/70",
                                   col.align === "end"
-                                    ? "ms-auto w-16"
+                                    ? `${isRtl ? "me-auto" : "ms-auto"} w-16`
                                     : col.align === "center"
                                       ? "mx-auto w-12"
                                       : colIdx === 0
@@ -650,7 +653,7 @@ export function DataTable<T>({
                                 "px-3 py-2.5 align-middle first:ps-4 last:pe-5",
                                 !col.wrap ? "whitespace-nowrap" : "break-words",
                                 col.align === "end"
-                                  ? "text-end tabular-nums"
+                                  ? "text-right tabular-nums"
                                   : col.align === "center"
                                     ? "text-center"
                                     : "text-start",
@@ -729,6 +732,7 @@ function TableHead<T>({
   sort,
   onSortChange,
   pinFirst,
+  isRtl,
   sticky = false,
   visuallyHidden = false,
   theadRef,
@@ -737,6 +741,7 @@ function TableHead<T>({
   sort: DataTableSort | null;
   onSortChange?: (sort: DataTableSort | null) => void;
   pinFirst: boolean;
+  isRtl: boolean;
   sticky?: boolean;
   visuallyHidden?: boolean;
   theadRef?: React.Ref<HTMLTableSectionElement>;
@@ -782,7 +787,7 @@ function TableHead<T>({
                 "transition-colors duration-200",
                 !column.wrap ? "whitespace-nowrap" : "break-words",
                 column.align === "end"
-                  ? "text-end tabular-nums"
+                  ? "text-right tabular-nums"
                   : column.align === "center"
                     ? "text-center"
                     : "text-start",
@@ -805,7 +810,8 @@ function TableHead<T>({
                     "hover:text-foreground hover:bg-accent/60",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                     "active:scale-[0.97]",
-                    column.align === "end" && "justify-end w-full",
+                    column.align === "end" &&
+                      (isRtl ? "justify-start w-full" : "justify-end w-full"),
                     column.align === "center" && "justify-center w-full",
                     active ? "text-primary font-bold" : "text-muted-foreground font-semibold",
                   )}

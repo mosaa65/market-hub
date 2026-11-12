@@ -1,9 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Building2, Landmark, ShieldCheck, Tags } from "lucide-react";
+import { ArrowRight, Building2, ShieldCheck, Tags } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExpenseCategoriesSection } from "@/components/settings/sections/expense-categories-section";
 import { ExpenseCostCentersSection } from "@/components/settings/sections/expense-cost-centers-section";
-import { ExpenseLedgerAccountsSection } from "@/components/settings/sections/expense-ledger-accounts-section";
 import { ExpenseApprovalRulesSection } from "@/components/settings/sections/expense-approval-rules-section";
 import { ModuleGuard } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
@@ -14,13 +13,11 @@ export const Route = createFileRoute("/_app/expenses/setup")({
     section:
       search.section === "cost-centers"
         ? "cost-centers"
-        : search.section === "accounts"
-          ? "accounts"
-          : search.section === "approvals"
-            ? "approvals"
-            : "categories",
+        : search.section === "approvals"
+          ? "approvals"
+          : "categories",
   }),
-  head: () => ({ meta: [{ title: "إعدادات المصروفات — فورتكس ERP" }] }),
+  head: () => ({ meta: [{ title: "إعدادات وبنود المصروفات — فورتكس ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="expenses">
       <ExpenseSetupPage />
@@ -34,25 +31,21 @@ function ExpenseSetupPage() {
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const canEdit = hasRole("owner") || hasRole("manager");
+
   const sections = [
     {
       id: "categories" as const,
-      label: isAr ? "تصنيفات المصروفات" : "Expense categories",
+      label: isAr ? "دليل بنود المصروفات" : "Expense Items & Categories",
       icon: Tags,
     },
     {
       id: "cost-centers" as const,
-      label: isAr ? "مراكز التكلفة" : "Cost centers",
+      label: isAr ? "مراكز التكلفة" : "Cost Centers",
       icon: Building2,
     },
     {
-      id: "accounts" as const,
-      label: isAr ? "ربط الحسابات" : "Ledger accounts",
-      icon: Landmark,
-    },
-    {
       id: "approvals" as const,
-      label: isAr ? "قواعد الاعتماد" : "Approval rules",
+      label: isAr ? "قواعد وسقوف الاعتماد" : "Approval Rules & Limits",
       icon: ShieldCheck,
     },
   ];
@@ -60,25 +53,20 @@ function ExpenseSetupPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={isAr ? "إعدادات المصروفات" : "Expense setup"}
+        title={isAr ? "إعدادات وبنود المصروفات" : "Expense Setup & Items"}
         subtitle={
           isAr
-            ? "إدارة التصنيفات وحساباتها ومراكز التكلفة من قسم المصروفات."
-            : "Manage expense categories, posting accounts, and cost centers."
+            ? "إدارة بنود المصروفات وربطها بدليل الحسابات ومراكز التكلفة وصلاحيات الاعتماد."
+            : "Manage expense items, posting accounts, cost centers, and approval thresholds."
         }
         actions={
           <Link
             to="/expenses"
-            search={{
-              create: false,
-              costCenterId: undefined,
-              categoryId: undefined,
-              section: undefined,
-            }}
+            search={{} as any}
             className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-muted"
           >
-            <ArrowRight className="size-4" aria-hidden="true" />
-            {isAr ? "سجل المصروفات" : "Expense register"}
+            <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" />
+            {isAr ? "لوحة المصروفات" : "Expense Dashboard"}
           </Link>
         }
       />
@@ -93,9 +81,9 @@ function ExpenseSetupPage() {
             to="/expenses/setup"
             search={{ section: id } as any}
             aria-current={section === id ? "page" : undefined}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold transition-all sm:text-sm ${
               section === id
-                ? "bg-primary text-primary-foreground"
+                ? "bg-primary text-primary-foreground shadow-sm"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
@@ -109,8 +97,6 @@ function ExpenseSetupPage() {
         <ExpenseCategoriesSection canEdit={canEdit} lang={lang} />
       ) : section === "cost-centers" ? (
         <ExpenseCostCentersSection canEdit={canEdit} lang={lang} />
-      ) : section === "accounts" ? (
-        <ExpenseLedgerAccountsSection canEdit={canEdit} lang={lang} />
       ) : (
         <ExpenseApprovalRulesSection canEdit={canEdit} lang={lang} />
       )}

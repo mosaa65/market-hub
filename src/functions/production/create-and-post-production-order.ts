@@ -3,7 +3,7 @@ import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { sessionFromContext } from "@/server/shared/auth/session";
-import { createAndPostProductionOrder } from "@/server/domains/production/application/production.service"
+import { createAndPostProductionOrder } from "@/server/domains/production/application/production.service";
 import { dateInputSchema } from "@/functions/date-input-schema";
 
 const materialSchema = z.object({

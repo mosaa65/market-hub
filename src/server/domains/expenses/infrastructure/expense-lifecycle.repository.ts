@@ -462,12 +462,12 @@ export async function applyDecision(
     `UPDATE public.expense_entries
         SET status = CASE WHEN $2 THEN 'APPROVED'::public.expense_status ELSE 'REJECTED'::public.expense_status END,
             version = version + 1,
-            allow_draft_post = CASE WHEN $2 AND $6 = 'DRAFT' THEN true ELSE allow_draft_post END,
-            draft_post_reason = CASE WHEN $2 AND $6 = 'DRAFT' THEN $3 ELSE draft_post_reason END,
+            allow_draft_post = CASE WHEN $2 AND $5 = 'DRAFT' THEN true ELSE allow_draft_post END,
+            draft_post_reason = CASE WHEN $2 AND $5 = 'DRAFT' THEN $3 ELSE draft_post_reason END,
             approved_by = CASE WHEN $2 THEN $4::uuid END,
             approved_at = CASE WHEN $2 THEN now() END,
-            submitted_by = CASE WHEN $2 AND $6 = 'DRAFT' THEN $4::uuid ELSE submitted_by END,
-            submitted_at = CASE WHEN $2 AND $6 = 'DRAFT' THEN now() ELSE submitted_at END,
+            submitted_by = CASE WHEN $2 AND $5 = 'DRAFT' THEN $4::uuid ELSE submitted_by END,
+            submitted_at = CASE WHEN $2 AND $5 = 'DRAFT' THEN now() ELSE submitted_at END,
             rejected_by = CASE WHEN NOT $2 THEN $4::uuid END,
             rejected_at = CASE WHEN NOT $2 THEN now() END,
             rejection_reason = CASE WHEN NOT $2 THEN $3 END,
@@ -475,7 +475,7 @@ export async function applyDecision(
             cancelled_at = NULL,
             cancel_reason = NULL
       WHERE id = $1::uuid`,
-    [a.entryId, a.approve, a.reason, a.actorId, null, a.fromStatus],
+    [a.entryId, a.approve, a.reason, a.actorId, a.fromStatus],
   );
 }
 

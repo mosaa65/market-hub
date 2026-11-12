@@ -669,8 +669,8 @@ export async function chartOfAccountsTree(tx: PoolClient): Promise<Record<string
   const { rows } = await tx.query(
     `WITH RECURSIVE coa_tree AS (
       SELECT
-        a.id::text AS id, a.code, a.name_ar, a.account_type::text AS account_type,
-        a.parent_id::text AS parent_id,
+        a.id, a.code, a.name_ar, a.account_type::text AS account_type,
+        a.parent_id,
         CAST(NULL AS varchar(20)) AS parent_code,
         1 AS level, a.is_postable, a.is_system, a.is_active, a.notes,
         ARRAY[a.code::text] AS path
@@ -678,7 +678,7 @@ export async function chartOfAccountsTree(tx: PoolClient): Promise<Record<string
       WHERE a.parent_id IS NULL
       UNION ALL
       SELECT
-        c.id::text, c.code, c.name_ar, c.account_type::text, c.parent_id::text,
+        c.id, c.code, c.name_ar, c.account_type::text, c.parent_id,
         p.code AS parent_code, p.level + 1, c.is_postable, c.is_system, c.is_active,
         c.notes, p.path || c.code::text
       FROM public.accounts c
@@ -699,7 +699,7 @@ export async function chartOfAccountsTree(tx: PoolClient): Promise<Record<string
       GROUP BY parent_id
     )
     SELECT
-      t.id, t.code, t.name_ar, t.account_type, t.parent_id, t.parent_code, t.level,
+      t.id::text AS id, t.parent_id::text AS parent_id, t.code, t.name_ar, t.account_type, t.parent_code, t.level,
       t.is_postable, t.is_system, t.is_active, t.notes,
       coalesce(ab.debit, 0)::text AS total_debit,
       coalesce(ab.credit, 0)::text AS total_credit,
@@ -711,8 +711,8 @@ export async function chartOfAccountsTree(tx: PoolClient): Promise<Record<string
       END AS current_balance,
       coalesce(cc.cnt, 0)::text AS children_count
     FROM coa_tree t
-    LEFT JOIN account_balances ab ON ab.account_id = t.id::uuid
-    LEFT JOIN children_counts cc ON cc.parent_id = t.id::uuid
+    LEFT JOIN account_balances ab ON ab.account_id = t.id
+    LEFT JOIN children_counts cc ON cc.parent_id = t.id
     ORDER BY t.code ASC`,
   );
   return rows as Record<string, unknown>[];
