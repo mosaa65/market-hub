@@ -143,7 +143,7 @@ function SupplierPaymentVouchersPage() {
   const fetchVouchers = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await (supabase as any)
         .from("supplier_payments")
         .select(
           `
@@ -246,13 +246,15 @@ function SupplierPaymentVouchersPage() {
       const isBank = method === "bank" || method === "wallet";
 
       const res = await recordSupplierPaymentFn({
-        supplierId: selectedSupplierId,
-        amount: parsedAmount,
-        paymentMethod: method.toUpperCase(),
-        paymentDate: paymentDate || todayKey(),
-        notes: notes.trim() || undefined,
-        cashboxId: isCash && selectedCashboxId ? selectedCashboxId : undefined,
-        bankAccountId: isBank && selectedBankAccountId ? selectedBankAccountId : undefined,
+        data: {
+          supplierId: selectedSupplierId,
+          amount: parsedAmount,
+          paymentMethod: method.toUpperCase(),
+          paymentDate: paymentDate || todayKey(),
+          notes: notes.trim() || undefined,
+          cashboxId: isCash && selectedCashboxId ? selectedCashboxId : undefined,
+          bankAccountId: isBank && selectedBankAccountId ? selectedBankAccountId : undefined,
+        },
       });
 
       if (!res.ok) {
@@ -274,8 +276,8 @@ function SupplierPaymentVouchersPage() {
         remainingBalance:
           res.newBalance ?? (currentSupplier ? currentSupplier.balance - parsedAmount : 0),
         notes: notes.trim() || null,
-        cashboxName: activeCashboxes.find((c) => c.id === selectedCashboxId)?.name,
-        bankAccountName: [...banks, ...wallets].find((b) => b.id === selectedBankAccountId)?.name,
+        cashboxName: activeCashboxes.find((c) => c.id === selectedCashboxId)?.name_ar,
+        bankAccountName: [...banks, ...wallets].find((b) => b.id === selectedBankAccountId)?.name_ar,
       });
 
       // Reset form
@@ -381,8 +383,8 @@ function SupplierPaymentVouchersPage() {
 
   // Helper to open Print Modal for a voucher
   const handlePrintVoucher = (v: SupplierPaymentRecord) => {
-    const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name;
-    const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name;
+    const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+    const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
 
     const doc = buildSupplierVoucherDocument(
       {
@@ -436,8 +438,8 @@ function SupplierPaymentVouchersPage() {
 
   // Helper for viewing full voucher details
   const handleViewDetails = (v: SupplierPaymentRecord) => {
-    const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name;
-    const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name;
+    const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+    const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
 
     setSelectedTx({
       id: v.id,
@@ -520,7 +522,6 @@ function SupplierPaymentVouchersPage() {
           value={`${formatSystemNumber(metrics.totalAmount)} ${currencySymbol}`}
           subtitle={isAr ? `${metrics.totalCount} سند مسجل` : `${metrics.totalCount} vouchers`}
           icon={<Receipt className="w-5 h-5 text-rose-600 dark:text-rose-400" />}
-          trend="neutral"
         />
 
         <VortexMetricCard
@@ -528,7 +529,6 @@ function SupplierPaymentVouchersPage() {
           value={`${formatSystemNumber(metrics.todayAmount)} ${currencySymbol}`}
           subtitle={isAr ? `${metrics.todayCount} سند اليوم` : `${metrics.todayCount} today`}
           icon={<Calendar className="w-5 h-5 text-amber-600 dark:text-amber-400" />}
-          trend="neutral"
         />
 
         <VortexMetricCard
@@ -536,7 +536,6 @@ function SupplierPaymentVouchersPage() {
           value={`${formatSystemNumber(metrics.cashAmount)} ${currencySymbol}`}
           subtitle={isAr ? `${metrics.cashCount} سند نقدي` : `${metrics.cashCount} cash`}
           icon={<Wallet className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />}
-          trend="neutral"
         />
 
         <VortexMetricCard
@@ -544,13 +543,12 @@ function SupplierPaymentVouchersPage() {
           value={`${formatSystemNumber(metrics.bankAmount)} ${currencySymbol}`}
           subtitle={isAr ? `${metrics.bankCount} سند بنكي` : `${metrics.bankCount} transfer`}
           icon={<Landmark className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
-          trend="neutral"
         />
       </div>
 
       {/* ── Filter Bar & Controls ── */}
       <div className="space-y-4">
-        <QuickFilterBar tabs={filterTabs} activeTab={activeTab} onChange={setActiveTab} />
+        <QuickFilterBar items={filterTabs} value={activeTab} onChange={setActiveTab} />
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="w-full sm:max-w-md">
@@ -566,7 +564,7 @@ function SupplierPaymentVouchersPage() {
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-auto">
-            <RecordsViewToggle viewMode={viewMode} onChange={setViewMode} />
+            <RecordsViewToggle value={viewMode} onChange={setViewMode} />
           </div>
         </div>
       </div>
@@ -621,10 +619,10 @@ function SupplierPaymentVouchersPage() {
               </thead>
               <tbody className="divide-y divide-border/60">
                 {filteredVouchers.map((v) => {
-                  const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name;
+                  const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
                   const bankName = [...banks, ...wallets].find(
                     (b) => b.id === v.bank_account_id,
-                  )?.name;
+                  )?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
                   const sourceDesc =
                     bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault");
 
@@ -734,8 +732,8 @@ function SupplierPaymentVouchersPage() {
         /* ── CARDS VIEW ── */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredVouchers.map((v) => {
-            const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name;
-            const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name;
+            const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+            const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
             const sourceDesc =
               bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault");
 
@@ -892,11 +890,10 @@ function SupplierPaymentVouchersPage() {
               {isAr ? "المبلغ المصروف *" : "Disbursement Amount *"}
             </label>
             <AmountInput
-              value={amount}
-              onChange={setAmount}
+              value={amount === "" ? null : Number(amount)}
+              onValueChange={(val) => setAmount(val != null ? String(val) : "")}
               currency={currencySymbol}
               placeholder="0.00"
-              required
             />
           </div>
 
@@ -954,7 +951,7 @@ function SupplierPaymentVouchersPage() {
               >
                 {activeCashboxes.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name} {c.code ? `(${c.code})` : ""}
+                    {c.name_ar || (c as any).name} {c.code ? `(${c.code})` : ""}
                   </option>
                 ))}
               </select>
@@ -973,7 +970,7 @@ function SupplierPaymentVouchersPage() {
               >
                 {[...banks, ...wallets].map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.name} ({b.bank_name || b.account_number})
+                    {b.name_ar || (b as any).name} ({b.bank_name || b.account_number})
                   </option>
                 ))}
               </select>
@@ -1039,23 +1036,32 @@ function SupplierPaymentVouchersPage() {
       {/* ── OPERATION SUCCESS MODAL (سند الصرف الأنيق) ── */}
       {successVoucher && (
         <OperationSuccessModal
-          open={!!successVoucher}
-          onOpenChange={(open) => !open && setSuccessVoucher(null)}
+          open={Boolean(successVoucher)}
+          onClose={() => setSuccessVoucher(null)}
           title={isAr ? "تم إصدار سند الصرف بنجاح" : "Payment Voucher Issued"}
-          description={
+          subtitle={
             isAr
-              ? "تم اعتماد السند وترحيل القيد المحاسبي المزدوج في دفتر الأستاذ"
-              : "The voucher is confirmed and posted to the general ledger"
+              ? `تم صرف المبلغ وقيد السند رقم #${successVoucher.voucherNumber}`
+              : `Payment voucher #${successVoucher.voucherNumber} recorded`
           }
-          documentNumber={successVoucher.voucherNumber}
           amount={successVoucher.amount}
           currency={currencySymbol}
-          date={successVoucher.date}
-          partyName={successVoucher.supplierName}
-          partyPhone={successVoucher.supplierPhone}
-          paymentMethod={successVoucher.method}
-          remainingBalance={successVoucher.remainingBalance}
-          notes={successVoucher.notes}
+          referenceNumber={successVoucher.voucherNumber}
+          customer={{
+            id: "",
+            name: successVoucher.supplierName,
+            phone: successVoucher.supplierPhone,
+            balance: successVoucher.remainingBalance,
+          }}
+          payment={{
+            id: successVoucher.voucherNumber,
+            receiptNumber: successVoucher.voucherNumber,
+            date: successVoucher.date,
+            amount: successVoucher.amount,
+            method: successVoucher.method,
+            remainingBalance: successVoucher.remainingBalance,
+            notes: successVoucher.notes,
+          }}
           onPrint={() => {
             const doc = buildSupplierVoucherDocument(
               {
@@ -1078,20 +1084,9 @@ function SupplierPaymentVouchersPage() {
               "فورتيكس ERP",
               currencySymbol,
             );
+            setSuccessVoucher(null);
             setPrintDoc(doc);
             setPrintOpen(true);
-          }}
-          onSendWhatsApp={() => {
-            const phone = successVoucher.supplierPhone
-              ? successVoucher.supplierPhone.replace(/[^0-9]/g, "")
-              : "";
-            const text = `السلام عليكم ورحمة الله وبركاته،\nالأخ / المورد: ${successVoucher.supplierName}\nتم إصدار سند صرف لصالحكم برقم: ${successVoucher.voucherNumber}\nالمبلغ: ${money(successVoucher.amount)} ${currencySymbol}\nطريقة الصرف: ${successVoucher.method}\nالتاريخ: ${successVoucher.date}\n${successVoucher.notes ? `البيان: ${successVoucher.notes}\n` : ""}شكراً لتعاملكم معنا.`;
-            if (phone) {
-              window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank");
-            } else {
-              navigator.clipboard?.writeText(text);
-              toast.success(isAr ? "تم نسخ نص رسالة السند إلى الحافظة" : "Copied to clipboard");
-            }
           }}
         />
       )}
@@ -1107,7 +1102,7 @@ function SupplierPaymentVouchersPage() {
 
       {/* ── LUXURY PRINT PREVIEW MODAL ── */}
       {printDoc && (
-        <LuxuryPrintPreviewModal open={printOpen} onOpenChange={setPrintOpen} data={printDoc} />
+        <LuxuryPrintPreviewModal open={printOpen} onOpenChange={setPrintOpen} doc={printDoc} />
       )}
     </div>
   );

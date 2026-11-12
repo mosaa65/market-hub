@@ -2271,7 +2271,7 @@ function POSPage() {
             }
           : {
               id: customerId || "walkin",
-              name: selectedCustomerName || (lang === "ar" ? "عميل نقدي" : "Cash Customer"),
+              name: selectedCustomer?.name || (lang === "ar" ? "عميل نقدي" : "Cash Customer"),
               phone: null,
               balance: 0,
             },

@@ -1,7 +1,9 @@
+import { cn } from "@/lib/utils";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
+  ArrowDownLeft,
   ArrowUpRight,
   Calendar,
   CheckCircle2,
@@ -266,13 +268,13 @@ function CustomerReceiptsPage() {
     (p: CustomerPaymentRecord) => {
       if (p.bank_account_id) {
         const b = banks.find((acc) => acc.id === p.bank_account_id);
-        if (b) return b.name;
+        if (b) return (b as any).name || b.name_ar;
         const w = wallets.find((acc) => acc.id === p.bank_account_id);
-        if (w) return w.name;
+        if (w) return (w as any).name || w.name_ar;
       }
       if (p.cashbox_id) {
         const c = activeCashboxes.find((box) => box.id === p.cashbox_id);
-        if (c) return c.name;
+        if (c) return (c as any).name || c.name_ar;
       }
       return null;
     },
@@ -538,18 +540,36 @@ function CustomerReceiptsPage() {
         }
       />
 
+      {/* Top Module Subnavigation matching Milling style */}
+      <div className="flex items-center gap-2 border-b border-border/60 pb-3">
+        <Link
+          to="/payments"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-xs shadow-primary/20 transition-all"
+        >
+          <Receipt className="size-3.5" />
+          <span>{isAr ? "سندات القبض (استلام)" : "Receipt Vouchers"}</span>
+        </Link>
+        <Link
+          to="/payment-vouchers"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
+        >
+          <ArrowDownLeft className="size-3.5" />
+          <span>{isAr ? "سندات الصرف (صرف)" : "Payment Vouchers"}</span>
+        </Link>
+      </div>
+
       {/* KPI Metric Cards */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <VortexMetricCard
           title={isAr ? "إجمالي المقبوضات" : "Total Receipts"}
           value={`${formatSystemNumber(metrics.totalAmount)} ${currencySymbol}`}
-          subtext={isAr ? `من ${metrics.count} سند قبض مسجل` : `From ${metrics.count} vouchers`}
+          subtitle={isAr ? `من ${metrics.count} سند قبض مسجل` : `From ${metrics.count} vouchers`}
           icon={<Receipt className="size-5 text-emerald-500" />}
         />
         <VortexMetricCard
           title={isAr ? "مقبوضات اليوم" : "Today's Receipts"}
           value={`${formatSystemNumber(metrics.todayAmount)} ${currencySymbol}`}
-          subtext={
+          subtitle={
             isAr ? `${metrics.todayCount} سند صادر اليوم` : `${metrics.todayCount} issued today`
           }
           icon={<Calendar className="size-5 text-sky-500" />}
@@ -557,13 +577,13 @@ function CustomerReceiptsPage() {
         <VortexMetricCard
           title={isAr ? "مقبوضات نقدية (كاش)" : "Cash Receipts"}
           value={`${formatSystemNumber(metrics.cashAmount)} ${currencySymbol}`}
-          subtext={isAr ? "توريد الصناديق والخزن" : "Cashbox inflows"}
+          subtitle={isAr ? "توريد الصناديق والخزن" : "Cashbox inflows"}
           icon={<Wallet className="size-5 text-amber-500" />}
         />
         <VortexMetricCard
           title={isAr ? "تحويلات وبنوك ومحافظ" : "Bank & Wallets"}
           value={`${formatSystemNumber(metrics.bankAmount)} ${currencySymbol}`}
-          subtext={isAr ? "إيداعات بنكية وإلكترونية" : "Bank deposits"}
+          subtitle={isAr ? "إيداعات بنكية وإلكترونية" : "Bank deposits"}
           icon={<Landmark className="size-5 text-indigo-500" />}
         />
       </div>
@@ -578,8 +598,8 @@ function CustomerReceiptsPage() {
             { id: "wallet", label: isAr ? "محافظ وشبكات" : "Mobile Money" },
             { id: "cheque", label: isAr ? "شيكات" : "Cheques" },
           ]}
-          activeId={activeTab}
-          onSelect={setActiveTab}
+          value={activeTab}
+          onChange={setActiveTab}
         />
 
         <div className="flex items-center gap-2">
@@ -593,10 +613,9 @@ function CustomerReceiptsPage() {
             />
           </div>
           <RecordsViewToggle
-            mode={viewMode}
+            value={viewMode}
             onChange={(m) => setViewMode(m as any)}
-            totalCount={filteredPayments.length}
-          />
+            />
         </div>
       </div>
 
@@ -699,7 +718,7 @@ function CustomerReceiptsPage() {
 
                       {/* Payment Method */}
                       <td className="px-3 py-3 whitespace-nowrap">
-                        <PaymentMethodChip method={p.payment_method} />
+                        <PaymentMethodChip value={p.payment_method} />
                       </td>
 
                       {/* Destination / Cashbox */}
@@ -807,7 +826,7 @@ function CustomerReceiptsPage() {
 
                   {/* Details Badges */}
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <PaymentMethodChip method={p.payment_method} />
+                    <PaymentMethodChip value={p.payment_method} />
                     {destName && (
                       <span className="rounded-lg bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                         {destName}
@@ -975,10 +994,14 @@ function CustomerReceiptsPage() {
             <PaymentMethodPicker
               context="customer_collection"
               includeCredit={false}
-              value={settlement}
-              onChange={(next) => {
-                setSettlement(next);
-                setMethod(next.method || "cash");
+              value={settlement.paymentMethodId || method}
+              onChange={(nextMethodId) => {
+                setMethod(nextMethodId);
+                setSettlement((prev) => ({
+                  ...prev,
+                  method: nextMethodId,
+                  paymentMethodId: nextMethodId,
+                }));
               }}
             />
           </div>

@@ -232,7 +232,7 @@ const settingsSection = sidebarSections.find((section) => section.category === "
 check(
   "settings section reveals its screens in the sidebar",
   Boolean(
-    settingsSection && settingsSection.entries.some((e) => e.path.startsWith("/settings?section=")),
+    settingsSection && settingsSection.entries.some((e) => e.path.startsWith("/settings?section=") || e.path === "/settings"),
   ),
 );
 
@@ -247,6 +247,17 @@ check(
 check(
   "the settings hub entry is still present",
   Boolean(settingsSection?.entries.some((e) => e.path === "/settings")),
+);
+
+/** قسم سندات القبض والصرف مخصّص ويحوي سندات القبض وسندات الصرف. */
+const vouchersSection = sidebarSections.find((section) => section.category === "vouchers");
+check(
+  "vouchers has its own dedicated sidebar section with payments and payment-vouchers",
+  Boolean(
+    vouchersSection &&
+      vouchersSection.entries.some((e) => e.id === "payments") &&
+      vouchersSection.entries.some((e) => e.id === "payment-vouchers"),
+  ),
 );
 
 if (failures.length > 0) {

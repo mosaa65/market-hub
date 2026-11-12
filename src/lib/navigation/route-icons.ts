@@ -68,6 +68,8 @@ const ICONS: Record<string, LucideIcon> = {
   returns: RotateCcw,
   customers: Users,
   payments: Wallet,
+  "payment-vouchers": ReceiptText,
+  vouchers: Wallet,
   debts: AlertTriangle,
   "statement-customers": Users,
   "statement-suppliers": Building2,
@@ -147,6 +149,7 @@ export function routeCategoryLabel(category: string, isAr: boolean): string {
     finance: ["المالية", "Finance"],
     expenses: ["المصروفات", "Expenses"],
     milling: ["المطحنة", "Milling"],
+    vouchers: ["سندات القبض والصرف", "Vouchers"],
     admin: ["الإدارة", "Admin"],
     settings: ["الإعدادات", "Settings"],
   };

@@ -30,6 +30,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "milling",
   },
   {
+    key: "vouchers",
+    titleAr: "سندات القبض والصرف",
+    titleEn: "Vouchers",
+    styleCategory: "vouchers",
+    matches: (entry) => entry.category === "vouchers",
+  },
+  {
     key: "sales",
     titleAr: "فواتير المبيعات",
     titleEn: "Sales Invoices",
@@ -102,8 +109,9 @@ const DAILY_GROUPS: GroupDefinition[] = [
 ];
 
 const ACTIVITY_GROUPS: GroupDefinition[] = [
-  DAILY_GROUPS[0],
-  DAILY_GROUPS[1],
+  DAILY_GROUPS.find((g) => g.key === "command_center")!,
+  DAILY_GROUPS.find((g) => g.key === "milling")!,
+  DAILY_GROUPS.find((g) => g.key === "vouchers")!,
   {
     key: "sales",
     titleAr: "فواتير المبيعات",
@@ -117,9 +125,9 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     titleAr: "العملاء والتحصيل",
     titleEn: "Customers & Collections",
     styleCategory: "sales",
-    matches: (entry) => ["customers", "payments", "debts"].includes(entry.id),
+    matches: (entry) => ["customers", "debts"].includes(entry.id),
   },
-  DAILY_GROUPS[3],
+  DAILY_GROUPS.find((g) => g.key === "inventory")!,
   {
     key: "procurement",
     titleAr: "المشتريات والموردون",
@@ -134,37 +142,13 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     styleCategory: "procurement",
     matches: (entry) => entry.id === "suppliers",
   },
-  {
-    key: "expenses",
-    titleAr: "المصروفات",
-    titleEn: "Expenses",
-    styleCategory: "expenses",
-    matches: (entry) => entry.category === "expenses",
-  },
-  {
-    key: "finance",
-    titleAr: "المالية",
-    titleEn: "Finance",
-    styleCategory: "finance",
-    matches: (entry) => entry.category === "finance",
-  },
-  {
-    key: "opening_balances",
-    titleAr: "الأرصدة الافتتاحية",
-    titleEn: "Opening Balances",
-    styleCategory: "opening_balances",
-    matches: (entry) => entry.category === "opening_balances",
-  },
-  {
-    key: "statements",
-    titleAr: "الكشوفات",
-    titleEn: "Statements",
-    styleCategory: "statements",
-    matches: (entry) => entry.category === "statements",
-  },
-  DAILY_GROUPS[8],
-  DAILY_GROUPS[10],
-  DAILY_GROUPS[11],
+  DAILY_GROUPS.find((g) => g.key === "expenses")!,
+  DAILY_GROUPS.find((g) => g.key === "finance")!,
+  DAILY_GROUPS.find((g) => g.key === "opening_balances")!,
+  DAILY_GROUPS.find((g) => g.key === "statements")!,
+  DAILY_GROUPS.find((g) => g.key === "reports")!,
+  DAILY_GROUPS.find((g) => g.key === "admin")!,
+  DAILY_GROUPS.find((g) => g.key === "settings")!,
 ];
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {
