@@ -534,6 +534,7 @@ export function sectionSide(section: string): "DEBIT" | "CREDIT" {
 
 export interface OpeningLineInput {
   section: string;
+  side?: "DEBIT" | "CREDIT" | null;
   refType?: string | null;
   refId?: string | null;
   productId?: string | null;

@@ -24,6 +24,7 @@ function normalizeOpeningLine(raw: Record<string, unknown>): Record<string, unkn
     raw[camel] !== undefined && raw[camel] !== null ? raw[camel] : raw[snake];
   return {
     section: raw.section,
+    side: pick("side", "side") ?? null,
     refType: pick("refType", "ref_type") ?? null,
     refId: pick("refId", "ref_id") ?? null,
     productId: pick("productId", "product_id") ?? null,

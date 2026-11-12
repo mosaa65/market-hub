@@ -420,7 +420,19 @@ export async function createOpeningBalance(
 
     for (const l of lines) {
       validateOpeningLine(l);
-      await insertOpeningBalanceLine(tx, documentId, l, sectionSide(l.section));
+      if (l.section === "RECEIVABLE" && l.customerId) {
+        const { rows: cRow } = await tx.query<{ is_system: boolean }>(
+          "SELECT is_system FROM public.customers WHERE id = $1::uuid",
+          [l.customerId],
+        );
+        if (cRow[0]?.is_system) {
+          throw new BusinessRuleError(
+            "لا يمكن تسجيل رصيد افتتاحي على حساب العميل النقدي العام (حساب نظامي للمبيعات الفورية)",
+          );
+        }
+      }
+      const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
+      await insertOpeningBalanceLine(tx, documentId, l, side);
     }
     return { documentId };
   });
@@ -449,7 +461,19 @@ export async function updateOpeningBalance(
 
     for (const l of lines) {
       validateOpeningLine(l);
-      await insertOpeningBalanceLine(tx, input.documentId, l, sectionSide(l.section));
+      if (l.section === "RECEIVABLE" && l.customerId) {
+        const { rows: cRow } = await tx.query<{ is_system: boolean }>(
+          "SELECT is_system FROM public.customers WHERE id = $1::uuid",
+          [l.customerId],
+        );
+        if (cRow[0]?.is_system) {
+          throw new BusinessRuleError(
+            "لا يمكن تسجيل رصيد افتتاحي على حساب العميل النقدي العام (حساب نظامي للمبيعات الفورية)",
+          );
+        }
+      }
+      const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
+      await insertOpeningBalanceLine(tx, input.documentId, l, side);
     }
     return { documentId: input.documentId };
   });
@@ -585,19 +609,17 @@ export async function postOpeningBalanceInner(
         actorId: userId,
         movementTypeLegacy: "opening",
       });
-      await applyCostMovement(tx, {
-        productId,
-        warehouseId,
-        ownerType: "COMPANY",
-        ownerId: null,
-        signedQty: qty,
-        unitCost,
-        movementKind: "OPENING" as const,
-        sourceType: "opening_balance",
-        sourceId: documentId,
-        note,
-        actorId: userId,
-      });
+
+      // إذا كان الصنف غير مسجل له سعر تكلفة أساسي (أو صفراً)، يتم تحديث سعر تكلفة بطاقة الصنف
+      if (unitCost > 0) {
+        await tx.query(
+          `UPDATE public.products 
+              SET cost_price = $2::numeric, updated_at = now() 
+            WHERE id = $1::uuid AND (cost_price IS NULL OR cost_price = 0)`,
+          [productId, unitCost],
+        );
+      }
+
       const { rows: acct } = await tx.query<{ code: string | null }>(
         `SELECT coalesce($2::text,
            CASE p.item_class WHEN 'RAW_MATERIAL' THEN '1311' WHEN 'BY_PRODUCT' THEN '1314' ELSE '1313' END) AS code
@@ -606,57 +628,66 @@ export async function postOpeningBalanceInner(
       );
       jl.push({ account_code: acct[0].code!, debit: roundN(amount, 2), memo });
     } else if (section === "RECEIVABLE") {
+      const isDebit = l.side !== "CREDIT";
+      const debitVal = isDebit ? amount : 0;
+      const creditVal = isDebit ? 0 : amount;
       await tx.query(
         `INSERT INTO public.customer_ledger
            (customer_id, entry_type, debit, credit, reference_id, reference_type, occurred_at, created_by, note)
-         VALUES ($1::uuid, 'adjustment', $2::numeric, 0, $3::uuid, 'opening_balance',
-           $4::date::timestamptz, $5::uuid, $6)`,
+         VALUES ($1::uuid, 'adjustment', $2::numeric, $3::numeric, $4::uuid, 'opening_balance',
+           $5::date::timestamptz, $6::uuid, $7)`,
         [
           l.customer_id,
-          amount,
+          debitVal,
+          creditVal,
           documentId,
           doc.effectiveDate,
           userId,
-          `رصيد افتتاحي ${doc.documentNumber}`,
+          `رصيد افتتاحي ${doc.documentNumber}${isDebit ? "" : " (دفعة مقدمة / دائن)"}`,
         ],
       );
       jl.push({
         account_code: (l.ledger_account_code as string) ?? "1211",
-        debit: roundN(amount, 2),
+        ...(isDebit ? { debit: roundN(amount, 2) } : { credit: roundN(amount, 2) }),
         partner_type: "customer",
         partner_id: l.customer_id as string,
         memo,
       });
     } else if (section === "PAYABLE") {
+      const isCredit = l.side !== "DEBIT";
+      const signedChange = isCredit ? amount : -amount;
       await tx.query(
         "UPDATE public.suppliers SET balance = coalesce(balance, 0) + $2::numeric WHERE id = $1::uuid",
-        [l.supplier_id, amount],
+        [l.supplier_id, signedChange],
       );
       const { rows: bal } = await tx.query<{ balance: string }>(
         "SELECT balance::text AS balance FROM public.suppliers WHERE id = $1::uuid",
         [l.supplier_id],
       );
+      const debitVal = isCredit ? 0 : amount;
+      const creditVal = isCredit ? amount : 0;
       await tx.query(
         `INSERT INTO public.supplier_ledger
            (supplier_id, entry_type, debit, credit, balance_after, reference_type, reference_id,
             occurred_at, source_key, note, created_by)
-         VALUES ($1::uuid, 'OPENING_BALANCE', 0, $2::numeric, $3::numeric, 'opening_balance', $4::uuid,
-           $5::date::timestamptz, $6, $7, $8::uuid)
+         VALUES ($1::uuid, 'OPENING_BALANCE', $2::numeric, $3::numeric, $4::numeric, 'opening_balance', $5::uuid,
+           $6::date::timestamptz, $7, $8, $9::uuid)
          ON CONFLICT (source_key) DO NOTHING`,
         [
           l.supplier_id,
-          amount,
+          debitVal,
+          creditVal,
           bal[0]?.balance ?? "0",
           documentId,
           doc.effectiveDate,
           `OB-${documentId}-${l.id}`,
-          `رصيد افتتاحي ${doc.documentNumber}`,
+          `رصيد افتتاحي ${doc.documentNumber}${isCredit ? "" : " (دفعة مقدمة للمورد / مدين)"}`,
           userId,
         ],
       );
       jl.push({
         account_code: (l.ledger_account_code as string) ?? "2111",
-        credit: roundN(amount, 2),
+        ...(isCredit ? { credit: roundN(amount, 2) } : { debit: roundN(amount, 2) }),
         memo,
       });
     } else {
@@ -808,46 +839,41 @@ export async function reverseOpeningBalanceInner(
         actorId: userId,
         movementTypeLegacy: "opening",
       });
-      await applyCostMovement(tx, {
-        productId: l.product_id as string,
-        warehouseId: l.warehouse_id as string,
-        ownerType: "COMPANY",
-        ownerId: null,
-        signedQty: -Number(l.quantity),
-        unitCost: null,
-        movementKind: "ADJUSTMENT" as const,
-        sourceType: "opening_balance_reversal",
-        sourceId: newId,
-        note,
-        actorId: userId,
-      });
     } else if (section === "RECEIVABLE") {
+      const isDebit = l.side !== "CREDIT";
+      const revDebit = isDebit ? 0 : amount;
+      const revCredit = isDebit ? amount : 0;
       await tx.query(
         `INSERT INTO public.customer_ledger
            (customer_id, entry_type, debit, credit, reference_id, reference_type, occurred_at, created_by, note)
-         VALUES ($1::uuid, 'adjustment', 0, $2::numeric, $3::uuid, 'opening_balance_reversal',
-           now(), $4::uuid, $5)`,
-        [l.customer_id, amount, newId, userId, `عكس رصيد افتتاحي ${doc.documentNumber}`],
+         VALUES ($1::uuid, 'adjustment', $2::numeric, $3::numeric, $4::uuid, 'opening_balance_reversal',
+           now(), $5::uuid, $6)`,
+        [l.customer_id, revDebit, revCredit, newId, userId, `عكس رصيد افتتاحي ${doc.documentNumber}`],
       );
     } else if (section === "PAYABLE") {
+      const isCredit = l.side !== "DEBIT";
+      const signedReversal = isCredit ? -amount : amount;
       await tx.query(
-        "UPDATE public.suppliers SET balance = coalesce(balance, 0) - $2::numeric WHERE id = $1::uuid",
-        [l.supplier_id, amount],
+        "UPDATE public.suppliers SET balance = coalesce(balance, 0) + $2::numeric WHERE id = $1::uuid",
+        [l.supplier_id, signedReversal],
       );
       const { rows: bal } = await tx.query<{ balance: string }>(
         "SELECT balance::text AS balance FROM public.suppliers WHERE id = $1::uuid",
         [l.supplier_id],
       );
+      const revDebit = isCredit ? amount : 0;
+      const revCredit = isCredit ? 0 : amount;
       await tx.query(
         `INSERT INTO public.supplier_ledger
            (supplier_id, entry_type, debit, credit, balance_after, reference_type, reference_id,
             occurred_at, source_key, note, created_by)
-         VALUES ($1::uuid, 'OPENING_BALANCE', $2::numeric, 0, $3::numeric, 'opening_balance_reversal', $4::uuid,
-           now(), $5, $6, $7::uuid)
+         VALUES ($1::uuid, 'OPENING_BALANCE', $2::numeric, $3::numeric, $4::numeric, 'opening_balance_reversal', $5::uuid,
+           now(), $6, $7, $8::uuid)
          ON CONFLICT (source_key) DO NOTHING`,
         [
           l.supplier_id,
-          amount,
+          revDebit,
+          revCredit,
           bal[0]?.balance ?? "0",
           newId,
           `OBR-${input.documentId}-${l.id}`,
