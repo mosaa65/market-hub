@@ -134,6 +134,7 @@ export interface OpeningSummary extends OpeningDocument {
 
 export interface OpeningLineDraft {
   section: OpeningSection;
+  side?: "DEBIT" | "CREDIT" | null;
   description: string;
   amount: number;
   product_id?: string | null;
@@ -143,6 +144,7 @@ export interface OpeningLineDraft {
   quantity?: number | null;
   unit_cost?: number | null;
   ledger_account_code?: string | null;
+  update_cost_price?: boolean;
 }
 
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -173,9 +175,11 @@ export async function fetchOpeningLines(documentId: string): Promise<OpeningLine
 export interface StockableItem {
   id: string;
   sku: string;
+  barcode?: string | null;
   name: string;
   name_ar: string | null;
   cost_price?: number | null;
+  sale_price?: number | null;
   item_class?: string | null;
   item_nature?: string | null;
   unit?: { name: string; name_ar: string | null; short_name: string | null } | null;
@@ -186,7 +190,7 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
     await db
       .from("products")
       .select(
-        "id, sku, name, name_ar, cost_price, item_class, item_nature, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
+        "id, sku, barcode, name, name_ar, cost_price, sale_price, item_class, item_nature, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
       )
       .eq("inventory_policy", "TRACKED")
       .eq("is_active", true)
@@ -196,18 +200,83 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
   return rows as any[];
 }
 
-export async function fetchCustomers(): Promise<{ id: string; name: string }[]> {
-  return unwrap(
-    await db.from("customers").select("id, name").eq("is_active", true).order("name"),
-    "تعذّر تحميل العملاء",
-  ) as { id: string; name: string }[];
+export interface CustomerParty {
+  id: string;
+  name: string;
+  phone?: string | null;
+  balance?: number | null;
+  is_system?: boolean | null;
 }
 
-export async function fetchSuppliers(): Promise<{ id: string; name: string }[]> {
+export async function fetchCustomers(): Promise<CustomerParty[]> {
   return unwrap(
-    await db.from("suppliers").select("id, name").eq("is_active", true).order("name"),
+    await db
+      .from("customers")
+      .select("id, name, phone, balance, is_system")
+      .eq("is_active", true)
+      .order("name"),
+    "تعذّر تحميل العملاء",
+  ) as CustomerParty[];
+}
+
+export interface SupplierParty {
+  id: string;
+  name: string;
+  phone?: string | null;
+  balance?: number | null;
+  is_system?: boolean | null;
+}
+
+export async function fetchSuppliers(): Promise<SupplierParty[]> {
+  return unwrap(
+    await db
+      .from("suppliers")
+      .select("id, name, phone, balance, is_system")
+      .eq("is_active", true)
+      .order("name"),
     "تعذّر تحميل الموردين",
-  ) as { id: string; name: string }[];
+  ) as SupplierParty[];
+}
+
+export interface CashboxItem {
+  id: string;
+  name_ar: string;
+  name_en?: string | null;
+  code: string;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export async function fetchCashboxes(): Promise<CashboxItem[]> {
+  return unwrap(
+    await db
+      .from("cashboxes")
+      .select("id, name_ar, name_en, code, is_default, is_active")
+      .eq("is_active", true)
+      .order("is_default", { ascending: false }),
+    "تعذّر تحميل الصناديق",
+  ) as CashboxItem[];
+}
+
+export interface BankAccountItem {
+  id: string;
+  name_ar: string;
+  kind: string;
+  bank_name: string;
+  account_number?: string | null;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export async function fetchBankAccounts(): Promise<BankAccountItem[]> {
+  return unwrap(
+    await db
+      .from("company_bank_accounts")
+      .select("id, name_ar, kind, bank_name, account_number, is_default, is_active")
+      .eq("is_active", true)
+      .order("is_default", { ascending: false }),
+    "تعذّر تحميل الحسابات البنكية والمحافظ",
+  ) as BankAccountItem[];
 }
 
 export async function fetchWarehouses(): Promise<
