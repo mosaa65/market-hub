@@ -8,19 +8,20 @@ import {
   Send,
   Copy,
   Receipt,
-  User,
   Check,
   Sparkles,
   Edit3,
-  RefreshCw,
   Phone,
   CalendarDays,
+  Wallet,
+  X,
 } from "lucide-react";
 import { VortexDrawerDialog } from "../form/vortex-drawer-dialog";
 import { VortexTransactionDetailContent } from "./vortex-transaction-detail-sheet";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 import { useFinancialPosting } from "@/hooks/use-financial-posting";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { PaymentMethodPicker } from "@/components/ui/payment-method";
@@ -29,7 +30,6 @@ import { AmountInput } from "@/components/ui/amount-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   paymentMethodLabel,
-  paymentReferenceLabel,
   requiresPaymentReference,
 } from "@/lib/payments/payment-methods";
 import {
@@ -107,7 +107,6 @@ export function VortexCollectionSheet({
   });
   const [collectionMode, setCollectionMode] = useState<CollectionMode>("receivable");
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [reference, setReference] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<CollectionReceipt | null>(null);
@@ -119,14 +118,11 @@ export function VortexCollectionSheet({
   const [isEditingMessage, setIsEditingMessage] = useState(false);
 
   React.useEffect(() => {
-    if (customer && customer.balance > 0) {
-      setAmount(String(customer.balance));
-    } else {
-      setAmount("");
-    }
+    setAmount("");
+    setMethod("cash");
+    setSettlement({ method: "cash", paymentMethodId: "cash" });
     setCollectionMode("receivable");
     setPaymentDate(new Date().toISOString().slice(0, 10));
-    setReference("");
     setNotes("");
     setReceipt(null);
     setIsEditingMessage(false);
@@ -141,28 +137,50 @@ export function VortexCollectionSheet({
   const { methods: paymentMethods } = usePaymentMethodsForContext("customer_collection", {
     includeCredit: false,
   });
-  const selectedPaymentMethod = paymentMethods.find((item) => item.id === method);
+  const selectedPaymentMethod = paymentMethods.find(
+    (item) => item.id === method || item.legacyValue === method,
+  );
   const needsReference =
     selectedPaymentMethod?.requiresReference ?? requiresPaymentReference(method);
 
   React.useEffect(() => {
-    if (paymentMethods.length > 0 && !paymentMethods.some((item) => item.id === method)) {
-      setMethod(paymentMethods[0].id);
-    }
+    if (paymentMethods.length === 0) return;
+    const activeMethod =
+      paymentMethods.find((item) => item.id === method || item.legacyValue === method) ??
+      paymentMethods[0];
+
+    if (method !== activeMethod.legacyValue) setMethod(activeMethod.legacyValue);
+    setSettlement((current) => {
+      if (current.paymentMethodId === activeMethod.id) return current;
+      return {
+        ...current,
+        method: activeMethod.legacyValue,
+        paymentMethodId: activeMethod.id,
+        cashboxId: null,
+        cashboxName: null,
+        bankAccountId: null,
+        bankAccountName: null,
+        chartAccountId: activeMethod.defaultAccount?.id ?? null,
+        reference: "",
+      };
+    });
   }, [method, paymentMethods]);
 
   React.useEffect(() => {
-    if (!needsReference) setReference("");
+    if (needsReference) return;
+    setSettlement((current) =>
+      current.reference ? { ...current, reference: "" } : current,
+    );
   }, [needsReference]);
 
   const labelForMethod = (methodId: string) => {
-    const configuredMethod = paymentMethods.find((item) => item.id === methodId);
+    const configuredMethod = paymentMethods.find(
+      (item) => item.id === methodId || item.legacyValue === methodId,
+    );
     return configuredMethod?.nameAr || paymentMethodLabel(methodId, "ar");
   };
 
   const methodLabel = labelForMethod(receipt?.method || method);
-  // اسم حقل المرجع من الكتالوج الموحّد — لا نسخة محلية ثانية.
-  const referenceLabel = paymentReferenceLabel(selectedPaymentMethod, "ar");
 
   const templateToStyle = (tpl: MessageTemplateType): MessageStyle => {
     switch (tpl) {
@@ -224,7 +242,11 @@ export function VortexCollectionSheet({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const effectiveReference = (settlement.reference || reference).trim();
+    const effectiveReference = (settlement.reference ?? "").trim();
+    const resolvedMethod =
+      paymentMethods.find((item) => item.id === method || item.legacyValue === method) ??
+      paymentMethods[0];
+    const paymentMethodId = resolvedMethod?.id ?? settlement.paymentMethodId ?? method;
     if (!customer || payAmount <= 0 || isOverpayment || (needsReference && !effectiveReference))
       return;
 
@@ -243,7 +265,7 @@ export function VortexCollectionSheet({
         ? await onSavePayment({
             customerId: customer.id,
             amount: payAmount,
-            method: settlement.paymentMethodId || method,
+            method: paymentMethodId,
             collectionMode,
             paymentDate,
             reference: trimmedReference || undefined,
@@ -256,8 +278,8 @@ export function VortexCollectionSheet({
             partyType: "customer",
             type: "customer_collection",
             amount: payAmount,
-            method: settlement.paymentMethodId || method,
-            paymentMethodId: settlement.paymentMethodId || method,
+            method: paymentMethodId,
+            paymentMethodId,
             cashboxId: settlement.cashboxId || null,
             bankAccountId: settlement.bankAccountId || null,
             chequeNumber: settlement.chequeNumber || settlement.cheque?.chequeNumber || null,
@@ -283,7 +305,7 @@ export function VortexCollectionSheet({
         customerPhone: customer.phone || undefined,
         amount: payAmount,
         remainingBalance: collectionMode === "advance" ? balanceAfterPayment : remaining,
-        method,
+        method: paymentMethodId,
         collectionMode,
         date: toSystemDigits(displayDate),
         paymentDate,
@@ -360,7 +382,7 @@ export function VortexCollectionSheet({
           ? receipt.collectionMode === "advance"
             ? "تفاصيل دفعة مقدمة مسجلة على حساب العميل"
             : "تفاصيل سند القبض المسجل"
-          : `العميل: ${customer.name} (الرصيد الحالي: ${money(currentBalance)})`
+          : undefined
       }
       eyebrow="التحصيل المالي الذكي"
       icon={
@@ -539,26 +561,15 @@ export function VortexCollectionSheet({
         /* ─── Collection Input Form ─── */
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
           {/* Balance card */}
-          <div className="flex items-center justify-between p-3.5 rounded-2xl bg-muted/60 border border-border/60">
-            <div className="flex items-center gap-2.5">
-              <div className="grid size-9 place-items-center rounded-xl bg-card text-foreground border">
-                <User className="size-4 text-primary" />
-              </div>
-              <div>
-                <span className="block text-xs font-bold text-foreground">{customer.name}</span>
-                <span className="text-[11px] text-muted-foreground font-mono">
-                  {customer.phone || "بدون رقم هاتف"}
-                </span>
-              </div>
+          <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <PartyAvatar name={customer.name} className="size-8 text-xs" />
+              <span className="truncate text-xs font-bold text-foreground">{customer.name}</span>
             </div>
-            <div className="text-end">
-              <span className="block text-[10px] text-muted-foreground font-semibold">
-                الرصيد المستحق
-              </span>
-              <span className="text-sm font-black font-mono text-rose-600 dark:text-rose-400">
-                {money(currentBalance)}
-              </span>
-            </div>
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold tabular-nums text-amber-700 shadow-2xs [unicode-bidi:isolate] dark:text-amber-300">
+              <Wallet className="size-3 opacity-70" aria-hidden />
+              {money(currentBalance)}
+            </span>
           </div>
 
           <div className="rounded-2xl border border-border/70 bg-card p-2">
@@ -598,33 +609,56 @@ export function VortexCollectionSheet({
             </p>
           </div>
 
-          {/* Amount input */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-foreground">
-                {collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
-              </label>
-              {collectionMode === "receivable" && currentBalance > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setAmount(String(currentBalance))}
-                  className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
-                >
-                  سداد كامل المستحق ({money(currentBalance)})
-                </button>
-              )}
-            </div>
-            <div className="relative">
+          <div className="grid grid-cols-2 items-start gap-3">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex min-h-5 items-center justify-between gap-1">
+                <label className="truncate text-xs font-bold text-foreground">
+                  {collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
+                </label>
+                {collectionMode === "receivable" && currentBalance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(String(currentBalance))}
+                    className="shrink-0 text-[10px] font-bold text-primary hover:underline cursor-pointer"
+                  >
+                    سداد كامل المستحق
+                  </button>
+                )}
+              </div>
               <AmountInput
                 min={0.01}
                 value={toNumberOrNull(amount)}
                 onValueChange={(v) => setAmount(v == null ? "" : String(v))}
                 placeholder="0.00"
                 aria-label={collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
-                wordsClassName="text-xs"
-                containerClassName="[&_input]:h-12 [&_input]:rounded-2xl [&_input]:bg-card [&_input]:text-base [&_input]:font-black"
+                wordsClassName="text-[10px]"
+                containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-card [&_input]:text-base [&_input]:font-black"
               />
             </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <label className="block truncate text-xs font-bold text-foreground">
+                طريقة الدفع ومصدر التحصيل
+              </label>
+              <DynamicPaymentSelector
+                context="customer_collection"
+                value={method}
+                onChange={setMethod}
+                settlement={settlement}
+                onSettlementChange={(next) =>
+                  setSettlement((current) =>
+                    current.paymentMethodId !== next.paymentMethodId
+                      ? { ...next, reference: "" }
+                      : next,
+                  )
+                }
+                includeCredit={false}
+                className="w-full min-w-0"
+              />
+            </div>
+          </div>
+
+          <div>
             {payAmount > 0 && collectionMode === "receivable" && (
               <div className="text-[11px] text-muted-foreground flex justify-between px-1">
                 <span>المتبقي بعد التحصيل:</span>
@@ -637,20 +671,6 @@ export function VortexCollectionSheet({
                 <span className="font-bold font-mono">{money(balanceAfterPayment)}</span>
               </div>
             )}
-          </div>
-
-          {/* Payment Method Selector */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-foreground">طريقة الدفع ومصدر التحصيل</label>
-            <DynamicPaymentSelector
-              context="customer_collection"
-              value={method}
-              onChange={setMethod}
-              settlement={settlement}
-              onSettlementChange={setSettlement}
-              includeCredit={false}
-              className="w-full"
-            />
           </div>
 
           <div className="space-y-1.5">
@@ -668,20 +688,6 @@ export function VortexCollectionSheet({
             </div>
           </div>
 
-          {needsReference && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-foreground">{referenceLabel}</label>
-              <input
-                type="text"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                placeholder={referenceLabel}
-                required
-                className="w-full h-11 rounded-2xl border border-border bg-card px-4 text-xs font-medium text-foreground focus:border-primary focus:outline-none transition"
-              />
-            </div>
-          )}
-
           {/* Notes */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-foreground">ملاحظات (اختياري)</label>
@@ -694,12 +700,21 @@ export function VortexCollectionSheet({
             />
           </div>
 
-          {/* Submit */}
-          <div className="pt-3">
+          <div className="flex w-full flex-row items-center justify-between gap-2 pt-2" dir="ltr">
+            <button
+              type="button"
+              onClick={() => onOpenChange(false)}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted active:scale-[0.98]"
+              dir="rtl"
+            >
+              <X className="size-3.5" aria-hidden />
+              إلغاء
+            </button>
             <button
               type="submit"
               disabled={isSubmitting || isPosting || payAmount <= 0 || isOverpayment}
-              className="w-full h-12 rounded-2xl bg-foreground text-background font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-foreground/15 hover:opacity-95 active:scale-98 transition disabled:opacity-50 cursor-pointer"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-3.5 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              dir="rtl"
             >
               {isSubmitting || isPosting ? "جاري الحفظ..." : "تأكيد وإصدار السند فوراً"}
             </button>

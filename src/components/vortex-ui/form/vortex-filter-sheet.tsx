@@ -131,7 +131,7 @@ export function VortexFilterSheet({
               onReset?.();
               onOpenChange(false);
             }}
-            className="h-12 px-4 rounded-2xl bg-muted/80 text-muted-foreground hover:text-foreground font-bold text-xs sm:text-sm flex items-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
+            className="h-12 px-4 rounded-2xl border border-border/80 bg-background text-foreground shadow-xs hover:bg-muted font-bold text-xs sm:text-sm flex items-center gap-1.5 transition active:scale-[0.98] cursor-pointer"
           >
             <RotateCcw className="size-3.5" />
             <span>{resetLabel}</span>

@@ -490,6 +490,10 @@ export interface RecordCustomerAdvancePaymentInput {
   customerId: string;
   amount: number;
   method: string;
+  paymentMethodId?: string | null;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentReference?: string | null;
   paymentDate?: string | null;
   note?: string | null;
 }
@@ -505,12 +509,25 @@ export async function recordCustomerAdvancePaymentInner(
     throw new BusinessRuleError("A customer and a positive advance amount are required");
   }
 
+  const methodId = input.paymentMethodId ?? input.method;
   const storedMethod = await resolveWritablePaymentMethod(
     tx,
-    input.method,
+    methodId,
     "customer_collection",
     true,
   );
+  const account = await resolveDocumentSettlementAccount(
+    tx,
+    storedMethod,
+    input.cashboxId ?? null,
+    input.bankAccountId ?? null,
+    methodId,
+  );
+  if (!account) {
+    throw new BusinessRuleError(
+      `No ledger account could be resolved for advance tender ${methodId}`,
+    );
+  }
   if (!(await customerActive(tx, input.customerId))) {
     throw new BusinessRuleError("Customer is unavailable");
   }
@@ -533,10 +550,10 @@ export async function recordCustomerAdvancePaymentInner(
     paymentDate: docDate,
     note: input.note?.trim() || "دفعة مقدمة",
     createdBy: userId,
-    cashboxId: null,
-    bankAccountId: null,
-    paymentMethodId: input.method,
-    paymentReference: null,
+    cashboxId: input.cashboxId ?? null,
+    bankAccountId: input.bankAccountId ?? null,
+    paymentMethodId: methodId,
+    paymentReference: input.paymentReference ?? null,
   });
 
   await tx.query(
@@ -558,26 +575,23 @@ export async function recordCustomerAdvancePaymentInner(
   });
 
   // T-10: قيد الدفعة المقدمة — نقد مدين مقابل ذمة عكسية للعميل
-  const cashAcct = await paymentMethodLedgerAccount(tx, storedMethod);
   let journalId: string | null = null;
-  if (cashAcct) {
-    const lines: Array<Record<string, unknown>> = [
-      { account_code: cashAcct, debit: amount, memo: "دفعة مقدمة من عميل" },
-      {
-        account_code: "1211",
-        credit: amount,
-        memo: "رصيد دائن للعميل — دفعة مقدمة",
-      },
-    ];
-    journalId = await createJournalEntry(tx, {
-      memo: "دفعة مقدمة من عميل",
-      entryDate: docDate,
-      sourceType: "customer_advance_payment",
-      sourceId: paymentId,
-      actorId: userId,
-      lines,
-    });
-  }
+  const lines: Array<Record<string, unknown>> = [
+    { account_code: account, debit: amount, memo: "دفعة مقدمة من عميل" },
+    {
+      account_code: "1211",
+      credit: amount,
+      memo: "رصيد دائن للعميل — دفعة مقدمة",
+    },
+  ];
+  journalId = await createJournalEntry(tx, {
+    memo: "دفعة مقدمة من عميل",
+    entryDate: docDate,
+    sourceType: "customer_advance_payment",
+    sourceId: paymentId,
+    actorId: userId,
+    lines,
+  });
 
   await insertAudit(tx, {
     actorId: userId,
@@ -587,6 +601,9 @@ export async function recordCustomerAdvancePaymentInner(
     payload: {
       amount,
       method: storedMethod,
+      payment_method_id: methodId,
+      cashbox_id: input.cashboxId ?? null,
+      bank_account_id: input.bankAccountId ?? null,
       payment_date: docDate,
       journal_entry_id: journalId,
     },

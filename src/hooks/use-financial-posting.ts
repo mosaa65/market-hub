@@ -113,7 +113,11 @@ export function useFinancialPosting() {
               data: {
                 customerId: partyId,
                 amount: amount,
-                method: method,
+                method: params.paymentMethodId || method,
+                paymentMethodId: params.paymentMethodId || method,
+                cashboxId: params.cashboxId || null,
+                bankAccountId: params.bankAccountId || null,
+                paymentReference: params.reference || null,
                 paymentDate: paymentDate,
                 note: fullNote || null,
               },
