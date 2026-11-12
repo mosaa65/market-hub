@@ -606,6 +606,27 @@ export function VortexCollectionSheet({
 
           <div className="grid grid-cols-2 items-start gap-3">
             <div className="min-w-0 space-y-1.5">
+              <label className="block truncate text-xs font-bold text-foreground">
+                طريقة الدفع ومصدر التحصيل
+              </label>
+              <DynamicPaymentSelector
+                context="customer_collection"
+                value={method}
+                onChange={setMethod}
+                settlement={settlement}
+                onSettlementChange={(next) =>
+                  setSettlement((current) =>
+                    current.paymentMethodId !== next.paymentMethodId
+                      ? { ...next, reference: "" }
+                      : next,
+                  )
+                }
+                includeCredit={false}
+                className="w-full min-w-0"
+              />
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
               <div className="flex min-h-5 items-center justify-between gap-1">
                 <label className="truncate text-xs font-bold text-foreground">
                   {collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
@@ -624,31 +645,10 @@ export function VortexCollectionSheet({
                 min={0.01}
                 value={toNumberOrNull(amount)}
                 onValueChange={(v) => setAmount(v == null ? "" : String(v))}
-                placeholder="0.00"
+                placeholder="0"
                 aria-label={collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
                 wordsClassName="text-[10px]"
-                containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-card [&_input]:text-base [&_input]:font-black"
-              />
-            </div>
-
-            <div className="min-w-0 space-y-1.5">
-              <label className="block truncate text-xs font-bold text-foreground">
-                طريقة الدفع ومصدر التحصيل
-              </label>
-              <DynamicPaymentSelector
-                context="customer_collection"
-                value={method}
-                onChange={setMethod}
-                settlement={settlement}
-                onSettlementChange={(next) =>
-                  setSettlement((current) =>
-                    current.paymentMethodId !== next.paymentMethodId
-                      ? { ...next, reference: "" }
-                      : next,
-                  )
-                }
-                includeCredit={false}
-                className="w-full min-w-0"
+                containerClassName="min-w-0 [&_input]:h-9 [&_input]:rounded-xl [&_input]:bg-card [&_input]:text-sm [&_input]:font-black"
               />
             </div>
           </div>
@@ -708,7 +708,7 @@ export function VortexCollectionSheet({
             <button
               type="submit"
               disabled={isSubmitting || isPosting || payAmount <= 0 || isOverpayment}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-3.5 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               dir="rtl"
             >
               {isSubmitting || isPosting ? "جاري الحفظ..." : "تأكيد وإصدار السند فوراً"}

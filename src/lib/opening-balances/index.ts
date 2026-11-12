@@ -10,6 +10,11 @@ import {
   postOpeningBalanceFn,
   reverseOpeningBalanceFn,
 } from "@/functions/stock/opening-balance-post";
+import {
+  createCustodyOpeningBalanceFn,
+  postCustodyOpeningBalanceFn,
+  reverseCustodyOpeningBalanceFn,
+} from "@/functions/milling/custody-opening";
 
 const db = supabase as any;
 
@@ -134,6 +139,7 @@ export interface OpeningSummary extends OpeningDocument {
 
 export interface OpeningLineDraft {
   section: OpeningSection;
+  side?: "DEBIT" | "CREDIT" | null;
   description: string;
   amount: number;
   product_id?: string | null;
@@ -143,6 +149,29 @@ export interface OpeningLineDraft {
   quantity?: number | null;
   unit_cost?: number | null;
   ledger_account_code?: string | null;
+  update_cost_price?: boolean;
+}
+
+/** لقطة أول المدة العينية لأمانات عميل المطحنة؛ لا تنشئ مبلغاً أو مخزون شركة. */
+export type CustodyOpeningStage = "RAW_PENDING" | "IN_PROCESS" | "OUTPUT_READY";
+export interface CustodyOpeningLineDraft {
+  customerId: string;
+  warehouseId: string;
+  itemId: string;
+  stage: CustodyOpeningStage;
+  bags: number;
+  kg: number;
+  legacyReference?: string | null;
+  notes?: string | null;
+}
+
+export interface CustodyOpeningDocument {
+  id: string;
+  document_number: string;
+  effective_date: string;
+  status: "DRAFT" | "POSTED" | "REVERSED";
+  notes: string | null;
+  created_at: string;
 }
 
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -173,9 +202,11 @@ export async function fetchOpeningLines(documentId: string): Promise<OpeningLine
 export interface StockableItem {
   id: string;
   sku: string;
+  barcode?: string | null;
   name: string;
   name_ar: string | null;
   cost_price?: number | null;
+  sale_price?: number | null;
   item_class?: string | null;
   item_nature?: string | null;
   unit?: { name: string; name_ar: string | null; short_name: string | null } | null;
@@ -186,9 +217,10 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
     await db
       .from("products")
       .select(
-        "id, sku, name, name_ar, cost_price, item_class, item_nature, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
+        "id, sku, barcode, name, name_ar, cost_price, sale_price, item_class, item_nature, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
       )
       .eq("inventory_policy", "TRACKED")
+      .eq("is_custody_item", false)
       .eq("is_active", true)
       .order("name_ar"),
     "تعذّر تحميل أصناف المخزون",
@@ -196,18 +228,83 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
   return rows as any[];
 }
 
-export async function fetchCustomers(): Promise<{ id: string; name: string }[]> {
-  return unwrap(
-    await db.from("customers").select("id, name").eq("is_active", true).order("name"),
-    "تعذّر تحميل العملاء",
-  ) as { id: string; name: string }[];
+export interface CustomerParty {
+  id: string;
+  name: string;
+  phone?: string | null;
+  balance?: number | null;
+  is_system?: boolean | null;
 }
 
-export async function fetchSuppliers(): Promise<{ id: string; name: string }[]> {
+export async function fetchCustomers(): Promise<CustomerParty[]> {
   return unwrap(
-    await db.from("suppliers").select("id, name").eq("is_active", true).order("name"),
+    await db
+      .from("customers")
+      .select("id, name, phone, balance, is_system")
+      .eq("is_active", true)
+      .order("name"),
+    "تعذّر تحميل العملاء",
+  ) as CustomerParty[];
+}
+
+export interface SupplierParty {
+  id: string;
+  name: string;
+  phone?: string | null;
+  balance?: number | null;
+  is_system?: boolean | null;
+}
+
+export async function fetchSuppliers(): Promise<SupplierParty[]> {
+  return unwrap(
+    await db
+      .from("suppliers")
+      .select("id, name, phone, balance, is_system")
+      .eq("is_active", true)
+      .order("name"),
     "تعذّر تحميل الموردين",
-  ) as { id: string; name: string }[];
+  ) as SupplierParty[];
+}
+
+export interface CashboxItem {
+  id: string;
+  name_ar: string;
+  name_en?: string | null;
+  code: string;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export async function fetchCashboxes(): Promise<CashboxItem[]> {
+  return unwrap(
+    await db
+      .from("cashboxes")
+      .select("id, name_ar, name_en, code, is_default, is_active")
+      .eq("is_active", true)
+      .order("is_default", { ascending: false }),
+    "تعذّر تحميل الصناديق",
+  ) as CashboxItem[];
+}
+
+export interface BankAccountItem {
+  id: string;
+  name_ar: string;
+  kind: string;
+  bank_name: string;
+  account_number?: string | null;
+  is_default: boolean;
+  is_active: boolean;
+}
+
+export async function fetchBankAccounts(): Promise<BankAccountItem[]> {
+  return unwrap(
+    await db
+      .from("company_bank_accounts")
+      .select("id, name_ar, kind, bank_name, account_number, is_default, is_active")
+      .eq("is_active", true)
+      .order("is_default", { ascending: false }),
+    "تعذّر تحميل الحسابات البنكية والمحافظ",
+  ) as BankAccountItem[];
 }
 
 export async function fetchWarehouses(): Promise<
@@ -233,12 +330,23 @@ export async function fetchAccounts(): Promise<
   ) as { id: string; code: string; name_ar: string; account_type: string }[];
 }
 
+export async function fetchCustodyOpeningDocuments(): Promise<CustodyOpeningDocument[]> {
+  return unwrap(
+    await db
+      .from("milling_custody_opening_documents")
+      .select("id, document_number, effective_date, status, notes, created_at")
+      .order("effective_date", { ascending: false })
+      .limit(100),
+    "تعذّر تحميل أرصدة أمانات المطحنة الافتتاحية",
+  ) as CustodyOpeningDocument[];
+}
+
 /* --------------------------------------------------------------- writes */
 
 export async function createOpeningDocument(input: {
   effectiveDate: string;
   lines: OpeningLineDraft[];
-  notes?: string;
+  notes?: string | null;
 }): Promise<string> {
   const res = await openingBalanceFn({
     data: {
@@ -255,7 +363,7 @@ export async function updateOpeningDocument(input: {
   documentId: string;
   effectiveDate: string;
   lines: OpeningLineDraft[];
-  notes?: string;
+  notes?: string | null;
 }): Promise<string> {
   const res = await openingBalanceFn({
     data: {
@@ -277,6 +385,25 @@ export async function postOpeningDocument(documentId: string): Promise<void> {
 export async function reverseOpeningDocument(documentId: string, reason: string): Promise<void> {
   // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (reverse_opening_balance سابقًا).
   await reverseOpeningBalanceFn({ data: { documentId, reason } });
+}
+
+export async function createCustodyOpeningDocument(input: {
+  effectiveDate: string;
+  notes?: string | null;
+  lines: CustodyOpeningLineDraft[];
+}): Promise<{ documentId: string; documentNumber: string }> {
+  return createCustodyOpeningBalanceFn({ data: input });
+}
+
+export async function postCustodyOpeningDocument(documentId: string): Promise<void> {
+  await postCustodyOpeningBalanceFn({ data: { documentId } });
+}
+
+export async function reverseCustodyOpeningDocument(
+  documentId: string,
+  reason: string,
+): Promise<void> {
+  await reverseCustodyOpeningBalanceFn({ data: { documentId, reason } });
 }
 
 /* -------------------------------------------------------------- helpers */
