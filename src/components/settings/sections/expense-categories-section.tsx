@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Landmark,
+  Lock,
   Pencil,
   Plus,
   Search,
@@ -447,24 +448,44 @@ export function ExpenseCategoriesSection({
                 <Label htmlFor="cat-account" className="text-xs font-bold">
                   {isAr ? "الحساب المحاسبي في الدليل (فئة 5xxx) *" : "Chart Account (5xxx) *"}
                 </Label>
-                <select
-                  id="cat-account"
-                  value={form.account_id}
-                  onChange={(e) => setForm({ ...form, account_id: e.target.value })}
-                  className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
-                  {(accounts.data ?? []).map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.code} · {acc.name_ar || acc.code}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-muted-foreground">
-                  {isAr
-                    ? "ربط البند بحساب مصروف نشط إلزامي لضمان ترحيل القيود اليومية بدقة ودون أخطاء."
-                    : "Mapping to an active expense account guarantees automated posting."}
-                </p>
+                {/* الربط مقفل: البند المربوط حسابه يبقى ثابتاً حتى لا تُفسد القيود المرحلة */}
+                {Boolean(form.id) && form.account_id ? (
+                  <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-primary">
+                      <Lock className="size-3.5" />
+                      {(() => {
+                        const acc = accounts.data?.find((a) => a.id === form.account_id);
+                        return acc ? `${acc.code} · ${acc.name_ar || acc.code}` : "—";
+                      })()}
+                    </span>
+                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                      {isAr
+                        ? "هذا البند مربوط تلقائياً بحساب مصروف من دليل الحسابات، والحساب مقفل لحماية القيود المرحلة من أخطاء التغيير. لأي تعديل محاسبي راجع المالك."
+                        : "This item is auto-mapped to a locked expense account to protect posted journals."}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      id="cat-account"
+                      value={form.account_id}
+                      onChange={(e) => setForm({ ...form, account_id: e.target.value })}
+                      className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    >
+                      <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
+                      {(accounts.data ?? []).map((acc) => (
+                        <option key={acc.id} value={acc.id}>
+                          {acc.code} · {acc.name_ar || acc.code}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-muted-foreground">
+                      {isAr
+                        ? "يُربط البند بحساب مصروف نشط إلزامياً؛ بعد الحفظ يصبح الربط تلقائياً ومقفلاً لضمان دقة القيود."
+                        : "Mapping is required and locks automatically after saving."}
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="space-y-1">

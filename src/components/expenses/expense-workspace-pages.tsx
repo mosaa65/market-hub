@@ -7,6 +7,7 @@ import {
   FileClock,
   FilePlus2,
   Landmark,
+  ReceiptText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
@@ -591,10 +592,7 @@ export function ExpenseServiceCostingPage() {
             </ul>
             <Link
               to="/expenses/new"
-              search={{
-                costCenterId: costCenterId ?? undefined,
-                categoryId: undefined,
-              }}
+              search={{ costCenterId: costCenterId ?? undefined } as any}
               className="mt-4 inline-flex items-center text-sm font-semibold text-primary hover:underline"
             >
               {isAr ? "تسجيل مصروف على مركز خدمة الطحن" : "Record a milling-service expense"}
