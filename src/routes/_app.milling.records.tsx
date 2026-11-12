@@ -614,6 +614,18 @@ export function MillingRecordsPage() {
       remainingBags: remainingCustodyBags,
     }));
 
+    const grainLines = isIntake
+      ? record.lines.map((l) => ({
+          name: l.item_name || (isRtl ? "حبوب" : "Grain"),
+          bags: l.bags_in > 0 ? l.bags_in : undefined,
+          weightKg: l.kg_in > 0 ? l.kg_in : undefined,
+        }))
+      : undefined;
+
+    const grainType = isIntake
+      ? record.lines.map((l) => l.item_name).filter(Boolean).join("، ")
+      : undefined;
+
     const context = buildUnifiedContext({
       event: "milling_document_share",
       moduleKey: "milling_custody",
@@ -628,6 +640,8 @@ export function MillingRecordsPage() {
         stage: isDelivery ? "delivery" : isIntake ? "intake" : "milled",
         ticketNumber: record.document_number,
         date: record.created_at,
+        grainType,
+        grainLines,
         grandTotal: record.total > 0 ? record.total : undefined,
         paidAmount: record.paid > 0 ? record.paid : undefined,
         remainingAmount: record.remaining > 0 ? record.remaining : undefined,

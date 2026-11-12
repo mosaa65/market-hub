@@ -1,5 +1,18 @@
 import * as React from "react";
-import { Check, Printer, FileText, X, AlertCircle, MessageSquareText } from "lucide-react";
+import {
+  Check,
+  Printer,
+  FileText,
+  AlertCircle,
+  MessageSquareText,
+  Receipt,
+  CheckCircle2,
+  User,
+  CreditCard,
+  Copy,
+  Send,
+  Sparkles,
+} from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
@@ -13,8 +26,11 @@ import {
   type PaymentContext,
   type MillingCommunicationContext,
 } from "@/lib/communication";
+import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
+import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
+import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
 
 export interface OperationSuccessModalProps {
   open: boolean;
@@ -56,6 +72,8 @@ export function OperationSuccessModal({
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const soundPlayedRef = React.useRef<string | null>(null);
+  const [copied, setCopied] = React.useState(false);
+  const { settings } = useCommunicationSettings();
 
   // Play chime once per operation
   React.useEffect(() => {
@@ -63,7 +81,6 @@ export function OperationSuccessModal({
     const currentOp = operationId || `${title}-${Date.now()}`;
     if (soundPlayedRef.current !== currentOp) {
       soundPlayedRef.current = currentOp;
-      // Slight 40ms delay for visual synchronization with the check animation
       const timer = setTimeout(() => {
         playSuccessChime({ volume: 0.25 });
       }, 40);
@@ -75,6 +92,7 @@ export function OperationSuccessModal({
   React.useEffect(() => {
     if (!open) {
       soundPlayedRef.current = null;
+      setCopied(false);
     }
   }, [open]);
 
@@ -83,7 +101,7 @@ export function OperationSuccessModal({
     eventType ||
     (payment ? "payment_received" : invoice ? "invoice_created" : "general_customer_notice");
 
-  // Render WhatsApp message via the unified Communication Engine
+  // Render message via the unified Communication Engine
   const renderedMessage = React.useMemo(() => {
     if (!open) return null;
     const ctx = buildUnifiedContext({
@@ -94,8 +112,8 @@ export function OperationSuccessModal({
       milling: millingContext,
       language: lang === "ar" ? "ar" : "en",
     });
-    return renderMessage(ctx);
-  }, [open, resolvedEvent, customer, invoice, payment, millingContext, lang]);
+    return renderMessage(ctx, { settings });
+  }, [open, resolvedEvent, customer, invoice, payment, millingContext, lang, settings]);
 
   const handleWhatsAppClick = () => {
     if (!renderedMessage?.canSendWhatsApp || !renderedMessage.whatsAppUrl) return;
@@ -106,64 +124,129 @@ export function OperationSuccessModal({
     if (!renderedMessage?.canSendSms || !renderedMessage.smsUrl) return;
     window.open(renderedMessage.smsUrl, "_blank", "noopener,noreferrer");
   };
+
+  const handleCopyText = () => {
+    if (!renderedMessage?.text) return;
+    void navigator.clipboard.writeText(renderedMessage.text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   const hasPhone = Boolean(customer?.phone && customer.phone.trim().length > 0);
+  const displayAmount = amount ?? invoice?.total ?? payment?.amount;
+  const displayRef = referenceNumber || invoice?.invoiceNumber || payment?.receiptNumber;
+  const remainingBal = invoice?.remaining ?? payment?.remainingBalance ?? customer?.balance;
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      size="sm"
+      size="md"
       dismissible={true}
       hideClose={false}
       className="overflow-hidden border-border/80 bg-background/95 backdrop-blur-xl shadow-2xl"
     >
-      <div className="flex flex-col items-center justify-center p-6 text-center space-y-4">
-        {/* Animated Native-Style Checkmark */}
-        <div className="relative flex items-center justify-center">
-          <div className="absolute -inset-2 rounded-full bg-emerald-500/20 blur-md animate-pulse" />
-          <div className="relative flex size-18 items-center justify-center rounded-full bg-gradient-to-tr from-emerald-600 to-emerald-400 text-white shadow-lg shadow-emerald-500/30 transition-transform duration-300 scale-100 animate-in zoom-in-75">
-            <Check className="size-10 stroke-[3] animate-in zoom-in-50 duration-200" />
+      <div className="flex flex-col p-6 space-y-4">
+        {/* Header Bar matching Vortex styling */}
+        <div className="flex items-center justify-between pb-1 border-b border-border/60">
+          <div className="flex items-center gap-2.5">
+            <div className="grid size-10 place-items-center rounded-2xl bg-foreground text-background shadow-md">
+              <CheckCircle2 className="size-5 text-emerald-400" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-base font-extrabold tracking-tight text-foreground">{title}</h2>
+                {displayRef && (
+                  <span className="rounded-full bg-primary/10 px-2 py-0.5 font-mono text-[11px] font-bold text-primary border border-primary/20">
+                    #{toSystemDigits(displayRef)}
+                  </span>
+                )}
+              </div>
+              {subtitle && (
+                <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">{subtitle}</p>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Title and Subtitle */}
-        <div className="space-y-1">
-          <h2 className="text-xl font-extrabold tracking-tight text-foreground">{title}</h2>
-          {subtitle && (
-            <p className="text-xs text-muted-foreground max-w-[280px] mx-auto leading-relaxed">
-              {subtitle}
-            </p>
-          )}
-        </div>
-
-        {/* Key Details Card */}
-        {(amount !== undefined || referenceNumber || customer) && (
-          <div className="w-full rounded-2xl border border-border/60 bg-muted/30 p-3.5 space-y-2 text-xs">
-            {amount !== undefined && (
-              <div className="flex items-center justify-between font-medium">
-                <span className="text-muted-foreground">{isAr ? "المبلغ:" : "Amount:"}</span>
-                <span className="font-mono text-base font-bold text-foreground">
-                  {money(amount)} {currency || ""}
-                </span>
-              </div>
-            )}
-            {referenceNumber && (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">
-                  {isAr ? "رقم المرجع:" : "Reference #:"}
-                </span>
-                <span className="font-mono font-semibold text-foreground">#{referenceNumber}</span>
-              </div>
-            )}
-            {customer?.name && (
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">{isAr ? "العميل:" : "Customer:"}</span>
-                <span className="font-medium text-foreground">{customer.name}</span>
-              </div>
-            )}
+        {/* Hero Amount & Date Card (matching Vortex Collection Voucher style) */}
+        {displayAmount !== undefined && (
+          <div className="rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-muted/40 p-5 text-center space-y-1.5 shadow-xs">
+            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+              {isAr ? "قيمة المستند / المبلغ" : "Document Amount"}
+            </span>
+            <div className="text-3xl sm:text-4xl font-black text-foreground font-mono tracking-tight">
+              {money(displayAmount)}{" "}
+              <span className="text-sm font-bold text-muted-foreground">{currency || ""}</span>
+            </div>
+            <div className="pt-1.5 flex items-center justify-center">
+              <VortexDateBadge
+                date={invoice?.date || payment?.date || new Date().toISOString()}
+                showWeekday
+                size="sm"
+              />
+            </div>
           </div>
         )}
 
-        {/* Phone Number Warning if missing */}
+        {/* Key Transaction Details Card */}
+        <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-2.5 text-xs shadow-xs">
+          {customer?.name && (
+            <div className="flex items-center justify-between pb-2 border-b border-border/50">
+              <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
+                <User className="size-3.5 text-primary" />{" "}
+                {isAr ? "الطرف المعني:" : "Party / Customer:"}
+              </span>
+              <span className="font-bold text-foreground">{customer.name}</span>
+            </div>
+          )}
+
+          {displayRef && (
+            <div className="flex items-center justify-between pb-2 border-b border-border/50">
+              <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
+                <Receipt className="size-3.5 text-primary" />{" "}
+                {isAr ? "رقم السند / المستند:" : "Reference #:"}
+              </span>
+              <span className="font-mono font-bold text-foreground">
+                #{toSystemDigits(displayRef)}
+              </span>
+            </div>
+          )}
+
+          {payment?.method && (
+            <div className="flex items-center justify-between pb-2 border-b border-border/50">
+              <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
+                <CreditCard className="size-3.5 text-primary" />{" "}
+                {isAr ? "طريقة الدفع:" : "Payment Method:"}
+              </span>
+              <span className="font-bold text-foreground">{payment.method}</span>
+            </div>
+          )}
+
+          {remainingBal !== undefined && (
+            <div className="flex items-center justify-between pb-2 border-b border-border/50">
+              <span className="text-muted-foreground font-bold">
+                {isAr ? "الرصيد المتبقي:" : "Remaining Balance:"}
+              </span>
+              <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
+                {money(remainingBal)} {currency || ""}
+              </span>
+            </div>
+          )}
+
+          {payment?.notes && (
+            <div className="text-xs pt-1">
+              <span className="text-muted-foreground font-bold block mb-1">
+                {isAr ? "ملاحظات:" : "Notes:"}
+              </span>
+              <p className="rounded-xl bg-muted/60 p-2 text-foreground font-medium">
+                {payment.notes}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Warning if phone is missing */}
         {!hasPhone && customer && (
           <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-start text-[11px] text-amber-500 dark:text-amber-400 w-full">
             <AlertCircle className="size-4 shrink-0" />
@@ -175,72 +258,82 @@ export function OperationSuccessModal({
           </div>
         )}
 
-        {/* Actions Section */}
-        <div className="w-full space-y-2 pt-2">
-          {/* Configured message channels */}
-          {customer && (
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {renderedMessage?.canSendWhatsApp && (
-                <button
-                  type="button"
-                  onClick={handleWhatsAppClick}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.98]"
-                >
-                  <WhatsAppIcon className="size-4 shrink-0" />
-                  <span>{isAr ? "إرسال عبر واتساب" : "Send via WhatsApp"}</span>
-                </button>
-              )}
-              {renderedMessage?.canSendSms && (
-                <button
-                  type="button"
-                  onClick={handleSmsClick}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-background py-3 text-xs font-bold text-foreground shadow-sm transition hover:bg-muted active:scale-[0.98]"
-                >
-                  <MessageSquareText className="size-4 shrink-0" />
-                  <span>{isAr ? "إرسال رسالة نصية" : "Send SMS"}</span>
-                </button>
-              )}
-            </div>
+        {/* Action Buttons Section */}
+        <div className="w-full space-y-2 pt-1">
+          {/* WhatsApp Direct Share Button */}
+          {customer && renderedMessage?.canSendWhatsApp && (
+            <button
+              type="button"
+              onClick={handleWhatsAppClick}
+              className="h-12 w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 active:scale-98 transition cursor-pointer"
+            >
+              <WhatsAppIcon className="size-4 shrink-0" />
+              <span>{isAr ? "إرسال الإشعار عبر واتساب" : "Send Notice via WhatsApp"}</span>
+            </button>
           )}
 
-          {/* Secondary Actions (Print / Document / Close) */}
-          <div className="flex items-center gap-2 pt-1">
+          {/* Secondary Action Grid: Print, Document, SMS, Copy */}
+          <div className="grid grid-cols-2 gap-2">
             {onPrint && (
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={onPrint}
-                className="flex-1 rounded-xl text-xs font-semibold gap-1.5 h-9"
+                className="h-11 rounded-2xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition cursor-pointer"
               >
-                <Printer className="size-3.5" />
-                <span>{isAr ? "طباعة" : "Print"}</span>
-              </Button>
+                <Printer className="size-4" />
+                <span>{isAr ? "طباعة السند / الإيصال" : "Print Voucher / Receipt"}</span>
+              </button>
+            )}
+
+            {renderedMessage?.canSendSms && (
+              <button
+                type="button"
+                onClick={handleSmsClick}
+                className="h-11 rounded-2xl border border-border bg-card hover:bg-muted text-foreground font-bold text-xs flex items-center justify-center gap-2 active:scale-98 transition cursor-pointer"
+              >
+                <MessageSquareText className="size-4" />
+                <span>{isAr ? "رسالة SMS" : "Send SMS"}</span>
+              </button>
+            )}
+
+            {renderedMessage?.text && (
+              <button
+                type="button"
+                onClick={handleCopyText}
+                className="h-11 rounded-2xl border border-border bg-card hover:bg-muted text-foreground font-bold text-xs flex items-center justify-center gap-2 active:scale-98 transition cursor-pointer"
+              >
+                {copied ? (
+                  <Check className="size-4 text-emerald-500" />
+                ) : (
+                  <Copy className="size-4" />
+                )}
+                <span>
+                  {copied ? (isAr ? "تم النسخ" : "Copied") : isAr ? "نسخ الإشعار" : "Copy Notice"}
+                </span>
+              </button>
             )}
 
             {onViewDocument && (
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                size="sm"
                 onClick={onViewDocument}
-                className="flex-1 rounded-xl text-xs font-semibold gap-1.5 h-9"
+                className="h-11 rounded-2xl border border-border bg-card hover:bg-muted text-foreground font-bold text-xs flex items-center justify-center gap-2 active:scale-98 transition cursor-pointer"
               >
-                <FileText className="size-3.5" />
-                <span>{isAr ? "المستند" : "Document"}</span>
-              </Button>
+                <FileText className="size-4" />
+                <span>{isAr ? "عرض المستند" : "View Document"}</span>
+              </button>
             )}
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              className="flex-1 rounded-xl text-xs font-bold h-9 text-muted-foreground hover:text-foreground"
-            >
-              {isAr ? "إغلاق" : "Close"}
-            </Button>
           </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            className="w-full rounded-2xl text-xs font-bold h-10 text-muted-foreground hover:text-foreground mt-1"
+          >
+            {isAr ? "إغلاق" : "Close"}
+          </Button>
         </div>
       </div>
     </Modal>

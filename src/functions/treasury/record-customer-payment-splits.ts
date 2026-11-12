@@ -34,6 +34,9 @@ export const recordCustomerPaymentSplitsFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(inputSchema.parse)
   .handler(async ({ data, context }) => {
-    const { paymentId } = await recordCustomerPaymentSplits(sessionFromContext(context), data);
-    return { ok: true as const, paymentId };
+    const { paymentId, receiptNumber } = await recordCustomerPaymentSplits(
+      sessionFromContext(context),
+      data,
+    );
+    return { ok: true as const, paymentId, receiptNumber };
   });

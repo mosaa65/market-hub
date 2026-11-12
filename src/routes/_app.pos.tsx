@@ -2255,57 +2255,55 @@ function POSPage() {
           : undefined,
       };
 
-      // Unified Success Experience (only when a customer is attached)
-      if (customerId) {
-        const saleCustomer = customers.find((c) => c.id === customerId);
-        setSaleSuccess({
+      // Unified Success Experience (shown for both named and walk-in sales)
+      const saleCustomer = customerId ? customers.find((c) => c.id === customerId) : null;
+      setSaleSuccess({
+        id: invoiceId,
+        number: invoiceNumber,
+        total,
+        paid: Math.min(Math.max(effectivePaid, 0), total),
+        remaining: remainingDebt,
+        currency: cur,
+        customer: saleCustomer
+          ? {
+              id: saleCustomer.id,
+              name: saleCustomer.name,
+              phone: saleCustomer.phone ?? null,
+              balance: remainingDebt,
+              creditLimit: saleCustomer.credit_limit ?? undefined,
+              hasLedgerActivity: true,
+            }
+          : {
+              id: customerId || "walkin",
+              name: selectedCustomer?.name || (lang === "ar" ? "عميل نقدي" : "Cash Customer"),
+              phone: null,
+              balance: 0,
+            },
+        invoice: {
           id: invoiceId,
-          number: invoiceNumber,
+          invoiceNumber,
+          date: saleDate,
+          subtotal,
+          tax: taxTotal,
+          discount: discountN,
           total,
           paid: Math.min(Math.max(effectivePaid, 0), total),
           remaining: remainingDebt,
-          currency: cur,
-          customer: saleCustomer
-            ? {
-                id: saleCustomer.id,
-                name: saleCustomer.name,
-                phone: saleCustomer.phone ?? null,
-                balance: remainingDebt,
-                creditLimit: saleCustomer.credit_limit ?? undefined,
-                hasLedgerActivity: true,
-              }
-            : {
-                id: customerId,
-                name: lang === "ar" ? "عميل" : "Customer",
-                phone: null,
-                balance: remainingDebt,
-              },
-          invoice: {
-            id: invoiceId,
-            invoiceNumber,
-            date: saleDate,
-            subtotal,
-            tax: taxTotal,
-            discount: discountN,
-            total,
-            paid: Math.min(Math.max(effectivePaid, 0), total),
-            remaining: remainingDebt,
-            status:
-              remainingDebt > 0
-                ? effectivePaid > 0
-                  ? lang === "ar"
-                    ? "جزئي"
-                    : "Partial"
-                  : lang === "ar"
-                    ? "آجل / غير مدفوع"
-                    : "Unpaid"
+          status:
+            remainingDebt > 0
+              ? effectivePaid > 0
+                ? lang === "ar"
+                  ? "جزئي"
+                  : "Partial"
                 : lang === "ar"
-                  ? "مكتمل"
-                  : "Paid",
-            linesCount: cart.length,
-          },
-        });
-      }
+                  ? "آجل / غير مدفوع"
+                  : "Unpaid"
+              : lang === "ar"
+                ? "مكتمل"
+                : "Paid",
+          linesCount: cart.length,
+        },
+      });
 
       const printSettings = getUnifiedPrintSettings();
       const printOverride = printSettings.overrides.customer_invoice;
@@ -2352,12 +2350,9 @@ function POSPage() {
 
       lastSalePrintRequestRef.current = printRequest;
 
-      if (printBehavior === "direct" || (printBehavior === "default" && !printSettings.preview)) {
+      // Automatic printing is disabled by default; the user uses the clear Print button on the modal.
+      if (printBehavior === "direct") {
         void printUnifiedDocument(printRequest);
-      } else if (printBehavior !== "off") {
-        if (!customerId) {
-          setPostSaleRequest(printRequest);
-        }
       }
 
       setCart([]);

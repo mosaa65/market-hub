@@ -33,6 +33,7 @@ export type RouteCategory =
   | "finance"
   | "opening_balances"
   | "milling"
+  | "vouchers"
   | "admin"
   | "settings";
 
@@ -189,12 +190,12 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "payments",
     path: "/payments",
-    titleAr: "الدفعات وسندات القبض",
-    titleEn: "Payments & Receipts",
-    descriptionAr: "تسجيل تحصيلات العملاء والسندات",
-    descriptionEn: "Record customer payments & receipts",
-    keywords: ["سند", "قبض", "تحصيل", "دفعات", "payments", "receipts"],
-    category: "sales",
+    titleAr: "سندات القبض (استلام)",
+    titleEn: "Receipt Vouchers",
+    descriptionAr: "تسجيل تحصيلات العملاء وسندات القبض واستلام الدفعات",
+    descriptionEn: "Record customer collections & receipt vouchers",
+    keywords: ["سند", "قبض", "استلام", "تحصيل", "دفعات", "payments", "receipts"],
+    category: "vouchers",
     moduleId: "payments",
     requiredRoles: FINANCE,
     i18nKey: "nav.payments",
@@ -628,6 +629,19 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "purchases",
     requiredRoles: STOCK,
     i18nKey: "nav.suppliers",
+  },
+  {
+    id: "payment-vouchers",
+    path: "/payment-vouchers",
+    titleAr: "سندات الصرف (صرف)",
+    titleEn: "Payment Vouchers",
+    descriptionAr: "سندات الصرف ودفعات الموردين والجهات الدائنة",
+    descriptionEn: "Supplier payment vouchers & disbursements",
+    keywords: ["سند", "صرف", "دفع", "سندات الصرف", "مورد", "دفعات", "payment vouchers", "disbursements"],
+    category: "vouchers",
+    moduleId: "purchases",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.payment_vouchers",
   },
   {
     id: "purchase-returns",
@@ -1356,6 +1370,7 @@ export const ROUTE_BY_ID: Record<string, RouteSearchEntry> = Object.fromEntries(
 export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string }[] = [
   { category: "command_center", titleKey: "nav.section.command_center" },
   { category: "milling", titleKey: "nav.section.milling" },
+  { category: "vouchers", titleKey: "nav.section.vouchers" },
   { category: "reports", titleKey: "nav.section.reports" },
   { category: "statements", titleKey: "nav.section.statements" },
   { category: "sales", titleKey: "nav.section.sales" },

@@ -19,6 +19,7 @@ const inputSchema = z.object({
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
   chequeNumber: z.string().nullable().optional(),
   chequeBank: z.string().nullable().optional(),
   chequeDueDate: z
@@ -33,6 +34,9 @@ export const recordCustomerPaymentFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(inputSchema.parse)
   .handler(async ({ data, context }) => {
-    const { paymentId } = await recordCustomerPayment(sessionFromContext(context), data);
-    return { ok: true as const, paymentId };
+    const { paymentId, receiptNumber } = await recordCustomerPayment(
+      sessionFromContext(context),
+      data,
+    );
+    return { ok: true as const, paymentId, receiptNumber };
   });

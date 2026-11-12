@@ -179,6 +179,9 @@ function MillingIntakePage() {
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [quickReceiptOpen, setQuickReceiptOpen] = useState(false);
+  const [savedIntakeGrains, setSavedIntakeGrains] = useState<
+    Array<{ name: string; bags: number; bagSizeKg: number | null; weightKg: number }>
+  >([]);
   const [showWorkflow, setShowWorkflow] = useState(false);
   const [quickGrainDialogOpen, setQuickGrainDialogOpen] = useState(false);
 
@@ -428,6 +431,20 @@ function MillingIntakePage() {
       setCreatedDocument(created);
       toast.success("تم تسجيل الاستلام وإصدار الفاتورة الرسمية بنجاح.");
 
+      // التقاط تفاصيل وأسماء الحبوب المستلمة قبل تفريغ الحقول لضمان ظهورها في رسائل الواتساب
+      const grainLinesSnapshot = lines
+        .filter((l) => l.itemId && ((Number(l.bags) || 0) > 0 || (Number(l.kg) || 0) > 0))
+        .map((l) => {
+          const item = (grainItems.data ?? []).find((g: ProductOption) => g.id === l.itemId);
+          return {
+            name: item?.name_ar || item?.name || "حبوب",
+            bags: Number(l.bags) || 0,
+            bagSizeKg: item?.package_weight_kg ? Number(item.package_weight_kg) : null,
+            weightKg: Number(l.kg) || 0,
+          };
+        });
+      setSavedIntakeGrains(grainLinesSnapshot);
+
       // تحميل التفاصيل فوراً لتجهيز الفاتورة الفاخرة للطباعة والمشاركة
       if (created?.document_id) {
         try {
@@ -486,8 +503,56 @@ function MillingIntakePage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });
 
+  const effectiveIntakeGrainLines = useMemo(() => {
+    if (activeDetails?.intakeGrains?.length) {
+      return activeDetails.intakeGrains.map((g) => ({
+        name: g.nameAr || "حبوب",
+        bags: Number(g.bagsReceived) || 0,
+        bagSizeKg: g.packageWeightKg ?? null,
+        weightKg: Number(g.kgReceived) || 0,
+      }));
+    }
+    return savedIntakeGrains;
+  }, [activeDetails, savedIntakeGrains]);
+
+  const effectiveGrainTypeName = useMemo(() => {
+    if (effectiveIntakeGrainLines.length === 1) {
+      return effectiveIntakeGrainLines[0].name;
+    }
+    if (effectiveIntakeGrainLines.length > 1) {
+      return effectiveIntakeGrainLines.map((g) => g.name).filter(Boolean).join("، ");
+    }
+    return "";
+  }, [effectiveIntakeGrainLines]);
+
+  const intakeMillingContext = useMemo(() => {
+    return {
+      stage: "intake" as const,
+      ticketNumber: createdDocument?.document_number,
+      invoiceNumber: createdDocument?.invoice_number,
+      date: new Date().toISOString(),
+      status: "تم الاستلام",
+      grainType: effectiveGrainTypeName || undefined,
+      grainLines: effectiveIntakeGrainLines,
+      bagCount: effectiveIntakeGrainLines.reduce((sum, g) => sum + g.bags, 0),
+      totalWeightKg: effectiveIntakeGrainLines.reduce((sum, g) => sum + g.weightKg, 0),
+      grandTotal: Number(activeDetails?.sales_invoices?.total ?? grandTotal),
+      paidAmount: Number(activeDetails?.sales_invoices?.paid ?? currentPaid),
+      remainingAmount: remainingDue,
+    };
+  }, [
+    createdDocument,
+    effectiveGrainTypeName,
+    effectiveIntakeGrainLines,
+    activeDetails,
+    grandTotal,
+    currentPaid,
+    remainingDue,
+  ]);
+
   // إعادة ضبط الكاونتر لاستلام جديد
   function handleResetCounter() {
+    setSavedIntakeGrains([]);
     setCreatedDocument(null);
     setActiveDetails(null);
     setPrintDoc(null);
@@ -1126,7 +1191,8 @@ function MillingIntakePage() {
                 }
               : null
           }
-          eventType="invoice_created"
+          eventType="milling_document_share"
+          millingContext={intakeMillingContext}
           onPrint={() => {
             setQuickReceiptOpen(false);
             setPrintModalOpen(true);
@@ -1153,6 +1219,7 @@ function MillingIntakePage() {
           title="مشاركة سند الاستلام وفاتورة الأجور"
           documentType="milling_document"
           millingDocumentNumber={createdDocument?.document_number || ""}
+          millingContext={intakeMillingContext}
           customer={
             selectedCustomer
               ? {

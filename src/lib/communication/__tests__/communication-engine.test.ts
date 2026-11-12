@@ -311,10 +311,90 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("فيصل الجماعي"));
     assert.ok(!rendered.text.includes("Invalid Date"));
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 كيس (500 كجم)"));
+    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 كيس"));
     assert.ok(rendered.text.includes("(المتبقي طرفنا: 40 كيس)"));
     assert.ok(rendered.text.includes("شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"));
     assert.ok(rendered.canSendWhatsApp);
+  });
+
+  it("renders custody grain intake displaying the grain type name, bags, and weight", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      company: {
+        name: "مطاحن البركة",
+        arabicName: "مطاحن البركة",
+      },
+      language: "ar",
+      customer: { id: "c-intake", name: "علي محمد", phone: "770000000", balance: 0 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "REC-202611-0022",
+        date: "2026-11-10",
+        status: "received",
+        grainType: "بُر أحمر بلدي",
+        grainLines: [
+          {
+            name: "بُر أحمر بلدي",
+            bags: 10,
+            bagSizeKg: 50,
+            weightKg: 500,
+          },
+        ],
+        grandTotal: 15000,
+        paidAmount: 15000,
+        remainingAmount: 0,
+      },
+    });
+
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("📥 *سند استلام أمانات وأجور طحن*"));
+    assert.ok(rendered.text.includes("REC-202611-0022"));
+    assert.ok(rendered.text.includes("علي محمد"));
+    assert.ok(rendered.text.includes("🌾 *الحبوب المستلمة:*"));
+    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10 كيس"));
+    assert.ok(!rendered.text.includes("50 كجم للكيس"));
+    assert.ok(!rendered.text.includes("نوفمبر"));
+    assert.ok(rendered.text.includes("2026/11/10"));
+    assert.ok(rendered.text.includes("💳 *تفاصيل أجور الطحن:*"));
+    assert.ok(rendered.canSendWhatsApp);
+
+    // Also test compact SMS format
+    const compact = renderMessage(ctx, { forcedStyle: "compact" });
+    assert.ok(compact.text.includes("سند استلام أمانات"));
+    assert.ok(compact.text.includes("بُر أحمر بلدي"));
+  });
+
+  it("renders custody delivery displaying delivered item, count, and remaining bags and kg", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      company: { name: "البركة", arabicName: "البركة" },
+      language: "ar",
+      customer: { id: "c-delivery", name: "فيصل الجماعي", phone: "771234567" },
+      milling: {
+        stage: "delivery",
+        ticketNumber: "DEL-202611-0033",
+        date: "2026-11-10",
+        status: "delivered",
+        items: [
+          {
+            name: "دقيق بر فاخر",
+            bags: 5,
+            weightKg: 250,
+            remainingBags: 15,
+            remainingWeightKg: 750,
+          },
+        ],
+      },
+    });
+
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
+    assert.ok(rendered.text.includes("دقيق بر فاخر: 5 كيس"));
+    assert.ok(rendered.text.includes("(المتبقي طرفنا: 15 كيس)"));
+    assert.ok(!rendered.text.includes("250 كجم"));
+    assert.ok(!rendered.text.includes("750 كجم"));
+    assert.ok(!rendered.text.includes("نوفمبر"));
+    assert.ok(rendered.text.includes("2026/11/10"));
   });
 
   it("supports turning off greeting or closing completely", () => {

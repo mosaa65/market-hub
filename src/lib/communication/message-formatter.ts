@@ -1,5 +1,5 @@
 import { money } from "@/lib/format";
-import { formatLuxuryDate, toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits } from "@/lib/format-preferences";
 import type {
   CommunicationEventType,
   MessageLanguage,
@@ -59,38 +59,36 @@ export function translatePaymentMethodToArabic(method: unknown): string {
   return map[m] || String(method);
 }
 
-export function safeFormatDate(value: unknown, language: MessageLanguage): string {
-  const isAr = language === "ar";
+function formatNumericDate(d: Date): string {
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  const yyyy = d.getFullYear();
+  const mm = pad(d.getMonth() + 1);
+  const dd = pad(d.getDate());
+  return toSystemDigits(`${yyyy}/${mm}/${dd}`);
+}
+
+export function safeFormatDate(value: unknown, _language?: MessageLanguage): string {
   if (!value || String(value).trim() === "Invalid Date" || String(value).trim() === "") {
-    return isAr
-      ? formatLuxuryDate(new Date()).full
-      : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(
-          new Date(),
-        );
+    return formatNumericDate(new Date());
   }
 
   const str = String(value).trim();
+  const match = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (match) {
+    const yyyy = match[1];
+    const mm = match[2].padStart(2, "0");
+    const dd = match[3].padStart(2, "0");
+    return toSystemDigits(`${yyyy}/${mm}/${dd}`);
+  }
+
   const parsed = new Date(str);
   if (Number.isNaN(parsed.getTime())) {
     return str.length > 2 && !str.includes("Invalid")
       ? str
-      : isAr
-        ? formatLuxuryDate(new Date()).full
-        : new Intl.DateTimeFormat("en-GB", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          }).format(new Date());
+      : formatNumericDate(new Date());
   }
 
-  if (isAr) {
-    return formatLuxuryDate(parsed).full;
-  }
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(parsed);
+  return formatNumericDate(parsed);
 }
 
 function number(value: unknown, _language: MessageLanguage): string {
@@ -210,51 +208,63 @@ function extractMessageData(
       if (fields.showQuantities) {
         if (isDelivery) {
           (milling?.items ?? []).forEach((item) => {
-            const parts =
-              [
-                item.bags != null ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}` : null,
-                item.weightKg != null
+            const countText =
+              item.bags != null && Number(item.bags) > 0
+                ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}`
+                : item.weightKg != null
                   ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" (") + (item.weightKg != null ? ")" : "");
+                  : null;
 
-            const name = safeLine(item.name) || (ar ? "الناتج" : "Output");
-            let line = `• ${name}: ${parts}`;
-            if (item.remainingBags != null) {
-              line += `\n  (${ar ? "المتبقي طرفنا" : "Remaining"}: ${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"})`;
+            const name = safeLine(item.name) || (ar ? "الناتج المسلّم" : "Delivered output");
+            let line = `• ${name}: ${countText || (ar ? "تم التسليم" : "Delivered")}`;
+
+            const remText =
+              item.remainingBags != null
+                ? `${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"}`
+                : item.remainingWeightKg != null && item.remainingWeightKg > 0
+                  ? `${number(item.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`
+                  : null;
+
+            if (remText) {
+              line += `\n  (${ar ? "المتبقي طرفنا" : "Remaining"}: ${remText})`;
             }
             itemsLines.push(line);
           });
         } else {
           if (milling?.grainLines?.length) {
             milling.grainLines.forEach((g) => {
-              const details = [
-                g.bags != null ? `${number(g.bags, language)} ${ar ? "كيس" : "bags"}` : null,
-                g.bagSizeKg != null
-                  ? `${number(g.bagSizeKg, language)} ${ar ? "كجم للكيس" : "kg/bag"}`
-                  : null,
-                g.weightKg != null ? `${number(g.weightKg, language)} ${ar ? "كجم" : "kg"}` : null,
-              ]
-                .filter(Boolean)
-                .join("، ");
-              itemsLines.push(`• ${safeLine(g.name) || (ar ? "حبوب" : "Grain")}: ${details}`);
+              const countText =
+                g.bags != null && Number(g.bags) > 0
+                  ? `${number(g.bags, language)} ${ar ? "كيس" : "bags"}`
+                  : g.weightKg != null
+                    ? `${number(g.weightKg, language)} ${ar ? "كجم" : "kg"}`
+                    : null;
+              itemsLines.push(
+                `• ${safeLine(g.name) || (ar ? "حبوب" : "Grain")}: ${countText || (ar ? "تم الاستلام" : "Received")}`,
+              );
             });
           } else if (milling?.grainType || milling?.bagCount != null) {
-            const parts = [
-              milling.bagCount != null
+            const countText =
+              milling.bagCount != null && Number(milling.bagCount) > 0
                 ? `${number(milling.bagCount, language)} ${ar ? "كيس" : "bags"}`
-                : null,
-              milling.totalWeightKg != null
-                ? `${number(milling.totalWeightKg, language)} ${ar ? "كجم" : "kg"}`
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" / ");
+                : milling.totalWeightKg != null
+                  ? `${number(milling.totalWeightKg, language)} ${ar ? "كجم" : "kg"}`
+                  : null;
             itemsLines.push(
-              `• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${parts}`,
+              `• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${countText || (ar ? "تم الاستلام" : "Received")}`,
             );
+          } else if (milling?.items?.length) {
+            milling.items.forEach((item) => {
+              const countText =
+                item.bags != null && Number(item.bags) > 0
+                  ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}`
+                  : item.weightKg != null
+                    ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
+                    : null;
+              itemsLines.push(
+                `• ${safeLine(item.name) || (ar ? "حبوب" : "Grain")}: ${countText || (ar ? "تم الاستلام" : "Received")}`,
+              );
+            });
           }
         }
       }
@@ -303,10 +313,10 @@ function extractMessageData(
       const compactSummary = isDelivery
         ? ar
           ? `سند تسليم أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
-          : `Custody delivery ${ref || ""} for ${customer?.name || "Customer"}.`
+          : `Custody delivery ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
         : ar
-          ? `سند أمانة ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.`
-          : `Custody voucher ${ref || ""} for ${customer?.name || "Customer"}.`;
+          ? `سند استلام أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
+          : `Custody intake ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`;
 
       return {
         title,

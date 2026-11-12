@@ -19,6 +19,7 @@ import { routeIcon, routeCategoryLabel } from "@/lib/navigation/route-icons";
 /** ترتيب أقسام لوحة الأوامر. */
 const GROUP_ORDER: RouteCategory[] = [
   "command_center",
+  "vouchers",
   "sales",
   "inventory",
   "procurement",

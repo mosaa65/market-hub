@@ -36,6 +36,7 @@ import { Route as AppLoyaltyRouteImport } from './routes/_app.loyalty'
 import { Route as AppMillingRouteImport } from './routes/_app.milling'
 import { Route as AppNotificationsRouteImport } from './routes/_app.notifications'
 import { Route as AppOpeningBalancesRouteImport } from './routes/_app.opening-balances'
+import { Route as AppPaymentVouchersRouteImport } from './routes/_app.payment-vouchers'
 import { Route as AppPaymentsRouteImport } from './routes/_app.payments'
 import { Route as AppPlansRouteImport } from './routes/_app.plans'
 import { Route as AppPlatformAdminRouteImport } from './routes/_app.platform-admin'
@@ -221,6 +222,11 @@ const AppNotificationsRoute = AppNotificationsRouteImport.update({
 const AppOpeningBalancesRoute = AppOpeningBalancesRouteImport.update({
   id: '/opening-balances',
   path: '/opening-balances',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPaymentVouchersRoute = AppPaymentVouchersRouteImport.update({
+  id: '/payment-vouchers',
+  path: '/payment-vouchers',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPaymentsRoute = AppPaymentsRouteImport.update({
@@ -516,6 +522,7 @@ export interface FileRoutesByFullPath {
   '/milling': typeof AppMillingRouteWithChildren
   '/notifications': typeof AppNotificationsRoute
   '/opening-balances': typeof AppOpeningBalancesRoute
+  '/payment-vouchers': typeof AppPaymentVouchersRoute
   '/payments': typeof AppPaymentsRoute
   '/plans': typeof AppPlansRoute
   '/platform-admin': typeof AppPlatformAdminRoute
@@ -596,6 +603,7 @@ export interface FileRoutesByTo {
   '/milling': typeof AppMillingRouteWithChildren
   '/notifications': typeof AppNotificationsRoute
   '/opening-balances': typeof AppOpeningBalancesRoute
+  '/payment-vouchers': typeof AppPaymentVouchersRoute
   '/payments': typeof AppPaymentsRoute
   '/plans': typeof AppPlansRoute
   '/platform-admin': typeof AppPlatformAdminRoute
@@ -678,6 +686,7 @@ export interface FileRoutesById {
   '/_app/milling': typeof AppMillingRouteWithChildren
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/opening-balances': typeof AppOpeningBalancesRoute
+  '/_app/payment-vouchers': typeof AppPaymentVouchersRoute
   '/_app/payments': typeof AppPaymentsRoute
   '/_app/plans': typeof AppPlansRoute
   '/_app/platform-admin': typeof AppPlatformAdminRoute
@@ -760,6 +769,7 @@ export interface FileRouteTypes {
     | '/milling'
     | '/notifications'
     | '/opening-balances'
+    | '/payment-vouchers'
     | '/payments'
     | '/plans'
     | '/platform-admin'
@@ -840,6 +850,7 @@ export interface FileRouteTypes {
     | '/milling'
     | '/notifications'
     | '/opening-balances'
+    | '/payment-vouchers'
     | '/payments'
     | '/plans'
     | '/platform-admin'
@@ -921,6 +932,7 @@ export interface FileRouteTypes {
     | '/_app/milling'
     | '/_app/notifications'
     | '/_app/opening-balances'
+    | '/_app/payment-vouchers'
     | '/_app/payments'
     | '/_app/plans'
     | '/_app/platform-admin'
@@ -1170,6 +1182,13 @@ declare module '@tanstack/react-router' {
       path: '/opening-balances'
       fullPath: '/opening-balances'
       preLoaderRoute: typeof AppOpeningBalancesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/payment-vouchers': {
+      id: '/_app/payment-vouchers'
+      path: '/payment-vouchers'
+      fullPath: '/payment-vouchers'
+      preLoaderRoute: typeof AppPaymentVouchersRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/payments': {
@@ -1664,6 +1683,7 @@ interface AppRouteChildren {
   AppMillingRoute: typeof AppMillingRouteWithChildren
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppOpeningBalancesRoute: typeof AppOpeningBalancesRoute
+  AppPaymentVouchersRoute: typeof AppPaymentVouchersRoute
   AppPaymentsRoute: typeof AppPaymentsRoute
   AppPlansRoute: typeof AppPlansRoute
   AppPlatformAdminRoute: typeof AppPlatformAdminRoute
@@ -1718,6 +1738,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMillingRoute: AppMillingRouteWithChildren,
   AppNotificationsRoute: AppNotificationsRoute,
   AppOpeningBalancesRoute: AppOpeningBalancesRoute,
+  AppPaymentVouchersRoute: AppPaymentVouchersRoute,
   AppPaymentsRoute: AppPaymentsRoute,
   AppPlansRoute: AppPlansRoute,
   AppPlatformAdminRoute: AppPlatformAdminRoute,

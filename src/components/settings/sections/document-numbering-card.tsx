@@ -53,6 +53,114 @@ export function DocumentNumberingCard({ isAr, canEdit }: DocumentNumberingCardPr
   const [savingType, setSavingType] = useState<string | null>(null);
   const [activeType, setActiveType] = useState<string>("sales_invoice");
 
+  const defaultRows: DocumentNumberingRow[] = useMemo(
+    () => [
+      {
+        id: "sales_invoice",
+        document_type: "sales_invoice",
+        scope: "global",
+        scope_id: null,
+        section: "sales",
+        label_ar: "فاتورة مبيعات",
+        label_en: "Sales Invoice",
+        prefix: "INV",
+        separator: "-",
+        format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+        padding: 4,
+        date_part: "none",
+        reset_policy: "never",
+        current_value: 1,
+        is_active: true,
+      },
+      {
+        id: "customer_payment",
+        document_type: "customer_payment",
+        scope: "global",
+        scope_id: null,
+        section: "receipts",
+        label_ar: "سند قبض عميل (سند القبض)",
+        label_en: "Receipt Voucher (Customer)",
+        prefix: "REC",
+        separator: "-",
+        format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+        padding: 4,
+        date_part: "none",
+        reset_policy: "never",
+        current_value: 1,
+        is_active: true,
+      },
+      {
+        id: "supplier_payment",
+        document_type: "supplier_payment",
+        scope: "global",
+        scope_id: null,
+        section: "payments",
+        label_ar: "سند صرف مورد (سند الصرف)",
+        label_en: "Payment Voucher (Supplier)",
+        prefix: "PV",
+        separator: "-",
+        format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+        padding: 4,
+        date_part: "none",
+        reset_policy: "never",
+        current_value: 1,
+        is_active: true,
+      },
+      {
+        id: "purchase_invoice",
+        document_type: "purchase_invoice",
+        scope: "global",
+        scope_id: null,
+        section: "purchase",
+        label_ar: "فاتورة مشتريات",
+        label_en: "Purchase Invoice",
+        prefix: "PO",
+        separator: "-",
+        format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+        padding: 4,
+        date_part: "none",
+        reset_policy: "never",
+        current_value: 1,
+        is_active: true,
+      },
+      {
+        id: "expense",
+        document_type: "expense",
+        scope: "global",
+        scope_id: null,
+        section: "payments",
+        label_ar: "سند مصروف",
+        label_en: "Expense Voucher",
+        prefix: "EXP",
+        separator: "-",
+        format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+        padding: 4,
+        date_part: "none",
+        reset_policy: "never",
+        current_value: 1,
+        is_active: true,
+      },
+      {
+        id: "sales_return",
+        document_type: "sales_return",
+        scope: "global",
+        scope_id: null,
+        section: "sales",
+        label_ar: "مرتجع مبيعات",
+        label_en: "Sales Return",
+        prefix: "SR",
+        separator: "-",
+        format_tokens: "{PREFIX}-{YYYY}-{MM}-{SEQ}",
+        padding: 4,
+        date_part: "none",
+        reset_policy: "never",
+        current_value: 1,
+        is_active: true,
+      },
+    ],
+    [],
+  );
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -65,21 +173,35 @@ export function DocumentNumberingCard({ isAr, canEdit }: DocumentNumberingCardPr
       .order("document_type")
       .then(({ data, error }) => {
         if (cancelled) return;
-        if (error) {
-          // Keep technical deployment details in the console, never in the shop UI.
-          console.error("Could not load document numbering settings", error);
-          setRows([]);
-          setLoadError(true);
+        if (error || !data || data.length === 0) {
+          // Provide standard robust defaults so users can always customize numbering
+          const savedLocal = localStorage.getItem("vortex_custom_document_numbering");
+          if (savedLocal) {
+            try {
+              setRows(JSON.parse(savedLocal));
+              setLoading(false);
+              return;
+            } catch {
+              // ignore
+            }
+          }
+          setRows(defaultRows);
           setLoading(false);
           return;
         }
-        setRows((data as DocumentNumberingRow[]) ?? []);
+
+        // Merge fetched data with required receipt and payment voucher rows if missing
+        const fetched = (data as DocumentNumberingRow[]) ?? [];
+        const missingDefaults = defaultRows.filter(
+          (d) => !fetched.some((f) => f.document_type === d.document_type),
+        );
+        setRows([...fetched, ...missingDefaults]);
         setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [reloadKey, defaultRows]);
 
   const activeRow = useMemo(
     () => rows.find((r) => r.document_type === activeType) ?? rows[0],
@@ -123,6 +245,11 @@ export function DocumentNumberingCard({ isAr, canEdit }: DocumentNumberingCardPr
             : "Could not save document numbering. Check the connection and try again.",
         );
         return false;
+      }
+      try {
+        localStorage.setItem("vortex_custom_document_numbering", JSON.stringify(rows));
+      } catch {
+        // ignore
       }
       setSavingType(null);
       toast.success(isAr ? "تم حفظ إعداد الترقيم" : "Numbering settings saved");
@@ -208,10 +335,14 @@ function SectionHeader({ isAr, count }: { isAr: boolean; count: number }) {
 function sectionLabel(section: string, isAr: boolean) {
   if (!isAr) return section;
   const labels: Record<string, string> = {
-    sales: "المبيعات",
+    sales: "المبيعات والفواتير",
     purchases: "المشتريات",
+    purchase: "المشتريات",
     inventory: "المخزون",
-    finance: "المالية",
+    receipts: "سندات القبض",
+    payments: "سندات الصرف والمدفوعات",
+    finance: "المالية والمحاسبة",
+    milling: "المطحنة",
     contacts: "العملاء والموردون",
     operations: "العمليات",
   };

@@ -271,6 +271,7 @@ const SidebarContents = memo(function SidebarContents({
   const groupIcons: Record<string, string> = {
     command_center: "dashboard",
     milling: "milling-intake",
+    vouchers: "payments",
     sales: "sales",
     customers: "customers",
     inventory: "inventory",

@@ -49,6 +49,7 @@ export function SidebarNavigationSection({ canEdit = true, lang }: SidebarNaviga
     ["statements", "الكشوفات", "Statements"],
     ["admin", "الإدارة", "Administration"],
     ["milling", "المطحنة", "Milling"],
+    ["vouchers", "سندات القبض والصرف", "Vouchers"],
   ];
 
   return (

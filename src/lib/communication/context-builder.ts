@@ -28,7 +28,7 @@ export interface BuildContextOptions {
   milling?: Partial<MillingCommunicationContext> | null;
   millingDocumentNumber?: string | null;
   millingStatus?: string | null;
-  company?: CompanyProfile | null;
+  company?: Partial<CompanyProfile> | null;
   language?: MessageLanguage;
   style?: MessageStyle;
   moduleKey?:
@@ -36,7 +36,9 @@ export interface BuildContextOptions {
 }
 
 export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommunicationContext {
-  const company = options.company ?? getCachedCompanyProfile();
+  const company = options.company
+    ? ({ contacts: [], ...options.company } as CompanyProfile)
+    : getCachedCompanyProfile();
 
   let customerCtx: CustomerContext | null = null;
   if (options.customer) {
@@ -124,6 +126,8 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
         bags: item.bags == null ? null : Number(item.bags),
         weightKg: item.weightKg == null ? null : Number(item.weightKg),
         remainingBags: item.remainingBags == null ? null : Number(item.remainingBags),
+        remainingWeightKg:
+          item.remainingWeightKg == null ? null : Number(item.remainingWeightKg),
       })),
     };
   }

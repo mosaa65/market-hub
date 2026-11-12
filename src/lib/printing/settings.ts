@@ -51,60 +51,68 @@ export interface UnifiedPrintSettings {
 
 export const PRINT_SETTINGS_KEY = "vortex_print_settings_v2";
 const PRINT_DEFAULTS_VERSION_KEY = "vortex_print_defaults_version";
-const PRINT_DEFAULTS_VERSION = "3";
+const PRINT_DEFAULTS_VERSION = "4";
 const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
   customer_invoice: {
     templateId: "thermal-milling",
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
+    behavior: "ask",
   },
   purchase_invoice: {
     templateId: "milling-clean",
     theme: "standard",
     paperId: "a4",
     method: "browser",
+    behavior: "ask",
   },
   delivery_note: {
     templateId: "milling-thermal",
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
+    behavior: "ask",
   },
   inventory_document: {
     templateId: "milling-clean",
     theme: "standard",
     paperId: "a4",
     method: "browser",
+    behavior: "ask",
   },
   sales_return: {
     templateId: "thermal-milling",
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
+    behavior: "ask",
   },
   payment_receipt: {
     templateId: "milling-clean",
     theme: "standard",
     paperId: "a4",
     method: "browser",
+    behavior: "ask",
   },
   mill_document: {
     templateId: "milling-thermal",
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
+    behavior: "ask",
   },
   daily_ticket: {
     templateId: "milling-thermal",
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
+    behavior: "ask",
   },
 };
 
 export const DEFAULT_UNIFIED_PRINT_SETTINGS: UnifiedPrintSettings = {
-  behavior: "default",
+  behavior: "ask",
   method: "browser",
   preview: true,
   copies: 1,
@@ -183,7 +191,7 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
     // preferences, while applying the newly requested safe print defaults.
     const next = normalizePrintSettings({
       ...previous,
-      behavior: "default",
+      behavior: "ask",
       preview: true,
       showBarcode: false,
       showQrCode: true,
@@ -191,7 +199,7 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
       overrides: Object.fromEntries(
         Object.entries(previous.overrides).map(([type, override]) => [
           type,
-          { ...override, behavior: "default", showBarcode: false, showQrCode: true },
+          { ...override, behavior: "ask", showBarcode: false, showQrCode: true },
         ]),
       ) as UnifiedPrintSettings["overrides"],
     });
