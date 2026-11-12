@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils";
 interface PosDatePickerProps {
   value: string;
   onChange: (value: string) => void;
-  lang: string;
-  label: string;
+  lang?: string;
+  label?: string;
   className?: string;
 }
 
@@ -52,7 +52,11 @@ function localDateValue(date: Date): string {
 
 export function PosDatePicker({ value, onChange, lang, label, className }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
-  const isArabic = lang.toLowerCase().startsWith("ar");
+  // علامات اختيارية: كان استدعاء المكوّن بلا `lang`/`label` يُسقط الصفحة
+  // بالكامل (Cannot read properties of undefined reading 'toLowerCase').
+  const resolvedLang = (lang ?? "ar").toLowerCase();
+  const resolvedLabel = label ?? (resolvedLang.startsWith("ar") ? "التاريخ" : "Date");
+  const isArabic = resolvedLang.startsWith("ar");
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -60,7 +64,7 @@ export function PosDatePicker({ value, onChange, lang, label, className }: PosDa
         <Button
           type="button"
           variant="outline"
-          aria-label={label}
+          aria-label={resolvedLabel}
           aria-expanded={open}
           className={cn(
             "h-9 min-w-0 shrink-0 justify-start gap-2 rounded-full border-border/80 bg-surface px-2.5 text-xs font-medium shadow-2xs hover:border-primary/40 hover:bg-primary/5 sm:px-3",
@@ -69,7 +73,7 @@ export function PosDatePicker({ value, onChange, lang, label, className }: PosDa
         >
           <CalendarDays className="size-4 shrink-0 text-primary" />
           <span className={cn("truncate", !className && "hidden max-w-32 sm:inline")}>
-            {formatDate(value, lang)}
+            {formatDate(value, resolvedLang)}
           </span>
           <ChevronDown className="size-3.5 shrink-0 opacity-50" />
         </Button>
@@ -85,10 +89,10 @@ export function PosDatePicker({ value, onChange, lang, label, className }: PosDa
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-xs font-semibold text-muted-foreground">
-              {label}
+              {resolvedLabel}
             </span>
             <span className="block truncate text-sm font-bold text-foreground">
-              {formatLongDate(value, lang)}
+              {formatLongDate(value, resolvedLang)}
             </span>
           </span>
           <button

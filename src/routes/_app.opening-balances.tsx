@@ -1752,7 +1752,13 @@ export function OpeningBalancesPage() {
                     <label className="mb-1.5 block text-xs font-bold text-foreground">
                       تاريخ بداية الرصيد
                     </label>
-                    <PosDatePicker value={custodyDate} onChange={setCustodyDate} />
+                    <PosDatePicker
+                      value={custodyDate}
+                      onChange={setCustodyDate}
+                      lang="ar"
+                      label="تاريخ بداية الرصيد"
+                      className="h-10 w-full justify-between rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground shadow-xs"
+                    />
                   </div>
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-foreground">العميل</label>
