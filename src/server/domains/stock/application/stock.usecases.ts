@@ -375,6 +375,24 @@ function validateOpeningLine(l: OpeningLineInput): void {
   }
 }
 
+/** المورد النقدي كيان تجميعي للمشتريات الفورية، وليس مورداً ذا رصيد افتتاحي مستقل. */
+async function assertOpeningSupplierIsNotSystemCash(
+  tx: PoolClient,
+  supplierId: string | null | undefined,
+): Promise<void> {
+  if (!supplierId) return;
+  const { rows } = await tx.query<{ is_system: boolean }>(
+    "SELECT is_system FROM public.suppliers WHERE id = $1::uuid",
+    [supplierId],
+  );
+  if (!rows[0]) throw new BusinessRuleError("Opening balance supplier does not exist");
+  if (rows[0].is_system) {
+    throw new BusinessRuleError(
+      "Opening balances cannot be assigned to the system cash supplier; record balances against the actual suppliers",
+    );
+  }
+}
+
 /** أمانات العملاء عينية خارج ميزانية ومخزون الشركة؛ لا تقبل في STOCK إطلاقاً. */
 async function assertCompanyOwnedOpeningStock(tx: PoolClient, productId: string): Promise<void> {
   const { rows } = await tx.query<{ is_custody_item: boolean }>(
@@ -448,6 +466,9 @@ export async function createOpeningBalance(
           );
         }
       }
+      if (l.section === "PAYABLE") {
+        await assertOpeningSupplierIsNotSystemCash(tx, l.supplierId);
+      }
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, documentId, l, side);
     }
@@ -491,6 +512,9 @@ export async function updateOpeningBalance(
             "لا يمكن تسجيل رصيد افتتاحي على حساب العميل النقدي العام (حساب نظامي للمبيعات الفورية)",
           );
         }
+      }
+      if (l.section === "PAYABLE") {
+        await assertOpeningSupplierIsNotSystemCash(tx, l.supplierId);
       }
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, input.documentId, l, side);
@@ -595,6 +619,13 @@ export async function postOpeningBalanceInner(
     "SELECT * FROM public.opening_balance_lines WHERE document_id = $1::uuid ORDER BY id",
     [documentId],
   );
+
+  // يشمل المسودات القديمة التي سبقت فرض منع المورد النقدي عند إنشاء السطر.
+  for (const l of lines) {
+    if (l.section === "PAYABLE") {
+      await assertOpeningSupplierIsNotSystemCash(tx, l.supplier_id as string | null);
+    }
+  }
 
   const jl: Array<{
     account_code: string;

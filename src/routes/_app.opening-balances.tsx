@@ -736,13 +736,15 @@ export function OpeningBalancesPage() {
   }, [customers.data]);
 
   const supplierOptions: PartyOption[] = useMemo(() => {
-    return (suppliers.data ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      phone: s.phone,
-      balance: s.balance,
-      is_system: s.is_system,
-    }));
+    return (suppliers.data ?? [])
+      .filter((s) => !s.is_system) // المورد النقدي تجميعي ولا يحمل رصيداً افتتاحياً.
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        phone: s.phone,
+        balance: s.balance,
+        is_system: s.is_system,
+      }));
   }, [suppliers.data]);
 
   // Options for ProductPicker
