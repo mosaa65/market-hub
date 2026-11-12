@@ -307,7 +307,7 @@ export async function fetchAccounts(): Promise<
 export async function createOpeningDocument(input: {
   effectiveDate: string;
   lines: OpeningLineDraft[];
-  notes?: string;
+  notes?: string | null;
 }): Promise<string> {
   const res = await openingBalanceFn({
     data: {
@@ -324,7 +324,7 @@ export async function updateOpeningDocument(input: {
   documentId: string;
   effectiveDate: string;
   lines: OpeningLineDraft[];
-  notes?: string;
+  notes?: string | null;
 }): Promise<string> {
   const res = await openingBalanceFn({
     data: {
