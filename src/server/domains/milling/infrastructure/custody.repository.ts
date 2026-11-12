@@ -94,7 +94,7 @@ export async function insertCustodyLedger(
   args: {
     customerId: string;
     warehouseId: string;
-    entryType: "INTAKE" | "MILLING" | "DELIVERY" | "ADJUSTMENT";
+    entryType: "INTAKE" | "MILLING" | "DELIVERY" | "ADJUSTMENT" | "OPENING";
     itemId: string;
     docNumber: string;
     bagsIn?: number;
@@ -104,14 +104,16 @@ export async function insertCustodyLedger(
     notes?: string | null;
     actorId: string;
     millingDocumentId?: string | null;
+    sourceType?: string | null;
+    sourceId?: string | null;
   },
 ): Promise<string> {
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.custody_ledger
        (customer_id, warehouse_id, entry_type, item_id, doc_number,
-        bags_in, bags_out, kg_in, kg_out, notes, created_by, milling_document_id)
+        bags_in, bags_out, kg_in, kg_out, notes, created_by, milling_document_id, source_type, source_id)
      VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5,
-             $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10, $11::uuid, $12::uuid)
+             $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10, $11::uuid, $12::uuid, $13, $14::uuid)
      RETURNING id::text AS id`,
     [
       args.customerId,
@@ -126,6 +128,8 @@ export async function insertCustodyLedger(
       args.notes ?? null,
       args.actorId,
       args.millingDocumentId ?? null,
+      args.sourceType ?? null,
+      args.sourceId ?? null,
     ],
   );
   return rows[0].id;

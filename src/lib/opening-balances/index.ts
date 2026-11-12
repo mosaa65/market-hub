@@ -10,6 +10,11 @@ import {
   postOpeningBalanceFn,
   reverseOpeningBalanceFn,
 } from "@/functions/stock/opening-balance-post";
+import {
+  createCustodyOpeningBalanceFn,
+  postCustodyOpeningBalanceFn,
+  reverseCustodyOpeningBalanceFn,
+} from "@/functions/milling/custody-opening";
 
 const db = supabase as any;
 
@@ -147,6 +152,28 @@ export interface OpeningLineDraft {
   update_cost_price?: boolean;
 }
 
+/** لقطة أول المدة العينية لأمانات عميل المطحنة؛ لا تنشئ مبلغاً أو مخزون شركة. */
+export type CustodyOpeningStage = "RAW_PENDING" | "IN_PROCESS" | "OUTPUT_READY";
+export interface CustodyOpeningLineDraft {
+  customerId: string;
+  warehouseId: string;
+  itemId: string;
+  stage: CustodyOpeningStage;
+  bags: number;
+  kg: number;
+  legacyReference?: string | null;
+  notes?: string | null;
+}
+
+export interface CustodyOpeningDocument {
+  id: string;
+  document_number: string;
+  effective_date: string;
+  status: "DRAFT" | "POSTED" | "REVERSED";
+  notes: string | null;
+  created_at: string;
+}
+
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
   if (result.error) throw new Error(`${what}: ${result.error.message}`);
   return result.data as T;
@@ -193,6 +220,7 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
         "id, sku, barcode, name, name_ar, cost_price, sale_price, item_class, item_nature, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
       )
       .eq("inventory_policy", "TRACKED")
+      .eq("is_custody_item", false)
       .eq("is_active", true)
       .order("name_ar"),
     "تعذّر تحميل أصناف المخزون",
@@ -302,6 +330,17 @@ export async function fetchAccounts(): Promise<
   ) as { id: string; code: string; name_ar: string; account_type: string }[];
 }
 
+export async function fetchCustodyOpeningDocuments(): Promise<CustodyOpeningDocument[]> {
+  return unwrap(
+    await db
+      .from("milling_custody_opening_documents")
+      .select("id, document_number, effective_date, status, notes, created_at")
+      .order("effective_date", { ascending: false })
+      .limit(100),
+    "تعذّر تحميل أرصدة أمانات المطحنة الافتتاحية",
+  ) as CustodyOpeningDocument[];
+}
+
 /* --------------------------------------------------------------- writes */
 
 export async function createOpeningDocument(input: {
@@ -346,6 +385,25 @@ export async function postOpeningDocument(documentId: string): Promise<void> {
 export async function reverseOpeningDocument(documentId: string, reason: string): Promise<void> {
   // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (reverse_opening_balance سابقًا).
   await reverseOpeningBalanceFn({ data: { documentId, reason } });
+}
+
+export async function createCustodyOpeningDocument(input: {
+  effectiveDate: string;
+  notes?: string | null;
+  lines: CustodyOpeningLineDraft[];
+}): Promise<{ documentId: string; documentNumber: string }> {
+  return createCustodyOpeningBalanceFn({ data: input });
+}
+
+export async function postCustodyOpeningDocument(documentId: string): Promise<void> {
+  await postCustodyOpeningBalanceFn({ data: { documentId } });
+}
+
+export async function reverseCustodyOpeningDocument(
+  documentId: string,
+  reason: string,
+): Promise<void> {
+  await reverseCustodyOpeningBalanceFn({ data: { documentId, reason } });
 }
 
 /* -------------------------------------------------------------- helpers */

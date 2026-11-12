@@ -25,6 +25,7 @@
 | `015_global_security.sql` | الأمان العام (security_invoker، سحب anon) |
 | `016_expense_private_attachments.sql` | حاوية مرفقات المصاريف الخاصة |
 | `017_backend_rpc_surface.sql` | سطح RPC النهائي (allowlist فارغة + منح مغلقة) |
+| `018_milling_custody_opening_balances.sql` | أرصدة افتتاحية تشغيلية لأمانات عملاء المطحنة |
 
 `001..016` تقبل إعادة الاستخدام فوق بقايا `reset` سابق (sequences idempotent)،
 و `017` هو الضبط الوحيد للسطح — لا `DROP FUNCTION` بالاسم فيه.

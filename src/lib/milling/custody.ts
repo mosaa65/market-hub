@@ -41,7 +41,7 @@ const db = supabase as any;
 
 /* ------------------------------------------------------------------ types */
 
-export type CustodyEntryType = "INTAKE" | "MILLING" | "DELIVERY" | "ADJUSTMENT";
+export type CustodyEntryType = "INTAKE" | "MILLING" | "DELIVERY" | "ADJUSTMENT" | "OPENING";
 
 export interface ProductOption {
   id: string;

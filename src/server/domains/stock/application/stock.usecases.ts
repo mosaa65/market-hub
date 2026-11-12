@@ -375,6 +375,20 @@ function validateOpeningLine(l: OpeningLineInput): void {
   }
 }
 
+/** أمانات العملاء عينية خارج ميزانية ومخزون الشركة؛ لا تقبل في STOCK إطلاقاً. */
+async function assertCompanyOwnedOpeningStock(tx: PoolClient, productId: string): Promise<void> {
+  const { rows } = await tx.query<{ is_custody_item: boolean }>(
+    "SELECT coalesce(is_custody_item, false) AS is_custody_item FROM public.products WHERE id = $1::uuid",
+    [productId],
+  );
+  if (!rows[0]) throw new BusinessRuleError("Stock opening item does not exist");
+  if (rows[0].is_custody_item) {
+    throw new BusinessRuleError(
+      "Customer custody items cannot be posted as company opening stock; use the milling custody opening balance instead",
+    );
+  }
+}
+
 async function assertOpeningRole(
   tx: PoolClient,
   session: ServerSession,
@@ -420,6 +434,9 @@ export async function createOpeningBalance(
 
     for (const l of lines) {
       validateOpeningLine(l);
+      if (l.section === "STOCK" && l.productId) {
+        await assertCompanyOwnedOpeningStock(tx, l.productId);
+      }
       if (l.section === "RECEIVABLE" && l.customerId) {
         const { rows: cRow } = await tx.query<{ is_system: boolean }>(
           "SELECT is_system FROM public.customers WHERE id = $1::uuid",
@@ -461,6 +478,9 @@ export async function updateOpeningBalance(
 
     for (const l of lines) {
       validateOpeningLine(l);
+      if (l.section === "STOCK" && l.productId) {
+        await assertCompanyOwnedOpeningStock(tx, l.productId);
+      }
       if (l.section === "RECEIVABLE" && l.customerId) {
         const { rows: cRow } = await tx.query<{ is_system: boolean }>(
           "SELECT is_system FROM public.customers WHERE id = $1::uuid",
@@ -848,7 +868,14 @@ export async function reverseOpeningBalanceInner(
            (customer_id, entry_type, debit, credit, reference_id, reference_type, occurred_at, created_by, note)
          VALUES ($1::uuid, 'adjustment', $2::numeric, $3::numeric, $4::uuid, 'opening_balance_reversal',
            now(), $5::uuid, $6)`,
-        [l.customer_id, revDebit, revCredit, newId, userId, `عكس رصيد افتتاحي ${doc.documentNumber}`],
+        [
+          l.customer_id,
+          revDebit,
+          revCredit,
+          newId,
+          userId,
+          `عكس رصيد افتتاحي ${doc.documentNumber}`,
+        ],
       );
     } else if (section === "PAYABLE") {
       const isCredit = l.side !== "DEBIT";
