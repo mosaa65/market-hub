@@ -106,6 +106,10 @@ export interface OpeningLine {
   warehouse_id: string | null;
   customer_id: string | null;
   supplier_id: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  ref_type?: string | null;
+  ref_id?: string | null;
   quantity: number | null;
   unit_cost: number | null;
   amount: number;
@@ -146,6 +150,10 @@ export interface OpeningLineDraft {
   warehouse_id?: string | null;
   customer_id?: string | null;
   supplier_id?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  ref_type?: string | null;
+  ref_id?: string | null;
   quantity?: number | null;
   unit_cost?: number | null;
   ledger_account_code?: string | null;
