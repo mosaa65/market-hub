@@ -69,6 +69,8 @@ import {
   getSchedulerStatus,
   listCloudBackups,
   deleteCloudBackup,
+  deleteAllCloudBackups,
+  getCloudBackupDownloadUrl,
   type CloudBackupFileInfo,
 } from "@/lib/backup/auto-scheduler";
 import {
@@ -619,17 +621,66 @@ export function BackupSettingsCard() {
                 <Cloud className="size-4 text-sky-500" />
                 <span>مخزن النسخ السحابي (tenant-backups)</span>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void refreshCloudFiles()}
-                disabled={loadingCloud}
-                className="h-7 text-xs gap-1"
-              >
-                <RefreshCw className={`size-3 ${loadingCloud ? "animate-spin" : ""}`} />
-                تحديث
-              </Button>
+              <div className="flex items-center gap-1">
+                {canManage && cloudFiles.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs gap-1 text-rose-500 hover:text-rose-600 hover:bg-rose-500/10"
+                    disabled={deletingFile === "*" || loadingCloud}
+                    onClick={async () => {
+                      /* تأكيد مزدوج — حذف شامل غير قابل للتراجع. */
+                      const first = window.confirm(
+                        isAr
+                          ? `سيتم حذف كل النسخ السحابية (${cloudFiles.length} نسخة). متأكد؟`
+                          : `Delete ALL ${cloudFiles.length} cloud backups?`,
+                      );
+                      if (!first) return;
+                      const second = window.confirm(
+                        isAr
+                          ? "تأكيد نهائي: هذا الإجراء لا يمكن التراجع عنه!"
+                          : "Final confirmation: this cannot be undone!",
+                      );
+                      if (!second) return;
+                      setDeletingFile("*");
+                      const res = await deleteAllCloudBackups();
+                      setDeletingFile(null);
+                      if (res.deleted > 0) {
+                        toast.success(
+                          isAr
+                            ? `حُذفت ${res.deleted} نسخة سحابية`
+                            : `Deleted ${res.deleted} backups`,
+                        );
+                        if (res.failed.length > 0) {
+                          toast.error(
+                            isAr
+                              ? `تعذر حذف ${res.failed.length} ملف — أعد المحاولة أو احذفها يدوياً من لوحة Supabase`
+                              : `Failed to delete ${res.failed.length} files`,
+                          );
+                        }
+                        void refreshCloudFiles();
+                      } else if (res.failed.length > 0) {
+                        toast.error(isAr ? "فشل الحذف" : "Delete failed");
+                      }
+                    }}
+                  >
+                    <Trash2 className="size-3" />
+                    حذف الكل
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void refreshCloudFiles()}
+                  disabled={loadingCloud}
+                  className="h-7 text-xs gap-1"
+                >
+                  <RefreshCw className={`size-3 ${loadingCloud ? "animate-spin" : ""}`} />
+                  تحديث
+                </Button>
+              </div>
             </div>
 
             {cloudFiles.length > 0 ? (
@@ -661,25 +712,59 @@ export function BackupSettingsCard() {
                     </div>
                   </div>
                 </div>
-                <div className="max-h-40 overflow-y-auto space-y-1">
-                  {cloudFiles.slice(0, 8).map((f) => (
+                {/* عرض كل النسخ بلا اقتطاع — التمرير السحابي يكفي */}
+                <div className="max-h-64 overflow-y-auto space-y-1">
+                  {cloudFiles.map((f) => (
                     <div
                       key={f.name}
                       className="flex items-center justify-between gap-2 text-[11px] px-2.5 py-1.5 rounded-lg border border-border/50 bg-surface-2/30"
                     >
-                      <span className="font-mono truncate flex-1" dir="ltr">
-                        {f.name}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <span className="font-mono block truncate" dir="ltr" title={f.name}>
+                          {f.name}
+                        </span>
+                        {f.created_at && (
+                          <span className="text-[10px] text-muted-foreground">
+                            {new Date(f.created_at).toLocaleString(isAr ? "ar" : "en", {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })}
+                          </span>
+                        )}
+                      </div>
                       <span className="font-mono text-muted-foreground shrink-0">
                         {((f.size_bytes || 0) / 1024 / 1024).toFixed(2)} MB
                       </span>
+                      {/* تحميل النسخة مباشرة من المخزن (رابط موقّع ساعة) */}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title={isAr ? "تحميل النسخة" : "Download backup"}
+                        className="h-5 w-5 p-0 text-sky-600 hover:text-sky-700"
+                        disabled={deletingFile === f.name}
+                        onClick={async () => {
+                          const url = await getCloudBackupDownloadUrl(f.name);
+                          if (!url) {
+                            toast.error(isAr ? "تعذر توليد رابط التحميل" : "Download link failed");
+                            return;
+                          }
+                          window.open(url, "_blank", "noopener");
+                        }}
+                      >
+                        <HardDriveDownload className="size-3" />
+                      </Button>
                       {canManage && (
                         <Button
                           variant="ghost"
                           size="sm"
+                          title={isAr ? "حذف النسخة" : "Delete backup"}
                           className="h-5 w-5 p-0 text-rose-500 hover:text-rose-600"
-                          disabled={deletingFile === f.name}
+                          disabled={deletingFile === f.name || deletingFile === "*"}
                           onClick={async () => {
+                            if (
+                              !window.confirm(isAr ? `حذف النسخة ${f.name}؟` : `Delete ${f.name}?`)
+                            )
+                              return;
                             setDeletingFile(f.name);
                             const ok = await deleteCloudBackup(f.name);
                             setDeletingFile(null);

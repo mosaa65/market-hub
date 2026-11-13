@@ -79,7 +79,7 @@ export const SYSTEM_MODULES: PlatformModule[] = [
   },
   {
     id: "purchases",
-    name: { ar: "المشتريات والموردون", en: "Purchases & Suppliers" },
+    name: { ar: "المشتريات والتوريد", en: "Purchases & Supply" },
     description: {
       ar: "فواتير المشتريات، حسابات الموردين، وإدخال بضائع المخازن",
       en: "Purchase orders, vendor accounts and stock receiving",

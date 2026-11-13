@@ -65,25 +65,26 @@ const CATEGORY_STYLES: Record<
     activeBg: "bg-gradient-to-r from-primary/15 via-primary/5 to-transparent border-primary/20",
   },
   sales: {
-    iconBoxActive: "bg-emerald-500/20 text-emerald-500 ring-1 ring-emerald-500/40",
-    iconBoxInactive:
-      "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-500/20",
-    iconActive: "text-emerald-500 stroke-[2.4]",
-    iconInactive: "text-emerald-600 dark:text-emerald-400 group-hover:scale-110",
-    accentPill: "bg-emerald-500",
-    activeBg:
-      "bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-transparent border-emerald-500/20",
+    iconBoxActive: "bg-lime-500/20 text-lime-600 ring-1 ring-lime-500/40 dark:text-lime-400",
+    iconBoxInactive: "bg-lime-500/10 text-lime-600 group-hover:bg-lime-500/20 dark:text-lime-400",
+    iconActive: "text-lime-600 stroke-[2.4] dark:text-lime-400",
+    iconInactive: "text-lime-600 dark:text-lime-400 group-hover:scale-110",
+    accentPill: "bg-lime-500",
+    activeBg: "bg-gradient-to-r from-lime-500/15 via-lime-500/5 to-transparent border-lime-500/20",
   },
   production: {
-    iconBoxActive: "bg-teal-500/20 text-teal-500 ring-1 ring-teal-500/40",
-    iconBoxInactive: "bg-teal-500/10 text-teal-600 dark:text-teal-400 group-hover:bg-teal-500/20",
-    iconActive: "text-teal-500 stroke-[2.4]",
-    iconInactive: "text-teal-600 dark:text-teal-400 group-hover:scale-110",
-    accentPill: "bg-teal-500",
-    activeBg: "bg-gradient-to-r from-teal-500/15 via-teal-500/5 to-transparent border-teal-500/20",
+    iconBoxActive: "bg-yellow-500/20 text-yellow-600 ring-1 ring-yellow-500/40 dark:text-yellow-400",
+    iconBoxInactive: "bg-yellow-500/10 text-yellow-600 group-hover:bg-yellow-500/20 dark:text-yellow-400",
+    iconActive: "text-yellow-600 stroke-[2.4] dark:text-yellow-400",
+    iconInactive: "text-yellow-600 dark:text-yellow-400 group-hover:scale-110",
+    accentPill: "bg-yellow-500",
+    activeBg: "bg-gradient-to-r from-yellow-500/15 via-yellow-500/5 to-transparent border-yellow-500/20",
   },
   inventory: {
     iconBoxActive: "bg-cyan-500/20 text-cyan-500 ring-1 ring-cyan-500/40",
+  const selectedExplorerStyle = selectedExplorerGroup
+    ? getSidebarStyle(selectedExplorerGroup.styleCategory, selectedExplorerGroup.key, preferences)
+    : null;
     iconBoxInactive: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 group-hover:bg-cyan-500/20",
     iconActive: "text-cyan-500 stroke-[2.4]",
     iconInactive: "text-cyan-600 dark:text-cyan-400 group-hover:scale-110",
@@ -374,11 +375,20 @@ const SidebarContents = memo(function SidebarContents({
               </button>
               {!collapsed && selectedExplorerGroup && (
                 <div className="mb-2 flex items-center gap-2 border-b border-sidebar-border/60 px-2 pb-3 text-sm font-bold">
-                  {(() => {
-                    const Icon = routeIcon(groupIcons[selectedExplorerGroup.key] ?? "dashboard");
-                    return <Icon className="size-4 text-primary" />;
-                  })()}
-                  <span>{sidebarTitle(selectedExplorerGroup)}</span>
+                  <span
+                    className={cn(
+                      "grid size-7 shrink-0 place-items-center rounded-lg",
+                      selectedExplorerStyle?.iconBoxInactive,
+                    )}
+                  >
+                    {(() => {
+                      const Icon = routeIcon(groupIcons[selectedExplorerGroup.key] ?? "dashboard");
+                      return <Icon className={cn("size-4", selectedExplorerStyle?.iconInactive)} />;
+                    })()}
+                  </span>
+                  <span className={selectedExplorerStyle?.iconActive}>
+                    {sidebarTitle(selectedExplorerGroup)}
+                  </span>
                 </div>
               )}
             </>
@@ -391,6 +401,7 @@ const SidebarContents = memo(function SidebarContents({
               )}
               {availableFocusGroups.map((group) => {
                 const Icon = routeIcon(groupIcons[group.key] ?? "dashboard");
+                const style = getSidebarStyle(group.styleCategory, group.key, preferences);
                 return (
                   <Hint
                     key={group.key}
@@ -406,15 +417,22 @@ const SidebarContents = memo(function SidebarContents({
                         collapsed ? "justify-center" : "gap-3 px-3",
                       )}
                     >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <Icon className="size-4" />
+                      <span
+                        className={cn(
+                          "grid size-8 shrink-0 place-items-center rounded-lg transition-colors",
+                          style.iconBoxInactive,
+                        )}
+                      >
+                        <Icon className={cn("size-4 transition-transform", style.iconInactive)} />
                       </span>
                       {!collapsed && (
                         <>
-                          <span className="min-w-0 flex-1 truncate text-start">
+                          <span
+                            className={cn("min-w-0 flex-1 truncate text-start", style.iconActive)}
+                          >
                             {sidebarTitle(group)}
                           </span>
-                          <span className="text-muted-foreground">
+                          <span className={style.iconInactive}>
                             {dir === "rtl" ? (
                               <ArrowLeft className="size-4" />
                             ) : (
@@ -799,7 +817,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <ConnectionBanner />
 
         {/* Top bar */}
-        <header className="sticky top-0 z-30 flex min-h-[calc(4rem+env(safe-area-inset-top,0px))] flex-none items-center gap-2.5 border-b border-border/60 bg-background/80 px-4 pt-[env(safe-area-inset-top,0px)] pb-1 backdrop-blur-xl sm:px-6">
+        <header
+          className={cn(
+            "sticky top-0 z-30 flex min-h-[calc(4rem+env(safe-area-inset-top,0px))] flex-none items-center gap-2.5 border-b border-border/60 bg-background/80 px-4 pt-[env(safe-area-inset-top,0px)] pb-1 backdrop-blur-xl sm:px-6",
+            searchFocused && "z-[60]",
+          )}
+        >
           {/* Mobile menu toggle - smoothly hides when search is focused */}
           <button
             type="button"

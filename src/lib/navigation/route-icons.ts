@@ -149,19 +149,20 @@ export function routeIcon(id: string): LucideIcon {
 /** تسمية القسم حسب الفئة (لعنونة المجموعات في نتائج البحث). */
 export function routeCategoryLabel(category: string, isAr: boolean): string {
   const labels: Record<string, [string, string]> = {
-    command_center: ["لوحة القيادة", "Command center"],
+    command_center: ["الرئيسية", "Home"],
     reports: ["التقارير", "Reports"],
     statements: ["الكشوفات", "Statements"],
-    sales: ["المبيعات", "Sales"],
-    inventory: ["المخزون", "Inventory"],
-    procurement: ["المشتريات", "Procurement"],
+    sales: ["المبيعات والفواتير", "Sales & Invoices"],
+    inventory: ["المخزون والجرد", "Inventory & Stocktaking"],
+    procurement: ["المشتريات والتوريد", "Purchases & Supply"],
     finance: ["المالية", "Finance"],
     expenses: ["المصروفات", "Expenses"],
     production: ["الإنتاج والتصنيع", "Production & Manufacturing"],
     milling: ["المطحنة", "Milling"],
-    vouchers: ["سندات القبض والصرف", "Vouchers"],
-    admin: ["الإدارة", "Admin"],
-    settings: ["الإعدادات", "Settings"],
+    vouchers: ["سندات القبض والصرف", "Receipt & Payment Vouchers"],
+    admin: ["الإدارة", "Administration"],
+    settings: ["النظام والإعدادات", "System & Settings"],
+    opening_balances: ["الأرصدة الافتتاحية", "Opening Balances"],
   };
   const pair = labels[category] ?? ["عام", "General"];
   return isAr ? pair[0] : pair[1];

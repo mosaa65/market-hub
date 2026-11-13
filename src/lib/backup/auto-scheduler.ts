@@ -72,6 +72,31 @@ export async function deleteCloudBackup(fileName: string): Promise<boolean> {
   }
 }
 
+/** حذف كل النسخ السحابية دفعة واحدة (بعد تأكيد صريح في الواجهة). */
+export async function deleteAllCloudBackups(): Promise<{ deleted: number; failed: string[] }> {
+  const files = await listCloudBackups();
+  const failed: string[] = [];
+  let deleted = 0;
+  for (const f of files) {
+    if (await deleteCloudBackup(f.name)) deleted++;
+    else failed.push(f.name);
+  }
+  return { deleted, failed };
+}
+
+/** رابط تحميل مؤقت (ساعة) لنسخة سحابية — لزر التحميل في الإعدادات. */
+export async function getCloudBackupDownloadUrl(fileName: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.storage
+      .from("tenant-backups")
+      .createSignedUrl(fileName, 3600);
+    if (error || !data) return null;
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * تطبيق سياسة الاحتفاظ على النسخ السحابية: يحذف ما تجاوز الحد.
  * "all" يحفظ كل النسخ بلا حذف.
