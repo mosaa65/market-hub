@@ -267,6 +267,28 @@ export async function insertCustomerLedgerPayment(
   );
 }
 
+export async function supplierCurrentBalance(
+  tx: PoolClient,
+  supplierId: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ balance: string | null }>(
+    `SELECT balance::text FROM public.suppliers WHERE id = $1::uuid`,
+    [supplierId],
+  );
+  return Number(rows[0]?.balance ?? 0);
+}
+
+export async function customerCurrentBalance(
+  tx: PoolClient,
+  customerId: string,
+): Promise<number> {
+  const { rows } = await tx.query<{ balance: string | null }>(
+    `SELECT balance::text FROM public.customers WHERE id = $1::uuid`,
+    [customerId],
+  );
+  return Number(rows[0]?.balance ?? 0);
+}
+
 export async function insertChequeRegister(
   tx: PoolClient,
   args: {
@@ -554,3 +576,5 @@ export async function insertSupplierLedgerPayment(
     ],
   );
 }
+
+

@@ -697,8 +697,9 @@ export async function postOpeningBalanceInner(
           `رصيد افتتاحي ${doc.documentNumber}${isDebit ? "" : " (دفعة مقدمة / دائن)"}`,
         ],
       );
+      const defaultAcct = isDebit ? "1211" : "2121";
       jl.push({
-        account_code: (l.ledger_account_code as string) ?? "1211",
+        account_code: (l.ledger_account_code as string) ?? defaultAcct,
         ...(isDebit ? { debit: roundN(amount, 2) } : { credit: roundN(amount, 2) }),
         partner_type: "customer",
         partner_id: l.customer_id as string,
@@ -736,8 +737,9 @@ export async function postOpeningBalanceInner(
           userId,
         ],
       );
+      const defaultAcct = isCredit ? "2111" : "1132";
       jl.push({
-        account_code: (l.ledger_account_code as string) ?? "2111",
+        account_code: (l.ledger_account_code as string) ?? defaultAcct,
         ...(isCredit ? { credit: roundN(amount, 2) } : { debit: roundN(amount, 2) }),
         memo,
       });
