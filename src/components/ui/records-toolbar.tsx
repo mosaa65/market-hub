@@ -40,6 +40,11 @@ export interface RecordsToolbarProps {
   /** Optional formatted text override (e.g. "60 / 1500"). */
   resultCountText?: string;
   searchLoading?: boolean;
+  /**
+   * Narrow the search field so sort / filter / columns controls fit beside it.
+   * Opt-in: screens that want a full-width search keep the default.
+   */
+  compactSearch?: boolean;
   /** Slot rendered inside the search row, before the controls (e.g. a hint). */
   searchAdornment?: React.ReactNode;
   /** Optional ref to the search input — screens with a keyboard shortcut (F2) need it. */
@@ -92,6 +97,7 @@ export function RecordsToolbar({
   resultCount,
   resultCountText,
   searchLoading,
+  compactSearch = false,
   searchAdornment,
   searchRef,
   onSearchKeyDown,
@@ -151,7 +157,8 @@ export function RecordsToolbar({
           clearLabel={t("common.clear")}
           loading={searchLoading}
           enableSlashShortcut
-          containerClassName="flex-1 min-w-0"
+          compact={compactSearch}
+          containerClassName={compactSearch ? "min-w-0" : "flex-1 min-w-0"}
         />
         {searchAdornment}
 

@@ -370,16 +370,37 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
   };
 
   return (
-    <div ref={containerRef} className="relative flex-1 w-full min-w-0 max-w-none">
+    <div
+      ref={containerRef}
+      className={cn(
+        "relative min-w-0 max-w-none",
+        isMobile && !isOpen ? "w-10 flex-none" : "w-full flex-1",
+      )}
+    >
       {/* Search Input Bar in Header */}
-      <div
-        className={cn(
-          "group relative flex h-10 w-full items-center gap-2.5 rounded-full border bg-surface/90 px-3.5 text-sm transition-all duration-200",
-          isOpen
-            ? "border-primary/60 bg-surface shadow-md shadow-primary/10 ring-2 ring-primary/20"
-            : "border-border/60 hover:border-ring/40 hover:bg-surface",
-        )}
-      >
+      {isMobile && !isOpen ? (
+        <button
+          type="button"
+          onClick={() => {
+            setIsOpen(true);
+            onFocusChange?.(true);
+            window.setTimeout(() => inputRef.current?.focus(), 50);
+          }}
+          aria-label={isAr ? "فتح البحث الذكي" : "Open smart search"}
+          title={isAr ? "البحث الذكي" : "Smart search"}
+          className="grid size-10 place-items-center rounded-full border border-border/60 bg-surface text-muted-foreground transition hover:border-primary/40 hover:bg-primary/10 hover:text-primary active:scale-95"
+        >
+          <Search className="size-4" />
+        </button>
+      ) : (
+        <div
+          className={cn(
+            "group relative flex h-10 w-full items-center gap-2.5 rounded-full border bg-surface/90 px-3.5 text-sm transition-all duration-200",
+            isOpen
+              ? "border-primary/60 bg-surface shadow-md shadow-primary/10 ring-2 ring-primary/20"
+              : "border-border/60 hover:border-ring/40 hover:bg-surface",
+          )}
+        >
         <Search
           className={cn(
             "h-4 w-4 shrink-0 transition-colors",
@@ -461,13 +482,14 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
             </kbd>
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Floating Expansive Results Dropdown anchored directly below header */}
       {isOpen && (
         <div
           className={cn(
-            "fixed inset-x-2.5 top-[68px] z-50 max-h-[75vh] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 shadow-2xl backdrop-blur-2xl transition-all animate-in fade-in-0 zoom-in-95 sm:absolute sm:top-full sm:inset-x-auto sm:mt-2 sm:w-[580px] md:w-[680px] lg:w-[760px]",
+            "fixed inset-x-2.5 top-[calc(4rem+env(safe-area-inset-top,0px)+4px)] z-[70] max-h-[75dvh] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 shadow-2xl backdrop-blur-2xl transition-all animate-in fade-in-0 zoom-in-95 sm:absolute sm:top-full sm:inset-x-auto sm:mt-2 sm:w-[580px] md:w-[680px] lg:w-[760px]",
             isAr ? "sm:right-0" : "sm:left-0",
           )}
         >

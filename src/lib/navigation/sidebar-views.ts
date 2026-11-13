@@ -24,8 +24,8 @@ const DAILY_GROUPS: GroupDefinition[] = [
   },
   {
     key: "milling",
-    titleAr: "المطحنة",
-    titleEn: "Milling",
+    titleAr: "المطحنة والأمانات",
+    titleEn: "Milling & Grain Custody",
     styleCategory: "milling",
     matches: (entry) => entry.category === "milling",
   },
@@ -59,8 +59,8 @@ const DAILY_GROUPS: GroupDefinition[] = [
   },
   {
     key: "procurement",
-    titleAr: "المشتريات والموردون",
-    titleEn: "Purchases & Suppliers",
+    titleAr: "المشتريات والتوريد",
+    titleEn: "Purchases & Supply",
     styleCategory: "procurement",
     matches: (entry) => entry.category === "procurement",
   },
@@ -138,8 +138,8 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
   DAILY_GROUPS.find((g) => g.key === "inventory")!,
   {
     key: "procurement",
-    titleAr: "المشتريات والموردون",
-    titleEn: "Purchases & Suppliers",
+    titleAr: "المشتريات والتوريد",
+    titleEn: "Purchases & Supply",
     styleCategory: "procurement",
     matches: (entry) => entry.category === "procurement" && entry.id !== "suppliers",
   },

@@ -736,7 +736,7 @@ export function PaymentMethodSelect({
         onSettlementChange &&
         settlement && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1.5", settlementClassName)}>
-            {selected.ledgerKind === "CASH" && activeCashboxes.length > 1 && (
+            {selected.ledgerKind === "CASH" && activeCashboxes.length > 0 && (
               <select
                 {...(navProps ?? {})}
                 data-form-nav
@@ -755,14 +755,14 @@ export function PaymentMethodSelect({
               >
                 {activeCashboxes.map((box) => (
                   <option key={box.id} value={box.id}>
-                    {t("receivingCashbox")}: {box.name_ar}
+                    {box.name_ar}
                   </option>
                 ))}
               </select>
             )}
 
             {(selected.ledgerKind === "BANK" || selected.ledgerKind === "CARD") &&
-              banks.length > 1 && (
+              banks.length > 0 && (
                 <select
                   {...(navProps ?? {})}
                   data-form-nav
@@ -781,13 +781,13 @@ export function PaymentMethodSelect({
                 >
                   {banks.map((bank) => (
                     <option key={bank.id} value={bank.id}>
-                      {t("depositBank")}: {bank.name_ar}
+                      {bank.name_ar}
                     </option>
                   ))}
                 </select>
               )}
 
-            {selected.ledgerKind === "WALLET" && wallets.length > 1 && (
+            {selected.ledgerKind === "WALLET" && wallets.length > 0 && (
               <select
                 {...(navProps ?? {})}
                 data-form-nav
@@ -806,7 +806,7 @@ export function PaymentMethodSelect({
               >
                 {wallets.map((wallet) => (
                   <option key={wallet.id} value={wallet.id}>
-                    {t("receivingWallet")}: {wallet.name_ar}
+                    {wallet.name_ar}
                   </option>
                 ))}
               </select>

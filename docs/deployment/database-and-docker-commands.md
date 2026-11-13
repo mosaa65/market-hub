@@ -1,55 +1,94 @@
-# دليل أوامر قواعد البيانات وDocker
+# مرجع أوامر قواعد البيانات وDocker
 
-هذا هو مرجع الأوامر التشغيلية الحالي للمشروع. الأوامر مكتوبة لـ **PowerShell من جذر المشروع**. المصدر النهائي لأوامر npm هو `package.json`؛ لا تفترض أن أمرًا مذكورًا في وثيقة قديمة ما زال موجودًا.
+هذا هو **المصدر الوحيد للأوامر التشغيلية** الخاصة بالتطوير وSupabase وDocker والنسخ والترحيلات. الأمثلة مخصصة لـPowerShell من جذر المشروع. مرجع أوامر npm هو `package.json`؛ لا تعتمد أوامر من تقارير مؤرخة أو ملفات قديمة.
 
-## اختر البيئة أولًا
+## 1. اختر البيئة
 
-| ما تريد تشغيله          | البيئة والملفات                                         | العنوان المعتاد                                                  | هل يلمس بيانات الإنتاج المحلي؟ |
-| ----------------------- | ------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------ |
-| تطوير التطبيق           | `.env` في جذر المشروع، الهدف `cloud`                    | `http://localhost:3000`                                          | لا                             |
-| تطبيق الإنتاج في Docker | `deploy/.env.local-production`، الهدف `docker`          | `http://localhost:3001`                                          | يتصل بقاعدة الإنتاج المحلية    |
-| خدمات Supabase المحلية  | `deploy/supabase-stack/.env` وملفات Compose التابعة لها | API على `http://localhost:8000`، PostgreSQL على `127.0.0.1:5433` | نعم، هذه قاعدة الإنتاج المحلية |
-| Supabase Cloud          | إعداد المشروع السحابي في `.env` ولوحة Supabase          | عنوان `*.supabase.co`                                            | لا يغيّر قاعدة Docker المحلية  |
+| الاستخدام | ملف الإعداد | العناوين | نطاق البيانات |
+|---|---|---|---|
+| تطوير التطبيق | `.env` في جذر المشروع، الهدف `cloud` | التطبيق `localhost:3000` | مشروع Supabase السحابي المحدد في `.env` |
+| إنتاج التطبيق المحلي | `deploy/.env.local-production`، الهدف `docker` | التطبيق `localhost:3001` | قاعدة Docker المحلية |
+| خدمات Supabase المحلية | `deploy/supabase-stack/.env` وCompose الخاص بها | API `localhost:8000`، PostgreSQL `127.0.0.1:5433` | قاعدة الإنتاج المحلية على هذا الجهاز |
+| Supabase Cloud | إعداد المشروع في `.env` ولوحة Supabase | عنوان `*.supabase.co` | قاعدة السحابة، مستقلة عن Docker المحلي |
 
-ملفات البيئة المذكورة خاصة ولا تُرسل إلى Git. لا تنسخ أسرار قاعدة محلية إلى ملف التطوير السحابي أو العكس. `VITE_*` قيم تصل إلى المتصفح، لذلك لا تضع فيها كلمة مرور قاعدة البيانات أو المفتاح السري.
+لا تخلط ملفات البيئة أو أسرارها بين البيئات. `VITE_*` يصل إلى المتصفح، لذلك لا تضع فيه كلمة مرور قاعدة البيانات أو المفتاح السري.
 
-## التطوير مع السحابة
+## 2. التطوير والبناء المحلي
+
+ثبّت الاعتماديات وشغّل التطوير:
 
 ```powershell
-npm install
+npm ci
 npm run dev
 ```
 
-`npm run dev` يشغّل التطبيق على المنفذ `3000`، ويستخدم إعداد Supabase في `.env`. يجب أن يتطابق `VITE_SUPABASE_TARGET` مع `SUPABASE_TARGET`، وأن يكون كلاهما `cloud` عند اختيار السحابة. المتصفح يستخدم رابط Supabase ومفتاح النشر العام؛ اتصال PostgreSQL المباشر مطلوب لمسارات الخادم التي تستخدم قاعدة البيانات.
-
-للبناء والتحقق فقط، من دون تحديث حاوية Docker:
+تحقق من الكود والبناء دون تحديث Docker:
 
 ```powershell
-npm run build
 npm run lint
+npm run build
 ```
 
-نجاح `npm run build` لا يحدّث صورة أو حاوية الإنتاج.
+`npm run build` وحده لا يحدّث صورة أو حاوية الإنتاج.
 
-## تشغيل وإدارة Supabase المحلي
+## 3. تثبيت Supabase المحلي لأول مرة
 
-تحقق من الإعداد أولًا. `config --quiet` لا يطبع تفاصيل الإعدادات السرية:
+هذا التسلسل لجهاز جديد فقط. لا تعِد bootstrap فوق إعداد أو بيانات موجودة.
+
+1. جهّز Docker Desktop وGit for Windows وNode.js 22، ثم نفّذ `npm ci` كما في القسم السابق.
+2. أنشئ ملفات البيئة ومفاتيح هذا التثبيت، ثم احمِها على Windows:
+
+```powershell
+npm run db:selfhosted:bootstrap:local
+npm run db:selfhosted:protect:local
+```
+
+`bootstrap` يجهز الإعداد فقط؛ لا يبدأ الحاويات ولا يطبق SQL. إذا رفض الكتابة فوق ملفات موجودة، توقف ولا تحذفها.
+
+3. افحص Compose دون طباعة الأسرار:
 
 ```powershell
 docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
   -f deploy/supabase-stack/docker-compose.yml `
   -f deploy/supabase-stack/docker-compose.local-production.override.yaml config --quiet
+
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml config --quiet
 ```
 
-تشغيل كل خدمات Supabase وانتظار جاهزيتها:
+4. عند توفر الإنترنت، نزّل صور Supabase مرة واحدة ثم شغّل الخدمات وانتظر صحتها:
 
 ```powershell
+docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
+  -f deploy/supabase-stack/docker-compose.yml `
+  -f deploy/supabase-stack/docker-compose.local-production.override.yaml pull
+
 docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
   -f deploy/supabase-stack/docker-compose.yml `
   -f deploy/supabase-stack/docker-compose.local-production.override.yaml up -d --wait
 ```
 
-فحص الحالة والسجلات:
+تحقق من الخدمات:
+
+```powershell
+docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
+  -f deploy/supabase-stack/docker-compose.yml `
+  -f deploy/supabase-stack/docker-compose.local-production.override.yaml ps
+```
+
+5. **قاعدة جديدة فارغة فقط:** `npm run db:selfhosted:push:local` مصمم لتأسيس خط أساس محدد، ويتوقف إذا وجد بيانات أو كائنات عامة. لا تستخدمه لتحديث قاعدة موجودة. هذا الغلاف مربوط بإصدارات خط أساس محددة؛ إذا تغيّر محتوى `supabase/migrations/` عن الإصدارات التي يتحقق منها السكربت، أوقف التنفيذ حتى يُحدّث الغلاف ويُختبر، ولا تتجاوز فحوصه ولا تطبق SQL يدويًا.
+6. بعد اكتمال الترحيلات والبذور، أنشئ المالك الأول صراحة:
+
+```powershell
+npm run db:selfhosted:owner:local
+```
+
+**توافق الإصدار الحالي:** غلاف `db:selfhosted:push:local` يتحقق حرفيًا من خط الأساس `001..017`. يحتوي مجلد الترحيلات النشط في هذا المستودع على ترحيلات أمامية بعد `017`؛ لذلك قد يرفض الغلاف إنشاء قاعدة جديدة بهذا الإصدار. لا تحذف ملفات ولا تتجاوز الفحص؛ استخدم ترحيلاً/إصدار تأسيس معتمدًا بعد مواءمة الغلاف مع قائمة الترحيلات الحالية. هذا لا يمنع ترحيل قاعدة قائمة بالطريقة الآمنة في القسم 6.
+
+## 4. تشغيل وإدارة Supabase المحلية يوميًا
+
+تأكد من الإعداد بـ`config --quiet` في القسم السابق عند الشك. لعرض الحالة والسجلات:
 
 ```powershell
 docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
@@ -61,7 +100,7 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
   -f deploy/supabase-stack/docker-compose.local-production.override.yaml logs --tail 100 db
 ```
 
-إيقاف الخدمات مع إبقاء الحاويات والبيانات:
+إيقاف مؤقت مع إبقاء الحاويات والبيانات:
 
 ```powershell
 docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
@@ -69,11 +108,91 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
   -f deploy/supabase-stack/docker-compose.local-production.override.yaml stop
 ```
 
-أعد تشغيلها بأمر `up -d --wait` أعلاه. بيانات PostgreSQL الأساسية محفوظة في `deploy/supabase-stack/volumes/db/data`؛ لا تحذف المجلد ولا تنقله أثناء عمل قاعدة البيانات.
+لإعادتها استخدم `up -d --wait` في القسم 3. بيانات PostgreSQL محفوظة في `deploy/supabase-stack/volumes/db/data`؛ لا تحذف أو تنقل مجلدات `volumes` أثناء التشغيل.
 
-## تحديث تطبيق Docker فقط
+### وصول اختياري من الهاتف على Wi-Fi نفسه
 
-هذا هو المسار المعتاد عند تحديث كود التطبيق. لا يعيد بناء قاعدة Supabase ولا يوقف خدماتها:
+يتطلب هذا الوضع نشر واجهة API والتطبيق على عنوان الشبكة المحلية. لا ينشر PostgreSQL، لكنه يوسّع الوصول إلى الجهاز؛ استخدمه فقط على شبكة موثوقة، وأوقفه بعد الانتهاء:
+
+```powershell
+npm run mobile:local
+npm run mobile:local:off
+```
+
+يعرض الأمر الأول رابط الهاتف المكتشف. أعد تشغيله عند الانتقال إلى شبكة Wi-Fi أخرى.
+
+## 5. النسخ الاحتياطي قبل تغيير قاعدة موجودة
+
+قبل ترحيل مخطط أو تغيير إنتاجي، أنشئ نسخة كاملة:
+
+```powershell
+npm run db:backup
+```
+
+المسار الافتراضي `%USERPROFILE%\MarketHubBackups\<timestamp>\`. تحتوي الحزمة `database.dump` وملفات Supabase Storage وملفي البيئة و`manifest.json`. ملفات البيئة أسرار؛ احتفظ بمجلد النسخة كاملًا في مكان آمن، وانسخ نسخة مشفرة إلى وسيط خارج الجهاز. لتحديد قرص آخر:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-local-production.ps1 `
+  -DestinationRoot "E:\MarketHubBackups"
+```
+
+هذا الأمر ينسخ قاعدة Docker المحلية فقط، وليس Supabase Cloud. لا تستخدم `scripts/docker-db-snapshot.ps1` أو `backup.bat` بدلًا منهما؛ هما مساران قديمان بإعدادات حاويات افتراضية.
+
+## 6. ترحيل أمامي على قاعدة Docker قائمة
+
+لا تستخدم `db:selfhosted:bootstrap:local` أو `db:selfhosted:push:local` على قاعدة فيها بيانات. أنشئ ملف migration أماميًا معتمدًا وراجع SQL، ثم نفّذ الخطوات التالية. الرابط مقيد صراحةً بقاعدة Docker المحلية؛ لا تضف `--linked`.
+
+### أ. معاينة الترحيلات دون تطبيق
+
+حمّل كلمة المرور من ملف Docker المحلي إلى متغير مؤقت، من دون طباعتها أو تضمينها في الرابط:
+
+```powershell
+$entry = Get-Content deploy/supabase-stack/.env |
+  Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } |
+  Select-Object -First 1
+if (-not $entry) { throw 'POSTGRES_PASSWORD غير موجود' }
+$env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
+try {
+  npx supabase db push --dry-run `
+    --db-url 'postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable'
+} finally {
+  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+راجع أسماء الترحيلات التي يعرضها CLI. إذا ظهر إصدار غير متوقع، أو غاب الترحيل المطلوب، توقف ولا تطبق.
+
+### ب. تطبيق الترحيلات بعد مراجعة المعاينة
+
+```powershell
+$entry = Get-Content deploy/supabase-stack/.env |
+  Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } |
+  Select-Object -First 1
+if (-not $entry) { throw 'POSTGRES_PASSWORD غير موجود' }
+$env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
+try {
+  npx supabase db push `
+    --db-url 'postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable'
+} finally {
+  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+### ج. التحقق من سجل الترحيلات
+
+```powershell
+docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
+  -f deploy/supabase-stack/docker-compose.yml `
+  -f deploy/supabase-stack/docker-compose.local-production.override.yaml `
+  exec -T db psql -U postgres -d postgres -c `
+  "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;"
+```
+
+إذا فشل ترحيل بعد أن بدأ، لا تشغّل `reset` ولا تعاود التطبيق عشوائيًا. احتفظ برسالة الخطأ وافحص سجل الترحيلات وحالة المخطط قبل أي محاولة أخرى. للبذور الإضافية استخدم فقط `npm run db:selfhosted:seed:additions:local` عندما تنطبق شروط وفحوص ذلك السكربت؛ فهو ليس بديلًا عن ترحيلات المخطط.
+
+## 7. تحديث تطبيق Docker فقط
+
+هذا المسار لا يغير قاعدة البيانات ولا يوقف خدمات Supabase:
 
 ```powershell
 docker compose --env-file deploy/.env.local-production `
@@ -86,10 +205,10 @@ docker compose --env-file deploy/.env.local-production `
 
 docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml up -d --no-deps app
+  -f deploy/compose.local-production.override.yaml up -d --no-deps --wait app
 ```
 
-ثم افحص التطبيق:
+تحقق من الحاوية والرابط:
 
 ```powershell
 docker compose --env-file deploy/.env.local-production `
@@ -99,56 +218,20 @@ docker compose --env-file deploy/.env.local-production `
 Invoke-WebRequest http://localhost:3001
 ```
 
-`build app` يبني صورة التطبيق فقط. لا تشغّل `build` على مكدس Supabase لمجرد تحديث التطبيق.
+## 8. تغييرات Supabase Cloud
 
-## النسخ الاحتياطي وقاعدة الإنتاج المحلية
-
-قبل أي تغيير على قاعدة إنتاج أو ترحيل مخطط:
-
-```powershell
-npm run db:backup
-```
-
-ينشئ النسخ في `%USERPROFILE%\MarketHubBackups` افتراضيًا، ويضم نسخة PostgreSQL وملفات Supabase Storage وملفي البيئة الخاصين بهذا التثبيت. الحزمة تحتوي أسرارًا؛ احفظها في مكان آمن وخارج الجهاز أيضًا. النسخ الاحتياطي هذا لقاعدة Docker المحلية، وليس نسخة احتياطية تلقائية لـSupabase Cloud.
-
-أوامر التأسيس المتاحة:
-
-| الأمر                                        | الاستخدام المقصود                                                                                                                   |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run db:selfhosted:bootstrap:local`      | إعداد أولي لمكدس Supabase المحلي؛ ليس أمر تحديث يومي، ويرفض الكتابة فوق إعداد موجود.                                                |
-| `npm run db:selfhosted:protect:local`        | تقييد أذونات ملفات البيئة المحلية على Windows.                                                                                      |
-| `npm run db:selfhosted:push:local`           | تطبيق خط الأساس `001..017` على قاعدة Docker فارغة فقط. يفحص خلو المخطط ويطلب تأكيدًا صريحًا؛ ليس ترحيلًا عامًا لقاعدة إنتاج موجودة. |
-| `npm run db:selfhosted:seed:additions:local` | إضافة البذور المحددة لقاعدة محلية مهيأة مسبقًا، وفق الفحوص والتأكيدات التي يجريها السكربت.                                          |
-| `npm run db:selfhosted:owner:local`          | إنشاء المالك الأول صراحة بعد التهيئة والترحيلات.                                                                                    |
-
-لا تستخدم `db:selfhosted:push:local` لترحيل قاعدة Docker الإنتاجية القائمة؛ فهو يرفض القاعدة التي تحتوي كائنات عامة ويبني خط الأساس فقط. أي تغيير جديد يحتاج ترحيلًا أماميًا ومراجعة ونسخة احتياطية وdry-run عبر Supabase CLI على رابط `127.0.0.1:5433` الصريح قبل التطبيق. راجع [دليل ترحيلات الإنتاج المحلي](../RUNBOOK-local-production-migrations.md).
-
-## تغييرات Supabase Cloud
-
-`npm run db:cloud:push` هو المساعد الموجود لنشر الترحيلات إلى السحابة، وليس أمر تشغيل التطبيق. يتحقق من المشروع المرتبط ورابط قاعدة البيانات وسجل الترحيلات قبل المتابعة، وقد يرفض قاعدة ذات سجل غير متوافق. لا تتجاوز فحوصه بأمر `db reset`.
-
-يوجد فرق بين رابط PostgreSQL المستخدم وقت تشغيل التطبيق ورابط أداة الترحيل: مساعد السحابة الحالي يتحقق من اتصال مباشر على `db.<project-ref>.supabase.co` باسم المستخدم `postgres`. عنوان pooler مثل `*.pooler.supabase.com` قد يصلح لبعض اتصالات التطبيق، لكنه لا يطابق شرط مساعد الترحيل الحالي. راجع إعدادات الاتصال من لوحة Supabase بدل تخمين العنوان أو إعادة استخدام كلمة مرور قديمة.
-
-أمر `npm run db:backup` لا ينسخ السحابة. قبل أي تغيير سحابي، وفّر نسخة احتياطية مناسبة من Supabase وتأكد من قاعدة الهدف وسجل الترحيلات. لا تنفذ `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.
+`npm run db:cloud:push` هو المساعد المخصص للسحابة. يتحقق من المشروع والرابط وسجل الترحيلات؛ لا تخلطه مع أوامر Docker المحلية. `npm run db:backup` لا ينسخ السحابة؛ وفّر لها نسخة مناسبة من Supabase قبل أي تغيير. لا تستخدم `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.
 
 ## أوامر قديمة أو خطرة
 
-| الأمر/الملف                                                                                                 | الحالة الحالية                                                                                                            |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `npm run db:local:start`, `npm run db:local:status`, `npm run db:local:migrate`, `npm run db:local:rebuild` | أوامر مذكورة في وثائق قديمة، لكنها غير معرفة في `package.json`. لا تستخدمها كأوامر حالية.                                 |
-| `scripts/apply-local-migrations.ps1`                                                                        | سكربت قديم يختار حاوية باسم عام `supabase_db_*` ويشير إلى أمر تشغيل غير موجود. لا تستخدمه على قاعدة الإنتاج الحالية.      |
-| `scripts/db-local-rebuild.ps1`                                                                              | يعيد بناء Supabase CLI المحلي ويمسح قاعدة ذلك المسار. ليس قاعدة Compose الإنتاجية الحالية، ولا يُستخدم على بيانات مطلوبة. |
-| `backup.bat`                                                                                                | نسخة قديمة تعتمد أسماء شبكة/حاوية ثابتة؛ استخدم `npm run db:backup` لنسخ الإنتاج المحلي.                                  |
-| `supabase db reset --linked`                                                                                | يعيد ضبط قاعدة المشروع المرتبط وقد يحذف بيانات ومخطط السحابة. لا تستخدمه على مشروع قائم أو إنتاجي.                        |
-| `docker compose down -v` أو حذف `deploy/supabase-stack/volumes/db/data`                                     | قد يحذف وحدات البيانات. لا تستخدمه لصيانة عادية أو لتحديث التطبيق.                                                        |
+- `npm run db:local:start/status/migrate/rebuild` غير معرفة في `package.json`.
+- `scripts/apply-local-migrations.ps1` قديم ولا يستخدم على قاعدة الإنتاج الحالية.
+- `backup.bat` و`scripts/docker-db-snapshot.ps1` قديمان؛ استخدم `npm run db:backup`.
+- `docker compose down -v`، حذف `deploy/supabase-stack/volumes/db/data`، و`supabase db reset` قد تحذف بيانات. لا تستخدمها لصيانة أو تحديث عادي.
 
-`db-control.bat` مجرد قائمة مختصرة لتشغيل التطوير والنسخ الاحتياطي وفتح الدليل؛ ليس مديرًا لكل عمليات قواعد البيانات. راجع هذا الملف قبل أي أمر قاعدة بيانات غير معتاد.
+## مراجع متخصصة
 
-الملفات تحت مجلدات `archive/` وتقارير التدقيق المؤرخة توثق ما حدث وقت كتابتها، وقد تحتوي أوامر قديمة؛ لا تعتبرها خطوات تشغيل حالية ما لم يؤكدها هذا الدليل أو `package.json`.
-
-## مرجع الأوامر
-
-- قائمة npm الكاملة: [`package.json`](../../package.json).
-- تشغيل وإعداد Docker المحلي: [`deploy/README.md`](../../deploy/README.md) و[دليل الإنتاج المحلي](2026-11-04-local-production-docker-runbook.md).
-- الترحيلات المحلية: [دليل ترحيلات الإنتاج المحلي](../RUNBOOK-local-production-migrations.md).
-- متغيرات السحابة: [دليل إعداد السحابة](../configuration/env-cloud-guide.md).
+- [سياق بنية الإنتاج المحلي](2026-11-04-local-production-docker-runbook.md).
+- [تجهيز جهاز عميل جديد](windows-customer-installation.md).
+- [ملفات Compose المحلية](../../deploy/README.md).
+- [قائمة أوامر npm](../../package.json).

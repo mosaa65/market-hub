@@ -144,7 +144,7 @@ function persistPreferencesLocally(userId: string | null, prefs: UserThemePrefer
     localStorage.setItem(ACCENT_STORAGE_KEY, prefs.accentTheme);
     localStorage.setItem(CUSTOM_COLOR_STORAGE_KEY, prefs.customColor);
     localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(prefs.colorArchive));
-    localStorage.setItem(MODE_VARIANT_STORAGE_KEY, prefs.modeVariant || "default");
+    localStorage.setItem(MODE_VARIANT_STORAGE_KEY, prefs.modeVariant || "porcelain");
     localStorage.setItem(FONT_STORAGE_KEY, prefs.fontTheme || DEFAULT_FONT_THEME);
   } catch {
     /* quota or private mode */
@@ -166,7 +166,7 @@ export function applyTheme(
   root.dataset.theme = theme;
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#101218" : "#FCFAF7");
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#101218" : "#FDFDFE");
 
   // تطبيق درجة العرض (فخم/نقي/رمادي/معتم) — الافتراضي بدون كلاس
   applyModeVariant(modeVariant);
@@ -192,7 +192,7 @@ export const THEME_BOOT_SCRIPT = `(function(){
     r.dataset.theme = t;
     r.style.colorScheme = t;
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) { m.setAttribute("content", t === "dark" ? "#101218" : "#FCFAF7"); }
+    if (m) { m.setAttribute("content", t === "dark" ? "#101218" : "#FDFDFE"); }
 
     // نوع الخط المختار (تطبيق فوري قبل الرسم لمنع وميض الخطوط)
     var f = localStorage.getItem("${FONT_STORAGE_KEY}") || "${DEFAULT_FONT_THEME}";
@@ -203,10 +203,10 @@ export const THEME_BOOT_SCRIPT = `(function(){
       r.style.setProperty("--font-arabic", fm[f]);
     }
 
-    // درجة عرض العرض (فخم/نقي/رمادي/معتم)
-    var v = localStorage.getItem("${MODE_VARIANT_STORAGE_KEY}") || "default";
-    var vc = { "luxe": "light-luxe", "pure": "light-pure", "sand": "light-sand", "mist": "light-mist", "slate": "dark-slate", "deep": "dark-deep", "navy": "dark-navy", "cocoa": "dark-cocoa" };
-    var vb = { "luxe": "light", "pure": "light", "sand": "light", "mist": "light", "slate": "dark", "deep": "dark", "navy": "dark", "cocoa": "dark" };
+    // درجة عرض العرض (بورسلان/فخم/نقي/رمادي/معتم) — الافتراضي: أبيض بورسلان فاخر
+    var v = localStorage.getItem("${MODE_VARIANT_STORAGE_KEY}") || "porcelain";
+    var vc = { "porcelain": "light-porcelain", "luxe": "light-luxe", "pure": "light-pure", "sand": "light-sand", "mist": "light-mist", "slate": "dark-slate", "deep": "dark-deep", "navy": "dark-navy", "cocoa": "dark-cocoa" };
+    var vb = { "porcelain": "light", "luxe": "light", "pure": "light", "sand": "light", "mist": "light", "slate": "dark", "deep": "dark", "navy": "dark", "cocoa": "dark" };
     // لا تضف كلاس الدرجة إلا إذا كان وضعها الأساسي مطابقاً للسمة الحالية،
     // وإلا يبقى كلاس فاتح فوق .dark (أو العكس) فينكسر التباين.
     if (vc[v] && vb[v] === t) { r.classList.add(vc[v]); }

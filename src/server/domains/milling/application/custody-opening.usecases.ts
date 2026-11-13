@@ -34,31 +34,85 @@ async function assertOpeningCustodyRole(tx: PoolClient, userId: string): Promise
 }
 
 async function validateLine(tx: PoolClient, line: CustodyOpeningLineInput): Promise<void> {
-  if (!line.customerId || !line.warehouseId || !line.itemId) {
+  if (!line.customerId || !line.warehouseId) {
     throw new BusinessRuleError(
-      "Customer, warehouse and item are required for a custody opening line",
+      "Customer and warehouse are required for a custody opening line",
     );
   }
-  if (
-    (line.bags ?? 0) < 0 ||
-    (line.kg ?? 0) < 0 ||
-    ((line.bags ?? 0) === 0 && (line.kg ?? 0) === 0)
-  ) {
+  const grainId = line.grainItemId || line.itemId;
+  if (!grainId) {
     throw new BusinessRuleError(
-      "Custody opening quantities must be non-negative and include bags or kilograms",
+      "Grain item is required for a custody opening line",
     );
   }
-  const facts = await productTypeFacts(tx, line.itemId);
-  const needsRaw = line.stage === "RAW_PENDING" || line.stage === "IN_PROCESS";
-  const validClass = needsRaw
-    ? facts?.item_class === "RAW_MATERIAL"
-    : facts?.item_class === "FINISHED_GOOD" || facts?.item_class === "BY_PRODUCT";
-  if (!facts || !facts.is_active || !facts.is_custody_item || !validClass) {
-    throw new BusinessRuleError(
-      needsRaw
-        ? "Raw opening custody lines require an active customer-custody RAW_MATERIAL item"
-        : "Output opening custody lines require an active customer-custody FINISHED_GOOD or BY_PRODUCT item",
-    );
+  const isComposite = line.stage === "COMPOSITE" || line.grainItemId != null;
+  if (isComposite) {
+    const receivedBags = line.receivedBags ?? 0;
+    const receivedKg = line.receivedKg ?? 0;
+    const milledBags = line.milledBags ?? 0;
+    const deliveredBags = line.deliveredBags ?? 0;
+
+    if (receivedBags < 0 || receivedKg < 0 || (receivedBags === 0 && receivedKg === 0)) {
+      throw new BusinessRuleError(
+        "Received custody quantities must be positive and include bags or kilograms",
+      );
+    }
+    if (milledBags > receivedBags) {
+      throw new BusinessRuleError(
+        `Milled bags (${milledBags}) cannot exceed total received bags (${receivedBags})`,
+      );
+    }
+    if (deliveredBags > milledBags) {
+      throw new BusinessRuleError(
+        `Delivered bags (${deliveredBags}) cannot exceed milled bags (${milledBags})`,
+      );
+    }
+    if (milledBags > 0 && line.outputItemId) {
+      const outFacts = await productTypeFacts(tx, line.outputItemId);
+      if (
+        !outFacts ||
+        !outFacts.is_active ||
+        !outFacts.is_custody_item ||
+        !["FINISHED_GOOD", "BY_PRODUCT"].includes(outFacts.item_class)
+      ) {
+        throw new BusinessRuleError(
+          "Output opening custody lines require an active customer-custody FINISHED_GOOD or BY_PRODUCT item",
+        );
+      }
+    }
+    const grainFacts = await productTypeFacts(tx, grainId);
+    if (
+      !grainFacts ||
+      !grainFacts.is_active ||
+      !grainFacts.is_custody_item ||
+      grainFacts.item_class !== "RAW_MATERIAL"
+    ) {
+      throw new BusinessRuleError(
+        "Raw opening custody lines require an active customer-custody RAW_MATERIAL item",
+      );
+    }
+  } else {
+    if (
+      (line.bags ?? 0) < 0 ||
+      (line.kg ?? 0) < 0 ||
+      ((line.bags ?? 0) === 0 && (line.kg ?? 0) === 0)
+    ) {
+      throw new BusinessRuleError(
+        "Custody opening quantities must be non-negative and include bags or kilograms",
+      );
+    }
+    const facts = await productTypeFacts(tx, grainId);
+    const needsRaw = line.stage === "RAW_PENDING" || line.stage === "IN_PROCESS";
+    const validClass = needsRaw
+      ? facts?.item_class === "RAW_MATERIAL"
+      : facts?.item_class === "FINISHED_GOOD" || facts?.item_class === "BY_PRODUCT";
+    if (!facts || !facts.is_active || !facts.is_custody_item || !validClass) {
+      throw new BusinessRuleError(
+        needsRaw
+          ? "Raw opening custody lines require an active customer-custody RAW_MATERIAL item"
+          : "Output opening custody lines require an active customer-custody FINISHED_GOOD or BY_PRODUCT item",
+      );
+    }
   }
 }
 
@@ -109,22 +163,104 @@ export async function postCustodyOpeningBalance(
     const lines = await custodyOpeningLines(tx, documentId);
     if (lines.length === 0) throw new BusinessRuleError("Custody opening document has no lines");
     for (const line of lines) {
-      await lockCustodyKey(tx, line.customer_id, line.warehouse_id, line.item_id);
-      await insertCustodyLedger(tx, {
-        customerId: line.customer_id,
-        warehouseId: line.warehouse_id,
-        entryType: "OPENING",
-        itemId: line.item_id,
-        docNumber: doc.document_number,
-        bagsIn: Number(line.bags),
-        kgIn: Number(line.kg),
-        notes: ["رصيد افتتاحي أمانات", line.stage, line.legacy_reference, line.notes]
-          .filter(Boolean)
-          .join(" — "),
-        actorId: session.userId,
-        sourceType: "milling_custody_opening",
-        sourceId: documentId,
-      });
+      const isComposite = line.stage === "COMPOSITE" || line.grain_item_id != null;
+      if (isComposite) {
+        const grainId = line.grain_item_id || line.item_id;
+        const outputId = line.output_item_id || line.item_id;
+        const remRawBags = Number(line.remaining_raw_bags ?? 0);
+        const remRawKg = Number(line.remaining_raw_kg ?? 0);
+        const remOutBags = Number(line.remaining_output_bags ?? 0);
+        const remOutKg = Number(line.remaining_output_kg ?? 0);
+
+        // 1. الحبوب الخام غير المطحونة المتبقية بالمطحنة
+        if (remRawBags > 0 || remRawKg > 0) {
+          await lockCustodyKey(tx, line.customer_id, line.warehouse_id, grainId);
+          await insertCustodyLedger(tx, {
+            customerId: line.customer_id,
+            warehouseId: line.warehouse_id,
+            entryType: "OPENING",
+            itemId: grainId,
+            docNumber: doc.document_number,
+            bagsIn: remRawBags,
+            kgIn: remRawKg,
+            notes: [
+              "رصيد افتتاحي أمانات حبوب غير مطحونة",
+              line.legacy_reference,
+              line.notes,
+            ]
+              .filter(Boolean)
+              .join(" — "),
+            actorId: session.userId,
+            sourceType: "milling_custody_opening",
+            sourceId: documentId,
+          });
+        }
+
+        // 2. النواتج المطحونة الجاهزة للتسليم بالمطحنة (تظهر فوراً في واجهة التسليم)
+        if (remOutBags > 0 || remOutKg > 0) {
+          await lockCustodyKey(tx, line.customer_id, line.warehouse_id, outputId);
+          await insertCustodyLedger(tx, {
+            customerId: line.customer_id,
+            warehouseId: line.warehouse_id,
+            entryType: "OPENING",
+            itemId: outputId,
+            docNumber: doc.document_number,
+            bagsIn: remOutBags,
+            kgIn: remOutKg,
+            notes: [
+              "رصيد افتتاحي أمانات نواتج مطحونة جاهزة للتسليم",
+              line.legacy_reference,
+              line.notes,
+            ]
+              .filter(Boolean)
+              .join(" — "),
+            actorId: session.userId,
+            sourceType: "milling_custody_opening",
+            sourceId: documentId,
+          });
+        }
+
+        // 3. الجانب المالي لخدمة الطحن (دفتر أستاذ العميل)
+        const remAmount = Number(line.remaining_amount ?? 0);
+        if (remAmount !== 0) {
+          const isDebit = remAmount > 0;
+          const debitVal = isDebit ? remAmount : 0;
+          const creditVal = isDebit ? 0 : Math.abs(remAmount);
+          await tx.query(
+            `INSERT INTO public.customer_ledger
+               (customer_id, entry_type, debit, credit, reference_id, reference_type, occurred_at, created_by, note)
+             VALUES ($1::uuid, 'adjustment', $2::numeric, $3::numeric, $4::uuid, 'milling_custody_opening',
+               $5::date::timestamptz, $6::uuid, $7)`,
+            [
+              line.customer_id,
+              debitVal,
+              creditVal,
+              documentId,
+              doc.effective_date,
+              session.userId,
+              `رصيد افتتاحي خدمة طحن أمانات ${doc.document_number}${isDebit ? " (متبقي مستحق على العميل)" : " (دفعة مقدمة)"}`,
+            ],
+          );
+        }
+      } else {
+        // Legacy single line
+        await lockCustodyKey(tx, line.customer_id, line.warehouse_id, line.item_id);
+        await insertCustodyLedger(tx, {
+          customerId: line.customer_id,
+          warehouseId: line.warehouse_id,
+          entryType: "OPENING",
+          itemId: line.item_id,
+          docNumber: doc.document_number,
+          bagsIn: Number(line.bags),
+          kgIn: Number(line.kg),
+          notes: ["رصيد افتتاحي أمانات", line.stage, line.legacy_reference, line.notes]
+            .filter(Boolean)
+            .join(" — "),
+          actorId: session.userId,
+          sourceType: "milling_custody_opening",
+          sourceId: documentId,
+        });
+      }
     }
     await setCustodyOpeningDocumentStatus(tx, {
       documentId,
@@ -203,6 +339,13 @@ export async function reverseCustodyOpeningBalance(
         sourceId: reversalDocumentId,
       });
     }
+    // عكس القيود المالية المترتبة في دفتر أستاذ العميل إن وجدت
+    await tx.query(
+      `DELETE FROM public.customer_ledger
+        WHERE reference_type = 'milling_custody_opening' AND reference_id = $1::uuid`,
+      [doc.id],
+    );
+
     await setCustodyOpeningDocumentStatus(tx, {
       documentId: doc.id,
       status: "REVERSED",

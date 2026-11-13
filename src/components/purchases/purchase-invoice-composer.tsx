@@ -34,6 +34,7 @@ import { toLegacyPaymentValue, paymentMethodLabel } from "@/lib/payments/payment
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import type { PrintRequest } from "@/lib/printing";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import {
   PurchaseProductFinder,
   type PurchasableProduct,
@@ -702,237 +703,241 @@ export function PurchaseInvoiceComposer() {
     "—";
 
   return (
-    <div
-      ref={scopeRef}
-      data-form-nav-scope
-      className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden p-0"
-    >
-      {lastInvoice && (
-        <div className="flex shrink-0 justify-end px-2 pt-2">
-          <button
-            type="button"
-            onClick={() => setLuxuryPreviewOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-          >
-            <Receipt className="size-3.5" />
-            <span>
-              {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Main Grid: Document Lines + Sticky Decision Column */}
+    <div className="flex min-h-0 flex-1">
+      {/* شريط التنقل الجانبي لصفحات قسم المشتريات */}
+      <SectionSideNav section="procurement" className="composer-side-nav" />
       <div
-        dir={isRtl ? "rtl" : "ltr"}
-        className="grid min-h-0 flex-1 grid-cols-1 items-start gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
+        ref={scopeRef}
+        data-form-nav-scope
+        className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden p-0"
       >
-        {/* Left Column: Product Search & Document Lines */}
-        <div className="flex min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:min-h-0 lg:px-0">
-          {/* Top Bar: Search + Warehouse Picker */}
-          <div className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-2 bg-background/95 px-1 py-1 backdrop-blur-sm">
-            <div ref={finderRef} className="min-w-[220px] flex-1">
-              <PurchaseProductFinder
-                products={products}
-                isRtl={isRtl}
-                disabled={loading}
-                onPick={handlePickProduct}
-                onTabForward={() => {
-                  const firstInput = scopeRef.current?.querySelector(
-                    "table input",
-                  ) as HTMLInputElement | null;
-                  firstInput?.focus();
-                  firstInput?.select();
-                }}
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <WarehousePicker
-                options={warehouses}
-                value={warehouseId}
-                onChange={setWarehouseId}
-                lang={isRtl ? "ar" : "en"}
-                disabled={loading}
-                compactOnSmall
-                className="h-11"
-              />
-            </div>
+        {lastInvoice && (
+          <div className="flex shrink-0 justify-end px-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setLuxuryPreviewOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
+            >
+              <Receipt className="size-3.5" />
+              <span>
+                {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
+              </span>
+            </button>
           </div>
+        )}
 
-          {/* Lines Grid */}
-          <div className="min-h-[min(420px,35dvh)] max-h-[calc(100dvh-12rem)] overflow-auto lg:min-h-0 lg:max-h-none lg:flex-1">
-            {loading ? (
-              <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
-                <Loader2 className="size-7 animate-spin text-primary" />
+        {/* Main Grid: Document Lines + Sticky Decision Column */}
+        <div
+          dir={isRtl ? "rtl" : "ltr"}
+          className="grid min-h-0 flex-1 grid-cols-1 items-start gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
+        >
+          {/* Left Column: Product Search & Document Lines */}
+          <div className="flex min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:min-h-0 lg:px-0">
+            {/* Top Bar: Search + Warehouse Picker */}
+            <div className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-2 bg-background/95 px-1 py-1 backdrop-blur-sm">
+              <div ref={finderRef} className="min-w-[220px] flex-1">
+                <PurchaseProductFinder
+                  products={products}
+                  isRtl={isRtl}
+                  disabled={loading}
+                  onPick={handlePickProduct}
+                  onTabForward={() => {
+                    const firstInput = scopeRef.current?.querySelector(
+                      "table input",
+                    ) as HTMLInputElement | null;
+                    firstInput?.focus();
+                    firstInput?.select();
+                  }}
+                />
               </div>
-            ) : (
-              <PurchaseLinesGrid
-                lines={cart}
-                isRtl={isRtl}
-                onUpdate={handleUpdateLine}
-                unitOptionsFor={unitOptionsForLine}
-                onUnitChange={handleUnitChange}
-                onRemove={handleRemoveLine}
-                onMove={handleMoveLine}
-                onRequestAdd={focusFinder}
-                deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
-                onExitForward={() => {
-                  // Move focus into summary panel paid input or submit button
-                  const paidInput = scopeRef.current?.querySelector(
-                    "[data-summary-paid-input]",
-                  ) as HTMLInputElement | null;
-                  paidInput?.focus();
-                  paidInput?.select();
-                }}
-              />
-            )}
+
+              <div className="flex items-center gap-1.5">
+                <WarehousePicker
+                  options={warehouses}
+                  value={warehouseId}
+                  onChange={setWarehouseId}
+                  lang={isRtl ? "ar" : "en"}
+                  disabled={loading}
+                  compactOnSmall
+                  className="h-11"
+                />
+              </div>
+            </div>
+
+            {/* Lines Grid */}
+            <div className="min-h-[min(420px,35dvh)] max-h-[calc(100dvh-12rem)] overflow-auto lg:min-h-0 lg:max-h-none lg:flex-1">
+              {loading ? (
+                <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
+                  <Loader2 className="size-7 animate-spin text-primary" />
+                </div>
+              ) : (
+                <PurchaseLinesGrid
+                  lines={cart}
+                  isRtl={isRtl}
+                  onUpdate={handleUpdateLine}
+                  unitOptionsFor={unitOptionsForLine}
+                  onUnitChange={handleUnitChange}
+                  onRemove={handleRemoveLine}
+                  onMove={handleMoveLine}
+                  onRequestAdd={focusFinder}
+                  deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
+                  onExitForward={() => {
+                    // Move focus into summary panel paid input or submit button
+                    const paidInput = scopeRef.current?.querySelector(
+                      "[data-summary-paid-input]",
+                    ) as HTMLInputElement | null;
+                    paidInput?.focus();
+                    paidInput?.select();
+                  }}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: POS-Style Purchase Summary Panel */}
+          <div className="sticky top-0 z-10 w-full overflow-y-auto overscroll-contain bg-background/95 lg:h-full lg:min-h-0">
+            <PurchaseSummaryPanel
+              isRtl={isRtl}
+              suppliers={suppliers}
+              supplierId={supplierId}
+              onSupplierChange={setSupplierId}
+              onNewSupplier={() => setSupplierDialogOpen(true)}
+              paymentMethod={paymentMethod}
+              onPaymentMethodChange={setPaymentMethod}
+              settlement={settlement}
+              onSettlementChange={setSettlement}
+              paid={paid}
+              onPaidChange={setPaid}
+              subtotal={subtotal}
+              discount={discount}
+              onDiscountChange={setDiscount}
+              total={total}
+              effectivePaid={paidNum}
+              remaining={remaining}
+              lineCount={cart.length}
+              totalQuantity={totalQuantity}
+              submitting={submitting}
+              canSubmit={cart.length > 0 && !submitting}
+              onSubmit={handleSubmit}
+              onPreviewQuotation={openPurchaseQuotation}
+              note={note}
+              onNoteChange={setNote}
+              date={invoiceDate}
+              onDateChange={setInvoiceDate}
+              warehouseLabel={warehouseLabel}
+            />
           </div>
         </div>
 
-        {/* Right Column: POS-Style Purchase Summary Panel */}
-        <div className="sticky top-0 z-10 w-full overflow-y-auto overscroll-contain bg-background/95 lg:h-full lg:min-h-0">
-          <PurchaseSummaryPanel
-            isRtl={isRtl}
-            suppliers={suppliers}
-            supplierId={supplierId}
-            onSupplierChange={setSupplierId}
-            onNewSupplier={() => setSupplierDialogOpen(true)}
-            paymentMethod={paymentMethod}
-            onPaymentMethodChange={setPaymentMethod}
-            settlement={settlement}
-            onSettlementChange={setSettlement}
-            paid={paid}
-            onPaidChange={setPaid}
-            subtotal={subtotal}
-            discount={discount}
-            onDiscountChange={setDiscount}
-            total={total}
-            effectivePaid={paidNum}
-            remaining={remaining}
-            lineCount={cart.length}
-            totalQuantity={totalQuantity}
-            submitting={submitting}
-            canSubmit={cart.length > 0 && !submitting}
-            onSubmit={handleSubmit}
-            onPreviewQuotation={openPurchaseQuotation}
-            note={note}
-            onNoteChange={setNote}
-            date={invoiceDate}
-            onDateChange={setInvoiceDate}
-            warehouseLabel={warehouseLabel}
-          />
-        </div>
-      </div>
-
-      {/* Supplier Creation Dialog */}
-      <SupplierFormDialog
-        open={supplierDialogOpen}
-        onClose={() => setSupplierDialogOpen(false)}
-        onSaved={(created) => {
-          if (created?.id) {
-            setSuppliers((prev) => [
-              {
-                id: created.id,
-                name: created.name,
-                phone: created.phone,
-                balance: 0,
-              },
-              ...prev,
-            ]);
-            setSupplierId(created.id);
-          }
-          void loadData();
-        }}
-      />
-
-      {/* Warehouse Creation Dialog */}
-      <WarehouseFormDialog
-        open={warehouseDialogOpen}
-        onClose={() => setWarehouseDialogOpen(false)}
-        onSaved={(created) => {
-          if (created?.id) {
-            setWarehouses((prev) => [
-              {
-                id: created.id,
-                name: created.name,
-                name_ar: created.name_ar,
-              },
-              ...prev,
-            ]);
-            setWarehouseId(created.id);
-          }
-          void loadData();
-        }}
-      />
-
-      {/* Operation Success Modal */}
-      <OperationSuccessModal
-        open={successModalOpen}
-        onClose={() => setSuccessModalOpen(false)}
-        title={isRtl ? "تم تسجيل فاتورة المشتريات بنجاح" : "Purchase Invoice Recorded"}
-        subtitle={
-          lastInvoice
-            ? isRtl
-              ? `فاتورة مشتريات #${lastInvoice.number}`
-              : `Purchase Invoice #${lastInvoice.number}`
-            : undefined
-        }
-        amount={lastInvoice?.total}
-        referenceNumber={lastInvoice?.number}
-        customer={
-          selectedSupplier
-            ? {
-                id: selectedSupplier.id,
-                name: selectedSupplier.name,
-                phone: selectedSupplier.phone || null,
-                balance: selectedSupplier.balance || 0,
-              }
-            : undefined
-        }
-        invoice={
-          lastInvoice
-            ? {
-                id: lastInvoice.id,
-                invoiceNumber: lastInvoice.number,
-                date: new Date().toISOString().split("T")[0],
-                subtotal: lastInvoice.total,
-                total: lastInvoice.total,
-                paid: paidNum,
-                remaining,
-              }
-            : null
-        }
-        eventType="purchase_invoice_share"
-        onPrint={() => {
-          setSuccessModalOpen(false);
-          setLuxuryPreviewOpen(true);
-        }}
-      />
-
-      {/* Luxury Print Preview Modal */}
-      {lastInvoice && (
-        <LuxuryPrintPreviewModal
-          open={luxuryPreviewOpen}
-          onClose={() => setLuxuryPreviewOpen(false)}
-          doc={lastInvoice.doc}
-          documentType="purchase_invoice"
-          title={isRtl ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Preview"}
-          customerPhone={selectedSupplier?.phone || undefined}
-          customerName={selectedSupplier?.name || undefined}
-        />
-      )}
-      {quoteRequest && (
-        <UniversalPrintPreview
-          open
-          onOpenChange={(open) => {
-            if (!open) setQuoteRequest(null);
+        {/* Supplier Creation Dialog */}
+        <SupplierFormDialog
+          open={supplierDialogOpen}
+          onClose={() => setSupplierDialogOpen(false)}
+          onSaved={(created) => {
+            if (created?.id) {
+              setSuppliers((prev) => [
+                {
+                  id: created.id,
+                  name: created.name,
+                  phone: created.phone,
+                  balance: 0,
+                },
+                ...prev,
+              ]);
+              setSupplierId(created.id);
+            }
+            void loadData();
           }}
-          request={quoteRequest}
-          title={isRtl ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
-          rtl={isRtl}
         />
-      )}
+
+        {/* Warehouse Creation Dialog */}
+        <WarehouseFormDialog
+          open={warehouseDialogOpen}
+          onClose={() => setWarehouseDialogOpen(false)}
+          onSaved={(created) => {
+            if (created?.id) {
+              setWarehouses((prev) => [
+                {
+                  id: created.id,
+                  name: created.name,
+                  name_ar: created.name_ar,
+                },
+                ...prev,
+              ]);
+              setWarehouseId(created.id);
+            }
+            void loadData();
+          }}
+        />
+
+        {/* Operation Success Modal */}
+        <OperationSuccessModal
+          open={successModalOpen}
+          onClose={() => setSuccessModalOpen(false)}
+          title={isRtl ? "تم تسجيل فاتورة المشتريات بنجاح" : "Purchase Invoice Recorded"}
+          subtitle={
+            lastInvoice
+              ? isRtl
+                ? `فاتورة مشتريات #${lastInvoice.number}`
+                : `Purchase Invoice #${lastInvoice.number}`
+              : undefined
+          }
+          amount={lastInvoice?.total}
+          referenceNumber={lastInvoice?.number}
+          customer={
+            selectedSupplier
+              ? {
+                  id: selectedSupplier.id,
+                  name: selectedSupplier.name,
+                  phone: selectedSupplier.phone || null,
+                  balance: selectedSupplier.balance || 0,
+                }
+              : undefined
+          }
+          invoice={
+            lastInvoice
+              ? {
+                  id: lastInvoice.id,
+                  invoiceNumber: lastInvoice.number,
+                  date: new Date().toISOString().split("T")[0],
+                  subtotal: lastInvoice.total,
+                  total: lastInvoice.total,
+                  paid: paidNum,
+                  remaining,
+                }
+              : null
+          }
+          eventType="purchase_invoice_share"
+          onPrint={() => {
+            setSuccessModalOpen(false);
+            setLuxuryPreviewOpen(true);
+          }}
+        />
+
+        {/* Luxury Print Preview Modal */}
+        {lastInvoice && (
+          <LuxuryPrintPreviewModal
+            open={luxuryPreviewOpen}
+            onClose={() => setLuxuryPreviewOpen(false)}
+            doc={lastInvoice.doc}
+            documentType="purchase_invoice"
+            title={isRtl ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Preview"}
+            customerPhone={selectedSupplier?.phone || undefined}
+            customerName={selectedSupplier?.name || undefined}
+          />
+        )}
+        {quoteRequest && (
+          <UniversalPrintPreview
+            open
+            onOpenChange={(open) => {
+              if (!open) setQuoteRequest(null);
+            }}
+            request={quoteRequest}
+            title={isRtl ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
+            rtl={isRtl}
+          />
+        )}
+      </div>
     </div>
   );
 }

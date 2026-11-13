@@ -31,7 +31,7 @@
 `001..016` تقبل إعادة الاستخدام فوق بقايا `reset` سابق (sequences idempotent)،
 و `017` هو الضبط الوحيد للسطح — لا `DROP FUNCTION` بالاسم فيه.
 
-- تشغيل الترحيلات على الإنتاج المحلي (Docker): [`../../docs/RUNBOOK-local-production-migrations.md`](../../docs/RUNBOOK-local-production-migrations.md)
+- أوامر الترحيل على الإنتاج المحلي (Docker): [`../../docs/deployment/database-and-docker-commands.md`](../../docs/deployment/database-and-docker-commands.md)
 - تفاصيل الملفات وقرارات البناء: [`../migrations_baseline/README.md`](../migrations_baseline/README.md)
 - بيانات النظام المنفصلة عن المخطط: [`../seeds/README.md`](../seeds/README.md)
 - التاريخ السابق محفوظ كما هو في [`../migrations_legacy/`](../migrations_legacy/)

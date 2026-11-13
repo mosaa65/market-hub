@@ -74,6 +74,7 @@ import { usePaymentPanel } from "@/components/payments/payment-panel";
 import { InvoiceProductFinder } from "@/components/sales/invoice-product-finder";
 import { InvoiceLinesGrid, type UnitOption } from "@/components/sales/invoice-lines-grid";
 import { InvoiceSummaryPanel } from "@/components/sales/invoice-summary-panel";
+import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import { newLineKey, type PosCartLine } from "@/components/sales/invoice-pos-types";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -788,8 +789,11 @@ export function SalesInvoiceComposer() {
     "h-10 w-full rounded-xl border border-border/80 bg-surface px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {/*
+    <div className="flex min-h-0 flex-1">
+      {/* شريط التنقل الجانبي لصفحات قسم المبيعات */}
+      <SectionSideNav section="sales" className="composer-side-nav" />
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/*
 {/*
        * ════════════════════════════════════════════════════════════════════
        *  مساحة المستند — ارتفاع الشاشة، بلا تمرير للصفحة
@@ -801,294 +805,294 @@ export function SalesInvoiceComposer() {
        *  شريط الحالة فوق البنود يحمل (البنود • المجموع • المدفوع • المتبقي)
        *  في صف واحد رقيق بدل أربع بطاقات تأكل رأس الصفحة.
        */}
-      {/*
-       * حاوية الأدوات: تلتقط الارتفاع الحقيقي المتبقي (الشاشة − الترويسة −
-       * حشوة المحتوى) بدل تخمينه برقم ثابت. المحتوى بداخلها `flex-1` ويُمرَّر
-       * داخليًا فقط، فالنموذج بأكمله يسع الشاشة مهما كان طول الجدول.
-       */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div
-          ref={rootRef}
-          data-form-nav-scope
-          dir={isRtl ? "rtl" : "ltr"}
-          className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] items-stretch gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
-          /*
-           * الارتفاع = املأ بقية الشاشة بدقة: لا رقم ثابت، والحاوية الأب `flex`
-           * بارتفاع محدد (`lg:-my-6 lg:flex-1` أسفل)، فنضمن ألا يتجاوز المستند
-           * حدود الشاشة مهما كان ارتفاع الترويسة أو كثافة المتصفح.
-           */
-          style={{ height: "100%", minHeight: 0 }}
-        >
-          {/* ───────────────────────────── عمود المستند */}
-          <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:px-0">
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
-              {/* ترويسة المستند */}
-              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
-                <div className="flex items-center gap-2">
-                  <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
-                    <FileText className="size-3.5" />
-                  </span>
-                  <h2 className="text-xs font-bold text-foreground">
-                    {isRtl ? "بنود المستند" : "Document lines"}
-                  </h2>
-                  <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                    {toSystemDigits(cart.length)}
-                  </span>
+        {/*
+         * حاوية الأدوات: تلتقط الارتفاع الحقيقي المتبقي (الشاشة − الترويسة −
+         * حشوة المحتوى) بدل تخمينه برقم ثابت. المحتوى بداخلها `flex-1` ويُمرَّر
+         * داخليًا فقط، فالنموذج بأكمله يسع الشاشة مهما كان طول الجدول.
+         */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            ref={rootRef}
+            data-form-nav-scope
+            dir={isRtl ? "rtl" : "ltr"}
+            className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] items-stretch gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
+            /*
+             * الارتفاع = املأ بقية الشاشة بدقة: لا رقم ثابت، والحاوية الأب `flex`
+             * بارتفاع محدد (`lg:-my-6 lg:flex-1` أسفل)، فنضمن ألا يتجاوز المستند
+             * حدود الشاشة مهما كان ارتفاع الترويسة أو كثافة المتصفح.
+             */
+            style={{ height: "100%", minHeight: 0 }}
+          >
+            {/* ───────────────────────────── عمود المستند */}
+            <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:px-0">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
+                {/* ترويسة المستند */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <span className="grid size-7 place-items-center rounded-lg border border-border/70 bg-surface text-primary">
+                      <FileText className="size-3.5" />
+                    </span>
+                    <h2 className="text-xs font-bold text-foreground">
+                      {isRtl ? "بنود المستند" : "Document lines"}
+                    </h2>
+                    <span className="rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                      {toSystemDigits(cart.length)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {lastInvoice?.number && (
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setLuxuryPreviewOpen(true)}
+                        className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary/20"
+                        title={isRtl ? "معاينة آخر فاتورة صدرت" : "Preview last invoice"}
+                      >
+                        <Receipt className="size-3" />
+                        <span>
+                          {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
+                        </span>
+                      </button>
+                    )}
+                    {hasMultiWarehouse && warehouses.length > 1 && (
+                      <select
+                        value={warehouseId}
+                        onChange={(e) => setWarehouseId(e.target.value)}
+                        data-form-nav
+                        aria-label={t("common.warehouse")}
+                        className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
+                      >
+                        {warehouses.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            {isRtl ? w.name_ar || w.name : w.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  {lastInvoice?.number && (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setLuxuryPreviewOpen(true)}
-                      className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary transition hover:bg-primary/20"
-                      title={isRtl ? "معاينة آخر فاتورة صدرت" : "Preview last invoice"}
-                    >
-                      <Receipt className="size-3" />
-                      <span>
-                        {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
-                      </span>
-                    </button>
-                  )}
-                  {hasMultiWarehouse && warehouses.length > 1 && (
-                    <select
-                      value={warehouseId}
-                      onChange={(e) => setWarehouseId(e.target.value)}
-                      data-form-nav
-                      aria-label={t("common.warehouse")}
-                      className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[11px] text-foreground outline-none focus:border-primary"
-                    >
-                      {warehouses.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {isRtl ? w.name_ar || w.name : w.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              </div>
-
-              {/* البحث + البنود — الجسم الوحيد الذي يتمرّر */}
-              <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
-                <div ref={finderRef} className="shrink-0">
-                  <InvoiceProductFinder
-                    products={products}
-                    isRtl={isRtl}
-                    disabled={loading}
-                    onPick={addProduct}
-                    onTabForward={() =>
-                      // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
-                      rootRef.current
-                        ?.querySelector<HTMLInputElement>("[data-line-grid] input")
-                        ?.focus()
-                    }
-                  />
-                </div>
-
-                <div
-                  className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar"
-                  data-line-grid
-                >
-                  {loading ? (
-                    <div className="flex min-h-[220px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
-                      <Loader2 className="size-5 animate-spin text-primary" />
-                      <span className="text-sm">
-                        {isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…"}
-                      </span>
-                    </div>
-                  ) : (
-                    <InvoiceLinesGrid
-                      lines={cart}
+                {/* البحث + البنود — الجسم الوحيد الذي يتمرّر */}
+                <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
+                  <div ref={finderRef} className="shrink-0">
+                    <InvoiceProductFinder
+                      products={products}
                       isRtl={isRtl}
-                      currencySymbol={currencySymbol}
-                      onUpdate={updateLine}
-                      unitOptionsFor={unitOptionsFor}
-                      onUnitChange={changeLineUom}
-                      onRemove={removeLine}
-                      onMove={moveLine}
-                      onAppend={focusFinder}
-                      onRequestAdd={focusFinder}
-                      onExitForward={() =>
-                        // Enter بعد آخر بند: إلى عمود القرار (المدفوع) بلا فأرة.
+                      disabled={loading}
+                      onPick={addProduct}
+                      onTabForward={() =>
+                        // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
                         rootRef.current
-                          ?.querySelector<HTMLElement>("[data-summary-panel] [data-form-nav]")
+                          ?.querySelector<HTMLInputElement>("[data-line-grid] input")
                           ?.focus()
                       }
                     />
-                  )}
-                </div>
+                  </div>
 
-                <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">↑↓</kbd>
-                    {isRtl ? "بين البنود" : "lines"}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">↵</kbd>
-                    {isRtl ? "الخلية التالية" : "next cell"}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">Alt</kbd>
-                    <ArrowUpDown className="size-2.5" />
-                    {isRtl ? "ترتيب" : "reorder"}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">Tab</kbd>
-                    {isRtl ? "إلى السداد" : "to payment"}
-                  </span>
-                </p>
+                  <div
+                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar"
+                    data-line-grid
+                  >
+                    {loading ? (
+                      <div className="flex min-h-[220px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
+                        <Loader2 className="size-5 animate-spin text-primary" />
+                        <span className="text-sm">
+                          {isRtl ? "جارٍ تحميل الأصناف…" : "Loading items…"}
+                        </span>
+                      </div>
+                    ) : (
+                      <InvoiceLinesGrid
+                        lines={cart}
+                        isRtl={isRtl}
+                        currencySymbol={currencySymbol}
+                        onUpdate={updateLine}
+                        unitOptionsFor={unitOptionsFor}
+                        onUnitChange={changeLineUom}
+                        onRemove={removeLine}
+                        onMove={moveLine}
+                        onAppend={focusFinder}
+                        onRequestAdd={focusFinder}
+                        onExitForward={() =>
+                          // Enter بعد آخر بند: إلى عمود القرار (المدفوع) بلا فأرة.
+                          rootRef.current
+                            ?.querySelector<HTMLElement>("[data-summary-panel] [data-form-nav]")
+                            ?.focus()
+                        }
+                      />
+                    )}
+                  </div>
+
+                  <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[9px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">↑↓</kbd>
+                      {isRtl ? "بين البنود" : "lines"}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">↵</kbd>
+                      {isRtl ? "الخلية التالية" : "next cell"}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">Alt</kbd>
+                      <ArrowUpDown className="size-2.5" />
+                      {isRtl ? "ترتيب" : "reorder"}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <kbd className="rounded border border-border/70 bg-surface px-1">Tab</kbd>
+                      {isRtl ? "إلى السداد" : "to payment"}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* ───────────────────────────── لوحة القرار */}
+            <div className="sticky top-0 z-10 min-h-0 min-w-0 overflow-hidden bg-background/95 lg:h-full">
+              <div data-summary-panel>
+                <InvoiceSummaryPanel
+                  isRtl={isRtl}
+                  customers={customers}
+                  cashCustomerId={cashCustomerId}
+                  customerId={customerId}
+                  onCustomerChange={setCustomerId}
+                  paymentMethod={paymentMethod}
+                  onPaymentMethodChange={(method) => {
+                    setPaymentSplits([]);
+                    setPaymentMethod(method);
+                    if (getPaymentMethodDefinition(method)?.isCreditTerm) setPaid("0");
+                  }}
+                  settlement={settlement}
+                  onSettlementChange={setSettlement}
+                  paid={paid}
+                  onPaidChange={setPaid}
+                  subtotal={subtotal}
+                  discount={discount}
+                  onDiscountChange={setDiscount}
+                  total={total}
+                  effectivePaid={effectivePaid}
+                  remaining={remaining}
+                  change={payment.change}
+                  currencySymbol={currencySymbol}
+                  date={invoiceDate}
+                  onDateChange={setInvoiceDate}
+                  warehouseLabel={
+                    (warehouses.find((w) => w.id === warehouseId)?.name_ar ||
+                      warehouses.find((w) => w.id === warehouseId)?.name ||
+                      (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
+                  }
+                  remainingError={
+                    remaining > 0
+                      ? payment.isPayable
+                        ? isCashParty
+                          ? isRtl
+                            ? "العميل النقدي لا يحمل ديناً — حصّل كامل المبلغ أو اختر عميلاً مسجلاً."
+                            : "The cash customer cannot carry a balance — collect in full or pick a registered customer."
+                          : isRtl
+                            ? "سيُسجَّل المتبقي ديناً على العميل المختار."
+                            : "The remainder will be recorded as customer debt."
+                        : (payment.blockingReason ?? null)
+                      : null
+                  }
+                  lineCount={lines.length}
+                  totalQuantity={cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0)}
+                  onNewCustomer={() => setCustomerDialogOpen(true)}
+                  submitting={submitting}
+                  canSubmit={lines.length > 0 && payment.isPayable}
+                  onSubmit={() => void submit()}
+                  onPreviewQuotation={openSalesQuotation}
+                  note={note}
+                  onNoteChange={setNote}
+                />
               </div>
             </div>
           </div>
-
-          {/* ───────────────────────────── لوحة القرار */}
-          <div className="sticky top-0 z-10 min-h-0 min-w-0 overflow-hidden bg-background/95 lg:h-full">
-            <div data-summary-panel>
-              <InvoiceSummaryPanel
-                isRtl={isRtl}
-                customers={customers}
-                cashCustomerId={cashCustomerId}
-                customerId={customerId}
-                onCustomerChange={setCustomerId}
-                paymentMethod={paymentMethod}
-                onPaymentMethodChange={(method) => {
-                  setPaymentSplits([]);
-                  setPaymentMethod(method);
-                  if (getPaymentMethodDefinition(method)?.isCreditTerm) setPaid("0");
-                }}
-                settlement={settlement}
-                onSettlementChange={setSettlement}
-                paid={paid}
-                onPaidChange={setPaid}
-                subtotal={subtotal}
-                discount={discount}
-                onDiscountChange={setDiscount}
-                total={total}
-                effectivePaid={effectivePaid}
-                remaining={remaining}
-                change={payment.change}
-                currencySymbol={currencySymbol}
-                date={invoiceDate}
-                onDateChange={setInvoiceDate}
-                warehouseLabel={
-                  (warehouses.find((w) => w.id === warehouseId)?.name_ar ||
-                    warehouses.find((w) => w.id === warehouseId)?.name ||
-                    (isRtl ? "المستودع الرئيسي" : "Main warehouse")) as string
-                }
-                remainingError={
-                  remaining > 0
-                    ? payment.isPayable
-                      ? isCashParty
-                        ? isRtl
-                          ? "العميل النقدي لا يحمل ديناً — حصّل كامل المبلغ أو اختر عميلاً مسجلاً."
-                          : "The cash customer cannot carry a balance — collect in full or pick a registered customer."
-                        : isRtl
-                          ? "سيُسجَّل المتبقي ديناً على العميل المختار."
-                          : "The remainder will be recorded as customer debt."
-                      : (payment.blockingReason ?? null)
-                    : null
-                }
-                lineCount={lines.length}
-                totalQuantity={cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0)}
-                onNewCustomer={() => setCustomerDialogOpen(true)}
-                submitting={submitting}
-                canSubmit={lines.length > 0 && payment.isPayable}
-                onSubmit={() => void submit()}
-                onPreviewQuotation={openSalesQuotation}
-                note={note}
-                onNoteChange={setNote}
-              />
-            </div>
-          </div>
         </div>
-      </div>
 
-      <CustomerFormDialog
-        open={customerDialogOpen}
-        onClose={() => setCustomerDialogOpen(false)}
-        onSaved={(newCust) => {
-          setCustomers((prev) => [...prev, newCust]);
-          setCustomerId(newCust.id);
-          setCustomerDialogOpen(false);
-          toast.success(`تمت إضافة واختيار العميل: ${newCust.name}`);
-        }}
-      />
-
-      {quotationRequest && (
-        <UniversalPrintPreview
-          open
-          onOpenChange={(open) => {
-            if (!open) setQuotationRequest(null);
+        <CustomerFormDialog
+          open={customerDialogOpen}
+          onClose={() => setCustomerDialogOpen(false)}
+          onSaved={(newCust) => {
+            setCustomers((prev) => [...prev, newCust]);
+            setCustomerId(newCust.id);
+            setCustomerDialogOpen(false);
+            toast.success(`تمت إضافة واختيار العميل: ${newCust.name}`);
           }}
-          request={quotationRequest}
-          title={isRtl ? "معاينة عرض سعر المبيعات" : "Sales price preview"}
-          rtl={isRtl}
         />
-      )}
 
-      <OperationSuccessModal
-        open={successModalOpen}
-        onClose={() => setSuccessModalOpen(false)}
-        title={isRtl ? "تم إصدار الفاتورة بنجاح" : "Invoice Issued Successfully"}
-        subtitle={
-          lastInvoice
-            ? isRtl
-              ? `فاتورة مبيعات ${lastInvoice.number}`
-              : `Sales Invoice ${lastInvoice.number}`
-            : undefined
-        }
-        amount={lastInvoice?.total}
-        referenceNumber={lastInvoice?.number}
-        customer={
-          selectedCustomer
-            ? {
-                id: selectedCustomer.id,
-                name: selectedCustomer.name,
-                phone: selectedCustomer.phone,
-                balance: Number(selectedCustomer.balance ?? 0),
-              }
-            : null
-        }
-        invoice={
-          lastInvoice
-            ? {
-                id: lastInvoice.id,
-                invoiceNumber: lastInvoice.number,
-                date: new Date().toISOString().split("T")[0],
-                subtotal: lastInvoice.total,
-                total: lastInvoice.total,
-                paid: Number(paid || 0),
-                remaining: Math.max(0, lastInvoice.total - Number(paid || 0)),
-              }
-            : null
-        }
-        eventType="invoice_created"
-        onPrint={() => {
-          setSuccessModalOpen(false);
-          setLuxuryPreviewOpen(true);
-        }}
-        onViewDocument={() => {
-          setSuccessModalOpen(false);
-          setLuxuryPreviewOpen(true);
-        }}
-      />
+        {quotationRequest && (
+          <UniversalPrintPreview
+            open
+            onOpenChange={(open) => {
+              if (!open) setQuotationRequest(null);
+            }}
+            request={quotationRequest}
+            title={isRtl ? "معاينة عرض سعر المبيعات" : "Sales price preview"}
+            rtl={isRtl}
+          />
+        )}
 
-      {lastInvoice && (
-        <LuxuryPrintPreviewModal
-          open={luxuryPreviewOpen}
-          onClose={() => setLuxuryPreviewOpen(false)}
-          doc={lastInvoice.doc}
-          documentType="customer_invoice"
-          title={isRtl ? "معاينة وطباعة الفاتورة" : "Invoice Print Preview"}
-          customerPhone={selectedCustomer?.phone || undefined}
-          customerName={selectedCustomer?.name || undefined}
+        <OperationSuccessModal
+          open={successModalOpen}
+          onClose={() => setSuccessModalOpen(false)}
+          title={isRtl ? "تم إصدار الفاتورة بنجاح" : "Invoice Issued Successfully"}
+          subtitle={
+            lastInvoice
+              ? isRtl
+                ? `فاتورة مبيعات ${lastInvoice.number}`
+                : `Sales Invoice ${lastInvoice.number}`
+              : undefined
+          }
+          amount={lastInvoice?.total}
+          referenceNumber={lastInvoice?.number}
+          customer={
+            selectedCustomer
+              ? {
+                  id: selectedCustomer.id,
+                  name: selectedCustomer.name,
+                  phone: selectedCustomer.phone,
+                  balance: Number(selectedCustomer.balance ?? 0),
+                }
+              : null
+          }
+          invoice={
+            lastInvoice
+              ? {
+                  id: lastInvoice.id,
+                  invoiceNumber: lastInvoice.number,
+                  date: new Date().toISOString().split("T")[0],
+                  subtotal: lastInvoice.total,
+                  total: lastInvoice.total,
+                  paid: Number(paid || 0),
+                  remaining: Math.max(0, lastInvoice.total - Number(paid || 0)),
+                }
+              : null
+          }
+          eventType="invoice_created"
+          onPrint={() => {
+            setSuccessModalOpen(false);
+            setLuxuryPreviewOpen(true);
+          }}
+          onViewDocument={() => {
+            setSuccessModalOpen(false);
+            setLuxuryPreviewOpen(true);
+          }}
         />
-      )}
+
+        {lastInvoice && (
+          <LuxuryPrintPreviewModal
+            open={luxuryPreviewOpen}
+            onClose={() => setLuxuryPreviewOpen(false)}
+            doc={lastInvoice.doc}
+            documentType="customer_invoice"
+            title={isRtl ? "معاينة وطباعة الفاتورة" : "Invoice Print Preview"}
+            customerPhone={selectedCustomer?.phone || undefined}
+            customerName={selectedCustomer?.name || undefined}
+          />
+        )}
+      </div>
     </div>
   );
 }
-
 function pmLabel(method: string, isRtl: boolean): string {
   // Reads the catalogue instead of a local map, so a method added to the
   // catalogue is labelled correctly here without touching this file.

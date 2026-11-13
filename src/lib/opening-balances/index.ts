@@ -153,16 +153,36 @@ export interface OpeningLineDraft {
 }
 
 /** لقطة أول المدة العينية لأمانات عميل المطحنة؛ لا تنشئ مبلغاً أو مخزون شركة. */
-export type CustodyOpeningStage = "RAW_PENDING" | "IN_PROCESS" | "OUTPUT_READY";
+export type CustodyOpeningStage = "RAW_PENDING" | "IN_PROCESS" | "OUTPUT_READY" | "COMPOSITE";
+
 export interface CustodyOpeningLineDraft {
   customerId: string;
   warehouseId: string;
-  itemId: string;
-  stage: CustodyOpeningStage;
-  bags: number;
-  kg: number;
+  itemId?: string | null;
+  stage?: CustodyOpeningStage;
+  bags?: number;
+  kg?: number;
   legacyReference?: string | null;
   notes?: string | null;
+
+  // الحقول المركبة لدورة حياة الصنف والجانب المالي
+  grainItemId?: string | null;
+  outputItemId?: string | null;
+  bagCapacityKg?: number;
+  receivedBags?: number;
+  receivedKg?: number;
+  milledBags?: number;
+  milledKg?: number;
+  deliveredBags?: number;
+  deliveredKg?: number;
+  remainingRawBags?: number;
+  remainingRawKg?: number;
+  remainingOutputBags?: number;
+  remainingOutputKg?: number;
+  millingFeePerBag?: number;
+  totalMillingFee?: number;
+  paidAmount?: number;
+  remainingAmount?: number;
 }
 
 export interface CustodyOpeningDocument {
@@ -172,6 +192,36 @@ export interface CustodyOpeningDocument {
   status: "DRAFT" | "POSTED" | "REVERSED";
   notes: string | null;
   created_at: string;
+}
+
+/** سطر أمانة افتتاحية كما هو مخزَّن (أسماء الأطراف تُحل في الواجهة). */
+export interface CustodyOpeningLine {
+  id: string;
+  customer_id: string;
+  warehouse_id: string;
+  item_id: string;
+  stage: CustodyOpeningStage;
+  bags: number;
+  kg: number;
+  legacy_reference: string | null;
+  notes: string | null;
+  grain_item_id?: string | null;
+  output_item_id?: string | null;
+  bag_capacity_kg?: number | null;
+  received_bags?: number | null;
+  received_kg?: number | null;
+  milled_bags?: number | null;
+  milled_kg?: number | null;
+  delivered_bags?: number | null;
+  delivered_kg?: number | null;
+  remaining_raw_bags?: number | null;
+  remaining_raw_kg?: number | null;
+  remaining_output_bags?: number | null;
+  remaining_output_kg?: number | null;
+  milling_fee_per_bag?: number | null;
+  total_milling_fee?: number | null;
+  paid_amount?: number | null;
+  remaining_amount?: number | null;
 }
 
 function unwrap<T>(result: { data: T | null; error: { message: string } | null }, what: string): T {
@@ -341,6 +391,36 @@ export async function fetchCustodyOpeningDocuments(): Promise<CustodyOpeningDocu
   ) as CustodyOpeningDocument[];
 }
 
+export async function fetchCustodyOpeningLines(documentId: string): Promise<CustodyOpeningLine[]> {
+  const rows = unwrap(
+    await db
+      .from("milling_custody_opening_lines")
+      .select("*")
+      .eq("document_id", documentId)
+      .order("id"),
+    "تعذّر تحميل بنود أمانات المطحنة الافتتاحية",
+  ) as CustodyOpeningLine[];
+  return rows.map((row) => ({
+    ...row,
+    bags: Number(row.bags) || 0,
+    kg: Number(row.kg) || 0,
+    received_bags: Number(row.received_bags) || 0,
+    received_kg: Number(row.received_kg) || 0,
+    milled_bags: Number(row.milled_bags) || 0,
+    milled_kg: Number(row.milled_kg) || 0,
+    delivered_bags: Number(row.delivered_bags) || 0,
+    delivered_kg: Number(row.delivered_kg) || 0,
+    remaining_raw_bags: Number(row.remaining_raw_bags) || 0,
+    remaining_raw_kg: Number(row.remaining_raw_kg) || 0,
+    remaining_output_bags: Number(row.remaining_output_bags) || 0,
+    remaining_output_kg: Number(row.remaining_output_kg) || 0,
+    milling_fee_per_bag: Number(row.milling_fee_per_bag) || 0,
+    total_milling_fee: Number(row.total_milling_fee) || 0,
+    paid_amount: Number(row.paid_amount) || 0,
+    remaining_amount: Number(row.remaining_amount) || 0,
+  }));
+}
+
 /* --------------------------------------------------------------- writes */
 
 export async function createOpeningDocument(input: {
@@ -410,3 +490,6 @@ export async function reverseCustodyOpeningDocument(
 
 export const yer = (v: number | null | undefined) =>
   `${(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ر.ي`;
+
+/** رمز العملة فقط — للاستخدام بعد رقم مكتوب يدويًا في الواجهة. */
+export const YER_SYMBOL = "ر.ي";

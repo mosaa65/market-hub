@@ -268,9 +268,15 @@ export function PurchaseSummaryPanel({
               <Sparkles className="size-3 text-amber-500" />
               {isRtl ? "معلومات إضافية (الملاحظة والخصم)" : "Additional details (note, discount)"}
             </span>
-            <span className="text-[11px] text-amber-600 dark:text-amber-400">
-              {showAdditional ? (isRtl ? "إخفاء ▲" : "Hide ▲") : isRtl ? "إظهار ▼" : "Show ▼"}
-            </span>
+            {note.trim() || Math.max(0, Number(discount) || 0) > 0 ? (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                {isRtl ? "مُدخل" : "filled"}
+              </span>
+            ) : (
+              <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                {showAdditional ? (isRtl ? "إخفاء ▲" : "Hide ▲") : isRtl ? "إظهار ▼" : "Show ▼"}
+              </span>
+            )}
           </button>
 
           {showAdditional && (
@@ -317,6 +323,8 @@ export function PurchaseSummaryPanel({
                 value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
               },
               { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+            ]}
+            highlightRows={[
               { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
               {
                 label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",

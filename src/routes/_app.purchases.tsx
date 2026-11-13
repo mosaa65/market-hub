@@ -1,5 +1,6 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { InvoiceSectionTabs } from "@/components/invoices/invoice-section-tabs";
+import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
 import { ModuleGuard, useModules } from "@/lib/modules";
@@ -819,7 +820,10 @@ function PurchasesPage() {
   }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId]);
 
   return (
-    <div className="space-y-5 pb-12">
+    <div className="flex items-start gap-4">
+      {/* شريط التنقل الجانبي لصفحات قسم المشتريات — يظهر من lg لأعلى */}
+      <SectionSideNav section="procurement" />
+      <div className="min-w-0 flex-1 space-y-5 pb-12">
       <InvoiceSectionTabs kind="purchase" active="list" />
       {/* ─── Unified Top Header & Quick Action Bar — Full width & responsive ─── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between w-full">
@@ -1522,14 +1526,14 @@ function PurchasesPage() {
             setCreating(false);
             void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
           }}
-          hasMultiWarehouse={hasMultiWarehouse}
-        />
-      )}
-    </div>
-  );
-}
-
-function ViewDialog({
+                    hasMultiWarehouse={hasMultiWarehouse}
+                  />
+                )}
+                </div>
+              </div>
+            );
+          }
+          function ViewDialog({
   invoice,
   lines,
   loadingLines,

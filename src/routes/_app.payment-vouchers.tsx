@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
@@ -14,6 +15,10 @@ import {
   Plus,
   Printer,
   Receipt,
+  Hash,
+  RefreshCw,
+  Copy,
+  Check,
   Search,
   Share2,
   Truck,
@@ -34,6 +39,8 @@ import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { AmountInput } from "@/components/ui/amount-input";
+import { DynamicPaymentSelector, PaymentMethodChip } from "@/components/ui/payment-method";
+import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -93,6 +100,69 @@ interface SupplierOption {
   balance: number;
 }
 
+
+function PaymentVoucherTableSkeleton() {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs">
+      <div className="overflow-x-auto">
+        <table className="w-full text-right text-sm">
+          <thead className="bg-muted/40 border-b border-border/70 text-xs font-semibold text-muted-foreground uppercase">
+            <tr>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+              <th className="px-4 py-3.5">...</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/60">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <tr key={i} className="animate-pulse">
+                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5"><div className="h-5 w-32 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5 text-left"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5"><div className="h-5 w-28 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5 text-center"><div className="mx-auto h-6 w-20 rounded-md bg-muted/60" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function PaymentVoucherCardsSkeleton() {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="animate-pulse rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="h-5 w-24 rounded-md bg-muted/60" />
+            <div className="h-5 w-20 rounded-md bg-muted/60" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-4 w-32 rounded bg-muted/60" />
+            <div className="h-3 w-24 rounded bg-muted/60" />
+          </div>
+          <div className="h-16 rounded-xl bg-muted/40" />
+          <div className="flex gap-2">
+            <div className="h-6 w-20 rounded-md bg-muted/60" />
+            <div className="h-6 w-24 rounded-md bg-muted/60" />
+          </div>
+          <div className="h-9 rounded-xl bg-muted/50" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function SupplierPaymentVouchersPage() {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -128,6 +198,10 @@ function SupplierPaymentVouchersPage() {
   const [method, setMethod] = useState("cash");
   const [selectedCashboxId, setSelectedCashboxId] = useState<string>("");
   const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>("");
+  const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
+    method: "cash",
+    paymentMethodId: "cash",
+  });
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -240,20 +314,38 @@ function SupplierPaymentVouchersPage() {
       return;
     }
 
+    const isElectronicMethod =
+      method === "bank_transfer" ||
+      method === "mobile_money" ||
+      settlement.method === "bank_transfer" ||
+      settlement.paymentMethodId === "bank_transfer" ||
+      settlement.paymentMethodId === "mobile_money";
+
+    if (isElectronicMethod && !settlement.reference?.trim()) {
+      toast.error(
+        isAr
+          ? "يرجى إدخال رقم المرجع أو الحوالة"
+          : "Payment reference / transfer number is required",
+      );
+      return;
+    }
+
     setSaving(true);
     try {
-      const isCash = method === "cash";
-      const isBank = method === "bank" || method === "wallet";
+      const refNote = settlement.reference?.trim()
+        ? `${isAr ? "رقم الحوالة/المرجع" : "Ref"}: ${settlement.reference.trim()}`
+        : "";
+      const combinedNotes = [notes.trim(), refNote].filter(Boolean).join(" — ");
 
       const res = await recordSupplierPaymentFn({
         data: {
           supplierId: selectedSupplierId,
           amount: parsedAmount,
-          paymentMethod: method.toUpperCase(),
+          paymentMethod: settlement.paymentMethodId || settlement.method || method,
           paymentDate: paymentDate || todayKey(),
-          notes: notes.trim() || undefined,
-          cashboxId: isCash && selectedCashboxId ? selectedCashboxId : undefined,
-          bankAccountId: isBank && selectedBankAccountId ? selectedBankAccountId : undefined,
+          notes: combinedNotes || undefined,
+          cashboxId: settlement.cashboxId || undefined,
+          bankAccountId: settlement.bankAccountId || undefined,
         },
       });
 
@@ -283,6 +375,7 @@ function SupplierPaymentVouchersPage() {
       // Reset form
       setAmount("");
       setNotes("");
+      setSettlement({ method: "cash", paymentMethodId: "cash", reference: "" });
       setCreateDrawerOpen(false);
 
       // Refresh list
@@ -318,10 +411,10 @@ function SupplierPaymentVouchersPage() {
       }
 
       const m = (v.payment_method || "").toLowerCase();
-      if (m === "cash" || m === "نقدا" || m === "نقد") {
+      if (m === "cash") {
         cashAmount += amt;
         cashCount += 1;
-      } else if (["bank", "transfer", "wallet", "card", "cheque", "بنك", "تحويل"].includes(m)) {
+      } else {
         bankAmount += amt;
         bankCount += 1;
       }
@@ -343,18 +436,15 @@ function SupplierPaymentVouchersPage() {
   const filteredVouchers = useMemo(() => {
     return vouchers.filter((v) => {
       // Tab filter
+      const m = (v.payment_method || "").toLowerCase();
       if (activeTab === "cash") {
-        const m = (v.payment_method || "").toLowerCase();
-        if (m !== "cash" && m !== "نقدا" && m !== "نقد") return false;
+        if (m !== "cash") return false;
       } else if (activeTab === "bank") {
-        const m = (v.payment_method || "").toLowerCase();
-        if (!["bank", "transfer", "بنك", "تحويل", "card"].includes(m)) return false;
+        if (!["bank", "bank_transfer", "transfer", "card"].includes(m)) return false;
       } else if (activeTab === "wallet") {
-        const m = (v.payment_method || "").toLowerCase();
-        if (!m.includes("wallet") && !m.includes("محفظة")) return false;
+        if (!m.includes("wallet") && m !== "mobile_money") return false;
       } else if (activeTab === "cheque") {
-        const m = (v.payment_method || "").toLowerCase();
-        if (!m.includes("cheque") && !m.includes("شيك")) return false;
+        if (!m.includes("cheque")) return false;
       }
 
       // Search query
@@ -515,6 +605,24 @@ function SupplierPaymentVouchersPage() {
         }
       />
 
+      {/* ── Top Module Subnavigation ── */}
+      <div className="flex items-center gap-2 border-b border-border/60 pb-3">
+        <Link
+          to="/payments"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
+        >
+          <Receipt className="size-3.5" />
+          <span>{isAr ? "سندات القبض (استلام)" : "Receipt Vouchers"}</span>
+        </Link>
+        <Link
+          to="/payment-vouchers"
+          className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-xs shadow-primary/20 transition-all"
+        >
+          <ArrowDownLeft className="size-3.5" />
+          <span>{isAr ? "سندات الصرف (صرف)" : "Payment Vouchers"}</span>
+        </Link>
+      </div>
+
       {/* ── Metric Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <VortexMetricCard
@@ -564,6 +672,18 @@ function SupplierPaymentVouchersPage() {
           </div>
 
           <div className="flex items-center gap-2 self-end sm:self-auto">
+            <button
+              type="button"
+              onClick={() => {
+                fetchVouchers();
+                fetchSuppliers();
+              }}
+              disabled={loading}
+              title={isAr ? "تحديث البيانات" : "Refresh"}
+              className="grid size-10 shrink-0 place-items-center rounded-2xl border border-border/80 bg-card hover:bg-muted text-muted-foreground transition active:scale-95 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+            </button>
             <RecordsViewToggle value={viewMode} onChange={setViewMode} />
           </div>
         </div>
@@ -571,12 +691,7 @@ function SupplierPaymentVouchersPage() {
 
       {/* ── Main Records Section ── */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-          <Loader2 className="w-8 h-8 animate-spin text-primary mb-3" />
-          <p className="text-sm font-medium">
-            {isAr ? "جاري تحميل سندات الصرف..." : "Loading payment vouchers..."}
-          </p>
-        </div>
+        viewMode === "table" ? <PaymentVoucherTableSkeleton /> : <PaymentVoucherCardsSkeleton />
       ) : filteredVouchers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border/80 p-12 text-center bg-card/40">
           <Receipt className="w-12 h-12 mx-auto text-muted-foreground/50 mb-3" />
@@ -661,9 +776,7 @@ function SupplierPaymentVouchersPage() {
 
                       {/* طريقة الصرف */}
                       <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-secondary text-secondary-foreground border border-border/50">
-                          {paymentMethodLabel(v.payment_method, isAr ? "ar" : "en")}
-                        </span>
+                        <PaymentMethodChip value={v.payment_method} />
                       </td>
 
                       {/* الحساب / الخزينة */}
@@ -897,85 +1010,28 @@ function SupplierPaymentVouchersPage() {
             />
           </div>
 
-          {/* طريقة الصرف */}
+          {/* طريقة ومصدر الصرف مع حقل الحوالة/المرجع */}
           <div>
             <label className="block text-xs font-semibold text-foreground mb-1.5">
-              {isAr ? "طريقة الصرف *" : "Payment Method *"}
+              {isAr ? "طريقة ومصدر الصرف *" : "Payment Method & Source *"}
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[
-                { id: "cash", label: isAr ? "نقداً" : "Cash", icon: <Wallet className="w-4 h-4" /> },
-                {
-                  id: "bank",
-                  label: isAr ? "تحويل بنكي" : "Bank",
-                  icon: <Landmark className="w-4 h-4" />,
-                },
-                {
-                  id: "wallet",
-                  label: isAr ? "محفظة" : "Wallet",
-                  icon: <CreditCard className="w-4 h-4" />,
-                },
-                {
-                  id: "cheque",
-                  label: isAr ? "شيك" : "Cheque",
-                  icon: <FileText className="w-4 h-4" />,
-                },
-              ].map((m) => (
-                <button
-                  type="button"
-                  key={m.id}
-                  onClick={() => setMethod(m.id)}
-                  className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-medium transition-all ${
-                    method === m.id
-                      ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                      : "bg-card hover:bg-muted border-input text-foreground"
-                  }`}
-                >
-                  {m.icon}
-                  <span>{m.label}</span>
-                </button>
-              ))}
-            </div>
+            <DynamicPaymentSelector
+              context="purchases"
+              includeCredit={false}
+              value={method}
+              onChange={(nextMethod) => {
+                setMethod(nextMethod);
+                setSettlement((prev) => ({
+                  ...prev,
+                  method: nextMethod,
+                  paymentMethodId: nextMethod,
+                }));
+              }}
+              settlement={settlement}
+              onSettlementChange={setSettlement}
+              disabled={saving}
+            />
           </div>
-
-          {/* الصندوق أو البنك */}
-          {method === "cash" && (
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                {isAr ? "الخزينة / الصندوق المصروف منه *" : "Disbursing Cashbox *"}
-              </label>
-              <select
-                value={selectedCashboxId}
-                onChange={(e) => setSelectedCashboxId(e.target.value)}
-                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                {activeCashboxes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name_ar || (c as any).name} {c.code ? `(${c.code})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {(method === "bank" || method === "wallet") && (
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                {isAr ? "الحساب البنكي / المحفظة *" : "Bank Account / Wallet *"}
-              </label>
-              <select
-                value={selectedBankAccountId}
-                onChange={(e) => setSelectedBankAccountId(e.target.value)}
-                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                {[...banks, ...wallets].map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name_ar || (b as any).name} ({b.bank_name || b.account_number})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
           {/* تاريخ السند */}
           <div>
