@@ -1,4 +1,4 @@
-/**
+﻿/**
  * /opening-balances — إدارة وترحيل الأرصدة الافتتاحية للمنشأة.
  *
  * تصميم مطور وهوية بصرية موحدة طبقا للمواصفات:
@@ -74,6 +74,7 @@ import {
   fetchCustodyOpeningDocuments,
   fetchCustodyOpeningLines,
   yer,
+  YER_SYMBOL,
   type OpeningLineDraft,
   type OpeningSection,
   type OpeningSummary,
@@ -2408,7 +2409,7 @@ export function OpeningBalancesPage() {
                           إجمالي أجر الطحن (أكياس مطحونة × الأجر)
                         </label>
                         <div className="h-10 w-full rounded-xl border border-border bg-muted/40 px-3 flex items-center font-mono text-xs font-bold text-foreground">
-                          {liveTotalFee.toLocaleString("en-US")} {yer}
+                          {liveTotalFee.toLocaleString("en-US")} {YER_SYMBOL}
                         </div>
                       </div>
 
@@ -2438,7 +2439,7 @@ export function OpeningBalancesPage() {
                                   : "text-emerald-600 dark:text-emerald-400"
                             }
                           >
-                            {liveRemainingDebt.toLocaleString("en-US")} {yer}
+                            {liveRemainingDebt.toLocaleString("en-US")} {YER_SYMBOL}
                           </span>
                           <span className="text-[10px] font-sans font-normal text-muted-foreground">
                             {liveRemainingDebt > 0
@@ -2546,7 +2547,7 @@ export function OpeningBalancesPage() {
 
                                 <td className="p-3 text-end font-mono">
                                   <p className="font-bold text-foreground">
-                                    {(line.totalMillingFee ?? 0).toLocaleString("en-US")} {yer}
+                                    {(line.totalMillingFee ?? 0).toLocaleString("en-US")} {YER_SYMBOL}
                                   </p>
                                   <p className="text-[11px] text-rose-600 dark:text-rose-400">
                                     متبقي: {(line.remainingAmount ?? 0).toLocaleString("en-US")}
@@ -2615,7 +2616,7 @@ export function OpeningBalancesPage() {
                           إجمالي المديونية على العملاء
                         </span>
                         <p className="text-base font-black font-mono text-rose-600 dark:text-rose-400">
-                          {custodyDraftTotals.totalDebt.toLocaleString("en-US")} {yer}
+                          {custodyDraftTotals.totalDebt.toLocaleString("en-US")} {YER_SYMBOL}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
                           أجر كلي: {custodyDraftTotals.totalMillingFee.toLocaleString("en-US")} | مسدد: {custodyDraftTotals.totalPaid.toLocaleString("en-US")}
@@ -2920,7 +2921,7 @@ export function OpeningBalancesPage() {
                           <td className="p-3 text-end font-mono">
                             {isComposite && (line.remaining_amount ?? 0) !== 0 ? (
                               <span className="font-bold text-rose-600 dark:text-rose-400">
-                                {(line.remaining_amount ?? 0).toLocaleString("en-US")} {yer}
+                                {(line.remaining_amount ?? 0).toLocaleString("en-US")} {YER_SYMBOL}
                               </span>
                             ) : (
                               <span className="text-muted-foreground">خالص</span>

@@ -490,3 +490,6 @@ export async function reverseCustodyOpeningDocument(
 
 export const yer = (v: number | null | undefined) =>
   `${(v ?? 0).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })} ر.ي`;
+
+/** رمز العملة فقط — للاستخدام بعد رقم مكتوب يدويًا في الواجهة. */
+export const YER_SYMBOL = "ر.ي";
