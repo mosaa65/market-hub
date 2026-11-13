@@ -38,10 +38,12 @@ import {
   insertCustomerPayment,
   insertSupplierLedgerPayment,
   insertSupplierPayment,
+  supplierCurrentBalance,
   lockInvoiceById,
   nextCustomerReceiptNumber,
   nextSupplierVoucherNumber,
   openInvoicesForCustomer,
+  paymentMethodLedgerAccount,
   recalculateCustomerBalance,
   resolveDocumentSettlementAccount,
   resolveWritablePaymentMethod,
@@ -222,20 +224,35 @@ export async function recordCustomerPaymentInner(
     await applyAdvanceAllocation(tx, openInvoices, amount);
   }
 
+  const currentReceivable = Math.max(0, customerBalance ?? 0);
+  const receivablePortion = Math.min(amount, currentReceivable);
+  const advancePortion = roundN(amount - receivablePortion, 2);
+
   const lines: Array<Record<string, unknown>> = [
     {
       account_code: account,
       debit: amount,
       memo: account === "1221" ? "أوراق قبض (شيك برسم التحصيل)" : "تحصيل من عميل",
     },
-    {
+  ];
+  if (receivablePortion > 0) {
+    lines.push({
       account_code: "1211",
-      credit: amount,
+      credit: receivablePortion,
       memo: "تحصيل ذمة عميل",
       partner_type: "customer",
       partner_id: input.customerId,
-    },
-  ];
+    });
+  }
+  if (advancePortion > 0) {
+    lines.push({
+      account_code: "2121",
+      credit: advancePortion,
+      memo: "دفعة مقدمة من عميل (التزام متداول)",
+      partner_type: "customer",
+      partner_id: input.customerId,
+    });
+  }
   await createJournalEntry(tx, {
     memo: `تحصيل من عميل — ${input.note?.trim() || ""}`,
     entryDate: docDate,
@@ -373,6 +390,7 @@ export async function recordCustomerPaymentSplitsInner(
   const allocatedInvoiceId = directAllocation ? input.invoiceId! : null;
 
   let remaining = total;
+  let remainingReceivable = Math.max(0, customerBalance ?? 0);
   let lastId: string | null = null;
   for (const s of input.splits) {
     const methodId = s.methodId ?? s.method ?? "";
@@ -431,20 +449,35 @@ export async function recordCustomerPaymentSplitsInner(
       });
     }
 
+    const recPart = Math.min(splitAmount, remainingReceivable);
+    const advPart = roundN(splitAmount - recPart, 2);
+    remainingReceivable = roundN(remainingReceivable - recPart, 2);
+
     const lines: Array<Record<string, unknown>> = [
       {
         account_code: account,
         debit: splitAmount,
         memo: `تحصيل من عميل (دفع مجزأ) — ${stored}`,
       },
-      {
+    ];
+    if (recPart > 0) {
+      lines.push({
         account_code: "1211",
-        credit: splitAmount,
+        credit: recPart,
         memo: "تحصيل ذمة عميل",
         partner_type: "customer",
         partner_id: input.customerId,
-      },
-    ];
+      });
+    }
+    if (advPart > 0) {
+      lines.push({
+        account_code: "2121",
+        credit: advPart,
+        memo: "دفعة مقدمة من عميل (التزام متداول)",
+        partner_type: "customer",
+        partner_id: input.customerId,
+      });
+    }
     await createJournalEntry(tx, {
       memo: `تحصيل من عميل — ${input.note?.trim() || ""}`,
       entryDate: docDate,
@@ -540,7 +573,7 @@ export async function recordCustomerAdvancePaymentInner(
     throw new BusinessRuleError("Customer is unavailable");
   }
   // قفل صف العميل كما في الأصل (PERFORM ... FOR UPDATE)
-  await customerBalanceLock(tx, input.customerId);
+  const custBal = await customerBalanceLock(tx, input.customerId);
 
   const amount = roundN(input.amount, 2);
   const docDate = input.paymentDate ?? (await businessToday(tx));
@@ -582,24 +615,44 @@ export async function recordCustomerAdvancePaymentInner(
     entryType: "credit",
   });
 
-  // T-10: قيد الدفعة المقدمة — نقد مدين مقابل ذمة عكسية للعميل
+  // T-10: قيد الدفعة المقدمة — نقد مدين مقابل ذمة أو التزام دفعة مقدمة
+  const currentReceivable = Math.max(0, custBal ?? 0);
+  const receivablePortion = Math.min(amount, currentReceivable);
+  const advancePortion = roundN(amount - receivablePortion, 2);
+
+  const cashAcct = await paymentMethodLedgerAccount(tx, storedMethod);
   let journalId: string | null = null;
-  const lines: Array<Record<string, unknown>> = [
-    { account_code: account, debit: amount, memo: "دفعة مقدمة من عميل" },
-    {
-      account_code: "1211",
-      credit: amount,
-      memo: "رصيد دائن للعميل — دفعة مقدمة",
-    },
-  ];
-  journalId = await createJournalEntry(tx, {
-    memo: "دفعة مقدمة من عميل",
-    entryDate: docDate,
-    sourceType: "customer_advance_payment",
-    sourceId: paymentId,
-    actorId: userId,
-    lines,
-  });
+  if (cashAcct) {
+    const lines: Array<Record<string, unknown>> = [
+      { account_code: cashAcct, debit: amount, memo: "دفعة مقدمة من عميل" },
+    ];
+    if (receivablePortion > 0) {
+      lines.push({
+        account_code: "1211",
+        credit: receivablePortion,
+        memo: "سداد ذمة عميل قائمة",
+        partner_type: "customer",
+        partner_id: input.customerId,
+      });
+    }
+    if (advancePortion > 0) {
+      lines.push({
+        account_code: "2121",
+        credit: advancePortion,
+        memo: "دفعة مقدمة من عميل (التزام متداول)",
+        partner_type: "customer",
+        partner_id: input.customerId,
+      });
+    }
+    journalId = await createJournalEntry(tx, {
+      memo: "دفعة مقدمة من عميل",
+      entryDate: docDate,
+      sourceType: "customer_advance_payment",
+      sourceId: paymentId,
+      actorId: userId,
+      lines,
+    });
+  }
 
   await insertAudit(tx, {
     actorId: userId,
@@ -700,22 +753,38 @@ export async function recordSupplierPaymentInner(
     bankAccountId: input.bankAccountId ?? null,
   });
 
-  const lines: Array<Record<string, unknown>> = [
-    {
+  const currentBal = await supplierCurrentBalance(tx, input.supplierId);
+  const currentPayable = Math.max(0, currentBal);
+  const payablePortion = Math.min(amount, currentPayable);
+  const advancePortion = roundN(amount - payablePortion, 2);
+
+  const lines: Array<Record<string, unknown>> = [];
+  if (payablePortion > 0) {
+    lines.push({
       account_code: "2111",
-      debit: amount,
+      debit: payablePortion,
       credit: 0,
       memo: `سداد ذمة للمورد ${supplier}`,
       partner_type: "supplier",
       partner_id: input.supplierId,
-    },
-    {
-      account_code: account,
-      debit: 0,
-      credit: amount,
-      memo: `سند صرف رقم ${voucherNumber} للمورد ${supplier}`,
-    },
-  ];
+    });
+  }
+  if (advancePortion > 0) {
+    lines.push({
+      account_code: "1132",
+      debit: advancePortion,
+      credit: 0,
+      memo: `سلفة / دفعة مقدمة للمورد ${supplier} (أصل متداول)`,
+      partner_type: "supplier",
+      partner_id: input.supplierId,
+    });
+  }
+  lines.push({
+    account_code: account,
+    debit: 0,
+    credit: amount,
+    memo: `سند صرف رقم ${voucherNumber} للمورد ${supplier}`,
+  });
 
   const journalId = await createJournalEntry(tx, {
     memo: `سند صرف للمورد ${supplier} (${voucherNumber})`,
@@ -730,8 +799,17 @@ export async function recordSupplierPaymentInner(
 
   const newBalance = await debitSupplierBalance(tx, input.supplierId, amount);
 
-  // ملاحظة تكافؤ: الصيغة 9-معاملات لا تكتب في supplier_ledger (سلوك الصيغة القديمة
-  // 7-معاملات فقط) — اكتشفه اختبار التكافؤ؛ نطابق الأصل الحي حرفيًا.
+  await insertSupplierLedgerPayment(tx, {
+    supplierId: input.supplierId,
+    debit: amount,
+    balanceAfter: newBalance,
+    referenceId: paymentId,
+    dueDate: null,
+    occurredAt: new Date(`${paymentDate}T00:00:00Z`),
+    createdBy: userId,
+    sourceKey: `supplier_payment:${paymentId}`,
+    note: input.notes?.trim() || `سند صرف رقم ${voucherNumber}`,
+  });
 
   await insertAudit(tx, {
     actorId: userId,

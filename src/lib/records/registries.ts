@@ -333,6 +333,144 @@ export const SETTLEMENTS_COLUMNS: ColumnRegistry = {
   ],
 };
 
+/**
+ * Opening balances — the unified log holds both the accounting opening
+ * documents and the milling-custody opening snapshots. The document number is
+ * the identity of the record, so it is essential; the section breakdowns are
+ * available on demand because the totals already answer the scanning question.
+ */
+export const OPENING_BALANCES_COLUMNS: ColumnRegistry = {
+  id: "opening-balances",
+  columns: [
+    {
+      key: "document_number",
+      labelAr: "رقم المستند",
+      labelEn: "Document number",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "kind",
+      labelAr: "نوع القيد",
+      labelEn: "Entry type",
+      defaultVisible: true,
+      groupAr: "التصنيف",
+      groupEn: "Classification",
+    },
+    {
+      key: "effective_date",
+      labelAr: "تاريخ السريان",
+      labelEn: "Effective date",
+      defaultVisible: true,
+      groupAr: "التصنيف",
+      groupEn: "Classification",
+    },
+    {
+      key: "status",
+      labelAr: "الحالة",
+      labelEn: "Status",
+      defaultVisible: true,
+      groupAr: "التصنيف",
+      groupEn: "Classification",
+    },
+    {
+      key: "total_debits",
+      labelAr: "إجمالي المدين (الأصول)",
+      labelEn: "Total debits (assets)",
+      defaultVisible: true,
+      groupAr: "القيم",
+      groupEn: "Amounts",
+    },
+    {
+      key: "total_credits",
+      labelAr: "إجمالي الدائن (الخصوم)",
+      labelEn: "Total credits (liabilities)",
+      defaultVisible: true,
+      groupAr: "القيم",
+      groupEn: "Amounts",
+    },
+    {
+      key: "stock_amount",
+      labelAr: "قيمة المخزون",
+      labelEn: "Stock value",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "receivable_amount",
+      labelAr: "ذمم العملاء",
+      labelEn: "Customer receivables",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "payable_amount",
+      labelAr: "ذمم الموردين",
+      labelEn: "Supplier payables",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "cash_amount",
+      labelAr: "النقدية بالصندوق",
+      labelEn: "Cash on hand",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "bank_amount",
+      labelAr: "الأرصدة البنكية",
+      labelEn: "Bank balances",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "asset_amount",
+      labelAr: "الأصول الثابتة",
+      labelEn: "Fixed assets",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "liability_amount",
+      labelAr: "التزامات أخرى",
+      labelEn: "Other liabilities",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "capital_amount",
+      labelAr: "رأس المال",
+      labelEn: "Capital",
+      defaultVisible: false,
+      groupAr: "تفصيل الأقسام",
+      groupEn: "Section breakdown",
+    },
+    {
+      key: "notes",
+      labelAr: "الملاحظات",
+      labelEn: "Notes",
+      defaultVisible: false,
+      groupAr: "بيانات إضافية",
+      groupEn: "Additional",
+    },
+    {
+      key: "actions",
+      labelAr: "الإجراءات",
+      labelEn: "Actions",
+      essential: true,
+      defaultVisible: true,
+    },
+  ],
+};
+
 /** All registries by screen id. */
 export const COLUMN_REGISTRIES: Record<string, ColumnRegistry> = {
   products: PRODUCTS_COLUMNS,
@@ -344,6 +482,7 @@ export const COLUMN_REGISTRIES: Record<string, ColumnRegistry> = {
   suppliers: SUPPLIERS_COLUMNS,
   "payment-methods": PAYMENT_METHODS_COLUMNS,
   settlements: SETTLEMENTS_COLUMNS,
+  "opening-balances": OPENING_BALANCES_COLUMNS,
 };
 
 export function getColumnRegistry(screen: string): ColumnRegistry | undefined {

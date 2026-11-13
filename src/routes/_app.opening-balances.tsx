@@ -41,6 +41,15 @@ import {
   Warehouse as WarehouseIcon,
   HelpCircle,
   Wheat,
+  X,
+  ArrowDownUp,
+  Filter as FilterIcon,
+  Users,
+  Truck,
+  Boxes,
+  ChevronDown,
+  PackageCheck,
+  Hourglass,
 } from "lucide-react";
 
 import { ModuleGuard } from "@/lib/modules";
@@ -63,6 +72,7 @@ import {
   postCustodyOpeningDocument,
   reverseCustodyOpeningDocument,
   fetchCustodyOpeningDocuments,
+  fetchCustodyOpeningLines,
   yer,
   type OpeningLineDraft,
   type OpeningSection,
@@ -74,14 +84,19 @@ import {
   type BankAccountItem,
   type CustodyOpeningLineDraft,
   type CustodyOpeningStage,
+  type CustodyOpeningDocument,
 } from "@/lib/opening-balances";
 import { fetchGrainItems, fetchOutputItems } from "@/lib/milling";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
-import { type DataTableColumn } from "@/components/ui/data-table";
+import { RecordsSortPanel } from "@/components/ui/records-panels";
+import { type SortOption } from "@/components/ui/table-toolbar";
+import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { useColumnVisibility } from "@/hooks/use-column-visibility";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { OPENING_BALANCES_COLUMNS } from "@/lib/records/registries";
 import { ProductPicker, type ProductPickerItem } from "@/components/products/product-picker";
 import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
 import { WarehousePicker, type WarehouseOption } from "@/components/warehouse/warehouse-picker";
@@ -106,7 +121,13 @@ export function OpeningBalancesPage() {
   const [viewMode, setViewMode] = useState<RecordsViewMode>("table");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "DRAFT" | "POSTED" | "REVERSED">("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** فلتر نوع القيد: كل القيود / مخزون / عملاء / موردين / أمانات المطحنة. */
+  const [kindFilter, setKindFilter] = useState<OpeningKindFilter>("all");
+  const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [sortOpen, setSortOpen] = useState(false);
+  /** المفتاح المختار في السجل الموحد: "ob:<id>" للقيود المحاسبية أو "custody:<id>" لأمانات المطحنة. */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
 
   // Composer Form states
   const [draft, setDraft] = useState<OpeningLineDraft[]>([]);
@@ -127,17 +148,27 @@ export function OpeningBalancesPage() {
   const [selectedAccountCode, setSelectedAccountCode] = useState("");
   const [updateProductCostPrice, setUpdateProductCostPrice] = useState(true);
 
-  // تبويب أمانات المطحنة: مستقل عن القيد المحاسبي، لكنه في الصفحة ذاتها.
+  // تبويب أمانات المطحنة: مستقل عن القيد المحاسبي، يدعم دورة حياة الصنف والجانب المالي لأجر الخدمة.
   const [custodyDraft, setCustodyDraft] = useState<CustodyOpeningLineDraft[]>([]);
   const [custodyDate, setCustodyDate] = useState(new Date().toISOString().slice(0, 10));
   const [custodyNotes, setCustodyNotes] = useState("");
   const [custodyCustomerId, setCustodyCustomerId] = useState("");
   const [custodyWarehouseId, setCustodyWarehouseId] = useState("");
-  const [custodyItemId, setCustodyItemId] = useState("");
-  const [custodyStage, setCustodyStage] = useState<CustodyOpeningStage>("RAW_PENDING");
-  const [custodyBags, setCustodyBags] = useState("");
-  const [custodyKg, setCustodyKg] = useState("");
   const [custodyLegacyReference, setCustodyLegacyReference] = useState("");
+
+  // مدخلات الصنف لدورة حياة أمانة المطحنة المركبة
+  const [custodyGrainItemId, setCustodyGrainItemId] = useState("");
+  const [custodyOutputItemId, setCustodyOutputItemId] = useState("");
+  const [custodyBagCapacity, setCustodyBagCapacity] = useState<number>(50);
+  const [custodyCustomCapacity, setCustodyCustomCapacity] = useState("");
+  const [custodyReceivedBags, setCustodyReceivedBags] = useState("");
+  const [custodyReceivedKg, setCustodyReceivedKg] = useState("");
+  const [custodyMilledBags, setCustodyMilledBags] = useState("");
+  const [custodyMilledKg, setCustodyMilledKg] = useState("");
+  const [custodyDeliveredBags, setCustodyDeliveredBags] = useState("");
+  const [custodyDeliveredKg, setCustodyDeliveredKg] = useState("");
+  const [custodyFeePerBag, setCustodyFeePerBag] = useState("");
+  const [custodyPaidAmount, setCustodyPaidAmount] = useState("");
 
   // Notice & Error
   const [error, setError] = useState<string | null>(null);
@@ -171,13 +202,23 @@ export function OpeningBalancesPage() {
     queryFn: fetchOutputItems,
   });
 
+  const selectedOpeningId = selectedKey?.startsWith("ob:") ? selectedKey.slice(3) : null;
+  const selectedCustodyId = selectedKey?.startsWith("custody:") ? selectedKey.slice(8) : null;
+
   const lines = useQuery({
-    queryKey: ["opening", "lines", selectedId],
-    queryFn: () => fetchOpeningLines(selectedId!),
-    enabled: Boolean(selectedId),
+    queryKey: ["opening", "lines", selectedOpeningId],
+    queryFn: () => fetchOpeningLines(selectedOpeningId!),
+    enabled: Boolean(selectedOpeningId),
   });
 
-  const selected = documents.data?.find((d) => d.id === selectedId) ?? null;
+  const custodyLines = useQuery({
+    queryKey: ["opening", "custody-lines", selectedCustodyId],
+    queryFn: () => fetchCustodyOpeningLines(selectedCustodyId!),
+    enabled: Boolean(selectedCustodyId),
+  });
+
+  const selected = documents.data?.find((d) => d.id === selectedOpeningId) ?? null;
+  const selectedCustody = custodyDocuments.data?.find((d) => d.id === selectedCustodyId) ?? null;
   const meta = OPENING_SECTIONS.find((s) => s.value === section)!;
 
   // Selected item object for stock
@@ -270,6 +311,49 @@ export function OpeningBalancesPage() {
     return { debit, credit, diff };
   }, [draft]);
 
+  // إجماليات مسودة أمانات المطحنة (عيني وتشغيلي ومالي)
+  const custodyDraftTotals = useMemo(() => {
+    let totalReceivedBags = 0;
+    let totalReceivedKg = 0;
+    let totalMilledBags = 0;
+    let totalDeliveredBags = 0;
+    let totalReadyOutputBags = 0;
+    let totalReadyOutputKg = 0;
+    let totalRawPendingBags = 0;
+    let totalRawPendingKg = 0;
+    let totalMillingFee = 0;
+    let totalPaid = 0;
+    let totalDebt = 0;
+
+    for (const l of custodyDraft) {
+      totalReceivedBags += Number(l.receivedBags ?? l.bags) || 0;
+      totalReceivedKg += Number(l.receivedKg ?? l.kg) || 0;
+      totalMilledBags += Number(l.milledBags) || 0;
+      totalDeliveredBags += Number(l.deliveredBags) || 0;
+      totalReadyOutputBags += Number(l.remainingOutputBags) || 0;
+      totalReadyOutputKg += Number(l.remainingOutputKg) || 0;
+      totalRawPendingBags += Number(l.remainingRawBags) || 0;
+      totalRawPendingKg += Number(l.remainingRawKg) || 0;
+      totalMillingFee += Number(l.totalMillingFee) || 0;
+      totalPaid += Number(l.paidAmount) || 0;
+      totalDebt += Number(l.remainingAmount) || 0;
+    }
+
+    return {
+      totalReceivedBags,
+      totalReceivedKg,
+      totalMilledBags,
+      totalDeliveredBags,
+      totalReadyOutputBags,
+      totalReadyOutputKg,
+      totalRawPendingBags,
+      totalRawPendingKg,
+      totalMillingFee: roundNum(totalMillingFee),
+      totalPaid: roundNum(totalPaid),
+      totalDebt: roundNum(totalDebt),
+    };
+  }, [custodyDraft]);
+
   // Mutations
   const runMutation = <TData, TVars>(
     fn: (v: TVars) => Promise<TData>,
@@ -339,7 +423,7 @@ export function OpeningBalancesPage() {
         setUnitCost("");
         setRefId("");
         setSelectedAccountCode("");
-        setSelectedId(null);
+        setSelectedKey(null);
         setActiveTab("records");
       },
     ),
@@ -371,14 +455,25 @@ export function OpeningBalancesPage() {
         if (postImmediate) await postCustodyOpeningDocument(created.documentId);
         return created;
       },
-      "تم حفظ رصيد أمانات العملاء الافتتاحي",
+      "تم حفظ رصيد أمانات العملاء الافتتاحي بنجاح",
       () => {
         setCustodyDraft([]);
         setCustodyNotes("");
-        setCustodyBags("");
-        setCustodyKg("");
         setCustodyLegacyReference("");
+        setCustodyGrainItemId("");
+        setCustodyOutputItemId("");
+        setCustodyReceivedBags("");
+        setCustodyReceivedKg("");
+        setCustodyMilledBags("");
+        setCustodyMilledKg("");
+        setCustodyDeliveredBags("");
+        setCustodyDeliveredKg("");
+        setCustodyFeePerBag("");
+        setCustodyPaidAmount("");
         void qc.invalidateQueries({ queryKey: ["milling", "custody-statement"] });
+        void qc.invalidateQueries({ queryKey: ["milling", "custody-delivery"] });
+        void qc.invalidateQueries({ queryKey: ["customer_ledger"] });
+        void qc.invalidateQueries({ queryKey: ["customers"] });
       },
     ),
   );
@@ -386,8 +481,13 @@ export function OpeningBalancesPage() {
   const postCustody = useMutation(
     runMutation<void, string>(
       postCustodyOpeningDocument,
-      "تم ترحيل رصيد الأمانات الافتتاحي إلى كشف أمانات العملاء دون أثر على مخزون الشركة",
-      () => void qc.invalidateQueries({ queryKey: ["milling", "custody-statement"] }),
+      "تم ترحيل رصيد الأمانات الافتتاحي وتوليد نواتج التسليم والمديونية بنجاح",
+      () => {
+        void qc.invalidateQueries({ queryKey: ["milling", "custody-statement"] });
+        void qc.invalidateQueries({ queryKey: ["milling", "custody-delivery"] });
+        void qc.invalidateQueries({ queryKey: ["customer_ledger"] });
+        void qc.invalidateQueries({ queryKey: ["customers"] });
+      },
     ),
   );
 
@@ -395,40 +495,159 @@ export function OpeningBalancesPage() {
     runMutation<void, { id: string; reason: string }>(
       ({ id, reason }) => reverseCustodyOpeningDocument(id, reason),
       "تم عكس رصيد الأمانات الافتتاحي",
-      () => void qc.invalidateQueries({ queryKey: ["milling", "custody-statement"] }),
+      () => {
+        void qc.invalidateQueries({ queryKey: ["milling", "custody-statement"] });
+        void qc.invalidateQueries({ queryKey: ["milling", "custody-delivery"] });
+        void qc.invalidateQueries({ queryKey: ["customer_ledger"] });
+        void qc.invalidateQueries({ queryKey: ["customers"] });
+      },
     ),
   );
 
-  const custodyItems =
-    custodyStage === "OUTPUT_READY" ? (custodyOutputs.data ?? []) : (custodyGrains.data ?? []);
+  // السعة الفعالة للكيس بالكيلوجرام (الافتراضي 50 كجم، أو مخصص)
+  const activeCustodyBagCapacity =
+    custodyBagCapacity === -1
+      ? Number(custodyCustomCapacity) || 50
+      : custodyBagCapacity || 50;
+
+  // الحسابات التشغيلية والمالية اللحظية لسطر الأمانة
+  const liveRecBags = Number(custodyReceivedBags) || 0;
+  const liveRecKg = Number(custodyReceivedKg) || 0;
+  const liveMilBags = Number(custodyMilledBags) || 0;
+  const liveMilKg = Number(custodyMilledKg) || 0;
+  const liveDelBags = Number(custodyDeliveredBags) || 0;
+  const liveDelKg = Number(custodyDeliveredKg) || 0;
+  const liveFeePerBag = Number(custodyFeePerBag) || 0;
+  const livePaidAmount = Number(custodyPaidAmount) || 0;
+
+  const liveTotalFee = roundNum(liveMilBags * liveFeePerBag);
+  const liveRemainingDebt = roundNum(liveTotalFee - livePaidAmount);
+  const liveRemainingRawBags = Math.max(0, liveRecBags - liveMilBags);
+  const liveRemainingRawKg = Math.max(0, liveRecKg - liveMilKg);
+  const liveRemainingOutputBags = Math.max(0, liveMilBags - liveDelBags);
+  const liveRemainingOutputKg = Math.max(0, liveMilKg - liveDelKg);
+
+  const handleCustodyCapacityChange = (newCapacity: number) => {
+    setCustodyBagCapacity(newCapacity);
+    const cap = newCapacity === -1 ? Number(custodyCustomCapacity) || 50 : newCapacity;
+    if (liveRecBags > 0) setCustodyReceivedKg(String(roundNum(liveRecBags * cap)));
+    if (liveMilBags > 0) setCustodyMilledKg(String(roundNum(liveMilBags * cap)));
+    if (liveDelBags > 0) setCustodyDeliveredKg(String(roundNum(liveDelBags * cap)));
+  };
+
+  const handleCustodyReceivedBagsChange = (val: string) => {
+    setCustodyReceivedBags(val);
+    const b = Number(val) || 0;
+    if (b > 0) {
+      setCustodyReceivedKg(String(roundNum(b * activeCustodyBagCapacity)));
+    } else {
+      setCustodyReceivedKg("");
+    }
+  };
+
+  const handleCustodyMilledBagsChange = (val: string) => {
+    setCustodyMilledBags(val);
+    const b = Number(val) || 0;
+    if (b > 0) {
+      setCustodyMilledKg(String(roundNum(b * activeCustodyBagCapacity)));
+    } else {
+      setCustodyMilledKg("");
+    }
+  };
+
+  const handleCustodyDeliveredBagsChange = (val: string) => {
+    setCustodyDeliveredBags(val);
+    const b = Number(val) || 0;
+    if (b > 0) {
+      setCustodyDeliveredKg(String(roundNum(b * activeCustodyBagCapacity)));
+    } else {
+      setCustodyDeliveredKg("");
+    }
+  };
+
+  // تسليم كامل الكمية بنقرة واحدة (مطحون ومسلم بالكامل)
+  const handleFullCustodyDelivery = () => {
+    if (liveRecBags <= 0 && liveRecKg <= 0) {
+      setError("أدخل الكمية المستلمة أولاً ليتم تسليمها بالكامل");
+      return;
+    }
+    setError(null);
+    setCustodyMilledBags(custodyReceivedBags);
+    setCustodyMilledKg(custodyReceivedKg);
+    setCustodyDeliveredBags(custodyReceivedBags);
+    setCustodyDeliveredKg(custodyReceivedKg);
+  };
+
   const addCustodyLine = () => {
-    const bags = Number(custodyBags) || 0;
-    const kg = Number(custodyKg) || 0;
-    if (!custodyCustomerId || !custodyWarehouseId || !custodyItemId) {
-      setError("اختر العميل والمستودع والصنف لسطر الأمانة");
+    if (!custodyCustomerId) {
+      setError("يرجى اختيار العميل أولاً");
       return;
     }
-    if (bags <= 0 && kg <= 0) {
-      setError("أدخل عدد الأكياس أو الوزن لسطر الأمانة");
+    if (!custodyWarehouseId) {
+      setError("يرجى تحديد المستودع / موقع الأمانة");
       return;
     }
-    setCustodyDraft((lines) => [
-      ...lines,
+    if (!custodyGrainItemId) {
+      setError("يرجى اختيار صنف الحبوب المستلمة");
+      return;
+    }
+    if (!custodyOutputItemId) {
+      setError("يرجى اختيار ناتج الطحن المطلوب (دقيق / بر)");
+      return;
+    }
+    if (liveRecBags <= 0 && liveRecKg <= 0) {
+      setError("يرجى إدخال الكمية المستلمة (أكياس أو وزن)");
+      return;
+    }
+    if (liveMilBags > liveRecBags) {
+      setError("الكمية التي تم طحنها لا يمكن أن تتجاوز الكمية المستلمة");
+      return;
+    }
+    if (liveDelBags > liveMilBags) {
+      setError("الكمية المسلّمة للعميل لا يمكن أن تتجاوز الكمية التي تم طحنها");
+      return;
+    }
+
+    setCustodyDraft((prev) => [
+      ...prev,
       {
         customerId: custodyCustomerId,
         warehouseId: custodyWarehouseId,
-        itemId: custodyItemId,
-        stage: custodyStage,
-        bags,
-        kg,
+        itemId: custodyGrainItemId,
+        stage: "COMPOSITE",
+        grainItemId: custodyGrainItemId,
+        outputItemId: custodyOutputItemId,
+        bagCapacityKg: activeCustodyBagCapacity,
+        receivedBags: liveRecBags,
+        receivedKg: liveRecKg,
+        milledBags: liveMilBags,
+        milledKg: liveMilKg,
+        deliveredBags: liveDelBags,
+        deliveredKg: liveDelKg,
+        remainingRawBags: liveRemainingRawBags,
+        remainingRawKg: liveRemainingRawKg,
+        remainingOutputBags: liveRemainingOutputBags,
+        remainingOutputKg: liveRemainingOutputKg,
+        millingFeePerBag: liveFeePerBag,
+        totalMillingFee: liveTotalFee,
+        paidAmount: livePaidAmount,
+        remainingAmount: liveRemainingDebt,
         legacyReference: custodyLegacyReference || null,
+        notes: null,
       },
     ]);
+
     setError(null);
-    setCustodyItemId("");
-    setCustodyBags("");
-    setCustodyKg("");
-    setCustodyLegacyReference("");
+    setCustodyGrainItemId("");
+    setCustodyOutputItemId("");
+    setCustodyReceivedBags("");
+    setCustodyReceivedKg("");
+    setCustodyMilledBags("");
+    setCustodyMilledKg("");
+    setCustodyDeliveredBags("");
+    setCustodyDeliveredKg("");
+    setCustodyFeePerBag("");
+    setCustodyPaidAmount("");
   };
 
   // Add line to draft
@@ -565,11 +784,65 @@ export function OpeningBalancesPage() {
     }
   };
 
-  // Filtered documents for Records View
-  const filteredDocuments = useMemo(() => {
-    let list = documents.data ?? [];
+  /* ─── السجل الموحد: القيود المحاسبية + أرصدة أمانات المطحنة في سجل واحد ─── */
+  const unifiedRows = useMemo<OpeningLogRow[]>(() => {
+    const accounting: OpeningLogRow[] = (documents.data ?? []).map((doc) => ({
+      key: `ob:${doc.id}`,
+      id: doc.id,
+      kind: "ACCOUNTING",
+      document_number: doc.document_number,
+      effective_date: doc.effective_date,
+      status: doc.status,
+      notes: doc.notes,
+      total_debits: Number(doc.total_debits || 0),
+      total_credits: Number(doc.total_credits || 0),
+      stock_amount: Number(doc.stock_amount || 0),
+      receivable_amount: Number(doc.receivable_amount || 0),
+      payable_amount: Number(doc.payable_amount || 0),
+      cash_amount: Number(doc.cash_amount || 0),
+      bank_amount: Number(doc.bank_amount || 0),
+      asset_amount: Number(doc.asset_amount || 0),
+      liability_amount: Number(doc.liability_amount || 0),
+      capital_amount: Number(doc.capital_amount || 0),
+      is_balanced: Boolean(doc.is_balanced),
+      capital_required_now: Number(doc.capital_required_now || 0),
+      opening: doc,
+    }));
+
+    const custody: OpeningLogRow[] = (custodyDocuments.data ?? []).map((doc) => ({
+      key: `custody:${doc.id}`,
+      id: doc.id,
+      kind: "CUSTODY",
+      document_number: doc.document_number,
+      effective_date: doc.effective_date,
+      status: doc.status,
+      notes: doc.notes,
+      total_debits: 0,
+      total_credits: 0,
+      stock_amount: 0,
+      receivable_amount: 0,
+      payable_amount: 0,
+      cash_amount: 0,
+      bank_amount: 0,
+      asset_amount: 0,
+      liability_amount: 0,
+      capital_amount: 0,
+      is_balanced: true,
+      capital_required_now: 0,
+      custody: doc,
+    }));
+
+    return [...accounting, ...custody];
+  }, [documents.data, custodyDocuments.data]);
+
+  // Filtered rows for Records View (status + entry type + search)
+  const filteredRows = useMemo(() => {
+    let list = unifiedRows;
     if (statusFilter !== "all") {
       list = list.filter((d) => d.status === statusFilter);
+    }
+    if (kindFilter !== "all") {
+      list = list.filter((d) => rowMatchesKind(d, kindFilter));
     }
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
@@ -581,7 +854,48 @@ export function OpeningBalancesPage() {
       );
     }
     return list;
-  }, [documents.data, statusFilter, searchQuery]);
+  }, [unifiedRows, statusFilter, kindFilter, searchQuery]);
+
+  // Sorted rows (sort panel + table header sort share the same state)
+  const sortedRows = useMemo(() => {
+    if (!sort?.key) return filteredRows;
+    const dir = sort.direction === "desc" ? -1 : 1;
+    const valueOf = (row: OpeningLogRow): string | number => {
+      switch (sort.key) {
+        case "document_number":
+          return row.document_number;
+        case "kind":
+          return row.kind === "CUSTODY" ? 1 : 0;
+        case "effective_date":
+          return row.effective_date;
+        case "status":
+          return row.status;
+        case "notes":
+          return row.notes ?? "";
+        default:
+          return Number((row as unknown as Record<string, unknown>)[sort.key] ?? 0);
+      }
+    };
+    return [...filteredRows].sort((a, b) => {
+      const av = valueOf(a);
+      const bv = valueOf(b);
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+      return String(av).localeCompare(String(bv), "ar") * dir;
+    });
+  }, [filteredRows, sort]);
+
+  const sortOptions: SortOption[] = useMemo(
+    () => [
+      { value: "", label: "الافتراضي (الأحدث أولاً)" },
+      { value: "document_number", label: "رقم المستند" },
+      { value: "effective_date", label: "تاريخ السريان" },
+      { value: "kind", label: "نوع القيد" },
+      { value: "status", label: "الحالة" },
+      { value: "total_debits", label: "إجمالي المدين" },
+      { value: "total_credits", label: "إجمالي الدائن" },
+    ],
+    [],
+  );
 
   // Total KPIs
   const kpiData = useMemo(() => {
@@ -593,33 +907,39 @@ export function OpeningBalancesPage() {
     return { totalDebits, totalCredits, postedCount, draftCount };
   }, [documents.data]);
 
-  // Unified Columns Definition
-  const documentColumns: DataTableColumn<OpeningSummary>[] = [
+  // Unified Columns Definition — القيود المحاسبية وأمانات المطحنة في جدول واحد
+  const allColumns: DataTableColumn<OpeningLogRow>[] = [
     {
       key: "document_number",
       header: "رقم المستند",
       sortable: true,
-      cell: (doc) => (
-        <span className="font-mono font-bold text-foreground text-xs">{doc.document_number}</span>
+      cell: (row) => (
+        <span className="font-mono font-bold text-foreground text-xs">{row.document_number}</span>
       ),
+    },
+    {
+      key: "kind",
+      header: "نوع القيد",
+      sortable: true,
+      cell: (row) => <KindPill kind={row.kind} />,
     },
     {
       key: "effective_date",
       header: "تاريخ السريان",
       sortable: true,
-      cell: (doc) => <span className="text-muted-foreground text-xs">{doc.effective_date}</span>,
+      cell: (row) => <span className="text-muted-foreground text-xs">{row.effective_date}</span>,
     },
     {
       key: "status",
       header: "الحالة",
       sortable: true,
-      cell: (doc) => (
+      cell: (row) => (
         <Pill
-          tone={doc.status === "POSTED" ? "emerald" : doc.status === "REVERSED" ? "rose" : "amber"}
+          tone={row.status === "POSTED" ? "emerald" : row.status === "REVERSED" ? "rose" : "amber"}
         >
-          {doc.status === "POSTED"
+          {row.status === "POSTED"
             ? "مرحَّل نهائياً"
-            : doc.status === "REVERSED"
+            : row.status === "REVERSED"
               ? "معكوس"
               : "مسودة غير مرحلة"}
         </Pill>
@@ -630,49 +950,65 @@ export function OpeningBalancesPage() {
       header: "إجمالي المدين (الأصول)",
       align: "end",
       sortable: true,
-      cell: (doc) => (
-        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs">
-          {yer(doc.total_debits)}
-        </span>
-      ),
+      cell: (row) =>
+        row.kind === "CUSTODY" ? (
+          <span className="text-muted-foreground text-xs">—</span>
+        ) : (
+          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs">
+            {yer(row.total_debits)}
+          </span>
+        ),
     },
     {
       key: "total_credits",
       header: "إجمالي الدائن (الخصوم)",
       align: "end",
       sortable: true,
-      cell: (doc) => (
-        <span className="font-mono font-bold text-foreground text-xs">
-          {yer(doc.total_credits)}
+      cell: (row) =>
+        row.kind === "CUSTODY" ? (
+          <span className="text-muted-foreground text-xs">—</span>
+        ) : (
+          <span className="font-mono font-bold text-foreground text-xs">
+            {yer(row.total_credits)}
+          </span>
+        ),
+    },
+    ...SECTION_AMOUNT_COLUMNS.map<DataTableColumn<OpeningLogRow>>((col) => ({
+      key: col.key,
+      header: col.header,
+      align: "end",
+      sortable: true,
+      cell: (row) =>
+        row.kind === "CUSTODY" ? (
+          <span className="text-muted-foreground text-xs">—</span>
+        ) : (
+          <span className="font-mono text-xs text-foreground">
+            {yer(Number((row as unknown as Record<string, unknown>)[col.key] ?? 0))}
+          </span>
+        ),
+    })),
+    {
+      key: "notes",
+      header: "الملاحظات",
+      cell: (row) => (
+        <span className="block max-w-[16rem] truncate text-xs text-muted-foreground">
+          {row.notes || "—"}
         </span>
       ),
-    },
-    {
-      key: "balance",
-      header: "حالة التوازن",
-      align: "center",
-      cell: (doc) =>
-        doc.status === "DRAFT" ? (
-          <Pill tone={doc.is_balanced ? "emerald" : "rose"}>
-            {doc.is_balanced ? "✓ متوازن تماماً" : `ناقص ${yer(doc.capital_required_now)}`}
-          </Pill>
-        ) : (
-          <span className="text-muted-foreground text-xs">—</span>
-        ),
     },
     {
       key: "actions",
       header: "الإجراءات المتاحة",
       align: "center",
       width: "w-44",
-      cell: (doc) => (
+      cell: (row) => (
         <div
           className="flex items-center justify-center gap-1.5"
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            onClick={() => setSelectedId(doc.id === selectedId ? null : doc.id)}
+            onClick={() => setSelectedKey(row.key)}
             className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
             title="عرض التفاصيل"
           >
@@ -680,11 +1016,11 @@ export function OpeningBalancesPage() {
             <span className="hidden sm:inline">تفاصيل</span>
           </button>
 
-          {doc.status === "DRAFT" && (
+          {row.kind === "ACCOUNTING" && row.opening && row.status === "DRAFT" && (
             <>
               <button
                 type="button"
-                onClick={() => void handleEditDraft(doc)}
+                onClick={() => void handleEditDraft(row.opening!)}
                 className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-foreground transition hover:bg-muted cursor-pointer"
                 title="تعديل المسودة"
               >
@@ -693,22 +1029,43 @@ export function OpeningBalancesPage() {
               </button>
               <button
                 type="button"
-                onClick={() => post.mutate(doc.id)}
-                disabled={!doc.is_balanced || post.isPending}
+                onClick={() => post.mutate(row.id)}
+                disabled={!row.is_balanced || post.isPending}
                 className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
-                title={doc.is_balanced ? "ترحيل إلى الأستاذ والمخازن" : "القيد غير متوازن بعد"}
+                title={row.is_balanced ? "ترحيل إلى الأستاذ والمخازن" : "القيد غير متوازن بعد"}
               >
                 ترحيل
               </button>
             </>
           )}
 
-          {doc.status === "POSTED" && (
+          {row.kind === "CUSTODY" && row.status === "DRAFT" && (
+            <button
+              type="button"
+              onClick={() => postCustody.mutate(row.id)}
+              disabled={postCustody.isPending}
+              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+              title="ترحيل رصيد الأمانات إلى كشف أمانات العملاء"
+            >
+              ترحيل
+            </button>
+          )}
+
+          {row.status === "POSTED" && (
             <button
               type="button"
               onClick={() => {
-                const reason = window.prompt("ما هو سبب عكس القيد الافتتاحي؟");
-                if (reason?.trim()) reverse.mutate({ id: doc.id, reason: reason.trim() });
+                const reason = window.prompt(
+                  row.kind === "CUSTODY"
+                    ? "سبب عكس الرصيد الافتتاحي للأمانات:"
+                    : "ما هو سبب عكس القيد الافتتاحي؟",
+                );
+                if (!reason?.trim()) return;
+                if (row.kind === "CUSTODY") {
+                  reverseCustody.mutate({ id: row.id, reason: reason.trim() });
+                } else {
+                  reverse.mutate({ id: row.id, reason: reason.trim() });
+                }
               }}
               className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300 transition hover:bg-rose-500/20 cursor-pointer"
               title="عكس القيد الافتتاحي"
@@ -721,6 +1078,13 @@ export function OpeningBalancesPage() {
       ),
     },
   ];
+
+  // الأعمدة الظاهرة حسب اختيار المستخدم (مكون اختيار الأعمدة)
+  const documentColumns = useMemo(
+    () => allColumns.filter((column) => openingColumns.visibility[column.key] !== false),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [openingColumns.visibility],
+  );
 
   // Options for PartyPicker (Customers & Suppliers)
   const customerOptions: PartyOption[] = useMemo(() => {
@@ -736,13 +1100,15 @@ export function OpeningBalancesPage() {
   }, [customers.data]);
 
   const supplierOptions: PartyOption[] = useMemo(() => {
-    return (suppliers.data ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      phone: s.phone,
-      balance: s.balance,
-      is_system: s.is_system,
-    }));
+    return (suppliers.data ?? [])
+      .filter((s) => !s.is_system) // المورد النقدي تجميعي ولا يحمل رصيداً افتتاحياً.
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        phone: s.phone,
+        balance: s.balance,
+        is_system: s.is_system,
+      }));
   }, [suppliers.data]);
 
   // Options for ProductPicker
@@ -926,14 +1292,24 @@ export function OpeningBalancesPage() {
               searchValue={searchQuery}
               onSearchChange={setSearchQuery}
               searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
-              resultCount={filteredDocuments.length}
+              compactSearch
+              resultCount={sortedRows.length}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
+              onSortOpen={() => setSortOpen(true)}
+              sortActive={Boolean(sort?.key)}
+              sortLabel="ترتيب"
+              columns={openingColumns.available}
+              columnVisibility={openingColumns.visibility}
+              onToggleColumn={openingColumns.toggle}
+              onResetColumns={openingColumns.reset}
             >
-              {/* شريط فلاتر الحالة السريعة */}
+              {/* فلتر نوع القيد (قائمة منسدلة) + فلاتر الحالة السريعة */}
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <OpeningKindDropdown value={kindFilter} onChange={setKindFilter} />
+                <span className="mx-1 h-4 w-px bg-border" aria-hidden />
                 {[
-                  { id: "all", label: "كافة القيود" },
+                  { id: "all", label: "كافة الحالات" },
                   { id: "POSTED", label: "المرحَّلة فقط" },
                   { id: "DRAFT", label: "المسودات فقط" },
                   { id: "REVERSED", label: "المعكوسة" },
@@ -956,18 +1332,20 @@ export function OpeningBalancesPage() {
 
             {/* السجل الموحد (RecordsView) */}
             <RecordsView
-              rows={filteredDocuments}
-              getRowId={(doc) => doc.id}
+              rows={sortedRows}
+              getRowId={(row) => row.key}
               viewMode={viewMode}
-              loading={documents.isLoading}
+              loading={documents.isLoading || custodyDocuments.isLoading}
               columns={documentColumns}
-              onRowClick={(doc) => setSelectedId(doc.id === selectedId ? null : doc.id)}
-              renderCard={(doc) => (
+              sort={sort}
+              onSortChange={setSort}
+              onRowClick={(row) => setSelectedKey(row.key)}
+              renderCard={(row) => (
                 <div
-                  key={doc.id}
-                  onClick={() => setSelectedId(doc.id === selectedId ? null : doc.id)}
+                  key={row.key}
+                  onClick={() => setSelectedKey(row.key)}
                   className={`group relative flex flex-col justify-between rounded-2xl border p-4 transition-all cursor-pointer ${
-                    doc.id === selectedId
+                    row.key === selectedKey
                       ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
                       : "border-border/80 bg-surface/80 hover:border-primary/40 hover:bg-surface"
                   }`}
@@ -975,57 +1353,71 @@ export function OpeningBalancesPage() {
                   <div className="flex items-start justify-between border-b border-border/50 pb-3">
                     <div>
                       <span className="font-mono text-sm font-bold text-foreground">
-                        {doc.document_number}
+                        {row.document_number}
                       </span>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        تاريخ السريان: {doc.effective_date}
+                        تاريخ السريان: {row.effective_date}
                       </p>
                     </div>
                     <Pill
                       tone={
-                        doc.status === "POSTED"
+                        row.status === "POSTED"
                           ? "emerald"
-                          : doc.status === "REVERSED"
+                          : row.status === "REVERSED"
                             ? "rose"
                             : "amber"
                       }
                     >
-                      {doc.status === "POSTED"
+                      {row.status === "POSTED"
                         ? "مرحَّل"
-                        : doc.status === "REVERSED"
+                        : row.status === "REVERSED"
                           ? "معكوس"
                           : "مسودة"}
                     </Pill>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 py-3 text-xs">
-                    <div>
-                      <span className="text-muted-foreground block text-[11px]">
-                        المدين (الأصول):
-                      </span>
-                      <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                        {yer(doc.total_debits)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block text-[11px]">
-                        الدائن (الخصوم):
-                      </span>
-                      <span className="font-mono font-bold text-foreground">
-                        {yer(doc.total_credits)}
-                      </span>
-                    </div>
+                  <div className="py-2">
+                    <KindPill kind={row.kind} />
                   </div>
 
-                  {doc.notes && (
+                  {row.kind === "CUSTODY" ? (
+                    <p className="py-2 text-[11px] text-muted-foreground">
+                      لقطة عينية لأمانات العملاء — لا تُنشئ مخزوناً أو قيمة مالية.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2 py-3 text-xs">
+                      <div>
+                        <span className="text-muted-foreground block text-[11px]">
+                          المدين (الأصول):
+                        </span>
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                          {yer(row.total_debits)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground block text-[11px]">
+                          الدائن (الخصوم):
+                        </span>
+                        <span className="font-mono font-bold text-foreground">
+                          {yer(row.total_credits)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {row.notes && (
                     <p className="text-[11px] text-muted-foreground truncate border-t border-border/40 pt-2">
-                      {doc.notes}
+                      {row.notes}
                     </p>
                   )}
 
                   <div className="mt-2 flex items-center justify-between pt-2 border-t border-border/50">
                     <span className="text-[11px] font-medium text-muted-foreground">
-                      {doc.is_balanced ? "✓ قيد متوازن" : "⚠️ غير متوازن"}
+                      {row.kind === "CUSTODY"
+                        ? "أمانات عينية"
+                        : row.is_balanced
+                          ? "✓ قيد متوازن"
+                          : "⚠️ غير متوازن"}
                     </span>
                     <button
                       type="button"
@@ -1043,91 +1435,6 @@ export function OpeningBalancesPage() {
                 icon: <BookOpen className="size-6 text-primary" />,
               }}
             />
-
-            {/* تفاصيل بنود المستند المختار */}
-            {selected && (
-              <Card className="overflow-hidden border-primary/30 shadow-lg animate-in slide-in-from-bottom-2">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 p-4 sm:p-5 bg-surface-2/40">
-                  <div className="flex items-center gap-3">
-                    <div className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
-                      <Layers className="size-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        تفاصيل بنود المستند {selected.document_number}
-                      </h4>
-                      <p className="text-xs text-muted-foreground">
-                        سجل الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {selected.status === "DRAFT" && (
-                      <button
-                        type="button"
-                        onClick={() => post.mutate(selected.id)}
-                        disabled={!selected.is_balanced || post.isPending}
-                        className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
-                      >
-                        ترحيل المستند الآن
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedId(null)}
-                      className="rounded-xl border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted"
-                    >
-                      إغلاق التفاصيل
-                    </button>
-                  </div>
-                </div>
-
-                {lines.isLoading ? (
-                  <p className="p-8 text-center text-xs text-muted-foreground">
-                    جارٍ تحميل تفاصيل البنود…
-                  </p>
-                ) : !lines.data?.length ? (
-                  <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
-                ) : (
-                  <div className="overflow-x-auto p-4">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                          <th className="p-3 text-start font-semibold">القسم المحاسبي</th>
-                          <th className="p-3 text-start font-semibold">طرف القيد</th>
-                          <th className="p-3 text-start font-semibold">رقم الحساب</th>
-                          <th className="p-3 text-start font-semibold">البيان والشرح الكامل</th>
-                          <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/50">
-                        {lines.data.map((l) => (
-                          <tr key={l.id} className="hover:bg-muted/30 transition">
-                            <td className="p-3 font-semibold text-foreground">
-                              {OPENING_SECTIONS.find((s) => s.value === l.section)?.label ??
-                                l.section}
-                            </td>
-                            <td className="p-3">
-                              <Pill tone={l.side === "DEBIT" ? "emerald" : "rose"}>
-                                {l.side === "DEBIT" ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
-                              </Pill>
-                            </td>
-                            <td className="p-3 font-mono text-muted-foreground">
-                              {l.ledger_account_code || "—"}
-                            </td>
-                            <td className="p-3 text-foreground font-medium">{l.description}</td>
-                            <td className="p-3 text-end font-mono font-bold text-foreground">
-                              {yer(l.amount)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </Card>
-            )}
           </div>
         )}
 
@@ -1726,329 +2033,1177 @@ export function OpeningBalancesPage() {
         )}
 
         {/* ═══════════════════════════════════════════════════════════════════ */}
-        {/* التبويب الثالث: أمانات عملاء المطحنة — عيني فقط، خارج مخزون الشركة */}
+        {/* التبويب الثالث: أمانات عملاء المطحنة — دورة حياة متكاملة ومالية    */}
         {/* ═══════════════════════════════════════════════════════════════════ */}
         {activeTab === "custody" && (
           <div className="space-y-5 animate-in fade-in duration-150">
             <Card className="overflow-hidden border-amber-500/25 shadow-lg">
-              <div className="flex flex-wrap items-center gap-3 border-b border-amber-500/20 bg-amber-500/[0.06] p-4 sm:p-5">
-                <div className="grid size-11 place-items-center rounded-2xl border border-amber-500/25 bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                  <Wheat className="size-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-foreground">
-                    رصيد افتتاحي لأمانات عملاء المطحنة
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    يسجل ما هو موجود فعلياً لدى المطحنة للعميل، ولا ينشئ مخزون شركة أو قيمة أو قيد
-                    رأس مال.
-                  </p>
+              {/* ترويسة التبويب */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 bg-amber-500/[0.06] p-4 sm:p-5">
+                <div className="flex items-center gap-3">
+                  <div className="grid size-11 place-items-center rounded-2xl border border-amber-500/25 bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                    <Wheat className="size-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold text-foreground">
+                      الأرصدة الافتتاحية لأمانات عملاء المطحنة
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      تسجيل الحبوب المستلمة وما تم طحنه وما تم تسليمه فعلياً، وتوليد نواتج التسليم الجاهزة وحساب أجر الخدمة والمديونية.
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-4 p-4 sm:p-5">
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      تاريخ بداية الرصيد
-                    </label>
-                    <PosDatePicker
-                      value={custodyDate}
-                      onChange={setCustodyDate}
-                      lang="ar"
-                      label="تاريخ بداية الرصيد"
-                      className="h-10 w-full justify-between rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground shadow-xs"
-                    />
+              <div className="space-y-6 p-4 sm:p-5">
+                {/* ─── 1. بيانات المستند والطرف ─── */}
+                <div className="rounded-2xl border border-border/70 bg-surface/50 p-4 space-y-3">
+                  <h4 className="text-xs font-bold text-foreground flex items-center gap-2">
+                    <BookOpen className="size-4 text-amber-600" />
+                    بيانات المستند والموقع والعميل
+                  </h4>
+
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        تاريخ السريان
+                      </label>
+                      <PosDatePicker
+                        value={custodyDate}
+                        onChange={setCustodyDate}
+                        lang="ar"
+                        label="تاريخ بداية الرصيد"
+                        className="h-10 w-full justify-between rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground shadow-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        العميل صاحب الأمانة *
+                      </label>
+                      <PartyPicker
+                        kind="customer"
+                        options={customerOptions}
+                        value={custodyCustomerId}
+                        onChange={setCustodyCustomerId}
+                        label="اختر العميل"
+                        emptyLabel="اختر العميل صاحب الأمانة…"
+                        lang="ar"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        المستودع / موقع الأمانة *
+                      </label>
+                      <WarehousePicker
+                        options={warehouseOptions}
+                        value={custodyWarehouseId}
+                        onChange={setCustodyWarehouseId}
+                        label="المستودع المستلم"
+                        emptyLabel="اختر مستودع المطحنة…"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        مرجع السند القديم
+                      </label>
+                      <input
+                        value={custodyLegacyReference}
+                        onChange={(e) => setCustodyLegacyReference(e.target.value)}
+                        placeholder="مثال: سند استلام يدوي رقم 458"
+                        className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">العميل</label>
-                    <select
-                      value={custodyCustomerId}
-                      onChange={(e) => setCustodyCustomerId(e.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+                </div>
+
+                {/* ─── 2. إعداد الصنف ودورة حياة الطحن ─── */}
+                <div className="rounded-2xl border border-amber-500/25 bg-amber-500/[0.03] p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/15 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="size-4 text-amber-600" />
+                      <span className="text-xs font-bold text-foreground">
+                        تحديد الصنف ومصفوفة الكميات التشغيلية
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleFullCustodyDelivery}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition cursor-pointer"
+                      title="تسجيل كامل الكمية كمطحونة ومسلمة للعميل بنقرة واحدة"
                     >
-                      <option value="">— اختر العميل —</option>
-                      {(customers.data ?? [])
-                        .filter((c) => !c.is_system)
-                        .map((customer) => (
-                          <option key={customer.id} value={customer.id}>
-                            {customer.name}
+                      <CheckCircle2 className="size-3.5" />
+                      تسليم كامل الكمية
+                    </button>
+                  </div>
+
+                  {/* اختيار الحبوب، سعة الكيس، وناتج الطحن */}
+                  <div className="grid gap-3 md:grid-cols-3">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        صنف الحبوب المستلمة *
+                      </label>
+                      <select
+                        value={custodyGrainItemId}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setCustodyGrainItemId(id);
+                          const g = (custodyGrains.data ?? []).find((x) => x.id === id);
+                          if (g && (g as any).package_weight_kg) {
+                            handleCustodyCapacityChange(Number((g as any).package_weight_kg));
+                          }
+                        }}
+                        className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+                      >
+                        <option value="">— اختر صنف الحبوب (قمح، ذرة…) —</option>
+                        {(custodyGrains.data ?? []).map((grain) => (
+                          <option key={grain.id} value={grain.id}>
+                            {grain.name_ar || grain.name} {grain.sku ? `(${grain.sku})` : ""}
                           </option>
                         ))}
-                    </select>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        سعة الكيس بالكيلوجرام (كجم/كيس)
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {[50, 40, 25, 10].map((cap) => (
+                          <button
+                            key={cap}
+                            type="button"
+                            onClick={() => handleCustodyCapacityChange(cap)}
+                            className={`flex-1 rounded-xl py-2 text-xs font-bold transition cursor-pointer border ${
+                              custodyBagCapacity === cap
+                                ? "border-amber-600 bg-amber-600 text-white shadow-xs"
+                                : "border-border bg-surface text-muted-foreground hover:bg-muted"
+                            }`}
+                          >
+                            {cap} كجم
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => handleCustodyCapacityChange(-1)}
+                          className={`rounded-xl px-2.5 py-2 text-xs font-bold transition cursor-pointer border ${
+                            custodyBagCapacity === -1
+                              ? "border-amber-600 bg-amber-600 text-white shadow-xs"
+                              : "border-border bg-surface text-muted-foreground hover:bg-muted"
+                          }`}
+                        >
+                          مخصص
+                        </button>
+                      </div>
+                      {custodyBagCapacity === -1 && (
+                        <div className="mt-1.5">
+                          <QuantityInput
+                            value={toNumberOrNull(custodyCustomCapacity)}
+                            onValueChange={(v) => {
+                              const valStr = v == null ? "" : String(v);
+                              setCustodyCustomCapacity(valStr);
+                              const cap = Number(valStr) || 50;
+                              if (liveRecBags > 0) setCustodyReceivedKg(String(roundNum(liveRecBags * cap)));
+                              if (liveMilBags > 0) setCustodyMilledKg(String(roundNum(liveMilBags * cap)));
+                              if (liveDelBags > 0) setCustodyDeliveredKg(String(roundNum(liveDelBags * cap)));
+                            }}
+                            min={1}
+                            placeholder="سعة الكيس بالكيلوجرام"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-foreground">
+                        ناتج الطحن المطلوب (دقيق / بر) *
+                      </label>
+                      <select
+                        value={custodyOutputItemId}
+                        onChange={(e) => setCustodyOutputItemId(e.target.value)}
+                        className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+                      >
+                        <option value="">— اختر ناتج الطحن (دقيق فاخر، بر…) —</option>
+                        {(custodyOutputs.data ?? []).map((output) => (
+                          <option key={output.id} value={output.id}>
+                            {output.name_ar || output.name} {output.sku ? `(${output.sku})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      المستودع / موقع الأمانة
-                    </label>
-                    <select
-                      value={custodyWarehouseId}
-                      onChange={(e) => setCustodyWarehouseId(e.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
-                    >
-                      <option value="">— اختر المستودع —</option>
-                      {(warehouses.data ?? []).map((warehouse) => (
-                        <option key={warehouse.id} value={warehouse.id}>
-                          {warehouse.name_ar || warehouse.name}
-                        </option>
-                      ))}
-                    </select>
+
+                  {/* مصفوفة الكميات التشغيلية */}
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {/* 1. الكمية المستلمة */}
+                    <div className="rounded-xl border border-border/80 bg-surface p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                          <Wheat className="size-3.5 text-amber-600" />
+                          1. كم تم استلامه من الصنف
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">حبوب خام</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            عدد الأكياس
+                          </label>
+                          <QuantityInput
+                            value={toNumberOrNull(custodyReceivedBags)}
+                            onValueChange={(v) => handleCustodyReceivedBagsChange(v == null ? "" : String(v))}
+                            min={0}
+                            placeholder="أكياس"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            الوزن الإجمالي (كجم)
+                          </label>
+                          <QuantityInput
+                            value={toNumberOrNull(custodyReceivedKg)}
+                            onValueChange={(v) => setCustodyReceivedKg(v == null ? "" : String(v))}
+                            min={0}
+                            placeholder="كجم"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. تم طحنها */}
+                    <div className="rounded-xl border border-border/80 bg-surface p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                          <PackageCheck className="size-3.5 text-teal-600" />
+                          2. تم طحنها
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">تحولت لمنتج جاهز</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            عدد الأكياس
+                          </label>
+                          <QuantityInput
+                            value={toNumberOrNull(custodyMilledBags)}
+                            onValueChange={(v) => handleCustodyMilledBagsChange(v == null ? "" : String(v))}
+                            min={0}
+                            placeholder="أكياس"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            وزن المطحون (كجم)
+                          </label>
+                          <QuantityInput
+                            value={toNumberOrNull(custodyMilledKg)}
+                            onValueChange={(v) => setCustodyMilledKg(v == null ? "" : String(v))}
+                            min={0}
+                            placeholder="كجم"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3. تم تسليمها */}
+                    <div className="rounded-xl border border-border/80 bg-surface p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                          <Check className="size-3.5 text-emerald-600" />
+                          3. تم تسليمها للعميل
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">خرجت فعلياً</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            عدد الأكياس
+                          </label>
+                          <QuantityInput
+                            value={toNumberOrNull(custodyDeliveredBags)}
+                            onValueChange={(v) => handleCustodyDeliveredBagsChange(v == null ? "" : String(v))}
+                            min={0}
+                            placeholder="أكياس"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
+                            وزن المسلّم (كجم)
+                          </label>
+                          <QuantityInput
+                            value={toNumberOrNull(custodyDeliveredKg)}
+                            onValueChange={(v) => setCustodyDeliveredKg(v == null ? "" : String(v))}
+                            min={0}
+                            placeholder="كجم"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      حالة الأمانة عند بداية النظام
-                    </label>
-                    <select
-                      value={custodyStage}
-                      onChange={(e) => {
-                        setCustodyStage(e.target.value as CustodyOpeningStage);
-                        setCustodyItemId("");
-                      }}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+
+                  {/* ─── بطاقات المعاينة اللحظية لما سيترتب على هذا الصنف ─── */}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {/* جاهز للتسليم في واجهة التسليم */}
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] p-3 flex items-start gap-3">
+                      <div className="grid size-9 place-items-center rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 shrink-0">
+                        <PackageCheck className="size-5" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                          ناتج مطحون جاهز للتسليم:
+                        </span>
+                        <p className="text-xs font-bold font-mono text-emerald-900 dark:text-emerald-100">
+                          {liveRemainingOutputBags} كيس ({liveRemainingOutputKg} كجم)
+                        </p>
+                        <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80">
+                          سيظهر فور الترحيل مباشرة في شاشة أمانات التسليم لتسليمه وطباعة سنده.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* حبوب خام بانتظار الطحن */}
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.08] p-3 flex items-start gap-3">
+                      <div className="grid size-9 place-items-center rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0">
+                        <Hourglass className="size-5" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="text-xs font-bold text-amber-800 dark:text-amber-200">
+                          حبوب خام متبقية بانتظار الطحن:
+                        </span>
+                        <p className="text-xs font-bold font-mono text-amber-900 dark:text-amber-100">
+                          {liveRemainingRawBags} كيس ({liveRemainingRawKg} كجم)
+                        </p>
+                        <p className="text-[11px] text-amber-700/80 dark:text-amber-300/80">
+                          تظهر في كشف أمانات العميل كحبوب غير مطحونة بانتظار تشغيلها.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* ─── الجانب المالي وأجر خدمة الطحن ─── */}
+                  <div className="rounded-xl border border-border/70 bg-surface/70 p-3.5 space-y-3">
+                    <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <Coins className="size-4 text-emerald-600" />
+                      أجر خدمة الطحن والجانب المالي للصنف
+                    </span>
+
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-foreground">
+                          أجر خدمة الطحن للكيس الواحد
+                        </label>
+                        <AmountInput
+                          value={toNumberOrNull(custodyFeePerBag)}
+                          onValueChange={(v) => setCustodyFeePerBag(v == null ? "" : String(v))}
+                          min={0}
+                          placeholder="مثال: 500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                          إجمالي أجر الطحن (أكياس مطحونة × الأجر)
+                        </label>
+                        <div className="h-10 w-full rounded-xl border border-border bg-muted/40 px-3 flex items-center font-mono text-xs font-bold text-foreground">
+                          {liveTotalFee.toLocaleString("en-US")} {yer}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-foreground">
+                          المبلغ المدفوع من العميل مقدماً
+                        </label>
+                        <AmountInput
+                          value={toNumberOrNull(custodyPaidAmount)}
+                          onValueChange={(v) => setCustodyPaidAmount(v == null ? "" : String(v))}
+                          min={0}
+                          placeholder="المبلغ المسدد"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                          المتبقي مديونية على العميل
+                        </label>
+                        <div className="h-10 w-full rounded-xl border border-border bg-muted/40 px-3 flex items-center justify-between font-mono text-xs font-bold">
+                          <span
+                            className={
+                              liveRemainingDebt > 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : liveRemainingDebt < 0
+                                  ? "text-teal-600 dark:text-teal-400"
+                                  : "text-emerald-600 dark:text-emerald-400"
+                            }
+                          >
+                            {liveRemainingDebt.toLocaleString("en-US")} {yer}
+                          </span>
+                          <span className="text-[10px] font-sans font-normal text-muted-foreground">
+                            {liveRemainingDebt > 0
+                              ? "مديونية"
+                              : liveRemainingDebt < 0
+                                ? "دائن"
+                                : "خالص"}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* زر إضافة الصنف إلى المسودة */}
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={addCustodyLine}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-amber-600 to-amber-700 px-5 text-xs font-bold text-white shadow-sm hover:opacity-95 transition cursor-pointer"
                     >
-                      <option value="RAW_PENDING">حبوب غير مطحونة</option>
-                      <option value="IN_PROCESS">حبوب قيد الطحن</option>
-                      <option value="OUTPUT_READY">نواتج مطحونة جاهزة للتسليم</option>
-                    </select>
+                      <Plus className="h-4 w-4" /> إضافة الصنف إلى مسودة الأمانة
+                    </button>
                   </div>
                 </div>
 
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                  <div className="xl:col-span-2">
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">الصنف</label>
-                    <select
-                      value={custodyItemId}
-                      onChange={(e) => setCustodyItemId(e.target.value)}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
-                    >
-                      <option value="">
-                        — اختر {custodyStage === "OUTPUT_READY" ? "ناتج الطحن" : "الحبوب"} —
-                      </option>
-                      {custodyItems.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name_ar || item.name} {item.sku ? `(${item.sku})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      عدد الأكياس
-                    </label>
-                    <QuantityInput
-                      value={toNumberOrNull(custodyBags)}
-                      onValueChange={(v) => setCustodyBags(v == null ? "" : String(v))}
-                      min={0}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      الوزن (كجم)
-                    </label>
-                    <QuantityInput
-                      value={toNumberOrNull(custodyKg)}
-                      onValueChange={(v) => setCustodyKg(v == null ? "" : String(v))}
-                      min={0}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      مرجع السند القديم
-                    </label>
-                    <input
-                      value={custodyLegacyReference}
-                      onChange={(e) => setCustodyLegacyReference(e.target.value)}
-                      placeholder="اختياري"
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={addCustodyLine}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-amber-600 px-4 text-xs font-bold text-white shadow-sm hover:bg-amber-700"
-                  >
-                    <Plus className="h-4 w-4" /> إضافة سطر أمانة
-                  </button>
-                </div>
-
+                {/* ─── 3. جدول مسودة الأمانات ─── */}
                 {custodyDraft.length > 0 && (
-                  <div className="overflow-x-auto rounded-2xl border border-border/70">
-                    <table className="w-full min-w-[720px] text-xs">
-                      <thead>
-                        <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                          <th className="p-3 text-start">العميل</th>
-                          <th className="p-3 text-start">المستودع</th>
-                          <th className="p-3 text-start">الحالة</th>
-                          <th className="p-3 text-start">الصنف</th>
-                          <th className="p-3 text-end">أكياس</th>
-                          <th className="p-3 text-end">كجم</th>
-                          <th className="p-3 text-start">مرجع</th>
-                          <th className="p-3" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/50">
-                        {custodyDraft.map((line, index) => {
-                          const customer = customers.data?.find((x) => x.id === line.customerId);
-                          const warehouse = warehouses.data?.find((x) => x.id === line.warehouseId);
-                          const item = [
-                            ...(custodyGrains.data ?? []),
-                            ...(custodyOutputs.data ?? []),
-                          ].find((x) => x.id === line.itemId);
-                          const stageLabel =
-                            line.stage === "RAW_PENDING"
-                              ? "غير مطحون"
-                              : line.stage === "IN_PROCESS"
-                                ? "قيد الطحن"
-                                : "جاهز للتسليم";
-                          return (
-                            <tr key={`${line.itemId}-${index}`}>
-                              <td className="p-3 font-medium">{customer?.name}</td>
-                              <td className="p-3">{warehouse?.name_ar || warehouse?.name}</td>
-                              <td className="p-3">
-                                <Pill tone="amber">{stageLabel}</Pill>
-                              </td>
-                              <td className="p-3">{item?.name_ar || item?.name}</td>
-                              <td className="p-3 text-end font-mono">{line.bags}</td>
-                              <td className="p-3 text-end font-mono">{line.kg}</td>
-                              <td className="p-3">{line.legacyReference || "—"}</td>
-                              <td className="p-3">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCustodyDraft((lines) => lines.filter((_, i) => i !== index))
-                                  }
-                                  className="text-rose-600 hover:text-rose-700"
-                                  title="حذف"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  <div className="space-y-3">
+                    <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                      <Layers className="size-4 text-amber-600" />
+                      أصناف مسودة الأمانة المضافة ({custodyDraft.length})
+                    </h4>
+
+                    <div className="overflow-x-auto rounded-2xl border border-border/70 bg-surface">
+                      <table className="w-full min-w-[960px] text-xs">
+                        <thead>
+                          <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground font-semibold">
+                            <th className="p-3 text-start">العميل والمستودع</th>
+                            <th className="p-3 text-start">صنف الحبوب وناتج الطحن</th>
+                            <th className="p-3 text-center">سعة الكيس</th>
+                            <th className="p-3 text-end">المستلم</th>
+                            <th className="p-3 text-end">تم طحنها</th>
+                            <th className="p-3 text-end">تم تسليمها</th>
+                            <th className="p-3 text-center">جاهز للتسليم (دقيق)</th>
+                            <th className="p-3 text-center">بانتظار الطحن (حبوب)</th>
+                            <th className="p-3 text-end">الجانب المالي</th>
+                            <th className="p-3 text-center" />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/50">
+                          {custodyDraft.map((line, index) => {
+                            const customer = customers.data?.find((x) => x.id === line.customerId);
+                            const warehouse = warehouses.data?.find((x) => x.id === line.warehouseId);
+                            const grain = (custodyGrains.data ?? []).find((x) => x.id === line.grainItemId);
+                            const output = (custodyOutputs.data ?? []).find((x) => x.id === line.outputItemId);
+
+                            return (
+                              <tr key={`${line.grainItemId}-${index}`} className="hover:bg-muted/20 transition">
+                                <td className="p-3">
+                                  <p className="font-bold text-foreground">{customer?.name ?? "—"}</p>
+                                  <p className="text-[11px] text-muted-foreground">{warehouse?.name_ar || warehouse?.name}</p>
+                                </td>
+
+                                <td className="p-3">
+                                  <p className="font-bold text-foreground flex items-center gap-1">
+                                    <Wheat className="size-3 text-amber-600" />
+                                    {grain?.name_ar || grain?.name || "حبوب"}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground flex items-center gap-1">
+                                    <PackageCheck className="size-3 text-emerald-600" />
+                                    {output?.name_ar || output?.name || "ناتج طحن"}
+                                  </p>
+                                </td>
+
+                                <td className="p-3 text-center font-mono">
+                                  {line.bagCapacityKg ?? 50} كجم
+                                </td>
+
+                                <td className="p-3 text-end font-mono">
+                                  <span className="font-bold text-foreground">{line.receivedBags ?? line.bags} كيس</span>
+                                  <p className="text-[11px] text-muted-foreground">{line.receivedKg ?? line.kg} كجم</p>
+                                </td>
+
+                                <td className="p-3 text-end font-mono">
+                                  <span className="font-bold text-teal-700 dark:text-teal-300">{line.milledBags ?? 0} كيس</span>
+                                  <p className="text-[11px] text-muted-foreground">{line.milledKg ?? 0} كجم</p>
+                                </td>
+
+                                <td className="p-3 text-end font-mono">
+                                  <span className="font-bold text-emerald-700 dark:text-emerald-300">{line.deliveredBags ?? 0} كيس</span>
+                                  <p className="text-[11px] text-muted-foreground">{line.deliveredKg ?? 0} كجم</p>
+                                </td>
+
+                                <td className="p-3 text-center">
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                                    {line.remainingOutputBags ?? 0} كيس
+                                  </span>
+                                </td>
+
+                                <td className="p-3 text-center">
+                                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 font-mono">
+                                    {line.remainingRawBags ?? 0} كيس
+                                  </span>
+                                </td>
+
+                                <td className="p-3 text-end font-mono">
+                                  <p className="font-bold text-foreground">
+                                    {(line.totalMillingFee ?? 0).toLocaleString("en-US")} {yer}
+                                  </p>
+                                  <p className="text-[11px] text-rose-600 dark:text-rose-400">
+                                    متبقي: {(line.remainingAmount ?? 0).toLocaleString("en-US")}
+                                  </p>
+                                </td>
+
+                                <td className="p-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCustodyDraft((lines) => lines.filter((_, i) => i !== index))
+                                    }
+                                    className="rounded-lg p-1 text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
+                                    title="حذف هذا الصنف من المسودة"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* ─── ملخص الإجماليات للمسودة كاملة ─── */}
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-1">
+                      <div className="rounded-xl border border-border/80 bg-surface p-3 space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          إجمالي الأكياس المستلمة
+                        </span>
+                        <p className="text-base font-black font-mono text-foreground">
+                          {custodyDraftTotals.totalReceivedBags} كيس
+                        </p>
+                        <p className="text-[10px] text-muted-foreground font-mono">
+                          {custodyDraftTotals.totalReceivedKg} كجم
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3 space-y-1">
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                          جاهز للتسليم في واجهة التسليم
+                        </span>
+                        <p className="text-base font-black font-mono text-emerald-800 dark:text-emerald-200">
+                          {custodyDraftTotals.totalReadyOutputBags} كيس
+                        </p>
+                        <p className="text-[10px] text-emerald-600/80 font-mono">
+                          {custodyDraftTotals.totalReadyOutputKg} كجم
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3 space-y-1">
+                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          حبوب بانتظار الطحن
+                        </span>
+                        <p className="text-base font-black font-mono text-amber-800 dark:text-amber-200">
+                          {custodyDraftTotals.totalRawPendingBags} كيس
+                        </p>
+                        <p className="text-[10px] text-amber-600/80 font-mono">
+                          {custodyDraftTotals.totalRawPendingKg} كجم
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-border/80 bg-surface p-3 space-y-1">
+                        <span className="text-[11px] font-medium text-muted-foreground">
+                          إجمالي المديونية على العملاء
+                        </span>
+                        <p className="text-base font-black font-mono text-rose-600 dark:text-rose-400">
+                          {custodyDraftTotals.totalDebt.toLocaleString("en-US")} {yer}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          أجر كلي: {custodyDraftTotals.totalMillingFee.toLocaleString("en-US")} | مسدد: {custodyDraftTotals.totalPaid.toLocaleString("en-US")}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 )}
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-foreground">
-                    ملاحظات المستند
-                  </label>
-                  <input
-                    value={custodyNotes}
-                    onChange={(e) => setCustodyNotes(e.target.value)}
-                    placeholder="مثال: جرد فعلي عند التحول للنظام"
-                    className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
-                  />
-                </div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => saveCustody.mutate({ postImmediate: false })}
-                    disabled={saveCustody.isPending || custodyDraft.length === 0}
-                    className="rounded-xl border border-border px-4 py-2.5 text-xs font-bold hover:bg-muted disabled:opacity-40"
-                  >
-                    حفظ كمسودة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => saveCustody.mutate({ postImmediate: true })}
-                    disabled={saveCustody.isPending || custodyDraft.length === 0}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
-                  >
-                    <Check className="h-4 w-4" /> حفظ وترحيل الأمانات
-                  </button>
+                {/* ─── 4. ملاحظات المستند وأزرار الحفظ ─── */}
+                <div className="space-y-4 pt-2 border-t border-border/60">
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-foreground">
+                      ملاحظات المستند وبيان القيد
+                    </label>
+                    <input
+                      value={custodyNotes}
+                      onChange={(e) => setCustodyNotes(e.target.value)}
+                      placeholder="مثال: رصيد أمانات افتتاحي مطابق للجرد الفعلي عند بدء العمل بالنظام"
+                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-muted-foreground">
+                      * الترحيل ينشئ نواتج الطحن الجاهزة في واجهة التسليم ويسجل مديونية أجر الخدمة فورياً.
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => saveCustody.mutate({ postImmediate: false })}
+                        disabled={saveCustody.isPending || custodyDraft.length === 0}
+                        className="rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold hover:bg-muted transition cursor-pointer disabled:opacity-40"
+                      >
+                        حفظ كمسودة
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => saveCustody.mutate({ postImmediate: true })}
+                        disabled={saveCustody.isPending || custodyDraft.length === 0}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95 transition cursor-pointer disabled:opacity-40"
+                      >
+                        <Check className="h-4 w-4" /> حفظ وترحيل الأمانات الآن
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </Card>
 
-            <Card className="overflow-hidden border-border/80">
-              <div className="border-b border-border/70 p-4">
-                <h3 className="text-sm font-bold">سجل أرصدة أمانات المطحنة الافتتاحية</h3>
-              </div>
-              {!custodyDocuments.data?.length ? (
-                <MillingEmpty
-                  title="لا توجد أرصدة أمانات افتتاحية"
-                  hint="أضف لقطة الجرد العيني للعملاء من النموذج أعلاه."
-                />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[650px] text-xs">
-                    <thead>
-                      <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                        <th className="p-3 text-start">المستند</th>
-                        <th className="p-3 text-start">التاريخ</th>
-                        <th className="p-3 text-start">الحالة</th>
-                        <th className="p-3 text-start">ملاحظات</th>
-                        <th className="p-3 text-end">إجراء</th>
+            {/* إشعار السجل الموحد */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-3.5 text-xs text-muted-foreground">
+              <span>
+                مستندات الأمانات الافتتاحية تُعرض تلقائياً داخل السجل الموحد مع بقية القيود، ويمكن تصفيتها من فلتر «أمانات المطحنة».
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setKindFilter("CUSTODY");
+                  setActiveTab("records");
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
+              >
+                <Wheat className="h-3.5 w-3.5" />
+                الانتقال إلى سجل الأمانات
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ─── لوحة تفاصيل جانبية (نفس نمط شاشة العملاء/الموردين) ─── */}
+        {selected && (
+          <OpeningDetailsSheet
+            title={`تفاصيل المستند ${selected.document_number}`}
+            subtitle="سجل الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام"
+            icon={<Layers className="size-5" />}
+            onClose={() => setSelectedKey(null)}
+            footer={
+              selected.status === "DRAFT" ? (
+                <button
+                  type="button"
+                  onClick={() => post.mutate(selected.id)}
+                  disabled={!selected.is_balanced || post.isPending}
+                  className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                >
+                  ترحيل المستند الآن
+                </button>
+              ) : null
+            }
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <SheetStat
+                label="إجمالي المدين (الأصول)"
+                value={yer(selected.total_debits)}
+                tone="emerald"
+              />
+              <SheetStat label="إجمالي الدائن (الخصوم)" value={yer(selected.total_credits)} />
+              <SheetStat label="تاريخ السريان" value={selected.effective_date} />
+              <SheetStat
+                label="الحالة"
+                value={
+                  selected.status === "POSTED"
+                    ? "مرحَّل نهائياً"
+                    : selected.status === "REVERSED"
+                      ? "معكوس"
+                      : "مسودة غير مرحلة"
+                }
+              />
+            </div>
+
+            {selected.notes && (
+              <p className="mt-3 rounded-2xl border border-border/70 bg-surface/60 p-3 text-xs text-muted-foreground">
+                {selected.notes}
+              </p>
+            )}
+
+            <h4 className="mt-5 mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              بنود القيد
+            </h4>
+            {lines.isLoading ? (
+              <p className="p-6 text-center text-xs text-muted-foreground">
+                جارٍ تحميل تفاصيل البنود…
+              </p>
+            ) : !lines.data?.length ? (
+              <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-border/70">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
+                      <th className="p-3 text-start font-semibold">القسم المحاسبي</th>
+                      <th className="p-3 text-start font-semibold">طرف القيد</th>
+                      <th className="p-3 text-start font-semibold">رقم الحساب</th>
+                      <th className="p-3 text-start font-semibold">البيان والشرح الكامل</th>
+                      <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {lines.data.map((l) => (
+                      <tr key={l.id} className="hover:bg-muted/30 transition">
+                        <td className="p-3 font-semibold text-foreground">
+                          {OPENING_SECTIONS.find((s) => s.value === l.section)?.label ?? l.section}
+                        </td>
+                        <td className="p-3">
+                          <Pill tone={l.side === "DEBIT" ? "emerald" : "rose"}>
+                            {l.side === "DEBIT" ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
+                          </Pill>
+                        </td>
+                        <td className="p-3 font-mono text-muted-foreground">
+                          {l.ledger_account_code || "—"}
+                        </td>
+                        <td className="p-3 text-foreground font-medium">{l.description}</td>
+                        <td className="p-3 text-end font-mono font-bold text-foreground">
+                          {yer(l.amount)}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/50">
-                      {custodyDocuments.data.map((doc) => (
-                        <tr key={doc.id}>
-                          <td className="p-3 font-mono font-bold">{doc.document_number}</td>
-                          <td className="p-3">{doc.effective_date}</td>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </OpeningDetailsSheet>
+        )}
+
+        {selectedCustody && (
+          <OpeningDetailsSheet
+            title={`تفاصيل أمانات ${selectedCustody.document_number}`}
+            subtitle="دورة حياة متكاملة لأمانات المطحنة وجردها العيني والمالي"
+            icon={<Wheat className="size-5" />}
+            onClose={() => setSelectedKey(null)}
+            footer={
+              selectedCustody.status === "DRAFT" ? (
+                <button
+                  type="button"
+                  onClick={() => postCustody.mutate(selectedCustody.id)}
+                  disabled={postCustody.isPending}
+                  className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:opacity-95 disabled:opacity-40 cursor-pointer"
+                >
+                  ترحيل المستند الآن وتوليد نواتج التسليم
+                </button>
+              ) : null
+            }
+          >
+            <div className="grid grid-cols-2 gap-3">
+              <SheetStat label="تاريخ السريان" value={selectedCustody.effective_date} />
+              <SheetStat
+                label="الحالة"
+                value={
+                  selectedCustody.status === "POSTED"
+                    ? "مرحَّل نهائياً"
+                    : selectedCustody.status === "REVERSED"
+                      ? "معكوس"
+                      : "مسودة غير مرحلة"
+                }
+              />
+            </div>
+
+            {selectedCustody.notes && (
+              <p className="mt-3 rounded-2xl border border-border/70 bg-surface/60 p-3 text-xs text-muted-foreground">
+                {selectedCustody.notes}
+              </p>
+            )}
+
+            <h4 className="mt-5 mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              بنود أمانة المطحنة ({custodyLines.data?.length ?? 0})
+            </h4>
+            {custodyLines.isLoading ? (
+              <p className="p-6 text-center text-xs text-muted-foreground">
+                جارٍ تحميل تفاصيل البنود…
+              </p>
+            ) : !custodyLines.data?.length ? (
+              <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-border/70">
+                <table className="w-full min-w-[700px] text-xs">
+                  <thead>
+                    <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
+                      <th className="p-3 text-start font-semibold">العميل والمستودع</th>
+                      <th className="p-3 text-start font-semibold">الصنف / الناتج</th>
+                      <th className="p-3 text-end font-semibold">المستلم</th>
+                      <th className="p-3 text-end font-semibold">تم طحنها</th>
+                      <th className="p-3 text-end font-semibold">تم تسليمها</th>
+                      <th className="p-3 text-center font-semibold">جاهز للتسليم</th>
+                      <th className="p-3 text-center font-semibold">بانتظار الطحن</th>
+                      <th className="p-3 text-end font-semibold">المديونية</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/50">
+                    {custodyLines.data.map((line) => {
+                      const customer = customers.data?.find((x) => x.id === line.customer_id);
+                      const warehouse = warehouses.data?.find((x) => x.id === line.warehouse_id);
+                      const grain = (custodyGrains.data ?? []).find(
+                        (x) => x.id === (line.grain_item_id || line.item_id),
+                      );
+                      const output = (custodyOutputs.data ?? []).find(
+                        (x) => x.id === line.output_item_id,
+                      );
+
+                      const isComposite = line.grain_item_id != null || line.output_item_id != null;
+
+                      return (
+                        <tr key={line.id} className="hover:bg-muted/30 transition">
                           <td className="p-3">
-                            <Pill
-                              tone={
-                                doc.status === "POSTED"
-                                  ? "emerald"
-                                  : doc.status === "REVERSED"
-                                    ? "rose"
-                                    : "amber"
-                              }
-                            >
-                              {doc.status === "POSTED"
-                                ? "مُرحّل"
-                                : doc.status === "REVERSED"
-                                  ? "معكوس"
-                                  : "مسودة"}
-                            </Pill>
+                            <p className="font-bold text-foreground">{customer?.name ?? "—"}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              {warehouse?.name_ar || warehouse?.name || "—"}
+                            </p>
                           </td>
-                          <td className="p-3 text-muted-foreground">{doc.notes || "—"}</td>
-                          <td className="p-3 text-end">
-                            {doc.status === "DRAFT" ? (
-                              <button
-                                type="button"
-                                onClick={() => postCustody.mutate(doc.id)}
-                                disabled={postCustody.isPending}
-                                className="rounded-lg bg-emerald-600 px-3 py-1.5 font-bold text-white"
-                              >
-                                ترحيل
-                              </button>
-                            ) : doc.status === "POSTED" ? (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const reason = window.prompt(
-                                    "سبب عكس الرصيد الافتتاحي للأمانات:",
-                                  );
-                                  if (reason) reverseCustody.mutate({ id: doc.id, reason });
-                                }}
-                                disabled={reverseCustody.isPending}
-                                className="rounded-lg border border-rose-500/40 px-3 py-1.5 font-bold text-rose-700"
-                              >
-                                عكس
-                              </button>
+
+                          <td className="p-3">
+                            <p className="font-semibold text-foreground flex items-center gap-1">
+                              <Wheat className="size-3 text-amber-600" />
+                              {grain?.name_ar || grain?.name || "حبوب"}
+                            </p>
+                            {output && (
+                              <p className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                                <PackageCheck className="size-3" />
+                                {output.name_ar || output.name}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="p-3 text-end font-mono">
+                            <span className="font-bold text-foreground">
+                              {isComposite ? line.received_bags ?? 0 : line.bags} كيس
+                            </span>
+                            <p className="text-[11px] text-muted-foreground">
+                              {isComposite ? line.received_kg ?? 0 : line.kg} كجم
+                            </p>
+                          </td>
+
+                          <td className="p-3 text-end font-mono text-teal-700 dark:text-teal-300">
+                            {isComposite ? `${line.milled_bags ?? 0} كيس` : "—"}
+                          </td>
+
+                          <td className="p-3 text-end font-mono text-emerald-700 dark:text-emerald-300">
+                            {isComposite ? `${line.delivered_bags ?? 0} كيس` : "—"}
+                          </td>
+
+                          <td className="p-3 text-center">
+                            {isComposite ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-lg bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                                {line.remaining_output_bags ?? 0} كيس
+                              </span>
+                            ) : (
+                              <Pill tone="amber">{custodyStageLabel(line.stage)}</Pill>
+                            )}
+                          </td>
+
+                          <td className="p-3 text-center">
+                            {isComposite ? (
+                              <span className="inline-flex items-center gap-0.5 rounded-lg bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300 font-mono">
+                                {line.remaining_raw_bags ?? 0} كيس
+                              </span>
                             ) : (
                               "—"
                             )}
                           </td>
+
+                          <td className="p-3 text-end font-mono">
+                            {isComposite && (line.remaining_amount ?? 0) !== 0 ? (
+                              <span className="font-bold text-rose-600 dark:text-rose-400">
+                                {(line.remaining_amount ?? 0).toLocaleString("en-US")} {yer}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">خالص</span>
+                            )}
+                          </td>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
-          </div>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </OpeningDetailsSheet>
         )}
+
+        {/* لوحة الترتيب (نفس شيت الترتيب المستخدم في المنتجات والمخزون) */}
+        <RecordsSortPanel
+          open={sortOpen}
+          onClose={() => setSortOpen(false)}
+          options={sortOptions}
+          value={sort?.key ?? ""}
+          onSubmit={(value) => {
+            setSort(value ? { key: value, direction: "asc" } : null);
+            setSortOpen(false);
+          }}
+          title="ترتيب السجل"
+        />
       </div>
     </ModuleGuard>
+  );
+}
+
+/* ─── أنواع ومساعدات السجل الموحد ─── */
+
+type OpeningKindFilter =
+  | "all"
+  | "STOCK"
+  | "RECEIVABLE"
+  | "PAYABLE"
+  | "CASH"
+  | "BANK"
+  | "ASSET"
+  | "LIABILITY"
+  | "CAPITAL"
+  | "CUSTODY";
+
+interface OpeningLogRow {
+  /** مفتاح فريد داخل السجل الموحد (ob:<id> أو custody:<id>). */
+  key: string;
+  id: string;
+  kind: "ACCOUNTING" | "CUSTODY";
+  document_number: string;
+  effective_date: string;
+  status: "DRAFT" | "POSTED" | "REVERSED";
+  notes: string | null;
+  total_debits: number;
+  total_credits: number;
+  stock_amount: number;
+  receivable_amount: number;
+  payable_amount: number;
+  cash_amount: number;
+  bank_amount: number;
+  asset_amount: number;
+  liability_amount: number;
+  capital_amount: number;
+  is_balanced: boolean;
+  capital_required_now: number;
+  opening?: OpeningSummary;
+  custody?: CustodyOpeningDocument;
+}
+
+const OPENING_KIND_FILTERS: { id: OpeningKindFilter; label: string; icon: React.ReactNode }[] = [
+  { id: "all", label: "كل القيود", icon: <Layers className="h-3.5 w-3.5" /> },
+  { id: "STOCK", label: "قيود المخزون", icon: <Boxes className="h-3.5 w-3.5" /> },
+  { id: "RECEIVABLE", label: "قيود العملاء", icon: <Users className="h-3.5 w-3.5" /> },
+  { id: "PAYABLE", label: "قيود الموردين", icon: <Truck className="h-3.5 w-3.5" /> },
+  { id: "CASH", label: "قيود الصندوق", icon: <Wallet className="h-3.5 w-3.5" /> },
+  { id: "BANK", label: "قيود البنوك والمحافظ", icon: <Landmark className="h-3.5 w-3.5" /> },
+  { id: "ASSET", label: "قيود الأصول الثابتة", icon: <Building2 className="h-3.5 w-3.5" /> },
+  { id: "LIABILITY", label: "قيود الالتزامات", icon: <Scale className="h-3.5 w-3.5" /> },
+  { id: "CAPITAL", label: "قيود رأس المال", icon: <Coins className="h-3.5 w-3.5" /> },
+  { id: "CUSTODY", label: "أمانات المطحنة", icon: <Wheat className="h-3.5 w-3.5" /> },
+];
+
+/** قائمة منسدلة لاختيار نوع القيد — الافتراضي «كل القيود». */
+function OpeningKindDropdown({
+  value,
+  onChange,
+}: {
+  value: OpeningKindFilter;
+  onChange: (value: OpeningKindFilter) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = OPENING_KIND_FILTERS.find((f) => f.id === value) ?? OPENING_KIND_FILTERS[0];
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label="نوع القيد"
+          className={cn(
+            "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer",
+            value !== "all"
+              ? "border-primary/45 bg-primary/12 text-primary"
+              : "border-border/70 bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground",
+          )}
+        >
+          {current.icon}
+          <span>{current.label}</span>
+          <ChevronDown
+            className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")}
+            aria-hidden
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        className="w-56 rounded-2xl border border-border/60 bg-popover/95 p-1.5 shadow-xl backdrop-blur-2xl"
+      >
+        <div
+          className="flex max-h-72 flex-col gap-0.5 overflow-y-auto custom-scrollbar"
+          role="listbox"
+        >
+          {OPENING_KIND_FILTERS.map((f) => {
+            const selected = f.id === value;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                onClick={() => {
+                  onChange(f.id);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 py-2 text-start text-xs transition-colors cursor-pointer",
+                  selected
+                    ? "border-primary/25 bg-primary/10 font-bold text-primary"
+                    : "text-foreground hover:border-border/60 hover:bg-surface-2/60",
+                )}
+              >
+                <span className="inline-flex items-center gap-2">
+                  {f.icon}
+                  {f.label}
+                </span>
+                {selected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** هل ينتمي المستند إلى نوع القيد المطلوب؟ (المستند قد يحمل أكثر من قسم) */
+function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
+  if (kind === "all") return true;
+  if (kind === "CUSTODY") return row.kind === "CUSTODY";
+  if (row.kind !== "ACCOUNTING") return false;
+  switch (kind) {
+    case "STOCK":
+      return row.stock_amount > 0;
+    case "RECEIVABLE":
+      return row.receivable_amount > 0;
+    case "PAYABLE":
+      return row.payable_amount > 0;
+    case "CASH":
+      return row.cash_amount > 0;
+    case "BANK":
+      return row.bank_amount > 0;
+    case "ASSET":
+      return row.asset_amount > 0;
+    case "LIABILITY":
+      return row.liability_amount > 0;
+    case "CAPITAL":
+      return row.capital_amount > 0;
+    default:
+      return true;
+  }
+}
+
+const SECTION_AMOUNT_COLUMNS: { key: string; header: string }[] = [
+  { key: "stock_amount", header: "قيمة المخزون" },
+  { key: "receivable_amount", header: "ذمم العملاء" },
+  { key: "payable_amount", header: "ذمم الموردين" },
+  { key: "cash_amount", header: "النقدية بالصندوق" },
+  { key: "bank_amount", header: "الأرصدة البنكية" },
+  { key: "asset_amount", header: "الأصول الثابتة" },
+  { key: "liability_amount", header: "التزامات أخرى" },
+  { key: "capital_amount", header: "رأس المال" },
+];
+
+function KindPill({ kind }: { kind: "ACCOUNTING" | "CUSTODY" }) {
+  return kind === "CUSTODY" ? (
+    <Pill tone="amber">أمانات المطحنة</Pill>
+  ) : (
+    <Pill tone="sky">قيد محاسبي</Pill>
+  );
+}
+
+function custodyStageLabel(stage: CustodyOpeningStage): string {
+  return stage === "RAW_PENDING"
+    ? "حبوب غير مطحونة"
+    : stage === "IN_PROCESS"
+      ? "حبوب قيد الطحن"
+      : "نواتج جاهزة للتسليم";
+}
+
+/** لوحة تفاصيل جانبية بنفس تنسيق شاشة العملاء/الموردين. */
+function OpeningDetailsSheet({
+  title,
+  subtitle,
+  icon,
+  onClose,
+  footer,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  onClose: () => void;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-end bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        className="relative h-full w-full max-w-2xl border-s border-border/80 bg-background/95 backdrop-blur-md p-5 sm:p-6 shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200"
+        onClick={(e) => e.stopPropagation()}
+        dir="rtl"
+      >
+        <div className="absolute -top-10 -right-10 size-40 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
+
+        <div className="flex items-start justify-between pb-4 border-b border-border/60">
+          <div className="flex items-center gap-3.5">
+            <div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
+              {icon}
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-foreground">{title}</h3>
+              <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid size-9 place-items-center rounded-full bg-surface-2 text-muted-foreground hover:text-foreground transition cursor-pointer"
+            title="إغلاق"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+
+        <div className="mt-5">{children}</div>
+
+        {footer && <div className="mt-5 border-t border-border/60 pt-4">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+function SheetStat({ label, value, tone }: { label: string; value: string; tone?: "emerald" }) {
+  return (
+    <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
+      <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
+      <div
+        className={cn(
+          "mt-1 font-mono text-sm font-bold",
+          tone === "emerald" ? "text-emerald-600 dark:text-emerald-400" : "text-foreground",
+        )}
+      >
+        {value}
+      </div>
+    </div>
   );
 }
 
