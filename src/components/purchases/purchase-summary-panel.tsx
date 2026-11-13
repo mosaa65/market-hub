@@ -5,9 +5,8 @@ import {
   CheckCircle2,
   ChevronDown,
   Loader2,
-  ShoppingBag,
+  Plus,
   Truck,
-  UserPlus,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
 
@@ -17,6 +16,7 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 
 export interface SummarySupplier {
@@ -30,7 +30,6 @@ export interface SummarySupplier {
 export interface PurchaseSummaryPanelProps {
   isRtl: boolean;
   suppliers: SummarySupplier[];
-  cashSupplierId: string;
   supplierId: string;
   onSupplierChange: (id: string) => void;
   onNewSupplier?: () => void;
@@ -69,7 +68,6 @@ function Divider() {
 export function PurchaseSummaryPanel({
   isRtl,
   suppliers,
-  cashSupplierId,
   supplierId,
   onSupplierChange,
   onNewSupplier,
@@ -98,7 +96,6 @@ export function PurchaseSummaryPanel({
   remainingError,
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
-  const isCash = Boolean(selected?.is_system);
   const isBalanced = remaining === 0;
 
   // Alt+1 = سداد كامل، Alt+2 = آجل بالكامل
@@ -150,11 +147,6 @@ export function PurchaseSummaryPanel({
             </span>
             {isRtl ? "المورد" : "Supplier"}
           </span>
-          {isCash && (
-            <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
-              {isRtl ? "مورد نقدي" : "Cash supplier"}
-            </span>
-          )}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -172,11 +164,11 @@ export function PurchaseSummaryPanel({
             <button
               type="button"
               onClick={onNewSupplier}
-              className="grid size-9 shrink-0 place-items-center rounded-xl border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 cursor-pointer"
+              className="grid size-10 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 dark:text-amber-400"
               title={isRtl ? "إضافة مورد جديد" : "Add supplier"}
               aria-label={isRtl ? "إضافة مورد جديد" : "Add supplier"}
             >
-              <UserPlus className="size-4" />
+              <Plus className="size-5" />
             </button>
           )}
         </div>
@@ -248,44 +240,6 @@ export function PurchaseSummaryPanel({
           placeholder={isRtl ? "كامل المبلغ" : "full amount"}
         />
 
-        <div className="grid grid-cols-2 gap-1.5">
-          <div
-            className={cn(
-              "rounded-lg border px-2 py-1",
-              remaining > 0
-                ? "border-amber-500/30 bg-amber-500/[0.08]"
-                : "border-border/60 bg-surface/60",
-            )}
-          >
-            <span className="block text-[9px] font-semibold text-muted-foreground">
-              {isRtl ? "المتبقي (آجل للمورد)" : "Remaining due"}
-            </span>
-            <span
-              className={cn(
-                "block font-mono text-xs font-black tabular-nums",
-                remaining > 0 ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
-              )}
-            >
-              {toSystemDigits(money(remaining))}
-            </span>
-          </div>
-
-          <label className="flex flex-col justify-center rounded-lg border border-border/60 bg-surface/60 px-2 py-1">
-            <span className="text-[9px] font-semibold text-muted-foreground">
-              {isRtl ? "الخصم المكتسب" : "Discount"}
-            </span>
-            <AmountInput
-              value={discount === "" ? null : Number(discount)}
-              onValueChange={(v) => onDiscountChange(v == null ? "" : String(v))}
-              min={0}
-              showInWords={false}
-              data-form-nav
-              className="h-6 w-full rounded-md border-border/70 bg-surface text-xs font-semibold"
-              containerClassName="[&_input]:h-6"
-            />
-          </label>
-        </div>
-
         {remainingError && (
           <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
             <AlertCircle className="mt-0.5 size-3 shrink-0" />
@@ -295,60 +249,59 @@ export function PurchaseSummaryPanel({
       </div>
 
       {/* ═══ ملاحظة ═══ */}
-      <details className="group border-t border-border/60 px-3 py-2">
-        <summary className="flex cursor-pointer list-none items-center justify-between text-[10px] font-semibold text-muted-foreground transition hover:text-foreground">
-          <span>{isRtl ? "ملاحظة على الفاتورة" : "Invoice note"}</span>
-          <ChevronDown className="size-3 transition group-open:rotate-180" />
-        </summary>
-        <textarea
-          value={note}
-          onChange={(e) => onNoteChange(e.target.value)}
-          data-form-nav
-          rows={2}
-          placeholder={
-            isRtl ? "اختياري — تُطبع أسفل مستند المشتريات" : "Optional — printed on document"
-          }
-          className="mt-1.5 w-full resize-none rounded-lg border border-border/70 bg-surface px-2 py-1 text-[11px] text-foreground outline-none transition focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
-        />
-      </details>
+      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-2 border-t border-border/60 px-3 py-2">
+        <label className="min-w-0 space-y-1">
+          <span className="block text-[10px] font-semibold text-muted-foreground">
+            {isRtl ? "ملاحظة على الفاتورة" : "Invoice note"}
+          </span>
+          <textarea
+            value={note}
+            onChange={(e) => onNoteChange(e.target.value)}
+            data-form-nav
+            rows={2}
+            placeholder={isRtl ? "اختياري" : "Optional"}
+            className="w-full resize-none rounded-lg border border-border/70 bg-surface px-2 py-1 text-[11px] text-foreground outline-none transition focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="block text-[10px] font-semibold text-muted-foreground">
+            {isRtl ? "الخصم المكتسب" : "Discount"} ({isRtl ? "اختياري" : "optional"})
+          </span>
+          <AmountInput
+            value={discount === "" ? null : Number(discount)}
+            onValueChange={(v) => onDiscountChange(v == null ? "" : String(v))}
+            min={0}
+            showInWords={false}
+            data-form-nav
+            placeholder="0"
+            className="h-9 w-full rounded-lg border-border/70 bg-surface text-xs font-semibold"
+            containerClassName="[&_input]:h-9"
+          />
+        </label>
+      </div>
 
       {/* ═══ تفصيل الحساب المالي بنمط سلة المبيعات (POS) ═══ */}
-      <div className="space-y-1.5 border-t border-border/60 bg-muted/20 px-3 py-2 text-xs">
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>{isRtl ? "البنود والكميات" : "Items & Qty"}</span>
-          <span className="font-mono font-bold text-foreground">
-            {toSystemDigits(lineCount)} {isRtl ? "صنف" : "items"}
-            {totalQuantity != null &&
-              totalQuantity > 0 &&
-              ` (${toSystemDigits(Math.round(totalQuantity * 1000) / 1000)})`}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-          <span>{isRtl ? "المجموع الفرعي" : "Subtotal"}</span>
-          <span className="font-mono font-bold text-foreground">
-            {toSystemDigits(money(subtotal))}
-          </span>
-        </div>
-
-        {Number(discount) > 0 && (
-          <div className="flex items-center justify-between text-[11px] text-rose-600 dark:text-rose-400">
-            <span>{isRtl ? "الخصم المكتسب" : "Discount"}</span>
-            <span className="font-mono font-bold">−{toSystemDigits(money(Number(discount)))}</span>
-          </div>
-        )}
-
-        <div className="flex items-center justify-between text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-          <span>{isRtl ? "المبلغ المدفوع" : "Amount paid"}</span>
-          <span className="font-mono font-bold">{toSystemDigits(money(effectivePaid))}</span>
-        </div>
-
-        {remaining > 0 && (
-          <div className="flex items-center justify-between text-[11px] text-amber-700 dark:text-amber-300 font-bold">
-            <span>{isRtl ? "المتبقي (آجل)" : "Remaining debt"}</span>
-            <span className="font-mono">{toSystemDigits(money(remaining))}</span>
-          </div>
-        )}
+      <div className="border-t border-border/60 px-3 py-2">
+        <PosTotalsCard
+          countLabel={isRtl ? "عدد البنود" : "Line items"}
+          count={lineCount}
+          rows={[
+            {
+              label: isRtl ? "إجمالي الكميات" : "Total quantity",
+              value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
+            },
+            { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+            { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
+            {
+              label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
+              value: money(remaining),
+              className: remaining > 0 ? "font-semibold text-amber-700 dark:text-amber-300" : "",
+            },
+          ]}
+          totalLabel=""
+          total=""
+          showTotal={false}
+        />
       </div>
 
       {/* ═══ بطاقة الصافي والإصدار ═══ */}

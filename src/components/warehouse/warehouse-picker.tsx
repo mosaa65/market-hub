@@ -30,6 +30,7 @@ interface WarehousePickerProps {
   className?: string;
   disabled?: boolean;
   onAddNew?: () => void;
+  compactOnSmall?: boolean;
 }
 
 export function WarehousePicker({
@@ -42,6 +43,7 @@ export function WarehousePicker({
   className = "",
   disabled = false,
   onAddNew,
+  compactOnSmall = false,
 }: WarehousePickerProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -87,6 +89,7 @@ export function WarehousePicker({
           disabled={disabled}
           className={cn(
             "group h-10 min-w-0 w-full justify-between items-center gap-2 rounded-2xl border border-border/70 bg-background/80 px-2.5 text-start shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/[0.035]",
+            compactOnSmall && "w-11 px-2 sm:w-auto sm:min-w-40 sm:px-2.5",
             disabled && "cursor-not-allowed opacity-60",
             className,
           )}
@@ -96,7 +99,12 @@ export function WarehousePicker({
             <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 shadow-2xs">
               <Warehouse className="size-4" />
             </span>
-            <span className="truncate text-xs font-bold text-foreground leading-normal">
+            <span
+              className={cn(
+                "truncate text-xs font-bold text-foreground leading-normal",
+                compactOnSmall && "hidden sm:inline",
+              )}
+            >
               {selected ? selected.name_ar || selected.name : fallbackLabel}
             </span>
           </div>
@@ -104,7 +112,12 @@ export function WarehousePicker({
           {/* الجانب الأيسر: شارة افتراضي + سهم واحد منسدل أنيق */}
           <div className="flex shrink-0 items-center gap-1.5">
             {selected?.is_default && (
-              <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-2xs">
+              <span
+                className={cn(
+                  "rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 shadow-2xs dark:text-amber-300",
+                  compactOnSmall && "hidden sm:inline",
+                )}
+              >
                 {isArabic ? "افتراضي" : "Default"}
               </span>
             )}

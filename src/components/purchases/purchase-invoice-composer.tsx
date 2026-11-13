@@ -6,7 +6,6 @@ import {
   Loader2,
   Printer,
   Receipt,
-  RotateCcw,
   ShoppingBag,
   SlidersHorizontal,
   Truck,
@@ -16,7 +15,6 @@ import {
 
 import { supabase } from "@/integrations/supabase/client";
 import { formatUnitLabel } from "@/lib/unit-label";
-import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -426,17 +424,6 @@ export function PurchaseInvoiceComposer() {
     [isRtl],
   );
 
-  // Clear cart
-  const handleClear = useCallback(() => {
-    if (cart.length === 0) return;
-    if (window.confirm(isRtl ? "هل أنت متأكد من تفريغ بنود الفاتورة؟" : "Clear all items?")) {
-      setCart([]);
-      setDiscount("");
-      setPaid("");
-      setNote("");
-    }
-  }, [cart.length, isRtl]);
-
   // Selected supplier & warehouse objects
   const selectedSupplier = suppliers.find((s) => s.id === supplierId);
   const selectedWarehouse = warehouses.find((w) => w.id === warehouseId);
@@ -665,47 +652,28 @@ export function PurchaseInvoiceComposer() {
 
   return (
     <div ref={scopeRef} data-form-nav-scope className="flex flex-col gap-4 p-4 lg:p-6">
-      <PageHeader
-        title={isRtl ? "إنشاء فاتورة مشتريات" : "New Purchase Invoice"}
-        subtitle={
-          isRtl
-            ? "تسجيل مشتريات بضائع جديدة وإضافتها للمخزون وحساب المورد"
-            : "Record incoming supplier purchase invoice and stock receipts"
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {lastInvoice && (
-              <button
-                type="button"
-                onClick={() => setLuxuryPreviewOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-              >
-                <Receipt className="size-3.5" />
-                <span>
-                  {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleClear}
-              disabled={cart.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground disabled:opacity-50"
-            >
-              <RotateCcw className="size-3.5" />
-              <span>{isRtl ? "تفريغ المستند" : "Clear"}</span>
-            </button>
-          </div>
-        }
-      />
+      {lastInvoice && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setLuxuryPreviewOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
+          >
+            <Receipt className="size-3.5" />
+            <span>
+              {isRtl ? "آخر فاتورة:" : "Last:"} #{toSystemDigits(lastInvoice.number)}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Main Grid: Document Lines + Sticky Decision Column */}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid min-h-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* Left Column: Product Search & Document Lines */}
         <div className="flex flex-col gap-3 min-w-0">
           {/* Top Bar: Search + Warehouse Picker */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div ref={finderRef} className="min-w-[280px] flex-1">
+          <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2.5 bg-background/95 py-1 backdrop-blur-sm">
+            <div ref={finderRef} className="min-w-[220px] flex-1">
               <PurchaseProductFinder
                 products={products}
                 isRtl={isRtl}
@@ -728,13 +696,14 @@ export function PurchaseInvoiceComposer() {
                 onChange={setWarehouseId}
                 lang={isRtl ? "ar" : "en"}
                 disabled={loading}
+                compactOnSmall
                 className="h-11"
               />
             </div>
           </div>
 
           {/* Lines Grid */}
-          <div className="min-h-[420px]">
+          <div className="min-h-[min(420px,35dvh)] max-h-[calc(100dvh-12rem)] overflow-auto">
             {loading ? (
               <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
                 <Loader2 className="size-7 animate-spin text-primary" />
@@ -763,11 +732,10 @@ export function PurchaseInvoiceComposer() {
         </div>
 
         {/* Right Column: POS-Style Purchase Summary Panel */}
-        <div className="w-full">
+        <div className="sticky top-2 z-10 max-h-[calc(100dvh-1rem)] w-full overflow-y-auto overscroll-contain bg-background/95 lg:max-h-[calc(100dvh-6rem)]">
           <PurchaseSummaryPanel
             isRtl={isRtl}
             suppliers={suppliers}
-            cashSupplierId={cashSupplier?.id || ""}
             supplierId={supplierId}
             onSupplierChange={setSupplierId}
             onNewSupplier={() => setSupplierDialogOpen(true)}
