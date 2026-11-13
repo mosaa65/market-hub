@@ -1356,7 +1356,7 @@ export function SalesPage() {
               className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
             >
               <div>
-                {/* Header: Invoice # + Copy + Status */}
+                {/* Header: invoice number and date */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
@@ -1379,15 +1379,15 @@ export function SalesPage() {
                         )}
                       </button>
                     </div>
-                    <div className="mt-1">
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
                       <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
+                      <div className="shrink-0">{statusBadge(inv.status)}</div>
                     </div>
                   </div>
-                  <div className="shrink-0">{statusBadge(inv.status)}</div>
                 </div>
 
-                {/* Customer + Payment method */}
-                <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs">
+                {/* Customer */}
+                <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-1.5">
                     <div
                       className={
@@ -1418,11 +1418,11 @@ export function SalesPage() {
                       )}
                     </div>
                   </div>
-                  <div className="inline-flex max-w-[45%] shrink-0 items-center gap-1 truncate rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] text-muted-foreground">
+                  <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
                     {pmChip(
                       inv.payment_method,
                       inv.note,
-                      "max-w-[45%] shrink-0 truncate rounded-lg border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] text-muted-foreground",
+                      "min-w-0 truncate text-[11px] text-muted-foreground",
                     )}
                   </div>
                 </div>
@@ -1461,15 +1461,16 @@ export function SalesPage() {
 
               {/* Actions Row */}
               <div
-                className="mt-3.5 flex items-center justify-between gap-2 border-t border-border/60 pt-3"
+                className="mt-3.5 grid grid-cols-4 place-items-center gap-1 border-t border-border/60 pt-3"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center gap-1.5">
+                <div className="contents">
                   <button
                     type="button"
                     disabled={!inv.customers?.phone}
                     onClick={() => shareInvoiceWhatsApp(inv)}
-                    className={`grid size-8 place-items-center rounded-lg border transition ${
+                    aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
+                    className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
                       inv.customers?.phone
                         ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
                         : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
@@ -1484,13 +1485,14 @@ export function SalesPage() {
                           : "Share via WhatsApp"
                     }
                   >
-                    <WhatsAppIcon className="h-4 w-4" />
+                    <WhatsAppIcon className="size-5" />
                   </button>
                   <button
                     type="button"
                     disabled={!inv.customers?.phone}
                     onClick={() => shareInvoiceSms(inv)}
-                    className={`grid size-8 place-items-center rounded-lg border transition ${
+                    aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
+                    className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
                       inv.customers?.phone
                         ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
                         : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
@@ -1505,15 +1507,16 @@ export function SalesPage() {
                           : "Share via SMS"
                     }
                   >
-                    <MessageSquare className="h-4 w-4" />
+                    <MessageSquare className="size-5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => openInvoice(inv)}
-                    className="grid size-8 place-items-center rounded-lg border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                    aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
+                    className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-10"
                     title={isRtl ? "عرض التفاصيل" : "View Details"}
                   >
-                    <Eye className="h-4 w-4" />
+                    <Eye className="size-5" />
                   </button>
                 </div>
 
@@ -1521,19 +1524,21 @@ export function SalesPage() {
                   <button
                     type="button"
                     onClick={() => triggerQuickCollect(inv)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-500/10 px-3 text-xs font-semibold text-amber-500 transition hover:bg-amber-500/20"
+                    aria-label={isRtl ? "تحصيل فوري" : "Collect now"}
+                    title={isRtl ? "تحصيل فوري" : "Collect now"}
+                    className="grid size-8 place-items-center rounded-full bg-amber-500/10 text-amber-500 transition hover:bg-amber-500/20 sm:size-10"
                   >
-                    <Wallet className="h-3.5 w-3.5" />
-                    <span>{isRtl ? "تحصيل فوري" : "Collect"}</span>
+                    <Wallet className="size-5" />
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => void openPrintPreview(inv)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition hover:bg-surface-2"
+                    aria-label={isRtl ? "طباعة الفاتورة" : "Print invoice"}
+                    title={isRtl ? "طباعة الفاتورة" : "Print invoice"}
+                    className="grid size-8 place-items-center rounded-full border border-border bg-surface text-foreground transition hover:bg-surface-2 sm:size-10"
                   >
-                    <Printer className="h-3.5 w-3.5" />
-                    <span>{isRtl ? "طباعة" : "Print"}</span>
+                    <Printer className="size-5" />
                   </button>
                 )}
               </div>

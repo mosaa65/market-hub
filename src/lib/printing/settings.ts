@@ -51,7 +51,11 @@ export interface UnifiedPrintSettings {
 
 export const PRINT_SETTINGS_KEY = "vortex_print_settings_v2";
 const PRINT_DEFAULTS_VERSION_KEY = "vortex_print_defaults_version";
-const PRINT_DEFAULTS_VERSION = "4";
+/*
+ * الإصدار 5: قرار تشغيلي جديد — الطباعة اليدوية فقط: "السلوك الافتراضي متوقف"،
+ * والباركود وQR مغلقان افتراضياً في كل المستندات، ويرفعها المستخدم نفسه إن أراد.
+ */
+const PRINT_DEFAULTS_VERSION = "5";
 const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
   customer_invoice: {
     templateId: "thermal-milling",
@@ -100,19 +104,20 @@ const DEFAULT_DOCUMENT_OVERRIDES: UnifiedPrintSettings["overrides"] = {
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
-    behavior: "ask",
+    behavior: "off",
   },
   daily_ticket: {
     templateId: "milling-thermal",
     theme: "standard",
     paperId: "thermal-80",
     method: "thermal",
-    behavior: "ask",
+    behavior: "off",
   },
 };
 
 export const DEFAULT_UNIFIED_PRINT_SETTINGS: UnifiedPrintSettings = {
-  behavior: "ask",
+  /* الطباعة متوقعة افتراضياً في كل النظام — الطباعة تكون بطلب صريح من المستخدم. */
+  behavior: "off",
   method: "browser",
   preview: true,
   copies: 1,
@@ -120,8 +125,9 @@ export const DEFAULT_UNIFIED_PRINT_SETTINGS: UnifiedPrintSettings = {
   orientation: "portrait",
   theme: "standard",
   footerEnabled: false,
+  /* الباركود وQR مغلقان افتراضياً — خيارات يمكن تفعيلها من إعدادات الطباعة. */
   showBarcode: false,
-  showQrCode: true,
+  showQrCode: false,
   showSignatures: false,
   showLogo: true,
   showCompanyInfo: true,
@@ -188,18 +194,19 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
     }
 
     // One-time migration: keep the operator's document layouts and other
-    // preferences, while applying the newly requested safe print defaults.
+    // preferences, while applying the new defaults — printing off by default,
+    // barcode and QR off by default in every document.
     const next = normalizePrintSettings({
       ...previous,
-      behavior: "ask",
+      behavior: "off",
       preview: true,
       showBarcode: false,
-      showQrCode: true,
+      showQrCode: false,
       showQuickReceipt: true,
       overrides: Object.fromEntries(
         Object.entries(previous.overrides).map(([type, override]) => [
           type,
-          { ...override, behavior: "ask", showBarcode: false, showQrCode: true },
+          { ...override, behavior: "off", showBarcode: false, showQrCode: false },
         ]),
       ) as UnifiedPrintSettings["overrides"],
     });
@@ -215,8 +222,8 @@ export function getUnifiedPrintSettings(): UnifiedPrintSettings {
           ...legacy,
           autoPrintCustomerInvoice: false,
           showBarcode: false,
-          showQrCode: true,
-          printMode: "ask",
+          showQrCode: false,
+          printMode: "off",
         }),
       );
     }

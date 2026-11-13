@@ -55,6 +55,7 @@ import { toast } from "sonner";
 import { PosBatchSelectorModal } from "@/components/batches/pos-batch-selector-modal";
 import { useBatchSettings } from "@/hooks/use-batch-settings";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
+import { formatUnitLabel } from "@/lib/unit-label";
 
 type Kind = "sales" | "purchase";
 type Party = {
@@ -330,7 +331,7 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
               ? row.unit?.name_ar || row.unit?.name
               : row.unit?.name || row.unit?.name_ar;
             const label = unitName
-              ? `${unitName}${row.unit?.short_name ? ` (${row.unit.short_name})` : ""}`
+              ? formatUnitLabel(unitName, row.unit?.short_name)
               : ar
                 ? "وحدة"
                 : "Unit";

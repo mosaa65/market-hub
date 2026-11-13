@@ -80,6 +80,7 @@ import { InvoiceSummaryPanel } from "@/components/sales/invoice-summary-panel";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
 import { newLineKey, type PosCartLine } from "@/components/sales/invoice-pos-types";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { useAuth } from "@/lib/auth";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
@@ -161,8 +162,15 @@ function specLabel(spec: ProductSpec, isRtl: boolean): string {
 export function SalesInvoiceComposer() {
   const navigate = useNavigate();
   const { lang, t } = useI18n();
+  const { hasRole, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
   const { isModuleEnabled } = useModules();
   const isRtl = lang === "ar";
+  const canViewCost =
+    isPlatformAdmin ||
+    isPlatformSuperadmin ||
+    hasRole("owner") ||
+    hasRole("manager") ||
+    hasRole("accountant");
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const { data: allowNegativeSales = false } = useNegativeSalesSetting();
 
@@ -263,13 +271,13 @@ export function SalesInvoiceComposer() {
     async (warehouse: string) => {
       if (!warehouse) return;
       try {
-        setProducts(await fetchSellableProducts(warehouse, isRtl ? "ar" : "en"));
+        setProducts(await fetchSellableProducts(warehouse, isRtl ? "ar" : "en", canViewCost));
       } catch (err: any) {
         toast.error(err.message ?? (isRtl ? "تعذّر تحميل الأصناف" : "Failed to load products"));
         setProducts([]);
       }
     },
-    [isRtl],
+    [canViewCost, isRtl],
   );
 
   useEffect(() => {

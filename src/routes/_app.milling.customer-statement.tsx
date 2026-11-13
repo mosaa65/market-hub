@@ -86,6 +86,8 @@ import {
   fmtNum,
 } from "@/components/milling/milling-ui";
 import { QuantityInput } from "@/components/ui/quantity-input";
+import { ProductPicker } from "@/components/products/product-picker";
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import type { RecordsViewMode } from "@/components/ui/records-view";
@@ -193,7 +195,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
     queryFn: fetchGrainItems,
   });
 
-  const rawRows = statementQuery.data ?? [];
+  const rawRows = useMemo(() => statementQuery.data ?? [], [statementQuery.data]);
 
   // الإحصائيات العلوية (KPIs)
   const stats = useMemo(() => {
@@ -462,10 +464,11 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       header: "الوارد (المستلم)",
       align: "center",
       hideBelow: "lg",
+      width: "w-40",
       sortable: true,
       sortValue: (r) => Number(r.received_bags),
       cell: (r) => (
-        <div className="tabular-nums text-muted-foreground">
+        <div className="tabular-nums space-y-1 px-3 text-muted-foreground">
           <div>{fmtNum(r.received_bags)} كيس</div>
           <div className="text-[10px]">({fmtNum(r.received_kg)} كجم)</div>
         </div>
@@ -476,10 +479,11 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       header: "المنصرف (المطحون/المسلّم)",
       align: "center",
       hideBelow: "lg",
+      width: "w-40",
       sortable: true,
       sortValue: (r) => Number(r.issued_bags),
       cell: (r) => (
-        <div className="tabular-nums text-muted-foreground">
+        <div className="tabular-nums space-y-1 px-3 text-muted-foreground">
           <div>{fmtNum(r.issued_bags)} كيس</div>
           <div className="text-[10px]">({fmtNum(r.issued_kg)} كجم)</div>
         </div>
@@ -489,6 +493,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       key: "remaining_bags",
       header: "الرصيد المتبقي الحالي",
       align: "center",
+      width: "w-44",
       sortable: true,
       sortValue: (r) => Number(r.remaining_bags),
       cell: (r) => {
@@ -500,7 +505,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
             تم التسليم بالكامل
           </span>
         ) : (
-          <div className="tabular-nums space-y-0.5">
+          <div className="tabular-nums space-y-1 px-1">
             <span className="text-sm font-black text-primary">{fmtNum(remB)} كيس</span>
             <div className="text-[11px] font-bold text-foreground">{fmtNum(remK)} كجم</div>
           </div>
@@ -516,7 +521,13 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       sortValue: (r) => r.last_movement_at ?? "",
       cell: (r) => (
         <span className="text-[11px] text-muted-foreground">
-          {r.last_movement_at ? new Date(r.last_movement_at).toLocaleDateString("ar-EG") : "—"}
+          {r.last_movement_at
+            ? new Date(r.last_movement_at).toLocaleDateString("en-GB", {
+                year: "numeric",
+                month: "short",
+                day: "2-digit",
+              })
+            : "—"}
         </span>
       ),
     },
@@ -542,10 +553,10 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
                       openMilling(r);
                     }}
                     title="طحن من رصيد حبوب هذا العميل"
-                    className="inline-flex items-center gap-1 rounded-xl bg-amber-500/15 px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition"
+                    aria-label="طحن"
+                    className="grid size-8 place-items-center rounded-full bg-amber-500/15 text-amber-700 shadow-xs transition hover:bg-amber-500/30 active:scale-95 dark:text-amber-300"
                   >
-                    <Cog className="h-3.5 w-3.5" />
-                    <span>طحن</span>
+                    <Cog className="h-4 w-4" />
                   </button>
                 )
               : !isZero && (
@@ -556,10 +567,10 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
                       openDelivery(r);
                     }}
                     title="تسليم الأمانة للعميل"
-                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/15 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition"
+                    aria-label="تسليم"
+                    className="grid size-8 place-items-center rounded-full bg-emerald-500/15 text-emerald-700 shadow-xs transition hover:bg-emerald-500/30 active:scale-95 dark:text-emerald-300"
                   >
-                    <PackageCheck className="h-3.5 w-3.5" />
-                    <span>تسليم</span>
+                    <PackageCheck className="h-4 w-4" />
                   </button>
                 )}
             <button
@@ -568,11 +579,11 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
                 e.stopPropagation();
                 openHistory(r);
               }}
-              title="كشف حساب الأمانة للعميل"
-              className="inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-xs font-medium text-foreground hover:bg-muted transition"
+              title="كشف حركة الأمانة للعميل"
+              aria-label="كشف الحركات"
+              className="grid size-8 place-items-center rounded-full border border-border bg-card text-foreground shadow-xs transition hover:bg-muted active:scale-95"
             >
-              <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-              <span className="hidden sm:inline">الكشف</span>
+              <FileText className="h-4 w-4 text-muted-foreground" />
             </button>
           </div>
         );
@@ -632,31 +643,40 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
             </div>
           </div>
 
-          {/* ملخص الوارد والمنصرف */}
-          <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-muted/40 p-2.5 text-[11px]">
+          {/* ملخص الوارد والمنصرف والرصيد — ثلاثة أعمدة متباعدة */}
+          <div className="mt-3 grid grid-cols-3 gap-3 rounded-xl bg-muted/40 p-2.5 text-[11px]">
             <div>
-              <span className="text-muted-foreground">المستلم (وارد):</span>
-              <div className="font-bold text-foreground">
+              <span className="block text-muted-foreground">المستلم (وارد):</span>
+              <div className="mt-0.5 font-bold text-foreground">
                 {fmtNum(r.received_bags)} كيس ({fmtNum(r.received_kg)} كجم)
               </div>
             </div>
-            <div>
-              <span className="text-muted-foreground">المصروف (صادر):</span>
-              <div className="font-bold text-foreground">
+            <div className="border-x border-border/50 px-2">
+              <span className="block text-muted-foreground">المنصرف (مطحون):</span>
+              <div className="mt-0.5 font-bold text-foreground">
                 {fmtNum(r.issued_bags)} كيس ({fmtNum(r.issued_kg)} كجم)
+              </div>
+            </div>
+            <div>
+              <span className="block text-muted-foreground">الرصيد الحالي:</span>
+              <div className="mt-0.5 font-bold text-primary">
+                {isZero ? "مصفاة" : `${fmtNum(remB)} كيس (${fmtNum(remK)} كجم)`}
               </div>
             </div>
           </div>
         </div>
 
-        {/* أزرار العمليات السريعة بأسفل البطاقة */}
+        {/* أزرار العمليات السريعة الدائرية أسفل البطاقة */}
         <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
           <button
             type="button"
             onClick={() => openHistory(r)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
+            title="كشف حركة الأمانة للعميل"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground"
           >
-            <FileText className="h-3.5 w-3.5" />
+            <span className="grid size-7 place-items-center rounded-full border border-border bg-card transition hover:bg-muted">
+              <FileText className="h-3.5 w-3.5" />
+            </span>
             كشف الحركات
           </button>
 
@@ -665,10 +685,11 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
               <button
                 type="button"
                 onClick={() => openMilling(r)}
-                className="inline-flex items-center gap-1 rounded-xl bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 transition"
+                title="طحن من رصيد هذا الصنف"
+                aria-label="طحن"
+                className="grid size-8 place-items-center rounded-full bg-amber-500/15 text-amber-700 shadow-xs transition hover:bg-amber-500/30 active:scale-95 dark:text-amber-300"
               >
-                <Cog className="h-3.5 w-3.5" />
-                طحن
+                <Cog className="h-4 w-4" />
               </button>
             )}
 
@@ -676,10 +697,11 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
               <button
                 type="button"
                 onClick={() => openDelivery(r)}
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-600 transition"
+                title="تسليم الأمانة للعميل"
+                aria-label="تسليم"
+                className="grid size-8 place-items-center rounded-full bg-emerald-500 text-white shadow-xs transition hover:bg-emerald-600 active:scale-95"
               >
-                <PackageCheck className="h-3.5 w-3.5" />
-                تسليم
+                <PackageCheck className="h-4 w-4" />
               </button>
             )}
           </div>
@@ -1380,35 +1402,36 @@ function QuickMillingModal({
             </MillingField>
 
             <MillingField label="المستودع *">
-              <MillingSelect
+              <WarehousePicker
+                options={warehouses.map((w) => ({
+                  id: w.id,
+                  name: w.name,
+                  name_ar: w.name_ar,
+                }))}
                 value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
+                onChange={setWarehouseId}
+                lang="ar"
                 disabled={Boolean(initialRow)}
-                className="font-semibold text-xs"
-              >
-                <option value="">اختر المستودع…</option>
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name_ar || w.name}
-                  </option>
-                ))}
-              </MillingSelect>
+                emptyLabel="اختر المستودع…"
+              />
             </MillingField>
 
             <MillingField label="صنف الحبوب المطحونة *">
-              <MillingSelect
-                value={grainItemId}
-                onChange={(e) => setGrainItemId(e.target.value)}
+              <ProductPicker
+                items={grainItems.map((g) => ({
+                  id: g.id,
+                  nameAr: g.name_ar || g.name,
+                  name: g.name,
+                  sku: g.sku,
+                  item_class: g.item_class,
+                  package_weight_kg: g.package_weight_kg,
+                }))}
+                value={grainItemId || null}
+                onChange={(item) => setGrainItemId(item.id)}
+                lang="ar"
                 disabled={Boolean(initialRow)}
-                className="font-semibold text-xs"
-              >
-                <option value="">اختر الحبوب…</option>
-                {grainItems.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name_ar || g.name}
-                  </option>
-                ))}
-              </MillingSelect>
+                placeholder="اختر الحبوب…"
+              />
             </MillingField>
           </div>
 
@@ -1489,20 +1512,22 @@ function QuickMillingModal({
                   key={idx}
                   className="grid grid-cols-12 gap-2 items-center rounded-xl border border-border/80 bg-surface-2/60 p-2 text-xs"
                 >
-                  {/* صنف الناتج */}
+                  {/* صنف الناتج — قائمة أصناف أنيقة بقائمة العملاء الجديدة */}
                   <div className="col-span-5">
-                    <MillingSelect
-                      value={line.itemId}
-                      onChange={(e) => updateOutputLine(idx, "itemId", e.target.value)}
-                      className="font-semibold text-xs"
-                    >
-                      <option value="">اختر الناتج (دقيق/نخالة)…</option>
-                      {outputItems.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name_ar || item.name}
-                        </option>
-                      ))}
-                    </MillingSelect>
+                    <ProductPicker
+                      items={outputItems.map((item) => ({
+                        id: item.id,
+                        nameAr: item.name_ar || item.name,
+                        name: item.name,
+                        sku: item.sku,
+                        item_class: item.item_class,
+                        package_weight_kg: item.package_weight_kg,
+                      }))}
+                      value={line.itemId || null}
+                      onChange={(item) => updateOutputLine(idx, "itemId", item.id)}
+                      lang="ar"
+                      placeholder="اختر الناتج (دقيق/نخالة)…"
+                    />
                   </div>
 
                   {/* عدد الأكياس */}
@@ -1779,19 +1804,18 @@ function QuickDeliveryModal({
             </MillingField>
 
             <MillingField label="المستودع *">
-              <MillingSelect
+              <WarehousePicker
+                options={warehouses.map((w) => ({
+                  id: w.id,
+                  name: w.name,
+                  name_ar: w.name_ar,
+                }))}
                 value={warehouseId}
-                onChange={(e) => setWarehouseId(e.target.value)}
+                onChange={setWarehouseId}
+                lang="ar"
                 disabled={Boolean(initialRow)}
-                className="font-semibold text-xs"
-              >
-                <option value="">اختر المستودع…</option>
-                {warehouses.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name_ar || w.name}
-                  </option>
-                ))}
-              </MillingSelect>
+                emptyLabel="اختر المستودع…"
+              />
             </MillingField>
           </div>
 
@@ -2165,7 +2189,13 @@ function CustomerCustodyHistoryModal({
                       {l.notes || "—"}
                     </td>
                     <td className="px-3 py-2.5 text-end text-muted-foreground text-[11px] tabular-nums">
-                      {new Date(l.created_at).toLocaleString("ar-EG")}
+                      {new Date(l.created_at).toLocaleString("en-GB", {
+                        year: "numeric",
+                        month: "short",
+                        day: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
                     </td>
                   </tr>
                 ))}

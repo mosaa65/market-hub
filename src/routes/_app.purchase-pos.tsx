@@ -69,6 +69,7 @@ import {
   paymentUiText,
 } from "@/lib/payments/payment-methods";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { formatUnitLabel } from "@/lib/unit-label";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
@@ -704,7 +705,10 @@ function PurchasePOSPage() {
               const unit = row.unit;
               const baseCost = baseCosts.get(row.product_id) ?? Number(product?.cost_price ?? 0);
               const label = unit
-                ? `${lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar}${unit.short_name ? ` (${unit.short_name})` : ""}`
+                ? formatUnitLabel(
+                    lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar,
+                    unit.short_name,
+                  )
                 : lang === "ar"
                   ? "وحدة"
                   : "Unit";
@@ -740,10 +744,12 @@ function PurchasePOSPage() {
           const baseCost = Number(product.cost_price || 0);
           const secondaryUoms = purchaseUomsByProduct.get(product.id) ?? [];
           const baseUomLabel = baseUnit
-            ? (lang === "ar"
-                ? baseUnit.name_ar || baseUnit.name
-                : baseUnit.name || baseUnit.name_ar) +
-              (baseUnit.short_name ? ` (${baseUnit.short_name})` : "")
+            ? formatUnitLabel(
+                lang === "ar"
+                  ? baseUnit.name_ar || baseUnit.name
+                  : baseUnit.name || baseUnit.name_ar,
+                baseUnit.short_name,
+              )
             : lang === "ar"
               ? "وحدة الأساس"
               : "Base unit";

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { formatUnitLabel } from "@/lib/unit-label";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
@@ -206,7 +207,10 @@ export function PurchaseInvoiceComposer() {
               cost_price: priceByUom.get(row.id) ?? bCost * factor,
               quantity_increment: Number(row.quantity_increment) || 1,
               label: unit
-                ? `${isRtl ? unit.name_ar || unit.name : unit.name || unit.name_ar}${unit.short_name ? ` (${unit.short_name})` : ""}`
+                ? formatUnitLabel(
+                    isRtl ? unit.name_ar || unit.name : unit.name || unit.name_ar,
+                    unit.short_name,
+                  )
                 : "",
               is_default_purchase: row.is_default_purchase === true,
               barcodes: barcodesByUom.get(row.id) ?? [],

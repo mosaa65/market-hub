@@ -259,6 +259,16 @@ export function InvoiceLinesGrid({
                     <span className="block max-w-[34ch] truncate text-[13px] font-semibold text-foreground">
                       {line.product.name}
                     </span>
+                    {line.product.cost_price != null && (
+                      <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                        {isRtl ? "التكلفة المرجعية" : "Reference cost"}:{" "}
+                        {money(
+                          line.product.sale_uoms.find((uom) => uom.unit_id === line.uomId)
+                            ?.cost_price ?? line.product.cost_price * (line.uomFactor ?? 1),
+                        )}{" "}
+                        {currencySymbol}
+                      </span>
+                    )}
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
                       {(line.product.sku || line.product.barcode) && (
                         <span className="font-mono">

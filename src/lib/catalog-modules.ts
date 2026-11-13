@@ -70,7 +70,8 @@ export const DEFAULT_CATALOG_CONFIG: CatalogModulesConfig = {
   enableUnits: true,
   enableGrainGrades: true,
   enablePackagingBags: true,
-  enableBarcode: true,
+  /* الباركود وQR مغلقان افتراضياً في الكاشير والفواتير — تفعيلها خيار يدوي. */
+  enableBarcode: false,
   enableMakesAndModels: false,
   enableOrigins: false,
   enableQualityGrades: false,

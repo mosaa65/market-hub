@@ -88,8 +88,10 @@ check("undefined theme falls back to standard", normalizeTheme(undefined) === "s
 /* ─────────────────────────── Settings / migration ─────────────────────────── */
 
 check(
-  "default settings are complete",
-  DEFAULT_UNIFIED_PRINT_SETTINGS.behavior === "default" &&
+  "default settings are complete — printing off, barcode and QR off by default",
+  DEFAULT_UNIFIED_PRINT_SETTINGS.behavior === "off" &&
+    DEFAULT_UNIFIED_PRINT_SETTINGS.showBarcode === false &&
+    DEFAULT_UNIFIED_PRINT_SETTINGS.showQrCode === false &&
     DEFAULT_UNIFIED_PRINT_SETTINGS.method === "browser" &&
     DEFAULT_UNIFIED_PRINT_SETTINGS.copies === 1,
 );
@@ -295,6 +297,7 @@ const stdHtml = renderStandardTemplate(docFor("customer_invoice"), LABELS, true,
 });
 const luxHtml = renderElegantTemplate(docFor("customer_invoice"), LABELS, true, {
   company: COMPANY,
+  showQrCode: true,
 });
 check(
   "standard and luxury share the same page container",
@@ -416,7 +419,7 @@ check(
   referenceMillingReceipt.includes('class="grain-heading"') &&
     referenceMillingReceipt.includes("تفاصيل الحبوب المستلمة:"),
 );
-check("reference receipt shows the custody badge", referenceMillingReceipt.includes("أمانة عينية"));
+check("reference receipt shows the custody badge", referenceMillingReceipt.includes("حبوب العميل"));
 check(
   "reference receipt includes the ticket and linked invoice numbers",
   referenceMillingReceipt.includes("MT-202610-0003") &&

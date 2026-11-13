@@ -8,7 +8,8 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   paperSize: "80mm",
   autoPrintCustomerInvoice: false,
   autoPrintInventoryDocument: false,
-  printMode: "ask",
+  /* الطباعة متوقعة افتراضياً — الطباعة تكون بطلب صريح من المستخدم. */
+  printMode: "off",
   showLogo: true,
   showCompanyInfo: true,
   showCustomerInfo: true,
@@ -19,8 +20,9 @@ export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
   showNotes: true,
   showSignatures: false,
   showFooter: false,
+  /* الباركود وQR مغلقان افتراضياً — خيارات يمكن تفعيلها من إعدادات الطباعة. */
   showBarcode: false,
-  showQrCode: true,
+  showQrCode: false,
   standardAccentColor: undefined,
   luxuryAccentColor: undefined,
 };

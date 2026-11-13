@@ -1096,7 +1096,7 @@ function PurchasesPage() {
                 className="card-mullak group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3.5 transition-all duration-200 hover:shadow-md sm:p-4.5"
               >
                 <div>
-                  {/* Header: PO number + Copy + status */}
+                  {/* Header: invoice number and date */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1">
@@ -1119,20 +1119,20 @@ function PurchasesPage() {
                           )}
                         </button>
                       </div>
-                      <div className="mt-1">
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
                         <VortexDateBadge
                           date={inv.created_at}
                           variant="formal"
                           size="sm"
                           showTime
                         />
+                        <div className="shrink-0">{statusBadge(inv.status)}</div>
                       </div>
                     </div>
-                    <div className="shrink-0">{statusBadge(inv.status)}</div>
                   </div>
 
-                  {/* Supplier + payment */}
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2.5 text-xs">
+                  {/* Supplier */}
+                  <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <div className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold">
                         {supplierName.slice(0, 1).toUpperCase()}
@@ -1146,8 +1146,9 @@ function PurchasesPage() {
                         )}
                       </div>
                     </div>
-                    <div className="inline-flex max-w-[45%] shrink-0 items-center gap-1 truncate rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">{pmLabel(inv.payment_method)}</span>
+                    <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
+                      <Wallet className="size-4 shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 break-words">{pmLabel(inv.payment_method)}</span>
                     </div>
                   </div>
 
@@ -1185,15 +1186,16 @@ function PurchasesPage() {
 
                 {/* Actions Footer */}
                 <div
-                  className="mt-3.5 flex items-center justify-between gap-2 border-t border-border/60 pt-3"
+                  className="mt-3.5 grid grid-cols-4 place-items-center gap-1 border-t border-border/60 pt-3"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex items-center gap-1.5">
+                  <div className="contents">
                     <button
                       type="button"
                       disabled={!inv.suppliers?.phone}
                       onClick={() => shareInvoiceWhatsApp(inv)}
-                      className={`grid size-8 place-items-center rounded-lg border transition ${
+                      aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
+                      className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
                         inv.suppliers?.phone
                           ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
                           : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
@@ -1208,13 +1210,14 @@ function PurchasesPage() {
                             : "Share via WhatsApp"
                       }
                     >
-                      <WhatsAppIcon className="h-4 w-4" />
+                      <WhatsAppIcon className="size-5" />
                     </button>
                     <button
                       type="button"
                       disabled={!inv.suppliers?.phone}
                       onClick={() => shareInvoiceSms(inv)}
-                      className={`grid size-8 place-items-center rounded-lg border transition ${
+                      aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
+                      className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
                         inv.suppliers?.phone
                           ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
                           : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
@@ -1229,24 +1232,26 @@ function PurchasesPage() {
                             : "Share via SMS"
                       }
                     >
-                      <MessageSquare className="h-4 w-4" />
+                      <MessageSquare className="size-5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => void openInvoice(inv)}
-                      className="grid size-8 place-items-center rounded-lg border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                      aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
+                      className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-10"
                       title={isRtl ? "عرض التفاصيل" : "View Details"}
                     >
-                      <Eye className="h-4 w-4" />
+                      <Eye className="size-5" />
                     </button>
                   </div>
                   <button
                     type="button"
                     onClick={() => void openDirectPrint(inv)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition hover:bg-surface-2"
+                    aria-label={isRtl ? "طباعة الفاتورة" : "Print invoice"}
+                    title={isRtl ? "طباعة الفاتورة" : "Print invoice"}
+                    className="grid size-8 place-items-center rounded-full border border-border bg-surface text-foreground transition hover:bg-surface-2 sm:size-10"
                   >
-                    <Printer className="h-3.5 w-3.5" />
-                    <span>{isRtl ? "طباعة" : "Print"}</span>
+                    <Printer className="size-5" />
                   </button>
                 </div>
               </div>

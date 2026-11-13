@@ -30,6 +30,7 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { createSaleFn } from "@/functions/sales/create-sale";
+import { formatUnitLabel } from "@/lib/unit-label";
 
 const db = supabase as any;
 
@@ -115,11 +116,15 @@ export interface SalesInvoiceResult {
 /* ------------------------------------------------------------------ reads */
 
 /** Products the mill can actually sell: sellable, active, company-owned. */
-export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "en" = "ar") {
+export async function fetchSellableProducts(
+  warehouseId?: string,
+  lang: "ar" | "en" = "ar",
+  includeCost = false,
+) {
   const { data, error } = await db
     .from("products")
     .select(
-      "id, sku, barcode, name, name_ar, sale_price, tax_rate, unit_id, item_class, is_active, unit:units!products_unit_id_fkey(name, name_ar, short_name)",
+      `id, sku, barcode, name, name_ar, sale_price, ${includeCost ? "cost_price, " : ""}tax_rate, unit_id, item_class, is_active, unit:units!products_unit_id_fkey(name, name_ar, short_name)`,
     )
     .eq("is_active", true)
     .eq("is_sellable", true)
@@ -159,7 +164,7 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
         .eq("can_sell", true),
       db
         .from("company_items")
-        .select("item_id, default_sale_price")
+        .select(`item_id, default_sale_price${includeCost ? ", default_cost" : ""}`)
         .eq("company_id", 1)
         .eq("is_active", true)
         .in("item_id", ids),
@@ -174,12 +179,24 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
       if (row.default_sale_price != null)
         basePrices.set(row.item_id, Number(row.default_sale_price));
     }
+    const baseCosts = new Map<string, number>();
+    if (includeCost) {
+      for (const row of companyPriceResult.data ?? []) {
+        const cost =
+          row.default_cost ?? rows.find((product) => product.id === row.item_id)?.cost_price;
+        if (cost != null) baseCosts.set(row.item_id, Number(cost));
+      }
+      for (const product of rows) {
+        if (!baseCosts.has(product.id) && product.cost_price != null)
+          baseCosts.set(product.id, Number(product.cost_price));
+      }
+    }
     if (!missingUomSchema && uomResult.data?.length) {
       const uomIds = uomResult.data.map((row: any) => row.id);
       const [priceResult, barcodeResult] = await Promise.all([
         db
           .from("product_uom_prices")
-          .select("product_uom_id, sale_price")
+          .select(`product_uom_id, sale_price${includeCost ? ", purchase_price" : ""}`)
           .in("product_uom_id", uomIds)
           .eq("company_id", 1),
         db
@@ -194,8 +211,13 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
       if (barcodeResult.error)
         throw new Error(`تعذّر تحميل باركودات وحدات البيع: ${barcodeResult.error.message}`);
       const prices = new Map<string, number>();
+      const costs = new Map<string, number>();
       for (const row of priceResult.data ?? [])
         if (row.sale_price != null) prices.set(row.product_uom_id, Number(row.sale_price));
+      if (includeCost) {
+        for (const row of priceResult.data ?? [])
+          if (row.purchase_price != null) costs.set(row.product_uom_id, Number(row.purchase_price));
+      }
       for (const row of barcodeResult.data ?? []) {
         const list = barcodeByUom.get(row.product_uom_id) ?? [];
         list.push(row.barcode);
@@ -205,15 +227,22 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
         const basePrice =
           basePrices.get(row.product_id) ??
           Number(rows.find((product) => product.id === row.product_id)?.sale_price ?? 0);
+        const baseCost = baseCosts.get(row.product_id);
         const unit = row.unit;
         const list = saleUomsByProduct.get(row.product_id) ?? [];
         list.push({
           unit_id: row.unit_id,
           factor_to_base: Number(row.factor_to_base),
           sale_price: prices.get(row.id) ?? basePrice * Number(row.factor_to_base),
+          ...(includeCost
+            ? { cost_price: costs.get(row.id) ?? (baseCost ?? 0) * Number(row.factor_to_base) }
+            : {}),
           quantity_increment: Number(row.quantity_increment ?? 1),
           label: unit
-            ? `${lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar}${unit.short_name ? ` (${unit.short_name})` : ""}`
+            ? formatUnitLabel(
+                lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar,
+                unit.short_name,
+              )
             : "",
           is_default_sale: row.is_default_sale === true,
           barcodes: barcodeByUom.get(row.id) ?? [],
@@ -226,6 +255,7 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
   return rows.map((r) => {
     const secondaryUoms = saleUomsByProduct.get(r.id) ?? [];
     const basePrice = basePrices.get(r.id) ?? Number(r.sale_price ?? 0);
+    const baseCost = includeCost ? (baseCosts.get(r.id) ?? Number(r.cost_price ?? 0)) : undefined;
     const baseUnitLabel = r.unit
       ? r.unit.short_name ||
         (lang === "ar" ? r.unit.name_ar || r.unit.name : r.unit.name || r.unit.name_ar)
@@ -235,8 +265,10 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
       unit_id: r.unit_id || "",
       factor_to_base: 1,
       sale_price: basePrice,
+      ...(includeCost ? { cost_price: baseCost } : {}),
       quantity_increment: 1,
       label: baseUnitLabel || (lang === "ar" ? "وحدة الأساس" : "Base unit"),
+      ...(includeCost ? { cost_price: baseCost } : {}),
       is_default_sale: !hasSecondaryDefault,
       barcodes: r.barcode ? [r.barcode] : [],
     };
@@ -251,6 +283,7 @@ export async function fetchSellableProducts(warehouseId?: string, lang: "ar" | "
       barcode: r.barcode as string | null,
       name: (r.name_ar || r.name) as string,
       sale_price: defaultUom?.sale_price ?? basePrice,
+      ...(includeCost ? { cost_price: baseCost } : {}),
       tax_rate: Number(r.tax_rate ?? 0),
       unit_id: r.unit_id as string | null,
       base_unit_label: baseUnitLabel,
@@ -268,6 +301,7 @@ export interface SellableUom {
   unit_id: string;
   factor_to_base: number;
   sale_price: number;
+  cost_price?: number;
   quantity_increment: number;
   label: string;
   is_default_sale: boolean;
@@ -280,6 +314,7 @@ export interface SellableProduct {
   barcode: string | null;
   name: string;
   sale_price: number;
+  cost_price?: number;
   tax_rate: number;
   unit_id: string | null;
   item_class: string | null;

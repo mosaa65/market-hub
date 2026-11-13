@@ -72,13 +72,13 @@ export function HeaderNavArrows({ className }: { className?: string }) {
       : "Nothing to go forward to";
 
   const buttonClass = cn(
-    "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary backdrop-blur-sm transition-all duration-300 hover:border-primary/40 hover:bg-primary/15 active:scale-95",
+    "grid size-10 shrink-0 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary backdrop-blur-sm transition-all duration-300 hover:border-primary/40 hover:bg-primary/15 active:scale-95",
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
     "disabled:pointer-events-none disabled:border-border/30 disabled:bg-transparent disabled:text-muted-foreground/40 disabled:opacity-60",
   );
 
   return (
-    <div className={cn("hidden items-center gap-1 md:flex", className)} dir={dir}>
+    <div className={cn("flex items-center gap-1", className)} dir={dir}>
       <button
         type="button"
         onClick={goBack}

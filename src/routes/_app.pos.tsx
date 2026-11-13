@@ -53,6 +53,7 @@ import { useCatalogModules } from "@/lib/catalog-modules";
 import { useMillingMode } from "@/lib/milling-mode";
 import { useIsDesktop, useMediaQuery } from "@/hooks/use-media-query";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
+import { formatUnitLabel } from "@/lib/unit-label";
 import { CartLine as CartLineRow } from "@/components/commerce/cart-line";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
 import { MobileProductPicker } from "@/components/commerce/mobile-product-picker";
@@ -877,8 +878,10 @@ function POSPage() {
               const unitPrice = priceByUom.get(row.id) ?? basePrice * Number(row.factor_to_base);
               const unit = row.unit ?? unitMap.get(row.unit_id);
               const label = unit
-                ? (lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar) +
-                  (unit.short_name ? ` (${unit.short_name})` : "")
+                ? formatUnitLabel(
+                    lang === "ar" ? unit.name_ar || unit.name : unit.name || unit.name_ar,
+                    unit.short_name,
+                  )
                 : "";
               const list = saleUomsByProduct.get(row.product_id) ?? [];
               list.push({
@@ -915,10 +918,10 @@ function POSPage() {
         const basePrice = baseSalePrices.get(p.id) ?? Number(p.sale_price ?? 0);
         const secondaryUoms = saleUomsByProduct.get(p.id) ?? [];
         const baseUomLabel = baseUnit
-          ? (lang === "ar"
-              ? baseUnit.name_ar || baseUnit.name
-              : baseUnit.name || baseUnit.name_ar) +
-            (baseUnit.short_name ? ` (${baseUnit.short_name})` : "")
+          ? formatUnitLabel(
+              lang === "ar" ? baseUnit.name_ar || baseUnit.name : baseUnit.name || baseUnit.name_ar,
+              baseUnit.short_name,
+            )
           : lang === "ar"
             ? "وحدة الأساس"
             : "Base unit";
