@@ -42,6 +42,7 @@ import { Route as AppPlansRouteImport } from './routes/_app.plans'
 import { Route as AppPlatformAdminRouteImport } from './routes/_app.platform-admin'
 import { Route as AppPosRouteImport } from './routes/_app.pos'
 import { Route as AppPrepaymentsRouteImport } from './routes/_app.prepayments'
+import { Route as AppProductionRouteImport } from './routes/_app.production'
 import { Route as AppProductsRouteImport } from './routes/_app.products'
 import { Route as AppPurchaseInvoiceRouteImport } from './routes/_app.purchase-invoice'
 import { Route as AppPurchasePosRouteImport } from './routes/_app.purchase-pos'
@@ -81,6 +82,7 @@ import { Route as AppMillingPerformanceRouteImport } from './routes/_app.milling
 import { Route as AppMillingProductionOrdersRouteImport } from './routes/_app.milling.production-orders'
 import { Route as AppMillingProductsRouteImport } from './routes/_app.milling.products'
 import { Route as AppMillingRecordsRouteImport } from './routes/_app.milling.records'
+import { Route as AppProductionOrdersRouteImport } from './routes/_app.production.orders'
 import { Route as AppReportsCustomersRouteImport } from './routes/_app.reports.customers'
 import { Route as AppReportsInventoryRouteImport } from './routes/_app.reports.inventory'
 import { Route as AppReportsOperationsAuditRouteImport } from './routes/_app.reports.operations-audit'
@@ -252,6 +254,11 @@ const AppPosRoute = AppPosRouteImport.update({
 const AppPrepaymentsRoute = AppPrepaymentsRouteImport.update({
   id: '/prepayments',
   path: '/prepayments',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppProductionRoute = AppProductionRouteImport.update({
+  id: '/production',
+  path: '/production',
   getParentRoute: () => AppRoute,
 } as any)
 const AppProductsRoute = AppProductsRouteImport.update({
@@ -453,6 +460,11 @@ const AppMillingRecordsRoute = AppMillingRecordsRouteImport.update({
   path: '/records',
   getParentRoute: () => AppMillingRoute,
 } as any)
+const AppProductionOrdersRoute = AppProductionOrdersRouteImport.update({
+  id: '/orders',
+  path: '/orders',
+  getParentRoute: () => AppProductionRoute,
+} as any)
 const AppReportsCustomersRoute = AppReportsCustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
@@ -528,6 +540,7 @@ export interface FileRoutesByFullPath {
   '/platform-admin': typeof AppPlatformAdminRoute
   '/pos': typeof AppPosRoute
   '/prepayments': typeof AppPrepaymentsRoute
+  '/production': typeof AppProductionRouteWithChildren
   '/products': typeof AppProductsRoute
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/purchase-pos': typeof AppPurchasePosRoute
@@ -567,6 +580,7 @@ export interface FileRoutesByFullPath {
   '/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/milling/products': typeof AppMillingProductsRoute
   '/milling/records': typeof AppMillingRecordsRoute
+  '/production/orders': typeof AppProductionOrdersRoute
   '/reports/customers': typeof AppReportsCustomersRoute
   '/reports/inventory': typeof AppReportsInventoryRoute
   '/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -609,6 +623,7 @@ export interface FileRoutesByTo {
   '/platform-admin': typeof AppPlatformAdminRoute
   '/pos': typeof AppPosRoute
   '/prepayments': typeof AppPrepaymentsRoute
+  '/production': typeof AppProductionRouteWithChildren
   '/products': typeof AppProductsRoute
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/purchase-pos': typeof AppPurchasePosRoute
@@ -648,6 +663,7 @@ export interface FileRoutesByTo {
   '/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/milling/products': typeof AppMillingProductsRoute
   '/milling/records': typeof AppMillingRecordsRoute
+  '/production/orders': typeof AppProductionOrdersRoute
   '/reports/customers': typeof AppReportsCustomersRoute
   '/reports/inventory': typeof AppReportsInventoryRoute
   '/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -692,6 +708,7 @@ export interface FileRoutesById {
   '/_app/platform-admin': typeof AppPlatformAdminRoute
   '/_app/pos': typeof AppPosRoute
   '/_app/prepayments': typeof AppPrepaymentsRoute
+  '/_app/production': typeof AppProductionRouteWithChildren
   '/_app/products': typeof AppProductsRoute
   '/_app/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/_app/purchase-pos': typeof AppPurchasePosRoute
@@ -731,6 +748,7 @@ export interface FileRoutesById {
   '/_app/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/_app/milling/products': typeof AppMillingProductsRoute
   '/_app/milling/records': typeof AppMillingRecordsRoute
+  '/_app/production/orders': typeof AppProductionOrdersRoute
   '/_app/reports/customers': typeof AppReportsCustomersRoute
   '/_app/reports/inventory': typeof AppReportsInventoryRoute
   '/_app/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -775,6 +793,7 @@ export interface FileRouteTypes {
     | '/platform-admin'
     | '/pos'
     | '/prepayments'
+    | '/production'
     | '/products'
     | '/purchase-invoice'
     | '/purchase-pos'
@@ -814,6 +833,7 @@ export interface FileRouteTypes {
     | '/milling/production-orders'
     | '/milling/products'
     | '/milling/records'
+    | '/production/orders'
     | '/reports/customers'
     | '/reports/inventory'
     | '/reports/operations-audit'
@@ -856,6 +876,7 @@ export interface FileRouteTypes {
     | '/platform-admin'
     | '/pos'
     | '/prepayments'
+    | '/production'
     | '/products'
     | '/purchase-invoice'
     | '/purchase-pos'
@@ -895,6 +916,7 @@ export interface FileRouteTypes {
     | '/milling/production-orders'
     | '/milling/products'
     | '/milling/records'
+    | '/production/orders'
     | '/reports/customers'
     | '/reports/inventory'
     | '/reports/operations-audit'
@@ -938,6 +960,7 @@ export interface FileRouteTypes {
     | '/_app/platform-admin'
     | '/_app/pos'
     | '/_app/prepayments'
+    | '/_app/production'
     | '/_app/products'
     | '/_app/purchase-invoice'
     | '/_app/purchase-pos'
@@ -977,6 +1000,7 @@ export interface FileRouteTypes {
     | '/_app/milling/production-orders'
     | '/_app/milling/products'
     | '/_app/milling/records'
+    | '/_app/production/orders'
     | '/_app/reports/customers'
     | '/_app/reports/inventory'
     | '/_app/reports/operations-audit'
@@ -1224,6 +1248,13 @@ declare module '@tanstack/react-router' {
       path: '/prepayments'
       fullPath: '/prepayments'
       preLoaderRoute: typeof AppPrepaymentsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/production': {
+      id: '/_app/production'
+      path: '/production'
+      fullPath: '/production'
+      preLoaderRoute: typeof AppProductionRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/products': {
@@ -1499,6 +1530,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMillingRecordsRouteImport
       parentRoute: typeof AppMillingRoute
     }
+    '/_app/production/orders': {
+      id: '/_app/production/orders'
+      path: '/orders'
+      fullPath: '/production/orders'
+      preLoaderRoute: typeof AppProductionOrdersRouteImport
+      parentRoute: typeof AppProductionRoute
+    }
     '/_app/reports/customers': {
       id: '/_app/reports/customers'
       path: '/customers'
@@ -1624,6 +1662,18 @@ const AppMillingRouteWithChildren = AppMillingRoute._addFileChildren(
   AppMillingRouteChildren,
 )
 
+interface AppProductionRouteChildren {
+  AppProductionOrdersRoute: typeof AppProductionOrdersRoute
+}
+
+const AppProductionRouteChildren: AppProductionRouteChildren = {
+  AppProductionOrdersRoute: AppProductionOrdersRoute,
+}
+
+const AppProductionRouteWithChildren = AppProductionRoute._addFileChildren(
+  AppProductionRouteChildren,
+)
+
 interface AppReportsRouteChildren {
   AppReportsCustomersRoute: typeof AppReportsCustomersRoute
   AppReportsInventoryRoute: typeof AppReportsInventoryRoute
@@ -1689,6 +1739,7 @@ interface AppRouteChildren {
   AppPlatformAdminRoute: typeof AppPlatformAdminRoute
   AppPosRoute: typeof AppPosRoute
   AppPrepaymentsRoute: typeof AppPrepaymentsRoute
+  AppProductionRoute: typeof AppProductionRouteWithChildren
   AppProductsRoute: typeof AppProductsRoute
   AppPurchaseInvoiceRoute: typeof AppPurchaseInvoiceRoute
   AppPurchasePosRoute: typeof AppPurchasePosRoute
@@ -1744,6 +1795,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPlatformAdminRoute: AppPlatformAdminRoute,
   AppPosRoute: AppPosRoute,
   AppPrepaymentsRoute: AppPrepaymentsRoute,
+  AppProductionRoute: AppProductionRouteWithChildren,
   AppProductsRoute: AppProductsRoute,
   AppPurchaseInvoiceRoute: AppPurchaseInvoiceRoute,
   AppPurchasePosRoute: AppPurchasePosRoute,

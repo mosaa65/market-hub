@@ -32,6 +32,7 @@ export type RouteCategory =
   | "expenses"
   | "finance"
   | "opening_balances"
+  | "production"
   | "milling"
   | "vouchers"
   | "admin"
@@ -991,26 +992,58 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: STOCK_OPS,
     i18nKey: "nav.milling_delivery",
   },
+  /*
+   * الإنتاج والتصنيع وحدة عامة مستقلة عن المطحنة (بطلب المالك):
+   * المداخل الفعلية انتقلت إلى /production و/production/orders، والمدخلان
+   * القديمان أصبحا تحويلًا توافقيًا مخفيًا من القوائم للحفاظ على الروابط القديمة.
+   */
   {
     id: "milling-manufacture",
     path: "/milling/manufacture",
     titleAr: "التصنيع والإنتاج",
     titleEn: "Manufacturing & Production",
-    descriptionAr:
-      "تصنيع منتجات المنشأة وتسجيل صرف المواد والتكاليف والنواتج — منفصل عن خدمة طحن حبوب العملاء",
-    descriptionEn:
-      "Create company production runs with material issues, production costs and finished outputs",
-    keywords: withSynonyms(
-      ["تصنيع", "إنتاج", "تشغيلات", "manufacture", "production"],
-      SEARCH_SYNONYMS.milling,
-    ),
-    category: "milling",
+    descriptionAr: "تحويل توافقي إلى وحدة الإنتاج المستقلة",
+    descriptionEn: "Compatibility redirect to the standalone production module",
+    keywords: ["production", "manufacture"],
+    category: "production",
     moduleId: "milling_operations",
     requiredRoles: STOCK_OPS,
+    visibleInSearch: false,
   },
   {
     id: "milling-production-orders",
     path: "/milling/production-orders",
+    titleAr: "سجل تشغيلات الإنتاج",
+    titleEn: "Production Run Register",
+    descriptionAr: "تحويل توافقي إلى سجل الإنتاج المستقل",
+    descriptionEn: "Compatibility redirect to the standalone production register",
+    keywords: ["production order"],
+    category: "production",
+    moduleId: "milling_operations",
+    requiredRoles: ["owner", "manager", "accountant", "warehouse"],
+    visibleInSearch: false,
+  },
+  {
+    id: "production",
+    path: "/production",
+    titleAr: "الإنتاج والتصنيع",
+    titleEn: "Production & Manufacturing",
+    descriptionAr:
+      "تصنيع منتجات المنشأة وتسجيل صرف المواد والتكاليف والنواتج — وحدة عامة لأي نشاط لا للمطاحن فقط",
+    descriptionEn:
+      "Create production runs with material issues, production costs and finished outputs",
+    keywords: withSynonyms(
+      ["إنتاج", "تصنيع", "تشغيلات", "manufacture", "production"],
+      SEARCH_SYNONYMS.milling,
+    ),
+    category: "production",
+    moduleId: "milling_operations",
+    requiredRoles: STOCK_OPS,
+    i18nKey: "nav.production",
+  },
+  {
+    id: "production-orders",
+    path: "/production/orders",
     titleAr: "سجل تشغيلات الإنتاج",
     titleEn: "Production Run Register",
     descriptionAr: "مراجعة تكاليف التشغيلات والنواتج وعكس التشغيلة وفق الضوابط",
@@ -1019,9 +1052,10 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
       ["سجل الإنتاج", "تشغيلة", "أمر إنتاج", "production order", "production run"],
       SEARCH_SYNONYMS.milling,
     ),
-    category: "milling",
+    category: "production",
     moduleId: "milling_operations",
     requiredRoles: ["owner", "manager", "accountant", "warehouse"],
+    i18nKey: "nav.production_orders",
   },
   {
     id: "milling-performance",
@@ -1379,6 +1413,8 @@ export const ROUTE_BY_ID: Record<string, RouteSearchEntry> = Object.fromEntries(
 export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string }[] = [
   { category: "command_center", titleKey: "nav.section.command_center" },
   { category: "milling", titleKey: "nav.section.milling" },
+  // الإنتاج والتصنيع — وحدة مستقلة تلي قسم المطحنة في الترتيب.
+  { category: "production", titleKey: "nav.section.production" },
   { category: "vouchers", titleKey: "nav.section.vouchers" },
   { category: "reports", titleKey: "nav.section.reports" },
   { category: "statements", titleKey: "nav.section.statements" },

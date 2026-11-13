@@ -4,11 +4,13 @@ import { CornerDownLeft, Package, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
+import { fuzzyMatch } from "@/lib/fuzzy-search";
 
 export interface PurchasableUom {
   unit_id: string;
   factor_to_base: number;
   cost_price: number;
+  base_cost_price?: number;
   quantity_increment: number;
   label: string;
   is_default_purchase: boolean;
@@ -47,14 +49,20 @@ function filterProducts(products: PurchasableProduct[], query: string, limit: nu
   const q = query.trim().toLowerCase();
   if (!q) return products.slice(0, limit);
   return products
-    .filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.sku ?? "").toLowerCase().includes(q) ||
-        (p.barcode ?? "").toLowerCase().includes(q) ||
-        (p.purchase_uoms ?? []).some((uom) =>
-          uom.barcodes.some((code) => code.toLowerCase().includes(q)),
-        ),
+    .filter((product) =>
+      fuzzyMatch(
+        [
+          product.name,
+          product.sku,
+          product.barcode,
+          product.base_unit_label,
+          product.default_unit_label,
+          ...(product.purchase_uoms ?? []).flatMap((uom) => [uom.label, ...uom.barcodes]),
+        ]
+          .filter(Boolean)
+          .join(" "),
+        q,
+      ),
     )
     .slice(0, limit);
 }
@@ -175,9 +183,7 @@ export function PurchaseProductFinder({
           aria-activedescendant={open && results[activeIndex] ? optionId(activeIndex) : undefined}
           aria-label={isRtl ? "ابحث عن صنف لإضافته للفاتورة" : "Search item to add"}
           placeholder={
-            isRtl
-              ? "ابحث باسم الصنف، الباركود أو الكود ثم اضغط Enter…"
-              : "Search by item name, SKU or barcode…"
+            isRtl ? "ابحث باسم الصنف أو الباركود… ( / )" : "Search item or barcode… ( / )"
           }
           className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
         />

@@ -1157,21 +1157,33 @@ export async function orderReproducesOwnInput(tx: PoolClient, orderId: string): 
 
 // ── الذكاء في التصنيع (smart_manufacture) ──────────────────────────────────
 
-/** متوسط تكلفة القمح كما في smart_manufacture: طبقات وحدة التكلفة، ثم cost_price، ثم 0. */
+/**
+ * متوسط تكلفة القمح كما في smart_manufacture — من طبقات تكلفة المخزون الفعلية
+ * (المتوسط المرجح) فقط. لم يعد يfallback إلى cost_price في بطاقة المنتج:
+ * السعر الابتدائي في البطاقة ليس تكلفة فعلية، واعتماده كان يخالف السياسة
+ * المحاسبية (المتوسط المرجح). عند غياب الطبقات تُعاد 0 والمستدعي يرفض العملية
+ * برسالة واضحة بدلاً من احتساب تكلفة خاطئة من بطاقة الصنف.
+ */
 export async function grainUnitCost(
   tx: PoolClient,
   args: { productId: string; warehouseId: string; costPrice: number },
 ): Promise<number> {
   const { rows } = await tx.query<{ c: string | null }>(
-    `SELECT coalesce(
-       (SELECT round(sum(cl.total_value) / nullif(sum(cl.quantity), 0), 4)::text
-          FROM public.item_cost_layers cl
-         WHERE cl.product_id = $1::uuid AND cl.warehouse_id = $2::uuid
-           AND cl.owner_type = 'COMPANY' AND cl.quantity > 0),
-       $3::text, '0')::text AS c`,
-    [args.productId, args.warehouseId, args.costPrice === 0 ? null : String(args.costPrice)],
+    `SELECT round(sum(cl.total_value) / nullif(sum(cl.quantity), 0), 4)::text AS c
+       FROM public.item_cost_layers cl
+      WHERE cl.product_id = $1::uuid AND cl.warehouse_id = $2::uuid
+        AND cl.owner_type = 'COMPANY' AND cl.quantity > 0`,
+    [args.productId, args.warehouseId],
   );
   return Number(rows[0]?.c ?? 0);
+}
+
+/** الرصيد المتاح لمادة التشغيلة في مستودع الأمر — يمنع الصرف من بلا طبقات */
+export async function availableQuantityFor(
+  tx: PoolClient,
+  args: { productId: string; warehouseId: string },
+): Promise<number> {
+  return lockInventoryQuantity(tx, args);
 }
 
 export async function companyCostingMethodOrThrow(tx: PoolClient): Promise<string> {

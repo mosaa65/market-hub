@@ -58,7 +58,6 @@ function levenshtein(a: string, b: string, max: number): number {
 /** الحد الأقصى للأخطاء المسموح حسب طول الكلمة. */
 function toleranceFor(len: number): number {
   if (len <= 3) return 0; // كلمات قصيرة: تطابق تام فقط (تفادي ضجيج)
-  if (len <= 5) return 1;
   if (len <= 8) return 2;
   return 3;
 }

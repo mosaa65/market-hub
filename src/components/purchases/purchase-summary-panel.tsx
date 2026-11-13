@@ -3,9 +3,12 @@ import {
   AlertCircle,
   CalendarDays,
   CheckCircle2,
-  ChevronDown,
   Loader2,
   Plus,
+  Percent,
+  FileText,
+  Sparkles,
+  StickyNote,
   Truck,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
@@ -14,6 +17,8 @@ import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
+import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
+import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
@@ -50,6 +55,7 @@ export interface PurchaseSummaryPanelProps {
   submitting: boolean;
   canSubmit: boolean;
   onSubmit: () => void;
+  onPreviewQuotation: () => void;
   note: string;
   onNoteChange: (value: string) => void;
   date: string;
@@ -88,6 +94,7 @@ export function PurchaseSummaryPanel({
   submitting,
   canSubmit,
   onSubmit,
+  onPreviewQuotation,
   note,
   onNoteChange,
   date,
@@ -97,6 +104,7 @@ export function PurchaseSummaryPanel({
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
   const isBalanced = remaining === 0;
+  const [showAdditional, setShowAdditional] = React.useState(Boolean(note || discount));
 
   // Alt+1 = سداد كامل، Alt+2 = آجل بالكامل
   React.useEffect(() => {
@@ -115,197 +123,216 @@ export function PurchaseSummaryPanel({
   }, [onPaidChange, total]);
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
-      {/* ═══ ترويسة: التاريخ • المستودع • عدد البنود ═══ */}
-      <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
-        <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" />
-        <input
-          type="date"
-          value={date}
-          data-form-nav
-          onChange={(e) => onDateChange(e.target.value)}
-          aria-label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
-          className="w-[7.3rem] shrink-0 rounded-md border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] font-semibold text-foreground outline-none transition hover:border-border/70 focus:border-amber-500/60 focus:bg-surface focus:ring-2 focus:ring-amber-500/15"
-        />
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
-          <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="truncate text-[11px] font-semibold text-foreground">
-            {warehouseLabel}
-          </span>
-        </div>
-        <span className="shrink-0 rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
-          {toSystemDigits(lineCount)}
-        </span>
-      </div>
-
-      {/* ═══ ① الجهة (المورد) ═══ */}
-      <div className="space-y-1.5 px-3 py-2.5">
-        <div className="flex items-center justify-between">
-          <span className={stepLabel}>
-            <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 font-mono text-[9px] text-amber-600 dark:text-amber-400">
-              ١
-            </span>
-            {isRtl ? "المورد" : "Supplier"}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <PartyPicker
-            options={suppliers}
-            value={supplierId}
-            onChange={onSupplierChange}
-            lang={isRtl ? "ar" : "en"}
-            label={isRtl ? "المورد" : "Supplier"}
-            emptyLabel={isRtl ? "اختر المورد…" : "Select supplier…"}
-            kind="supplier"
-            className="flex-1"
+    <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {/* ═══ ترويسة: التاريخ • المستودع • عدد البنود ═══ */}
+        <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
+          <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" />
+          <input
+            type="date"
+            value={date}
+            data-form-nav
+            onChange={(e) => onDateChange(e.target.value)}
+            aria-label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
+            className="w-[7.3rem] shrink-0 rounded-md border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] font-semibold text-foreground outline-none transition hover:border-border/70 focus:border-amber-500/60 focus:bg-surface focus:ring-2 focus:ring-amber-500/15"
           />
-          {onNewSupplier && (
-            <button
-              type="button"
-              onClick={onNewSupplier}
-              className="grid size-10 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 dark:text-amber-400"
-              title={isRtl ? "إضافة مورد جديد" : "Add supplier"}
-              aria-label={isRtl ? "إضافة مورد جديد" : "Add supplier"}
-            >
-              <Plus className="size-5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      <Divider />
-
-      {/* ═══ ② طريقة السداد ═══ */}
-      <div className="space-y-1.5 px-3 py-2.5">
-        <span className={stepLabel}>
-          <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 font-mono text-[9px] text-amber-600 dark:text-amber-400">
-            ٢
-          </span>
-          {isRtl ? "طريقة السداد" : "Payment method"}
-        </span>
-        {paymentMethod !== "split" && (
-          <DynamicPaymentSelector
-            context="purchases"
-            value={paymentMethod}
-            onChange={onPaymentMethodChange}
-            settlement={settlement}
-            onSettlementChange={onSettlementChange}
-            includeCredit
-          />
-        )}
-      </div>
-
-      <Divider />
-
-      {/* ═══ ③ المدفوع ═══ */}
-      <div className="space-y-1.5 px-3 py-2.5">
-        <div className="flex items-center justify-between">
-          <span className={stepLabel}>
-            <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 font-mono text-[9px] text-amber-600 dark:text-amber-400">
-              ٣
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
+            <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate text-[11px] font-semibold text-foreground">
+              {warehouseLabel}
             </span>
-            {isRtl ? "المبلغ المدفوع" : "Paid amount"}
+          </div>
+          <span className="shrink-0 rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
+            {toSystemDigits(lineCount)}
           </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => onPaidChange(String(total))}
-              title={isRtl ? "سداد كامل — Alt+1" : "Pay in full — Alt+1"}
-              className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-amber-500/40 hover:text-amber-600"
-            >
-              {isRtl ? "كامل" : "Full"}
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => onPaidChange("0")}
-              title={isRtl ? "آجل بالكامل — Alt+2" : "Full credit — Alt+2"}
-              className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-purple-500/40 hover:text-purple-600"
-            >
-              {isRtl ? "آجل" : "Credit"}
-            </button>
+        </div>
+
+        {/* ═══ ① الجهة (المورد) ═══ */}
+        <div className="space-y-1.5 px-3 py-2.5">
+          <div className="flex items-center justify-between">
+            <span className={stepLabel}>
+              <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 font-mono text-[9px] text-amber-600 dark:text-amber-400">
+                ١
+              </span>
+              {isRtl ? "المورد" : "Supplier"}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <PartyPicker
+              options={suppliers}
+              value={supplierId}
+              onChange={onSupplierChange}
+              lang={isRtl ? "ar" : "en"}
+              label={isRtl ? "المورد" : "Supplier"}
+              emptyLabel={isRtl ? "اختر المورد…" : "Select supplier…"}
+              kind="supplier"
+              className="flex-1"
+            />
+            {onNewSupplier && (
+              <button
+                type="button"
+                onClick={onNewSupplier}
+                className="grid size-10 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 dark:text-amber-400"
+                title={isRtl ? "إضافة مورد جديد" : "Add supplier"}
+                aria-label={isRtl ? "إضافة مورد جديد" : "Add supplier"}
+              >
+                <Plus className="size-5" />
+              </button>
+            )}
           </div>
         </div>
 
-        <AmountInput
-          value={paid === "" ? null : Number(paid)}
-          onValueChange={(v) => onPaidChange(v == null ? "" : String(v))}
-          min={0}
-          showInWords={false}
-          data-form-nav
-          className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
-          containerClassName="[&_input]:h-10 [&_input]:text-base [&_input]:font-black"
-          placeholder={isRtl ? "كامل المبلغ" : "full amount"}
-        />
+        <Divider />
 
-        {remainingError && (
-          <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
-            <AlertCircle className="mt-0.5 size-3 shrink-0" />
-            {remainingError}
-          </p>
-        )}
-      </div>
+        {/* ═══ ② طريقة السداد ═══ */}
+        <div className="space-y-1.5 px-3 py-2.5">
+          <span className={stepLabel}>
+            <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 font-mono text-[9px] text-amber-600 dark:text-amber-400">
+              ٢
+            </span>
+            {isRtl ? "طريقة السداد" : "Payment method"}
+          </span>
+          {paymentMethod !== "split" && (
+            <DynamicPaymentSelector
+              context="purchases"
+              value={paymentMethod}
+              onChange={onPaymentMethodChange}
+              settlement={settlement}
+              onSettlementChange={onSettlementChange}
+              includeCredit
+            />
+          )}
+        </div>
 
-      {/* ═══ ملاحظة ═══ */}
-      <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-2 border-t border-border/60 px-3 py-2">
-        <label className="min-w-0 space-y-1">
-          <span className="block text-[10px] font-semibold text-muted-foreground">
-            {isRtl ? "ملاحظة على الفاتورة" : "Invoice note"}
-          </span>
-          <textarea
-            value={note}
-            onChange={(e) => onNoteChange(e.target.value)}
-            data-form-nav
-            rows={2}
-            placeholder={isRtl ? "اختياري" : "Optional"}
-            className="w-full resize-none rounded-lg border border-border/70 bg-surface px-2 py-1 text-[11px] text-foreground outline-none transition focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
-          />
-        </label>
-        <label className="space-y-1">
-          <span className="block text-[10px] font-semibold text-muted-foreground">
-            {isRtl ? "الخصم المكتسب" : "Discount"} ({isRtl ? "اختياري" : "optional"})
-          </span>
+        <Divider />
+
+        {/* ═══ ③ المدفوع ═══ */}
+        <div className="space-y-1.5 px-3 py-2.5">
+          <div className="flex items-center justify-between">
+            <span className={stepLabel}>
+              <span className="grid size-4 place-items-center rounded-full bg-amber-500/10 font-mono text-[9px] text-amber-600 dark:text-amber-400">
+                ٣
+              </span>
+              {isRtl ? "المبلغ المدفوع" : "Paid amount"}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => onPaidChange(String(total))}
+                title={isRtl ? "سداد كامل — Alt+1" : "Pay in full — Alt+1"}
+                className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-amber-500/40 hover:text-amber-600"
+              >
+                {isRtl ? "كامل" : "Full"}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => onPaidChange("0")}
+                title={isRtl ? "آجل بالكامل — Alt+2" : "Full credit — Alt+2"}
+                className="rounded-md border border-border/70 bg-surface px-1.5 py-0.5 text-[9px] font-bold text-foreground transition hover:border-purple-500/40 hover:text-purple-600"
+              >
+                {isRtl ? "آجل" : "Credit"}
+              </button>
+            </div>
+          </div>
+
           <AmountInput
-            value={discount === "" ? null : Number(discount)}
-            onValueChange={(v) => onDiscountChange(v == null ? "" : String(v))}
+            value={paid === "" ? null : Number(paid)}
+            onValueChange={(v) => onPaidChange(v == null ? "" : String(v))}
             min={0}
-            showInWords={false}
             data-form-nav
-            placeholder="0"
-            className="h-9 w-full rounded-lg border-border/70 bg-surface text-xs font-semibold"
-            containerClassName="[&_input]:h-9"
+            className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
+            containerClassName="[&_input]:h-10 [&_input]:text-base [&_input]:font-black"
+            placeholder={isRtl ? "كامل المبلغ" : "full amount"}
           />
-        </label>
-      </div>
 
-      {/* ═══ تفصيل الحساب المالي بنمط سلة المبيعات (POS) ═══ */}
-      <div className="border-t border-border/60 px-3 py-2">
-        <PosTotalsCard
-          countLabel={isRtl ? "عدد البنود" : "Line items"}
-          count={lineCount}
-          rows={[
-            {
-              label: isRtl ? "إجمالي الكميات" : "Total quantity",
-              value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
-            },
-            { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
-            { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
-            {
-              label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
-              value: money(remaining),
-              className: remaining > 0 ? "font-semibold text-amber-700 dark:text-amber-300" : "",
-            },
-          ]}
-          totalLabel=""
-          total=""
-          showTotal={false}
-        />
-      </div>
+          {remainingError && (
+            <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
+              <AlertCircle className="mt-0.5 size-3 shrink-0" />
+              {remainingError}
+            </p>
+          )}
+        </div>
 
-      {/* ═══ بطاقة الصافي والإصدار ═══ */}
-      <div className="border-t border-border/70 bg-gradient-to-b from-muted/30 to-transparent px-3 pb-2.5 pt-2">
+        {/* ═══ ملاحظة ═══ */}
+        <div className="border-t border-border/60 px-3 py-1.5">
+          <button
+            type="button"
+            onClick={() => setShowAdditional((visible) => !visible)}
+            aria-expanded={showAdditional}
+            className="flex w-full items-center justify-between rounded-xl px-2 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+          >
+            <span className="flex items-center gap-1.5">
+              <Sparkles className="size-3 text-amber-500" />
+              {isRtl ? "معلومات إضافية (الملاحظة والخصم)" : "Additional details (note, discount)"}
+            </span>
+            <span className="text-[11px] text-amber-600 dark:text-amber-400">
+              {showAdditional ? (isRtl ? "إخفاء ▲" : "Hide ▲") : isRtl ? "إظهار ▼" : "Show ▼"}
+            </span>
+          </button>
+
+          {showAdditional && (
+            <div className="mt-2 flex animate-in fade-in items-end gap-1.5 duration-200">
+              <PosLabeledField
+                label={isRtl ? "الملاحظة" : "Note"}
+                icon={<StickyNote className="size-3" />}
+                htmlFor="purchase-invoice-note"
+                className="flex-1"
+              >
+                <input
+                  id="purchase-invoice-note"
+                  value={note}
+                  onChange={(e) => onNoteChange(e.target.value)}
+                  data-form-nav
+                  placeholder={isRtl ? "ملاحظة على الفاتورة (اختياري)" : "Invoice note (optional)"}
+                  className={POS_FIELD_CLASS}
+                />
+              </PosLabeledField>
+              <PosAmountInput
+                id="purchase-invoice-discount"
+                label={isRtl ? "الخصم المكتسب" : "Discount"}
+                icon={<Percent className="size-3" />}
+                showLabel
+                dir={isRtl ? "rtl" : "ltr"}
+                value={discount}
+                onValueChange={onDiscountChange}
+                data-form-nav
+                placeholder="0"
+                className={`w-28 shrink-0 ${POS_FIELD_CLASS}`}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* ═══ تفصيل الحساب المالي بنمط سلة المبيعات (POS) ═══ */}
+        <div className="border-t border-border/60 px-3 py-2">
+          <PosTotalsCard
+            countLabel={isRtl ? "عدد البنود" : "Line items"}
+            count={lineCount}
+            rows={[
+              {
+                label: isRtl ? "إجمالي الكميات" : "Total quantity",
+                value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
+              },
+              { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+              { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
+              {
+                label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
+                value: money(remaining),
+                className: remaining > 0 ? "font-semibold text-amber-700 dark:text-amber-300" : "",
+              },
+            ]}
+            totalLabel=""
+            total=""
+            showTotal={false}
+          />
+        </div>
+
+        {/* ═══ بطاقة الصافي والإصدار ═══ */}
+      </div>
+      <div className="shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2">
         <div className="relative overflow-hidden rounded-xl border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.07] via-card to-card px-3 py-2.5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -354,28 +381,44 @@ export function PurchaseSummaryPanel({
           </div>
         </div>
 
-        <button
-          type="button"
-          data-form-nav
-          onClick={onSubmit}
-          disabled={!canSubmit || submitting}
-          className={cn(
-            "mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
-            isBalanced
-              ? "bg-amber-500 text-white shadow-md shadow-amber-500/20 hover:bg-amber-600"
-              : "bg-foreground text-background shadow-md hover:opacity-95",
-          )}
-        >
-          {submitting ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <CheckCircle2 className="size-4" />
-          )}
-          {isRtl ? "تسجيل فاتورة المشتريات" : "Post purchase invoice"}
-          <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
-            Ctrl+↵
-          </kbd>
-        </button>
+        <div className="mt-2 flex gap-2" dir="ltr">
+          <button
+            type="button"
+            onClick={onPreviewQuotation}
+            disabled={!canSubmit}
+            className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-foreground px-3 text-xs font-bold text-background shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40"
+            title={isRtl ? "عرض أسعار شراء" : "Purchase price preview"}
+            dir={isRtl ? "rtl" : "ltr"}
+          >
+            <FileText className="size-4" />
+            <span className="hidden sm:inline">{isRtl ? "عرض الأسعار" : "Price preview"}</span>
+          </button>
+          <button
+            type="button"
+            data-form-nav
+            onClick={onSubmit}
+            disabled={!canSubmit || submitting}
+            className={cn(
+              "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl text-sm font-bold transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none",
+              isBalanced
+                ? "bg-amber-500 text-white shadow-md shadow-amber-500/20 hover:bg-amber-600"
+                : "bg-foreground text-background shadow-md hover:opacity-95",
+            )}
+            dir={isRtl ? "rtl" : "ltr"}
+          >
+            {submitting ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="size-4" />
+            )}
+            <span className="truncate">
+              {isRtl ? "تسجيل فاتورة المشتريات" : "Post purchase invoice"}
+            </span>
+            <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
+              Ctrl+↵
+            </kbd>
+          </button>
+        </div>
 
         <p className="mt-1.5 flex items-center justify-center gap-2 text-[9px] text-muted-foreground">
           <span className="inline-flex items-center gap-0.5">

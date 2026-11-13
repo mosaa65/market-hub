@@ -356,7 +356,8 @@ export function useExpenseMutations() {
   );
 
   const create = useMutation({
-    mutationFn: async (input: CreateExpenseInput): Promise<ExpenseEntry> => {
+    /* silent: متعدد الخطوات (حوار الإنتاج) يدير رسائله بنفسه — قاعدة الرسالة الواحدة. */
+    mutationFn: async (input: CreateExpenseInput & { silent?: boolean }): Promise<ExpenseEntry> => {
       const res = await createExpenseFn({
         data: {
           lines: input.lines,
@@ -382,8 +383,9 @@ export function useExpenseMutations() {
       });
       return (res as unknown as { entry: ExpenseEntry }).entry;
     },
-    onSuccess: (entry) => {
+    onSuccess: (entry, variables) => {
       invalidateExpenses(client, entry?.id);
+      if (variables.silent) return;
       toast.success(
         entry?.status === "SUBMITTED"
           ? ar
@@ -394,7 +396,10 @@ export function useExpenseMutations() {
             : `Draft ${entry?.reference ?? ""} saved`,
       );
     },
-    onError: (error) => toast.error(describeExpenseError(error, lang)),
+    onError: (error, variables) => {
+      if ((variables as { silent?: boolean } | undefined)?.silent) return;
+      toast.error(describeExpenseError(error, lang));
+    },
   });
 
   const update = useMutation({
@@ -456,6 +461,7 @@ export function useExpenseMutations() {
       approve: boolean;
       reason?: string;
       version: number;
+      silent?: boolean;
     }): Promise<ExpenseEntry> => {
       const res = await decideExpenseFn({
         data: {
@@ -469,6 +475,7 @@ export function useExpenseMutations() {
     },
     onSuccess: (entry, variables) => {
       invalidateExpenses(client, entry?.id);
+      if (variables.silent) return;
       toast.success(
         variables.approve
           ? ar
@@ -479,7 +486,10 @@ export function useExpenseMutations() {
             : "Expense rejected with a reason",
       );
     },
-    onError: (error) => toast.error(describeExpenseError(error, lang)),
+    onError: (error, variables) => {
+      if (variables.silent) return;
+      toast.error(describeExpenseError(error, lang));
+    },
   });
 
   const post = useMutation({
@@ -502,6 +512,7 @@ export function useExpenseMutations() {
       accountLabel?: string | null;
       paymentDate?: string | null;
       referenceNo?: string | null;
+      silent?: boolean;
     }): Promise<ExpenseEntry> => {
       const res = await postExpenseFn({
         data: {
@@ -522,6 +533,7 @@ export function useExpenseMutations() {
     },
     onSuccess: (entry, variables) => {
       invalidateExpenses(client, entry?.id);
+      if (variables.silent) return;
       toast.success(
         variables.payNow
           ? ar
@@ -532,7 +544,10 @@ export function useExpenseMutations() {
             : "Expense posted and recognized in register",
       );
     },
-    onError: (error) => toast.error(describeExpenseError(error, lang)),
+    onError: (error, variables) => {
+      if (variables.silent) return;
+      toast.error(describeExpenseError(error, lang));
+    },
   });
 
   const pay = useMutation({

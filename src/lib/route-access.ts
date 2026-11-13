@@ -57,6 +57,14 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/milling/milling": {
     allowedRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
   },
+  // الإنتاج (وحدة عامة مستقلة عن المطحنة — نفس الصلاحيات بعد النقل)
+  "/production": {
+    allowedRoles: ["owner", "manager", "warehouse"],
+  },
+  "/production/orders": {
+    allowedRoles: ["owner", "manager", "accountant", "warehouse"],
+  },
+  // تحويلات توافقية من مسارات المطحنة القديمة
   "/milling/manufacture": {
     allowedRoles: ["owner", "manager", "warehouse"],
   },

@@ -235,6 +235,26 @@ export async function completeProductionOrderInner(
         `التصنيع لا يدعم حالياً الصرف التسلسلي للصنف ${product.nameAr ?? product.name ?? product.id}`,
       );
     }
+    /*
+     * فحص الرصيد قبل الحركة: الصرف يجب أن يقيّم من طبقات المخزون الفعلية
+     * (المتوسط المرجح). لو صرفنا بلا رصيد لسقطت الحركة إلى سعر بطاقة المنتج
+     * الابتدائي — وهو ليس تكلفة فعلية. لذلك الرصيد غير الكافي رفض صريح.
+     */
+    const baseQtyPrecheck = await productionQuantityInBase(
+      tx,
+      product.id,
+      m.quantity,
+      m.uom_id ?? null,
+    );
+    const availableForMaterial = await lockInventoryQuantity(tx, {
+      productId: product.id,
+      warehouseId: order.warehouseId,
+    });
+    if (availableForMaterial < baseQtyPrecheck) {
+      throw new BusinessRuleError(
+        `رصيد المادة ${product.nameAr ?? product.id} غير كافٍ في المستودع: المطلوب ${roundN(baseQtyPrecheck, 3)} والمتاح ${roundN(availableForMaterial, 3)}`,
+      );
+    }
     const baseQty = await productionQuantityInBase(tx, product.id, m.quantity, m.uom_id ?? null);
     const factor = baseQty / m.quantity;
     if (baseQty !== roundN(baseQty, 3)) {
@@ -406,7 +426,7 @@ export async function completeProductionOrderInner(
       note: e.note ?? null,
       createdBy: userId,
     });
-    await postJournalEntryWithNumber(tx, session, {
+    const allocationJournalId = await postJournalEntryWithNumber(tx, session, {
       entryDate: order.productionDate,
       memo: `رسملة تكلفة إنتاج من المصروف ${(await readEntryReference(tx, line.entryId)) ?? ""}`,
       sourceType: "production_expense_allocation",
@@ -425,7 +445,9 @@ export async function completeProductionOrderInner(
         },
       ],
     });
-    await updateAllocationJournal(tx, { allocationId, journalId: "" });
+    /* القيد الفعلي المُنشأ يُثبت على التخصيص — كانت تُكتب سلسلة فارغة في عمود
+     * uuid فترمي Postgres خطأ تحويل وتُفشل ترحيل التشغيلة ذاتها. */
+    await updateAllocationJournal(tx, { allocationId, journalId: allocationJournalId });
     totalConversionCost += lineCost;
   }
 
@@ -1080,11 +1102,21 @@ export async function smartManufactureInner(
     throw new BusinessRuleError("Outputs must have sale prices to allocate cost by relative value");
   }
 
+  /*
+   * التكلفة تُقرأ من طبقات المخزون الفعلية (المتوسط المرجح) حصرًا؛ لم يعد
+   * السعر الابتدائي في بطاقة المنتج مصدرًا بديلًا — غياب الطبقات يعني رفضًا
+   * واضحًا لا احتساب تكلفة وهمية.
+   */
   const grainCost = await grainUnitCost(tx, {
     productId: grain.id,
     warehouseId: input.warehouseId,
     costPrice: grain.costPrice ?? 0,
   });
+  if (grainCost <= 0) {
+    throw new BusinessRuleError(
+      `لا توجد طبقات تكلفة فعلية للصنف ${grain.nameAr ?? grain.id} في هذا المستودع؛ سجّل استلام مخزون أولًا بدل الاعتماد على سعر البطاقة`,
+    );
+  }
 
   const totalInputCost = roundN(grainBaseQty * grainCost, 2);
   const docId = await newDocId(tx);

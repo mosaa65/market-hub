@@ -40,6 +40,7 @@ export interface PurchaseLinesGridProps {
   onMove: (index: number, direction: -1 | 1) => void;
   onRequestAdd?: () => void;
   onExitForward?: () => void;
+  deleteShortcutHint?: string;
 }
 
 interface CellHandle {
@@ -58,6 +59,7 @@ export function PurchaseLinesGrid({
   onMove,
   onRequestAdd,
   onExitForward,
+  deleteShortcutHint,
 }: PurchaseLinesGridProps) {
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
   const [activeRow, setActiveRow] = React.useState<number | null>(null);
@@ -128,6 +130,15 @@ export function PurchaseLinesGrid({
       return;
     }
 
+    if (event.altKey && event.key === "Delete") {
+      event.preventDefault();
+      onRemove(row);
+      const next = Math.min(row, lines.length - 2);
+      if (next >= 0) window.setTimeout(() => focusCell(next, "qty"), 40);
+      else onRequestAdd?.();
+      return;
+    }
+
     if (event.key === "Backspace" || event.key === "Delete") {
       const val = field === "qty" ? lines[row]?.quantity : lines[row]?.unitPrice;
       if (val === "" || val === 0 || val === "0") {
@@ -171,6 +182,7 @@ export function PurchaseLinesGrid({
   return (
     <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
       <div className="overflow-x-auto">
+        {deleteShortcutHint && <span className="sr-only">{deleteShortcutHint}</span>}
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
           <thead>
             <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
@@ -309,25 +321,42 @@ export function PurchaseLinesGrid({
 
                   {/* سعر الشراء (تكلفة الوحدة - قابل للتعديل بحرية) */}
                   <td className="px-2 py-2 align-middle">
-                    <AmountInput
-                      ref={register(index, "price")}
-                      min={0}
-                      showInWords={false}
-                      value={line.unitPrice === "" ? null : Number(line.unitPrice)}
-                      onValueChange={(v) =>
-                        onUpdate(index, { unitPrice: v == null ? "" : String(v) })
-                      }
-                      onFocus={(e) => {
-                        setActiveRow(index);
-                        e.currentTarget.select();
-                      }}
-                      onKeyDown={(e) => handleKeyDown(e, index, "price")}
-                      className="h-8 rounded-lg border-border/70 bg-surface text-end"
-                      containerClassName="[&_input]:h-8"
-                      aria-label={
-                        isRtl ? `سعر شراء البند ${index + 1}` : `Cost of line ${index + 1}`
-                      }
-                    />
+                    <div className="min-w-24 space-y-1">
+                      <div className="flex items-center justify-between gap-1 rounded-md border border-primary/20 bg-primary/[0.06] px-1.5 py-1">
+                        <span className="text-[9px] font-semibold text-muted-foreground">
+                          {isRtl ? "تكلفة المنتج" : "Product cost"}
+                        </span>
+                        <span className="whitespace-nowrap font-mono text-[11px] font-extrabold text-primary">
+                          {toSystemDigits(
+                            money(
+                              line.product.purchase_uoms.find((uom) => uom.unit_id === line.uomId)
+                                ?.cost_price ??
+                                line.product.base_cost_price ??
+                                line.product.cost_price,
+                            ),
+                          )}
+                        </span>
+                      </div>
+                      <AmountInput
+                        ref={register(index, "price")}
+                        min={0}
+                        showInWords={false}
+                        value={line.unitPrice === "" ? null : Number(line.unitPrice)}
+                        onValueChange={(v) =>
+                          onUpdate(index, { unitPrice: v == null ? "" : String(v) })
+                        }
+                        onFocus={(e) => {
+                          setActiveRow(index);
+                          e.currentTarget.select();
+                        }}
+                        onKeyDown={(e) => handleKeyDown(e, index, "price")}
+                        className="h-8 rounded-lg border-border/70 bg-surface text-end"
+                        containerClassName="[&_input]:h-8"
+                        aria-label={
+                          isRtl ? `سعر شراء البند ${index + 1}` : `Cost of line ${index + 1}`
+                        }
+                      />
+                    </div>
                   </td>
 
                   {/* الإجمالي */}
@@ -343,7 +372,7 @@ export function PurchaseLinesGrid({
                       type="button"
                       tabIndex={-1}
                       onClick={() => onRemove(index)}
-                      title={isRtl ? "حذف البند" : "Remove line"}
+                      title={isRtl ? "حذف البند (Alt+Delete)" : "Remove line (Alt+Delete)"}
                       aria-label={isRtl ? `حذف البند ${index + 1}` : `Remove line ${index + 1}`}
                       className="grid size-7 place-items-center rounded-lg text-muted-foreground/60 opacity-0 transition hover:bg-rose-500/10 hover:text-rose-500 focus-visible:opacity-100 group-hover:opacity-100"
                     >

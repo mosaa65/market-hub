@@ -232,7 +232,10 @@ const settingsSection = sidebarSections.find((section) => section.category === "
 check(
   "settings section reveals its screens in the sidebar",
   Boolean(
-    settingsSection && settingsSection.entries.some((e) => e.path.startsWith("/settings?section=") || e.path === "/settings"),
+    settingsSection &&
+    settingsSection.entries.some(
+      (e) => e.path.startsWith("/settings?section=") || e.path === "/settings",
+    ),
   ),
 );
 
@@ -255,8 +258,8 @@ check(
   "vouchers has its own dedicated sidebar section with payments and payment-vouchers",
   Boolean(
     vouchersSection &&
-      vouchersSection.entries.some((e) => e.id === "payments") &&
-      vouchersSection.entries.some((e) => e.id === "payment-vouchers"),
+    vouchersSection.entries.some((e) => e.id === "payments") &&
+    vouchersSection.entries.some((e) => e.id === "payment-vouchers"),
   ),
 );
 

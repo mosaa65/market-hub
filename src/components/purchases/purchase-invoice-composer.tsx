@@ -24,6 +24,7 @@ import type { InvoiceDoc } from "@/lib/pdf";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import { UniversalPrintPreview } from "@/components/universal-print-preview";
 import { playSuccessChime } from "@/lib/communication/audio";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { WarehousePicker, type WarehouseOption } from "@/components/warehouse/warehouse-picker";
@@ -31,6 +32,7 @@ import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialo
 import { SupplierFormDialog } from "@/components/contacts/supplier-form-dialog";
 import { toLegacyPaymentValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import type { PrintRequest } from "@/lib/printing";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   PurchaseProductFinder,
@@ -76,6 +78,7 @@ export function PurchaseInvoiceComposer() {
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [luxuryPreviewOpen, setLuxuryPreviewOpen] = useState(false);
   const [lastInvoice, setLastInvoice] = useState<SavedPurchaseInvoice | null>(null);
+  const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
 
   // Loading
   const [loading, setLoading] = useState(true);
@@ -234,6 +237,7 @@ export function PurchaseInvoiceComposer() {
           barcode: p.barcode,
           name: (isRtl ? p.name_ar || p.name : p.name || p.name_ar) as string,
           cost_price: defaultUom?.cost_price ?? baseCost,
+          base_cost_price: baseCost,
           tax_rate: Number(p.tax_rate || 0),
           unit_id: p.unit_id,
           item_class: p.item_class,
@@ -267,9 +271,18 @@ export function PurchaseInvoiceComposer() {
     input?.select();
   }, []);
 
-  // Keyboard Shortcuts: F2 for search, Ctrl+Enter to submit
+  // Slash focuses product search; F2 remains available as a secondary shortcut.
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isEditing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
+      if (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        focusFinder();
+        return;
+      }
       if (event.key === "F2") {
         event.preventDefault();
         focusFinder();
@@ -646,14 +659,56 @@ export function PurchaseInvoiceComposer() {
     );
   };
 
+  const openPurchaseQuotation = () => {
+    if (cart.length === 0) {
+      toast.error(isRtl ? "السلة فارغة" : "Purchase cart is empty");
+      return;
+    }
+    setQuoteRequest({
+      doc: {
+        docType: "quotation",
+        title: isRtl ? "عرض أسعار شراء" : "Purchase Price Preview",
+        number: isRtl ? "عرض أسعار" : "QUOTE",
+        date: invoiceDate,
+        partyLabel: isRtl ? "المورد" : "Supplier",
+        partyName:
+          selectedSupplier?.name ?? (isRtl ? "لم يتم اختيار مورد" : "No supplier selected"),
+        status: isRtl ? "معاينة فقط" : "Preview only",
+        currency: "",
+        subtotal,
+        tax: 0,
+        discount: discountNum,
+        total,
+        paid: 0,
+        balance: total,
+        notes: isRtl
+          ? "هذه معاينة لأسعار الشراء فقط ولا تسجل أي عملية."
+          : "Preview only. No purchase is recorded.",
+        lines: cart.map((line) => ({
+          product: line.product.name,
+          unit: line.uomLabel || undefined,
+          qty: Number(line.quantity) || 0,
+          price: Number(line.unitPrice) || 0,
+          total: (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0),
+        })),
+      },
+      documentType: "quotation",
+      rtl: isRtl,
+    });
+  };
+
   const warehouseLabel =
     (isRtl ? selectedWarehouse?.name_ar || selectedWarehouse?.name : selectedWarehouse?.name) ||
     "—";
 
   return (
-    <div ref={scopeRef} data-form-nav-scope className="flex flex-col gap-4 p-4 lg:p-6">
+    <div
+      ref={scopeRef}
+      data-form-nav-scope
+      className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden p-0"
+    >
       {lastInvoice && (
-        <div className="flex justify-end">
+        <div className="flex shrink-0 justify-end px-2 pt-2">
           <button
             type="button"
             onClick={() => setLuxuryPreviewOpen(true)}
@@ -668,11 +723,14 @@ export function PurchaseInvoiceComposer() {
       )}
 
       {/* Main Grid: Document Lines + Sticky Decision Column */}
-      <div className="grid min-h-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div
+        dir={isRtl ? "rtl" : "ltr"}
+        className="grid min-h-0 flex-1 grid-cols-1 items-start gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
+      >
         {/* Left Column: Product Search & Document Lines */}
-        <div className="flex flex-col gap-3 min-w-0">
+        <div className="flex min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:min-h-0 lg:px-0">
           {/* Top Bar: Search + Warehouse Picker */}
-          <div className="sticky top-2 z-20 flex flex-wrap items-center gap-2.5 bg-background/95 py-1 backdrop-blur-sm">
+          <div className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-2 bg-background/95 px-1 py-1 backdrop-blur-sm">
             <div ref={finderRef} className="min-w-[220px] flex-1">
               <PurchaseProductFinder
                 products={products}
@@ -703,7 +761,7 @@ export function PurchaseInvoiceComposer() {
           </div>
 
           {/* Lines Grid */}
-          <div className="min-h-[min(420px,35dvh)] max-h-[calc(100dvh-12rem)] overflow-auto">
+          <div className="min-h-[min(420px,35dvh)] max-h-[calc(100dvh-12rem)] overflow-auto lg:min-h-0 lg:max-h-none lg:flex-1">
             {loading ? (
               <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
                 <Loader2 className="size-7 animate-spin text-primary" />
@@ -718,6 +776,7 @@ export function PurchaseInvoiceComposer() {
                 onRemove={handleRemoveLine}
                 onMove={handleMoveLine}
                 onRequestAdd={focusFinder}
+                deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
                 onExitForward={() => {
                   // Move focus into summary panel paid input or submit button
                   const paidInput = scopeRef.current?.querySelector(
@@ -732,7 +791,7 @@ export function PurchaseInvoiceComposer() {
         </div>
 
         {/* Right Column: POS-Style Purchase Summary Panel */}
-        <div className="sticky top-2 z-10 max-h-[calc(100dvh-1rem)] w-full overflow-y-auto overscroll-contain bg-background/95 lg:max-h-[calc(100dvh-6rem)]">
+        <div className="sticky top-0 z-10 w-full overflow-y-auto overscroll-contain bg-background/95 lg:h-full lg:min-h-0">
           <PurchaseSummaryPanel
             isRtl={isRtl}
             suppliers={suppliers}
@@ -756,6 +815,7 @@ export function PurchaseInvoiceComposer() {
             submitting={submitting}
             canSubmit={cart.length > 0 && !submitting}
             onSubmit={handleSubmit}
+            onPreviewQuotation={openPurchaseQuotation}
             note={note}
             onNoteChange={setNote}
             date={invoiceDate}
@@ -860,6 +920,17 @@ export function PurchaseInvoiceComposer() {
           title={isRtl ? "معاينة وطباعة فاتورة المشتريات" : "Purchase Invoice Preview"}
           customerPhone={selectedSupplier?.phone || undefined}
           customerName={selectedSupplier?.name || undefined}
+        />
+      )}
+      {quoteRequest && (
+        <UniversalPrintPreview
+          open
+          onOpenChange={(open) => {
+            if (!open) setQuoteRequest(null);
+          }}
+          request={quoteRequest}
+          title={isRtl ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
+          rtl={isRtl}
         />
       )}
     </div>

@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-import { FieldInput } from "@/components/ui/input";
 import { AmountInput } from "@/components/ui/amount-input";
 import {
   Dialog,
@@ -14,10 +13,11 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { MillingField, MillingInput, MillingSelect } from "@/components/milling/milling-ui";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useExpenseLookups, useExpenseMutations } from "@/hooks/use-expenses";
-import { parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
+import { expenseKeys, parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
 import { Coins, Factory, Sparkles } from "lucide-react";
 
 interface QuickProductionExpenseDialogProps {
@@ -85,6 +85,10 @@ export function QuickProductionExpenseDialog({
       const lineAmount = roundMoney(parsedAmount.value);
       const reqKey = globalThis.crypto?.randomUUID?.() ?? `prod-exp-${Date.now()}`;
 
+      /*
+       * الرسائل موحّدة: كل خطوات العملية تعمل بوضع صامت (silent) في الـ hooks
+       * ورسالة واحدة فقط تظهر هنا في النهاية — نجاح واحد أو فشل واحد.
+       */
       // 1. إنشاء المصروف مسنداً لمركز التكلفة مباشرة
       const created = await mutations.create.mutateAsync({
         expense_date: today(),
@@ -97,6 +101,7 @@ export function QuickProductionExpenseDialog({
         tax_mode: "NONE",
         tax_recoverable: false,
         idempotency_key: reqKey,
+        silent: true,
         lines: [
           {
             category_id: categoryId,
@@ -119,6 +124,7 @@ export function QuickProductionExpenseDialog({
         reason: ar
           ? "مصروف تشغيلي مباشر مرتبط بأمر إنتاج"
           : "Direct production operational expense",
+        silent: true,
       });
 
       await mutations.post.mutateAsync({
@@ -131,10 +137,12 @@ export function QuickProductionExpenseDialog({
         bankAccountId: settlement.bankAccountId || null,
         accountId: settlement.chartAccountId || null,
         paymentDate: today(),
+        silent: true,
       });
 
       // 3. تحديث الكاش وإتاحة المصدر في شاشة الإنتاج
       await queryClient.invalidateQueries({ queryKey: ["company-production"] });
+      await queryClient.invalidateQueries({ queryKey: expenseKeys.all });
 
       toast.success(
         ar
@@ -190,12 +198,9 @@ export function QuickProductionExpenseDialog({
             />
           </div>
 
-          {/* البند */}
-          <div>
-            <label className="mb-1 block text-xs font-bold text-foreground">
-              {ar ? "بند المصروف الإنتاجي *" : "Production Expense Category *"}
-            </label>
-            <select
+          {/* البند — بنفس أسلوب قوائم المطحنة المنسدلة */}
+          <MillingField label={ar ? "بند المصروف الإنتاجي *" : "Production Expense Category *"}>
+            <MillingSelect
               value={categoryId}
               onChange={(e) => {
                 setCategoryId(e.target.value);
@@ -204,7 +209,6 @@ export function QuickProductionExpenseDialog({
                   setDescription(ar ? found.name_ar || found.name : found.name);
                 }
               }}
-              className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
             >
               <option value="">{ar ? "اختر بند المصروف…" : "Select expense category…"}</option>
               {eligibleCategories.map((cat) => (
@@ -212,7 +216,7 @@ export function QuickProductionExpenseDialog({
                   {ar ? cat.name_ar || cat.name : cat.name}
                 </option>
               ))}
-            </select>
+            </MillingSelect>
             {eligibleCategories.length === 0 && !lookups.isLoading && (
               <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
                 {ar
@@ -220,19 +224,16 @@ export function QuickProductionExpenseDialog({
                   : "No production-eligible categories. Enable eligibility in expense setup."}
               </p>
             )}
-          </div>
+          </MillingField>
 
           {/* البيان */}
-          <div>
-            <label className="mb-1 block text-xs font-bold text-foreground">
-              {ar ? "البيان / الوصف *" : "Description / Memo *"}
-            </label>
-            <FieldInput
+          <MillingField label={ar ? "البيان / الوصف *" : "Description / Memo *"}>
+            <MillingInput
               value={description}
-              onValueChange={setDescription}
+              onChange={(e) => setDescription(e.target.value)}
               placeholder={ar ? "مثال: أجور عمالة التشغيل، وقود طحن..." : "e.g. Labor, fuel..."}
             />
-          </div>
+          </MillingField>
 
           {/* مصدر الدفع */}
           <div className="space-y-1.5 pt-1">

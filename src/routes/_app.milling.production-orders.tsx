@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Calculator, ClipboardList, Plus, RotateCcw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -15,12 +15,19 @@ import {
 } from "@/lib/production/production-orders";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 
+/*
+ * المسار القديم /milling/production-orders أصبح تحويلًا توافقيًا إلى
+ * الوحدة المستقلة /production/orders. مكوّن الشاشة يبقى مُصدَّرًا من هنا
+ * ويُقدَّم فعليًا عبر _app.production.orders.tsx — بنفس الصلاحيات والوحدة.
+ */
 export const Route = createFileRoute("/_app/milling/production-orders")({
   head: () => ({ meta: [{ title: "سجل تشغيلات الإنتاج — فورتكس ERP" }] }),
-  component: ProductionOrderHistoryPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/production/orders" });
+  },
 });
 
-function ProductionOrderHistoryPage() {
+export function ProductionOrderHistoryPage() {
   const queryClient = useQueryClient();
   const { hasRole } = useAuth();
   const [search, setSearch] = useState("");
@@ -86,7 +93,7 @@ function ProductionOrderHistoryPage() {
           subtitle="متابعة التشغيلات المرحلة وتكاليف المواد والتحويل ومخرجات المخزون."
           actions={
             <Link
-              to="/milling/manufacture"
+              to="/production"
               className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground hover:opacity-90"
             >
               <Plus className="size-4" /> تشغيلة جديدة
@@ -136,7 +143,7 @@ function ProductionOrderHistoryPage() {
               </p>
               {!search && (
                 <Link
-                  to="/milling/manufacture"
+                  to="/production"
                   className="inline-flex items-center gap-2 text-sm font-bold text-primary hover:underline"
                 >
                   ابدأ تشغيلة إنتاج <ArrowRight className="size-4" />

@@ -30,6 +30,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "milling",
   },
   {
+    key: "production",
+    titleAr: "الإنتاج والتصنيع",
+    titleEn: "Production & Manufacturing",
+    styleCategory: "production",
+    matches: (entry) => entry.category === "production",
+  },
+  {
     key: "vouchers",
     titleAr: "سندات القبض والصرف",
     titleEn: "Vouchers",
@@ -111,6 +118,7 @@ const DAILY_GROUPS: GroupDefinition[] = [
 const ACTIVITY_GROUPS: GroupDefinition[] = [
   DAILY_GROUPS.find((g) => g.key === "command_center")!,
   DAILY_GROUPS.find((g) => g.key === "milling")!,
+  DAILY_GROUPS.find((g) => g.key === "production")!,
   DAILY_GROUPS.find((g) => g.key === "vouchers")!,
   {
     key: "sales",

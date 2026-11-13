@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -37,9 +37,16 @@ import {
   type ProductionProduct,
 } from "@/lib/production/production-orders";
 
+/*
+ * المسار القديم /milling/manufacture أصبح تحويلًا توافقيًا إلى الوحدة
+ * المستقلة /production (فصل الإنتاج عن المطحنة). مكوّن الشاشة يبقى مُصدَّرًا
+ * من هنا ويُقدَّم فعليًا عبر _app.production.tsx — بنفس الصلاحيات والوحدة.
+ */
 export const Route = createFileRoute("/_app/milling/manufacture")({
   head: () => ({ meta: [{ title: "التصنيع والإنتاج — فورتكس ERP" }] }),
-  component: CompanyProductionPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/production" });
+  },
 });
 
 type MaterialDraft = { productId: string; quantity: string; uomId: string; batchId: string };
@@ -362,7 +369,7 @@ export function CompanyProductionPage() {
           actions={
             <div className="flex flex-wrap gap-2">
               <Link
-                to="/milling/production-orders"
+                to="/production/orders"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-bold text-foreground hover:bg-muted"
               >
                 <ClipboardList className="h-4 w-4" /> سجل التشغيلات
@@ -373,6 +380,7 @@ export function CompanyProductionPage() {
               >
                 خدمة طحن حبوب العملاء <ArrowLeft className="h-3.5 w-3.5" />
               </Link>
+              {/* الارتباط بمسار الطحن يبقى اختياريًا — الإنتاج وحدة مستقلة. */}
             </div>
           }
         />

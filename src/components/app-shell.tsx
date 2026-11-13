@@ -74,6 +74,14 @@ const CATEGORY_STYLES: Record<
     activeBg:
       "bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-transparent border-emerald-500/20",
   },
+  production: {
+    iconBoxActive: "bg-teal-500/20 text-teal-500 ring-1 ring-teal-500/40",
+    iconBoxInactive: "bg-teal-500/10 text-teal-600 dark:text-teal-400 group-hover:bg-teal-500/20",
+    iconActive: "text-teal-500 stroke-[2.4]",
+    iconInactive: "text-teal-600 dark:text-teal-400 group-hover:scale-110",
+    accentPill: "bg-teal-500",
+    activeBg: "bg-gradient-to-r from-teal-500/15 via-teal-500/5 to-transparent border-teal-500/20",
+  },
   inventory: {
     iconBoxActive: "bg-cyan-500/20 text-cyan-500 ring-1 ring-cyan-500/40",
     iconBoxInactive: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 group-hover:bg-cyan-500/20",
@@ -270,6 +278,7 @@ const SidebarContents = memo(function SidebarContents({
 
   const groupIcons: Record<string, string> = {
     command_center: "dashboard",
+    production: "production",
     milling: "milling-intake",
     vouchers: "payments",
     sales: "sales",
@@ -695,7 +704,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/pos" ||
     pathname.startsWith("/pos/") ||
     pathname === "/purchase-pos" ||
-    pathname.startsWith("/purchase-pos/");
+    pathname.startsWith("/purchase-pos/") ||
+    pathname === "/purchase-invoice";
   const isSettingsRoute = pathname === "/settings";
 
   const [paletteOpen, setPaletteOpen] = useState(false);
