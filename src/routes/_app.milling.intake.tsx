@@ -521,7 +521,10 @@ function MillingIntakePage() {
       return effectiveIntakeGrainLines[0].name;
     }
     if (effectiveIntakeGrainLines.length > 1) {
-      return effectiveIntakeGrainLines.map((g) => g.name).filter(Boolean).join("، ");
+      return effectiveIntakeGrainLines
+        .map((g) => g.name)
+        .filter(Boolean)
+        .join("، ");
     }
     return "";
   }, [effectiveIntakeGrainLines]);
@@ -1006,9 +1009,15 @@ function MillingIntakePage() {
                     <Sparkles className="size-3 text-primary" />
                     ملاحظة وخصم اختياري
                   </span>
-                  <span className="text-primary">
-                    {showAdditionalFields ? "إخفاء ▲" : "إظهار ▼"}
-                  </span>
+                  {notes.trim() || (Number(discount) || 0) > 0 ? (
+                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                      مُدخل
+                    </span>
+                  ) : (
+                    <span className="text-primary">
+                      {showAdditionalFields ? "إخفاء ▲" : "إظهار ▼"}
+                    </span>
+                  )}
                 </button>
                 {showAdditionalFields && (
                   <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
@@ -1077,6 +1086,8 @@ function MillingIntakePage() {
                         },
                       ]
                     : []),
+                ]}
+                highlightRows={[
                   {
                     label: "المبلغ المدفوع",
                     value: `${fmtNum(currentPaid)} ${currencySymbol}`,

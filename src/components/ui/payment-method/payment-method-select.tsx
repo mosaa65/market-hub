@@ -557,10 +557,7 @@ export function PaymentMethodSelect({
                 : isCredit
                   ? t("customerReceivable")
                   : selectedAccount
-                    ? // اسم الحساب نفسه لكل العائلات (الصندوق/البنك/المحفظة)
-                      // — كما يظهر «الصندوق الرئيسي» للنقدية، يظهر «حساب البنك
-                      //   الرئيسي» للتحويل واسم المحفظة للمحفظة.
-                      selectedAccount.name
+                    ? selectedAccount.name
                     : t("notLinked")}
             </span>
           )}
@@ -758,7 +755,7 @@ export function PaymentMethodSelect({
               >
                 {activeCashboxes.map((box) => (
                   <option key={box.id} value={box.id}>
-                    {t("receivingCashbox")}: {box.name_ar}
+                    {box.name_ar}
                   </option>
                 ))}
               </select>
@@ -784,7 +781,7 @@ export function PaymentMethodSelect({
                 >
                   {banks.map((bank) => (
                     <option key={bank.id} value={bank.id}>
-                      {t("depositBank")}: {bank.name_ar}
+                      {bank.name_ar}
                     </option>
                   ))}
                 </select>
@@ -809,7 +806,7 @@ export function PaymentMethodSelect({
               >
                 {wallets.map((wallet) => (
                   <option key={wallet.id} value={wallet.id}>
-                    {t("receivingWallet")}: {wallet.name_ar}
+                    {wallet.name_ar}
                   </option>
                 ))}
               </select>

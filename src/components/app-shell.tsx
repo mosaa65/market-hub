@@ -73,18 +73,18 @@ const CATEGORY_STYLES: Record<
     activeBg: "bg-gradient-to-r from-lime-500/15 via-lime-500/5 to-transparent border-lime-500/20",
   },
   production: {
-    iconBoxActive: "bg-yellow-500/20 text-yellow-600 ring-1 ring-yellow-500/40 dark:text-yellow-400",
-    iconBoxInactive: "bg-yellow-500/10 text-yellow-600 group-hover:bg-yellow-500/20 dark:text-yellow-400",
+    iconBoxActive:
+      "bg-yellow-500/20 text-yellow-600 ring-1 ring-yellow-500/40 dark:text-yellow-400",
+    iconBoxInactive:
+      "bg-yellow-500/10 text-yellow-600 group-hover:bg-yellow-500/20 dark:text-yellow-400",
     iconActive: "text-yellow-600 stroke-[2.4] dark:text-yellow-400",
     iconInactive: "text-yellow-600 dark:text-yellow-400 group-hover:scale-110",
     accentPill: "bg-yellow-500",
-    activeBg: "bg-gradient-to-r from-yellow-500/15 via-yellow-500/5 to-transparent border-yellow-500/20",
+    activeBg:
+      "bg-gradient-to-r from-yellow-500/15 via-yellow-500/5 to-transparent border-yellow-500/20",
   },
   inventory: {
     iconBoxActive: "bg-cyan-500/20 text-cyan-500 ring-1 ring-cyan-500/40",
-  const selectedExplorerStyle = selectedExplorerGroup
-    ? getSidebarStyle(selectedExplorerGroup.styleCategory, selectedExplorerGroup.key, preferences)
-    : null;
     iconBoxInactive: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 group-hover:bg-cyan-500/20",
     iconActive: "text-cyan-500 stroke-[2.4]",
     iconInactive: "text-cyan-600 dark:text-cyan-400 group-hover:scale-110",
@@ -270,6 +270,9 @@ const SidebarContents = memo(function SidebarContents({
 
   const explorerGroup = preferences.explorerGroup;
   const selectedExplorerGroup = availableFocusGroups.find((group) => group.key === explorerGroup);
+  const selectedExplorerStyle = selectedExplorerGroup
+    ? getSidebarStyle(selectedExplorerGroup.styleCategory, selectedExplorerGroup.key, preferences)
+    : null;
   const displayGroups: SidebarViewGroup[] =
     preferences.mode === "explorer"
       ? selectedExplorerGroup

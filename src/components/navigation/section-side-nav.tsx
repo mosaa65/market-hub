@@ -54,7 +54,13 @@ const SECTION_ITEMS: Record<"sales" | "procurement", SectionItem[]> = {
       icon: ReceiptText,
     },
     { id: "customers", to: "/customers", ar: "العملاء", en: "Customers", icon: Users },
-    { id: "debts", to: "/debts", ar: "الديون والتحصيل", en: "Debts & collection", icon: CreditCard },
+    {
+      id: "debts",
+      to: "/debts",
+      ar: "الديون والتحصيل",
+      en: "Debts & collection",
+      icon: CreditCard,
+    },
     { id: "loyalty", to: "/loyalty", ar: "برنامج الولاء", en: "Loyalty", icon: HeartHandshake },
   ],
   procurement: [
@@ -158,9 +164,7 @@ export function SectionSideNav({
               >
                 <Icon className="size-3.5" />
               </span>
-              <span className="min-w-0 flex-1 truncate">
-                {isAr ? item.ar : item.en}
-              </span>
+              <span className="min-w-0 flex-1 truncate">{isAr ? item.ar : item.en}</span>
             </Link>
           );
         })}
@@ -168,4 +172,3 @@ export function SectionSideNav({
     </nav>
   );
 }
-

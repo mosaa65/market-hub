@@ -1526,14 +1526,14 @@ function PurchasesPage() {
             setCreating(false);
             void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
           }}
-          hasMultiWarehouse={hasMultiWarehouse}
-        />
-      )}
-    </div>
-  );
-}
-
-function ViewDialog({
+                    hasMultiWarehouse={hasMultiWarehouse}
+                  />
+                )}
+                </div>
+              </div>
+            );
+          }
+          function ViewDialog({
   invoice,
   lines,
   loadingLines,

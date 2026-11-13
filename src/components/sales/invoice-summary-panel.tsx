@@ -139,6 +139,7 @@ export function InvoiceSummaryPanel({
     [customers, cashCustomerId],
   );
   const isBalanced = remaining === 0;
+  const discountN = Math.max(0, Number(discount) || 0);
   const [showAdditional, setShowAdditional] = React.useState(Boolean(note || discount));
 
   // Alt+1 = سداد كامل، Alt+2 = آجل بالكامل — اليد على الأرقام لا على الفأرة.
@@ -343,9 +344,15 @@ export function InvoiceSummaryPanel({
               <Sparkles className="size-3 text-primary" />
               {isRtl ? "معلومات إضافية (الملاحظة والخصم)" : "Additional details (note, discount)"}
             </span>
-            <span className="text-[11px] text-primary">
-              {showAdditional ? (isRtl ? "إخفاء ▲" : "Hide ▲") : isRtl ? "إظهار ▼" : "Show ▼"}
-            </span>
+            {note.trim() || (Number(discount) || 0) > 0 ? (
+              <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                {isRtl ? "مُدخل" : "filled"}
+              </span>
+            ) : (
+              <span className="text-[11px] text-primary">
+                {showAdditional ? (isRtl ? "إخفاء ▲" : "Hide ▲") : isRtl ? "إظهار ▼" : "Show ▼"}
+              </span>
+            )}
           </button>
           {showAdditional && (
             <div className="mt-2 flex animate-in fade-in items-end gap-1.5 duration-200">
@@ -379,7 +386,6 @@ export function InvoiceSummaryPanel({
             </div>
           )}
         </div>
-
       </div>
 
       {/*
@@ -401,6 +407,11 @@ export function InvoiceSummaryPanel({
                 value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
               },
               { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+              ...(discountN > 0
+                ? [{ label: isRtl ? "الخصم" : "Discount", value: `−${money(discountN)}` }]
+                : []),
+            ]}
+            highlightRows={[
               { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
               {
                 label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",

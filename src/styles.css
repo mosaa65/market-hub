@@ -932,6 +932,28 @@
   scrollbar-width: none;
 }
 
+/*
+ * دمج القائمة الجانبية للقسم (SectionSideNav) داخل شاشات POS ومنشئ الفواتير:
+ * تُمدّ بكامل ارتفاع الصف، وتلتصق داخل مساحة التمرير، ولا تسرق عرض الشاشات الصغيرة.
+ */
+.pos-side-nav,
+.composer-side-nav {
+  height: 100%;
+}
+
+.pos-side-nav > div,
+.composer-side-nav > div {
+  position: sticky;
+  top: 0.5rem;
+  max-height: calc(100% - 1rem);
+  overflow-y: auto;
+}
+
+/* يخفف شريط التمرير الأفقي بصريًا مع بقاء التمرير بالسحب/اللمس/العجلة الأفقية يعمل. */
+.scrollbar-x-none {
+  scrollbar-width: none;
+}
+
 .scrollbar-x-none::-webkit-scrollbar {
   display: none;
   height: 0;

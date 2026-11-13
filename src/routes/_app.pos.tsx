@@ -99,6 +99,7 @@ import {
 } from "@/components/commerce/pos-labeled-field";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 
 export const Route = createFileRoute("/_app/pos")({
@@ -2452,6 +2453,8 @@ function POSPage() {
    */
   return (
     <>
+      {/* شريط التنقل الجانبي لصفحات قسم المبيعات — يظهر من lg لأعلى */}
+      <SectionSideNav section="sales" className="pos-side-nav" />
       {/* ─── Compact Executive POS Workspace Shell ─── */}
       {/* الحشو والفجوات مصغّرة — لا تسرق مساحة من الهيدر والفوتر واللوحتين */}
       <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 lg:grid-cols-[minmax(0,1fr)_clamp(360px,26vw,440px)] lg:grid-rows-[auto_minmax(0,1fr)]">
@@ -3585,15 +3588,21 @@ function POSPage() {
                     <Sparkles className="size-3 text-primary" />
                     {lang === "ar" ? "ملاحظة وخصم اختياري" : "Optional note & discount"}
                   </span>
-                  <span className="text-primary">
-                    {showAdditionalFields
-                      ? lang === "ar"
-                        ? "إخفاء ▲"
-                        : "Hide ▲"
-                      : lang === "ar"
-                        ? "إظهار ▼"
-                        : "Show ▼"}
-                  </span>
+                  {note.trim() || (Number(discount) || 0) > 0 ? (
+                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                      {lang === "ar" ? "مُدخل" : "filled"}
+                    </span>
+                  ) : (
+                    <span className="text-primary">
+                      {showAdditionalFields
+                        ? lang === "ar"
+                          ? "إخفاء ▲"
+                          : "Hide ▲"
+                        : lang === "ar"
+                          ? "إظهار ▼"
+                          : "Show ▼"}
+                    </span>
+                  )}
                 </button>
                 {showAdditionalFields && (
                   <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
@@ -3639,6 +3648,8 @@ function POSPage() {
                   ...(discountN > 0
                     ? [{ label: t("pos.discount"), value: `−${money(discountN)}` }]
                     : []),
+                ]}
+                highlightRows={[
                   {
                     label: lang === "ar" ? "المبلغ المدفوع" : "Amount paid",
                     value: money(effectivePaid),

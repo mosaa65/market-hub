@@ -47,6 +47,7 @@ import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import {
   PosLabeledField,
   POS_FIELD_CLASS,
@@ -376,7 +377,6 @@ function PurchasePOSPage() {
   });
   const [note, setNote] = useState("");
   const [showAdditionalFields, setShowAdditionalFields] = useState(Boolean(note || discount));
-  const [showAdditionalFields, setShowAdditionalFields] = useState(false);
   const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [transferRef, setTransferRef] = useState("");
 
@@ -1754,1197 +1754,1222 @@ function PurchasePOSPage() {
   }
 
   return (
-    <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 lg:grid-cols-[minmax(0,1fr)_clamp(360px,26vw,440px)] lg:grid-rows-[auto_minmax(0,1fr)]">
-      {/* ─── Top Executive Command Deck (phones & tablets) ─── */}
-      <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-x-auto overscroll-x-contain rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
-        <div className="flex w-full min-w-0 flex-1 items-center justify-between gap-1 sm:gap-1.5">
-          {/* Supplier Selector with default cash supplier */}
-          <div className="flex min-w-0 flex-1 items-center gap-1 2xl:flex-none">
-            <PartyPicker
-              options={suppliers}
-              value={supplierId}
-              onChange={setSupplierId}
-              lang={lang}
-              label={lang === "ar" ? "المورد" : "Supplier"}
-              kind="supplier"
-              className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
-            />
-            <button
-              type="button"
-              onClick={() => setNewSupplierOpen(true)}
-              title={lang === "ar" ? "إضافة مورد جديد" : "Add new supplier"}
-              aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add new supplier"}
-              className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
-              disabled={!canManageSuppliers}
-            >
-              <UserPlus className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Warehouse Selector */}
-          <div
-            className="relative flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300 sm:h-9 sm:w-auto sm:justify-start sm:gap-1.5 sm:px-2 xl:px-3"
-            title={`${lang === "ar" ? "المستودع" : "Warehouse"}: ${warehouses.find((w) => w.id === warehouseId)?.[lang === "ar" ? "name_ar" : "name"] || warehouses.find((w) => w.id === warehouseId)?.name || ""}`}
-          >
-            <Building2 className="size-4 shrink-0 sm:size-3.5" aria-hidden="true" />
-            <select
-              dir={lang === "ar" ? "rtl" : "ltr"}
-              aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none opacity-0 outline-none focus-visible:rounded-full focus-visible:ring-2 focus-visible:ring-amber-500 sm:static sm:z-auto sm:h-full sm:w-auto sm:min-w-0 sm:max-w-24 sm:appearance-none sm:bg-transparent sm:pe-4 sm:text-[11px] sm:font-semibold sm:opacity-100 sm:outline-none xl:max-w-40 xl:pe-0 xl:text-xs"
-            >
-              {warehouses.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
-                </option>
-              ))}
-            </select>
-            <span className="hidden shrink-0 text-[11px] font-medium xl:inline">
-              {lang === "ar" ? "المستودع" : "Warehouse"}
-            </span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1 2xl:contents">
-            {/* Purchase Date */}
-            <PosDatePicker
-              value={purchaseDate}
-              onChange={setPurchaseDate}
-              lang={lang}
-              label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
-            />
-
-            {/* Barcode reader / camera scanner */}
-            {catalogConfig.enableBarcode &&
-              (isDesktop && !isTouchDevice ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !barcodeReaderEnabled;
-                    setBarcodeReaderEnabled(next);
-                    localStorage.setItem("purchase_pos_barcode_reader_enabled", String(next));
-                  }}
-                  aria-pressed={barcodeReaderEnabled}
-                  title={
-                    lang === "ar"
-                      ? barcodeReaderEnabled
-                        ? "إيقاف قارئ الباركود"
-                        : "تفعيل قارئ الباركود"
-                      : barcodeReaderEnabled
-                        ? "Disable barcode reader"
-                        : "Enable barcode reader"
-                  }
-                  className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 transition xl:w-auto xl:px-3 ${barcodeReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-surface text-muted-foreground"}`}
-                >
-                  <ScanBarcode className="h-4 w-4" />
-                  <span className="hidden text-[11px] font-semibold lg:inline">
-                    {lang === "ar" ? "قارئ" : "Reader"}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setScannerOpen(true)}
-                  title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
-                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20 xl:w-auto xl:px-3"
-                >
-                  <ScanBarcode className="h-4 w-4" />
-                  <span className="hidden text-[11px] font-semibold lg:inline">
-                    {lang === "ar" ? "مسح" : "Scan"}
-                  </span>
-                </button>
-              ))}
-
-            {/* Page Guide */}
-            <PageGuideButton
-              config={purchasePosGuideConfig}
-              className="!size-8 shrink-0 sm:!size-9"
-            />
-          </div>
-        </div>
-      </header>
-
-      {/* ─── Main Content Split: Catalog (Desktop) & Cart (All) ─── */}
-      <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 lg:contents">
-        {/* ─── Products Panel (Desktop & Tablet) ─── */}
-        {isDesktop && (
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 lg:col-start-1 lg:row-start-2">
-            <div className="mb-1.5 rounded-xl border border-border/70 bg-surface/90 p-1.5 shadow-sm sm:rounded-2xl sm:p-2">
-              <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
-                <div className="min-w-0 flex-1">
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    {lang === "ar" ? "البيانات الأساسية" : "Purchase context"}
-                  </div>
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                    <PartyPicker
-                      options={suppliers}
-                      value={supplierId}
-                      onChange={setSupplierId}
-                      lang={lang}
-                      label={lang === "ar" ? "المورد" : "Supplier"}
-                      kind="supplier"
-                      className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setNewSupplierOpen(true)}
-                      className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
-                      title={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
-                      aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
-                      disabled={!canManageSuppliers}
-                    >
-                      <UserPlus className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="relative min-w-[150px] xl:w-[170px]">
-                  <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    {lang === "ar" ? "المستودع" : "Warehouse"}
-                  </label>
-                  <select
-                    dir={lang === "ar" ? "rtl" : "ltr"}
-                    aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
-                    value={warehouseId}
-                    onChange={(e) => setWarehouseId(e.target.value)}
-                    className="h-10 w-full appearance-none rounded-2xl border border-border/80 bg-surface/90 px-3 text-xs font-medium text-foreground outline-none transition hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
-                  >
-                    {warehouses.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="min-w-[170px] xl:w-[190px]">
-                  <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                    {lang === "ar" ? "تاريخ الشراء" : "Invoice date"}
-                  </div>
-                  <PosDatePicker
-                    value={purchaseDate}
-                    onChange={setPurchaseDate}
-                    lang={lang}
-                    label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5 self-end pb-1 xl:pb-0">
-                  {catalogConfig.enableBarcode &&
-                    (isDesktop && !isTouchDevice ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = !barcodeReaderEnabled;
-                          setBarcodeReaderEnabled(next);
-                          localStorage.setItem("purchase_pos_barcode_reader_enabled", String(next));
-                        }}
-                        aria-pressed={barcodeReaderEnabled}
-                        title={
-                          lang === "ar"
-                            ? barcodeReaderEnabled
-                              ? "إيقاف قارئ الباركود"
-                              : "تفعيل قارئ الباركود"
-                            : barcodeReaderEnabled
-                              ? "Disable barcode reader"
-                              : "Enable barcode reader"
-                        }
-                        className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 transition ${barcodeReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-surface text-muted-foreground"}`}
-                      >
-                        <ScanBarcode className="h-4 w-4" />
-                        <span className="text-[11px] font-semibold">
-                          {lang === "ar" ? "باركود" : "Barcode"}
-                        </span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setScannerOpen(true)}
-                        title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
-                        className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20"
-                      >
-                        <ScanBarcode className="h-4 w-4" />
-                        <span className="text-[11px] font-semibold">
-                          {lang === "ar" ? "باركود" : "Scan"}
-                        </span>
-                      </button>
-                    ))}
-
-                  <PageGuideButton config={purchasePosGuideConfig} className="!size-9 shrink-0" />
-                </div>
-              </div>
+    <>
+      {/* شريط التنقل الجانبي لصفحات قسم المشتريات — يظهر من lg لأعلى */}
+      <SectionSideNav section="procurement" className="pos-side-nav" />
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 lg:grid-cols-[minmax(0,1fr)_clamp(360px,26vw,440px)] lg:grid-rows-[auto_minmax(0,1fr)]">
+        {/* ─── Top Executive Command Deck (phones & tablets) ─── */}
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-x-auto overscroll-x-contain rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
+          <div className="flex w-full min-w-0 flex-1 items-center justify-between gap-1 sm:gap-1.5">
+            {/* Supplier Selector with default cash supplier */}
+            <div className="flex min-w-0 flex-1 items-center gap-1 2xl:flex-none">
+              <PartyPicker
+                options={suppliers}
+                value={supplierId}
+                onChange={setSupplierId}
+                lang={lang}
+                label={lang === "ar" ? "المورد" : "Supplier"}
+                kind="supplier"
+                className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+              />
+              <button
+                type="button"
+                onClick={() => setNewSupplierOpen(true)}
+                title={lang === "ar" ? "إضافة مورد جديد" : "Add new supplier"}
+                aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add new supplier"}
+                className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
+                disabled={!canManageSuppliers}
+              >
+                <UserPlus className="h-4 w-4" />
+              </button>
             </div>
 
-            <RecordsToolbar
-              searchValue={search}
-              onSearchChange={setSearch}
-              searchPlaceholder={
-                lang === "ar"
-                  ? "ابحث باسم المنتج أو الرمز أو امسح الباركود (F2)"
-                  : "Search by product name or SKU, or scan barcode (F2)"
-              }
-              resultCount={filtered.length}
-              resultCountText={
-                !catalogComplete
-                  ? lang === "ar"
-                    ? `${filtered.length} مطابقة • ${products.length} محمّل`
-                    : `${filtered.length} matches • ${products.length} loaded`
-                  : visibleFiltered.length < filtered.length
-                    ? `${visibleFiltered.length} / ${filtered.length}`
-                    : String(filtered.length)
-              }
-              searchLoading={!catalogComplete}
-              searchRef={searchRef}
-              onSearchKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  handleBarcode(search);
-                }
-              }}
-              activeFilterCount={activeFiltersCount}
-              onFilterOpen={() => setFilterOpen(true)}
-              onClearFilters={resetFilters}
-              filterLabel={lang === "ar" ? "فلترة" : "Filter"}
-              onSortOpen={() => setSortOpen(true)}
-              sortActive={catalogSort !== "name_asc"}
-              sortLabel={lang === "ar" ? "ترتيب" : "Sort"}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              viewModes={["cards", "list", "table"]}
-              viewModeCycle
-              sticky={false}
-              className="mb-2.5"
-            />
-            <RecordsSortPanel
-              open={sortOpen}
-              onClose={() => setSortOpen(false)}
-              options={[
-                { value: "name_asc", label: lang === "ar" ? "الاسم: أ إلى ي" : "Name: A to Z" },
-                { value: "name_desc", label: lang === "ar" ? "الاسم: ي إلى أ" : "Name: Z to A" },
-                {
-                  value: "cost_asc",
-                  label: lang === "ar" ? "التكلفة: الأقل أولاً" : "Cost: low to high",
-                },
-                {
-                  value: "cost_desc",
-                  label: lang === "ar" ? "التكلفة: الأعلى أولاً" : "Cost: high to low",
-                },
-                {
-                  value: "stock_asc",
-                  label: lang === "ar" ? "المخزون: الأقل أولاً" : "Stock: low to high",
-                },
-                {
-                  value: "stock_desc",
-                  label: lang === "ar" ? "المخزون: الأعلى أولاً" : "Stock: high to low",
-                },
-              ]}
-              value={catalogSort}
-              onSubmit={(value) => {
-                setCatalogSort(value || "name_asc");
-                setSortOpen(false);
-              }}
-            />
+            {/* Warehouse Selector */}
+            <div
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300 sm:h-9 sm:w-auto sm:justify-start sm:gap-1.5 sm:px-2 xl:px-3"
+              title={`${lang === "ar" ? "المستودع" : "Warehouse"}: ${warehouses.find((w) => w.id === warehouseId)?.[lang === "ar" ? "name_ar" : "name"] || warehouses.find((w) => w.id === warehouseId)?.name || ""}`}
+            >
+              <Building2 className="size-4 shrink-0 sm:size-3.5" aria-hidden="true" />
+              <select
+                dir={lang === "ar" ? "rtl" : "ltr"}
+                aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
+                value={warehouseId}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                className="absolute inset-0 z-10 h-full w-full cursor-pointer appearance-none opacity-0 outline-none focus-visible:rounded-full focus-visible:ring-2 focus-visible:ring-amber-500 sm:static sm:z-auto sm:h-full sm:w-auto sm:min-w-0 sm:max-w-24 sm:appearance-none sm:bg-transparent sm:pe-4 sm:text-[11px] sm:font-semibold sm:opacity-100 sm:outline-none xl:max-w-40 xl:pe-0 xl:text-xs"
+              >
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
+                  </option>
+                ))}
+              </select>
+              <span className="hidden shrink-0 text-[11px] font-medium xl:inline">
+                {lang === "ar" ? "المستودع" : "Warehouse"}
+              </span>
+            </div>
 
-            {/* Quick Category Chips Bar */}
-            {categories.length > 0 && (
-              <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory("")}
-                  className={`h-7 shrink-0 rounded-lg px-2.5 text-xs font-medium transition ${
-                    selectedCategory === ""
-                      ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
-                      : "bg-surface border border-border/80 text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                  }`}
-                >
-                  {lang === "ar" ? "الكل" : "All"} ({products.length})
-                </button>
-                {categories.map((c) => (
+            <div className="flex shrink-0 items-center gap-1 2xl:contents">
+              {/* Purchase Date */}
+              <PosDatePicker
+                value={purchaseDate}
+                onChange={setPurchaseDate}
+                lang={lang}
+                label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
+              />
+
+              {/* Barcode reader / camera scanner */}
+              {catalogConfig.enableBarcode &&
+                (isDesktop && !isTouchDevice ? (
                   <button
-                    key={c.id}
                     type="button"
-                    onClick={() => setSelectedCategory((prev) => (prev === c.id ? "" : c.id))}
+                    onClick={() => {
+                      const next = !barcodeReaderEnabled;
+                      setBarcodeReaderEnabled(next);
+                      localStorage.setItem("purchase_pos_barcode_reader_enabled", String(next));
+                    }}
+                    aria-pressed={barcodeReaderEnabled}
+                    title={
+                      lang === "ar"
+                        ? barcodeReaderEnabled
+                          ? "إيقاف قارئ الباركود"
+                          : "تفعيل قارئ الباركود"
+                        : barcodeReaderEnabled
+                          ? "Disable barcode reader"
+                          : "Enable barcode reader"
+                    }
+                    className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 transition xl:w-auto xl:px-3 ${barcodeReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-surface text-muted-foreground"}`}
+                  >
+                    <ScanBarcode className="h-4 w-4" />
+                    <span className="hidden text-[11px] font-semibold lg:inline">
+                      {lang === "ar" ? "قارئ" : "Reader"}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
+                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20 xl:w-auto xl:px-3"
+                  >
+                    <ScanBarcode className="h-4 w-4" />
+                    <span className="hidden text-[11px] font-semibold lg:inline">
+                      {lang === "ar" ? "مسح" : "Scan"}
+                    </span>
+                  </button>
+                ))}
+
+              {/* Page Guide */}
+              <PageGuideButton
+                config={purchasePosGuideConfig}
+                className="!size-8 shrink-0 sm:!size-9"
+              />
+            </div>
+          </div>
+        </header>
+
+        {/* ─── Main Content Split: Catalog (Desktop) & Cart (All) ─── */}
+        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 lg:contents">
+          {/* ─── Products Panel (Desktop & Tablet) ─── */}
+          {isDesktop && (
+            <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 lg:col-start-1 lg:row-start-2">
+              <div className="mb-1.5 rounded-xl border border-border/70 bg-surface/90 p-1.5 shadow-sm sm:rounded-2xl sm:p-2">
+                <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                      {lang === "ar" ? "البيانات الأساسية" : "Purchase context"}
+                    </div>
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <PartyPicker
+                        options={suppliers}
+                        value={supplierId}
+                        onChange={setSupplierId}
+                        lang={lang}
+                        label={lang === "ar" ? "المورد" : "Supplier"}
+                        kind="supplier"
+                        className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setNewSupplierOpen(true)}
+                        className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-sm transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 disabled:opacity-40"
+                        title={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
+                        aria-label={lang === "ar" ? "إضافة مورد جديد" : "Add supplier"}
+                        disabled={!canManageSuppliers}
+                      >
+                        <UserPlus className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="relative min-w-[150px] xl:w-[170px]">
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                      {lang === "ar" ? "المستودع" : "Warehouse"}
+                    </label>
+                    <select
+                      dir={lang === "ar" ? "rtl" : "ltr"}
+                      aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
+                      value={warehouseId}
+                      onChange={(e) => setWarehouseId(e.target.value)}
+                      className="h-10 w-full appearance-none rounded-2xl border border-border/80 bg-surface/90 px-3 text-xs font-medium text-foreground outline-none transition hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    >
+                      {warehouses.map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="min-w-[170px] xl:w-[190px]">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                      {lang === "ar" ? "تاريخ الشراء" : "Invoice date"}
+                    </div>
+                    <PosDatePicker
+                      value={purchaseDate}
+                      onChange={setPurchaseDate}
+                      lang={lang}
+                      label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5 self-end pb-1 xl:pb-0">
+                    {catalogConfig.enableBarcode &&
+                      (isDesktop && !isTouchDevice ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !barcodeReaderEnabled;
+                            setBarcodeReaderEnabled(next);
+                            localStorage.setItem(
+                              "purchase_pos_barcode_reader_enabled",
+                              String(next),
+                            );
+                          }}
+                          aria-pressed={barcodeReaderEnabled}
+                          title={
+                            lang === "ar"
+                              ? barcodeReaderEnabled
+                                ? "إيقاف قارئ الباركود"
+                                : "تفعيل قارئ الباركود"
+                              : barcodeReaderEnabled
+                                ? "Disable barcode reader"
+                                : "Enable barcode reader"
+                          }
+                          className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 transition ${barcodeReaderEnabled ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-surface text-muted-foreground"}`}
+                        >
+                          <ScanBarcode className="h-4 w-4" />
+                          <span className="text-[11px] font-semibold">
+                            {lang === "ar" ? "باركود" : "Barcode"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setScannerOpen(true)}
+                          title={lang === "ar" ? "مسح بالكاميرا" : "Scan with camera"}
+                          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 text-primary transition hover:bg-primary/20"
+                        >
+                          <ScanBarcode className="h-4 w-4" />
+                          <span className="text-[11px] font-semibold">
+                            {lang === "ar" ? "باركود" : "Scan"}
+                          </span>
+                        </button>
+                      ))}
+
+                    <PageGuideButton config={purchasePosGuideConfig} className="!size-9 shrink-0" />
+                  </div>
+                </div>
+              </div>
+
+              <RecordsToolbar
+                searchValue={search}
+                onSearchChange={setSearch}
+                searchPlaceholder={
+                  lang === "ar"
+                    ? "ابحث باسم المنتج أو الرمز أو امسح الباركود (F2)"
+                    : "Search by product name or SKU, or scan barcode (F2)"
+                }
+                resultCount={filtered.length}
+                resultCountText={
+                  !catalogComplete
+                    ? lang === "ar"
+                      ? `${filtered.length} مطابقة • ${products.length} محمّل`
+                      : `${filtered.length} matches • ${products.length} loaded`
+                    : visibleFiltered.length < filtered.length
+                      ? `${visibleFiltered.length} / ${filtered.length}`
+                      : String(filtered.length)
+                }
+                searchLoading={!catalogComplete}
+                searchRef={searchRef}
+                onSearchKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleBarcode(search);
+                  }
+                }}
+                activeFilterCount={activeFiltersCount}
+                onFilterOpen={() => setFilterOpen(true)}
+                onClearFilters={resetFilters}
+                filterLabel={lang === "ar" ? "فلترة" : "Filter"}
+                onSortOpen={() => setSortOpen(true)}
+                sortActive={catalogSort !== "name_asc"}
+                sortLabel={lang === "ar" ? "ترتيب" : "Sort"}
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                viewModes={["cards", "list", "table"]}
+                viewModeCycle
+                sticky={false}
+                className="mb-2.5"
+              />
+              <RecordsSortPanel
+                open={sortOpen}
+                onClose={() => setSortOpen(false)}
+                options={[
+                  { value: "name_asc", label: lang === "ar" ? "الاسم: أ إلى ي" : "Name: A to Z" },
+                  { value: "name_desc", label: lang === "ar" ? "الاسم: ي إلى أ" : "Name: Z to A" },
+                  {
+                    value: "cost_asc",
+                    label: lang === "ar" ? "التكلفة: الأقل أولاً" : "Cost: low to high",
+                  },
+                  {
+                    value: "cost_desc",
+                    label: lang === "ar" ? "التكلفة: الأعلى أولاً" : "Cost: high to low",
+                  },
+                  {
+                    value: "stock_asc",
+                    label: lang === "ar" ? "المخزون: الأقل أولاً" : "Stock: low to high",
+                  },
+                  {
+                    value: "stock_desc",
+                    label: lang === "ar" ? "المخزون: الأعلى أولاً" : "Stock: high to low",
+                  },
+                ]}
+                value={catalogSort}
+                onSubmit={(value) => {
+                  setCatalogSort(value || "name_asc");
+                  setSortOpen(false);
+                }}
+              />
+
+              {/* Quick Category Chips Bar */}
+              {categories.length > 0 && (
+                <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCategory("")}
                     className={`h-7 shrink-0 rounded-lg px-2.5 text-xs font-medium transition ${
-                      selectedCategory === c.id
+                      selectedCategory === ""
                         ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
                         : "bg-surface border border-border/80 text-muted-foreground hover:border-primary/40 hover:text-foreground"
                     }`}
                   >
-                    {lang === "ar" ? c.name_ar || c.name : c.name || c.name_ar}
+                    {lang === "ar" ? "الكل" : "All"} ({products.length})
                   </button>
-                ))}
-              </div>
-            )}
-
-            {/* نموذج الفلترة الموحد (VortexFilterSheet) — نفس شيت السجلات في كل الشاشات */}
-            <RecordsFilterPanel
-              open={filterOpen}
-              onClose={() => setFilterOpen(false)}
-              definitions={catalogFilterDefinitions}
-              values={catalogFilterValues}
-              onSubmit={applyCatalogFilters}
-              title={lang === "ar" ? "فلترة الفهرس" : "Catalog filters"}
-            />
-
-            {/* ─── Product Catalog Body: Three Distinct View Modes ─── */}
-            <div ref={catalogScrollRootRef} className="min-h-0 flex-1 overflow-y-auto pr-1 pb-2">
-              {catalogLoading ? (
-                <CatalogSkeleton viewMode={viewMode} />
-              ) : filtered.length === 0 ? (
-                <div className="grid place-items-center py-20 text-center text-sm text-muted-foreground">
-                  <div className="mb-3 grid h-14 w-14 place-items-center rounded-2xl border border-border bg-surface shadow-xs">
-                    <ScanBarcode className="h-7 w-7 text-primary opacity-60" />
-                  </div>
-                  <div className="font-bold text-foreground">
-                    {lang === "ar" ? "لا توجد منتجات مطابقة" : "No matching products"}
-                  </div>
-                  <p className="mt-1 max-w-xs text-xs text-muted-foreground">
-                    {lang === "ar"
-                      ? "لم يتم العثور على أي منتج يطابق معايير البحث أو التصفية الحالية"
-                      : "No products matched your current search or filter criteria"}
-                  </p>
-                  {activeFiltersCount > 0 && (
+                  {categories.map((c) => (
                     <button
-                      onClick={resetFilters}
-                      className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary underline underline-offset-4 hover:opacity-80"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      {lang === "ar" ? "إلغاء التصفية وإظهار الكل" : "Clear filters and show all"}
-                    </button>
-                  )}
-                </div>
-              ) : viewMode === "cards" ? (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                  {visibleFiltered.map((p) => {
-                    const stock = stockMap[p.id] ?? 0;
-                    const purchaseUom = getDefaultPurchaseUom(p);
-                    const stockInPurchaseUnit =
-                      stock / Math.max(purchaseUom.factor_to_base, 0.000000001);
-                    const catLabel =
-                      lang === "ar"
-                        ? p.category?.name_ar || p.category?.name
-                        : p.category?.name || p.category?.name_ar;
-                    const brandLabel = p.brand
-                      ? lang === "ar"
-                        ? p.brand.name_ar || p.brand.name
-                        : p.brand.name || p.brand.name_ar
-                      : null;
-                    const originLabel =
-                      lang === "ar"
-                        ? p.origin?.name_ar || p.origin?.name
-                        : p.origin?.name || p.origin?.name_ar;
-                    const qualityLabel =
-                      lang === "ar"
-                        ? p.quality?.name_ar || p.quality?.name
-                        : p.quality?.name || p.quality?.name_ar;
-                    const compats = productCompatMap.get(p.id) || [];
-                    const uniqueMakes = Array.from(
-                      new Set(compats.map((c) => c.makeName).filter(Boolean)),
-                    );
-
-                    return (
-                      <button
-                        key={p.id}
-                        onClick={() => addToCart(p)}
-                        className="group relative flex flex-col items-start justify-between gap-2 rounded-2xl border border-border/80 bg-white p-2.5 text-start transition-all duration-150 hover:border-primary/50 hover:shadow-md active:scale-[0.98] dark:bg-card"
-                      >
-                        <div className="w-full">
-                          {/* Tags strip — quality, origin, brand/category, vehicle fitment */}
-                          <div className="mb-1.5 flex flex-wrap items-center gap-1 text-[10px] leading-none">
-                            {catalogConfig.enableQualityGrades && qualityLabel && (
-                              <span
-                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold border ${
-                                  qualityLabel.includes("أصلي") ||
-                                  qualityLabel.toLowerCase().includes("genuine") ||
-                                  qualityLabel.toLowerCase().includes("oem")
-                                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
-                                    : "bg-surface-2 text-foreground/80 border-border/70"
-                                }`}
-                              >
-                                <span>{qualityLabel}</span>
-                              </span>
-                            )}
-
-                            {catalogConfig.enableOrigins && originLabel && (
-                              <span className="inline-flex items-center gap-0.5 rounded border border-border/60 bg-surface px-1 py-0.5 text-muted-foreground font-medium">
-                                <span>{originLabel}</span>
-                              </span>
-                            )}
-
-                            {catalogConfig.enableBrands && brandLabel ? (
-                              <span className="inline-flex max-w-[85px] items-center truncate rounded border border-primary/20 bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">
-                                {brandLabel}
-                              </span>
-                            ) : catLabel ? (
-                              <span className="inline-flex max-w-[85px] items-center truncate rounded bg-surface-2 px-1.5 py-0.5 text-muted-foreground">
-                                {catLabel}
-                              </span>
-                            ) : null}
-
-                            {catalogConfig.enableMakesAndModels && compats.length > 0 && (
-                              <span
-                                className="inline-flex max-w-[120px] items-center gap-0.5 truncate rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-700 dark:text-sky-300"
-                                title={compats
-                                  .map((c) => `${c.makeName} - ${c.modelName}`)
-                                  .join(" | ")}
-                              >
-                                <span>
-                                  🏍️ {uniqueMakes[0] || compats[0].makeName}{" "}
-                                  {compats.length > 1
-                                    ? `(+${compats.length - 1})`
-                                    : compats[0].modelName}
-                                </span>
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Product name */}
-                          <div className="line-clamp-2 text-xs font-bold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-sm">
-                            {lang === "ar" && p.name_ar ? p.name_ar : p.name}
-                          </div>
-                        </div>
-
-                        {/* Price & stock */}
-                        <div className="mt-2 flex w-full items-center justify-between border-t border-border/40 pt-1.5">
-                          <span className="font-mono text-xs font-black text-primary [unicode-bidi:isolate] sm:text-sm">
-                            {money(purchaseUom.purchase_price)}
-                          </span>
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                              stock <= 0
-                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                : "bg-muted text-muted-foreground"
-                            }`}
-                          >
-                            {`${stockInPurchaseUnit} · ${purchaseUom.label || ""}`}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : viewMode === "list" ? (
-                <div className="space-y-1.5">
-                  {visibleFiltered.map((p) => {
-                    const stock = stockMap[p.id] ?? 0;
-                    const purchaseUom = getDefaultPurchaseUom(p);
-                    const stockInPurchaseUnit =
-                      stock / Math.max(purchaseUom.factor_to_base, 0.000000001);
-                    const catLabel =
-                      lang === "ar"
-                        ? p.category?.name_ar || p.category?.name
-                        : p.category?.name || p.category?.name_ar;
-
-                    return (
-                      <div
-                        key={p.id}
-                        className="group flex items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-white p-2 transition-all hover:border-primary/50 hover:shadow-xs dark:bg-card"
-                      >
-                        {(p.barcode || p.sku) && (
-                          <span className="hidden shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
-                            {p.barcode || p.sku}
-                          </span>
-                        )}
-
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary">
-                            {lang === "ar" && p.name_ar ? p.name_ar : p.name}
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                            {catLabel && <span className="max-w-[120px] truncate">{catLabel}</span>}
-                            {p.brand && (
-                              <span className="max-w-[100px] truncate font-medium text-primary">
-                                {lang === "ar" ? p.brand.name_ar || p.brand.name : p.brand.name}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="shrink-0 text-end">
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                              stock <= 0
-                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                : "bg-muted/70 text-muted-foreground"
-                            }`}
-                          >
-                            {`${stockInPurchaseUnit} ${purchaseUom.label}`}
-                          </span>
-                        </div>
-
-                        <div className="min-w-[4.5rem] shrink-0 text-end font-mono text-xs font-extrabold text-primary [unicode-bidi:isolate] sm:text-sm">
-                          {money(purchaseUom.purchase_price)}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => addToCart(p)}
-                          className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-90"
-                          title={t("pos.add_to_cart")}
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs">
-                  <table className="w-full text-start text-xs">
-                    <thead>
-                      <tr className="border-b border-border/80 bg-muted/50 text-[11px] font-bold text-muted-foreground">
-                        {(
-                          [
-                            {
-                              key: "code",
-                              label: lang === "ar" ? "الباركود / الرمز" : "Barcode / SKU",
-                              align: "start",
-                            },
-                            {
-                              key: "name",
-                              label: lang === "ar" ? "اسم المنتج" : "Product Name",
-                              align: "start",
-                            },
-                            {
-                              key: "category",
-                              label: lang === "ar" ? "التصنيف والماركة" : "Category & Brand",
-                              align: "start",
-                            },
-                            {
-                              key: "stock",
-                              label: lang === "ar" ? "المتوفر" : "Stock",
-                              align: "center",
-                            },
-                            {
-                              key: "cost",
-                              label: lang === "ar" ? "سعر الشراء" : "Cost",
-                              align: "end",
-                            },
-                          ] as const
-                        ).map((column) => {
-                          const active = catalogTableSort.key === column.key;
-                          const sortLabel = active
-                            ? catalogTableSort.direction === "asc"
-                              ? lang === "ar"
-                                ? "تصاعدي"
-                                : "ascending"
-                              : lang === "ar"
-                                ? "تنازلي"
-                                : "descending"
-                            : lang === "ar"
-                              ? "غير مرتب"
-                              : "not sorted";
-                          return (
-                            <th
-                              key={column.key}
-                              aria-sort={
-                                active
-                                  ? catalogTableSort.direction === "asc"
-                                    ? "ascending"
-                                    : "descending"
-                                  : "none"
-                              }
-                              className={`px-3 py-2 ${column.align === "end" ? "text-end" : column.align === "center" ? "text-center" : "text-start"}`}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCatalogTableSort((current) => ({
-                                    key: column.key,
-                                    direction:
-                                      current.key === column.key && current.direction === "asc"
-                                        ? "desc"
-                                        : "asc",
-                                  }))
-                                }
-                                className="inline-flex items-center gap-1 rounded-full px-1.5 py-1 transition hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                                title={`${column.label} · ${sortLabel}`}
-                              >
-                                {column.label}
-                                {active ? (
-                                  catalogTableSort.direction === "asc" ? (
-                                    <ArrowUp className="size-3 text-primary" aria-hidden />
-                                  ) : (
-                                    <ArrowDown className="size-3 text-primary" aria-hidden />
-                                  )
-                                ) : (
-                                  <ArrowDownUp className="size-3 opacity-40" aria-hidden />
-                                )}
-                              </button>
-                            </th>
-                          );
-                        })}
-                        <th className="px-3 py-2 text-center">
-                          {lang === "ar" ? "إجراء" : "Action"}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/50">
-                      {tableRows.map((p) => {
-                        const stock = stockMap[p.id] ?? 0;
-                        const purchaseUom = getDefaultPurchaseUom(p);
-                        const stockInPurchaseUnit =
-                          stock / Math.max(purchaseUom.factor_to_base, 0.000000001);
-                        const catLabel =
-                          lang === "ar"
-                            ? p.category?.name_ar || p.category?.name
-                            : p.category?.name || p.category?.name_ar;
-
-                        return (
-                          <tr
-                            key={p.id}
-                            onClick={() => addToCart(p)}
-                            className="cursor-pointer transition hover:bg-primary/[0.04]"
-                          >
-                            <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
-                              {p.barcode || p.sku || "—"}
-                            </td>
-                            <td className="px-3 py-2 font-semibold text-foreground">
-                              {lang === "ar" && p.name_ar ? p.name_ar : p.name}
-                            </td>
-                            <td className="px-3 py-2 text-muted-foreground">
-                              {catLabel || "—"}
-                              {p.brand &&
-                                ` · ${lang === "ar" ? p.brand.name_ar || p.brand.name : p.brand.name}`}
-                            </td>
-                            <td className="px-3 py-2 text-center font-mono font-semibold">
-                              <span
-                                className={`rounded-md px-1.5 py-0.5 text-[10px] ${
-                                  stock <= 0
-                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                    : "bg-muted/70 text-foreground"
-                                }`}
-                              >
-                                {stockInPurchaseUnit}
-                              </span>
-                            </td>
-                            <td className="px-3 py-2 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
-                              {money(purchaseUom.purchase_price)}
-                            </td>
-                            <td className="px-3 py-2 text-center">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  addToCart(p);
-                                }}
-                                className="inline-grid h-6 w-6 place-items-center rounded-md bg-primary/10 text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-90"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              {/* Sentinel for infinite scroll loading the next batch */}
-              {visibleFiltered.length < filtered.length && (
-                <div
-                  ref={catalogSentinelRef}
-                  className="flex items-center justify-center gap-2 py-3 text-center text-xs text-muted-foreground"
-                >
-                  <span className="inline-block h-2 w-2 rounded-full bg-primary animate-ping" />
-                  <span>
-                    {lang === "ar"
-                      ? `عرض ${visibleFiltered.length} من أصل ${filtered.length} صنف (مرر لتحميل المزيد)`
-                      : `Showing ${visibleFiltered.length} of ${filtered.length} items (scroll for more)`}
-                  </span>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* ─── Cart Panel (Primary Workspace on All Devices) ─── */}
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 lg:col-start-2 lg:row-start-2">
-          {/* Cart Header */}
-          <div className="mb-1 flex shrink-0 items-center justify-between border-b border-border/60 px-1 pb-1.5">
-            <div className="flex items-center gap-2">
-              <div className="grid size-7 place-items-center rounded-full bg-primary/10 text-primary">
-                <ShoppingCart className="h-4 w-4" />
-              </div>
-              <h2 className="flex items-center gap-2 text-xs font-bold text-foreground sm:text-sm">
-                <span>{lang === "ar" ? "سلة المشتريات" : "Purchase cart"}</span>
-                <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-primary">
-                  {cart.length} {lang === "ar" ? "أصناف" : "items"}
-                </span>
-              </h2>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              {paymentMethod !== "split" && splitPaymentLines.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentMethod("split");
-                    setPaid("");
-                  }}
-                  disabled={cart.length === 0 || splitPaymentMethods.length < 2}
-                  aria-pressed={paymentMethod === "split"}
-                  aria-label={lang === "ar" ? "الدفع بأكثر من طريقة" : "Split payment"}
-                  title={
-                    lang === "ar"
-                      ? "توزيع قيمة الفاتورة على أكثر من طريقة دفع"
-                      : "Split the invoice across multiple payment methods"
-                  }
-                  className={`grid size-8 place-items-center rounded-full border transition disabled:opacity-40 ${
-                    paymentMethod === "split"
-                      ? "border-primary/40 bg-primary/10 text-primary"
-                      : "border-border text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                  }`}
-                >
-                  <Layers className="size-4" />
-                </button>
-              )}
-              {cart.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCart([]);
-                    setPaymentMethod("cash");
-                    setSplitPaymentLines([]);
-                  }}
-                  className="grid size-8 shrink-0 place-items-center rounded-full border border-destructive/20 text-destructive transition hover:bg-destructive/10 active:scale-95"
-                  title={lang === "ar" ? "تفريغ السلة" : "Clear cart"}
-                  aria-label={lang === "ar" ? "تفريغ السلة" : "Clear cart"}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {!isDesktop && (
-                <button
-                  type="button"
-                  onClick={() => setMobilePickerOpen(true)}
-                  className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm active:scale-95"
-                  title={t("pos.add_product")}
-                  aria-label={t("pos.add_product")}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Product rows scroll while payment controls stay anchored below. */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5 pb-2">
-            <div className="space-y-1">
-              {cart.length === 0 ? (
-                <div className="grid place-items-center py-12 text-center text-muted-foreground">
-                  <div className="mb-2 grid h-12 w-12 place-items-center rounded-2xl border border-border bg-muted/40">
-                    <ShoppingCart className="h-6 w-6 text-primary opacity-40" />
-                  </div>
-                  <div className="text-xs font-bold text-foreground">
-                    {lang === "ar" ? "سلة المشتريات فارغة" : "Purchase cart is empty"}
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {isDesktop
-                      ? lang === "ar"
-                        ? "اختر من الفهرس أو امسح الباركود لإضافة الأصناف"
-                        : "Click products from catalogue or scan barcode"
-                      : lang === "ar"
-                        ? "اضغط على زر إضافة منتج للبحث والإضافة"
-                        : "Tap add product to search"}
-                  </p>
-                  {!isDesktop && (
-                    <button
+                      key={c.id}
                       type="button"
-                      onClick={() => setMobilePickerOpen(true)}
-                      className="mt-3 grid size-10 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm active:scale-95"
-                      title={t("pos.add_product")}
+                      onClick={() => setSelectedCategory((prev) => (prev === c.id ? "" : c.id))}
+                      className={`h-7 shrink-0 rounded-lg px-2.5 text-xs font-medium transition ${
+                        selectedCategory === c.id
+                          ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
+                          : "bg-surface border border-border/80 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                      }`}
                     >
-                      <Plus className="h-4 w-4" />
+                      {lang === "ar" ? c.name_ar || c.name : c.name || c.name_ar}
                     </button>
-                  )}
+                  ))}
                 </div>
-              ) : (
-                cart.map((line) => (
-                  <div key={line.line_id} className="space-y-1">
-                    <CartLineRow
-                      line={{
-                        id: line.line_id,
-                        name: line.name,
-                        quantity: line.quantity,
-                        unitPrice: line.unit_cost,
-                        taxRate: line.tax_rate,
-                        priceEditable: true,
-                        unitId: line.uom_id ?? line.purchase_uoms?.[0]?.unit_id,
-                        unit: line.uom_label,
-                        unitOptions: line.purchase_uoms.map((uom) => ({
-                          id: uom.unit_id,
-                          label: uom.label,
-                        })),
-                        quantityStep: Math.max(1, Math.round(line.quantity_increment ?? 1)),
-                        unboundedQuantity: true,
-                      }}
-                      labels={{
-                        price: lang === "ar" ? "سعر الشراء" : "Cost",
-                        quantity: t("common.qty"),
-                        remove: t("common.delete"),
-                        stockLabel: t("pos.stock_available"),
-                      }}
-                      formatMoney={money}
-                      onQuantityCommit={(next) => setQty(line.line_id, next)}
-                      onPriceChange={(next) => setCost(line.line_id, next)}
-                      onUnitChange={(unitId) => changePurchaseUom(line.line_id, unitId)}
-                      onRemove={() => setCart((c) => c.filter((x) => x.line_id !== line.line_id))}
-                    />
-                    {line.tracking === "BATCH" && (
-                      <div className="grid grid-cols-2 gap-2 ps-2">
-                        <label className="space-y-1 text-[11px] text-muted-foreground">
-                          <span>{lang === "ar" ? "رقم الدفعة *" : "Batch number *"}</span>
-                          <input
-                            required
-                            dir="ltr"
-                            value={line.batch_number}
-                            onChange={(event) =>
-                              updateCartLine(line.line_id, { batch_number: event.target.value })
-                            }
-                            className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
-                          />
-                        </label>
-                        <label className="space-y-1 text-[11px] text-muted-foreground">
-                          <span>{lang === "ar" ? "تاريخ الانتهاء" : "Expiry date"}</span>
-                          <input
-                            type="date"
-                            value={line.expiry_date}
-                            onChange={(event) =>
-                              updateCartLine(line.line_id, { expiry_date: event.target.value })
-                            }
-                            className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
-                          />
-                        </label>
-                      </div>
+              )}
+
+              {/* نموذج الفلترة الموحد (VortexFilterSheet) — نفس شيت السجلات في كل الشاشات */}
+              <RecordsFilterPanel
+                open={filterOpen}
+                onClose={() => setFilterOpen(false)}
+                definitions={catalogFilterDefinitions}
+                values={catalogFilterValues}
+                onSubmit={applyCatalogFilters}
+                title={lang === "ar" ? "فلترة الفهرس" : "Catalog filters"}
+              />
+
+              {/* ─── Product Catalog Body: Three Distinct View Modes ─── */}
+              <div ref={catalogScrollRootRef} className="min-h-0 flex-1 overflow-y-auto pr-1 pb-2">
+                {catalogLoading ? (
+                  <CatalogSkeleton viewMode={viewMode} />
+                ) : filtered.length === 0 ? (
+                  <div className="grid place-items-center py-20 text-center text-sm text-muted-foreground">
+                    <div className="mb-3 grid h-14 w-14 place-items-center rounded-2xl border border-border bg-surface shadow-xs">
+                      <ScanBarcode className="h-7 w-7 text-primary opacity-60" />
+                    </div>
+                    <div className="font-bold text-foreground">
+                      {lang === "ar" ? "لا توجد منتجات مطابقة" : "No matching products"}
+                    </div>
+                    <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+                      {lang === "ar"
+                        ? "لم يتم العثور على أي منتج يطابق معايير البحث أو التصفية الحالية"
+                        : "No products matched your current search or filter criteria"}
+                    </p>
+                    {activeFiltersCount > 0 && (
+                      <button
+                        onClick={resetFilters}
+                        className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary underline underline-offset-4 hover:opacity-80"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        {lang === "ar" ? "إلغاء التصفية وإظهار الكل" : "Clear filters and show all"}
+                      </button>
                     )}
                   </div>
-                ))
-              )}
-            </div>
-          </div>
+                ) : viewMode === "cards" ? (
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                    {visibleFiltered.map((p) => {
+                      const stock = stockMap[p.id] ?? 0;
+                      const purchaseUom = getDefaultPurchaseUom(p);
+                      const stockInPurchaseUnit =
+                        stock / Math.max(purchaseUom.factor_to_base, 0.000000001);
+                      const catLabel =
+                        lang === "ar"
+                          ? p.category?.name_ar || p.category?.name
+                          : p.category?.name || p.category?.name_ar;
+                      const brandLabel = p.brand
+                        ? lang === "ar"
+                          ? p.brand.name_ar || p.brand.name
+                          : p.brand.name || p.brand.name_ar
+                        : null;
+                      const originLabel =
+                        lang === "ar"
+                          ? p.origin?.name_ar || p.origin?.name
+                          : p.origin?.name || p.origin?.name_ar;
+                      const qualityLabel =
+                        lang === "ar"
+                          ? p.quality?.name_ar || p.quality?.name
+                          : p.quality?.name || p.quality?.name_ar;
+                      const compats = productCompatMap.get(p.id) || [];
+                      const uniqueMakes = Array.from(
+                        new Set(compats.map((c) => c.makeName).filter(Boolean)),
+                      );
 
-          {/* Fixed payment, totals and note footer */}
-          {/* data-form-nav-scope: the counter's keyboard order. Tab and Enter
-              walk method → reference → paid → discount → note → save. */}
-          <div
-            ref={purchaseFormScopeRef}
-            data-form-nav-scope
-            className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
-          >
-            <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
-              <PosLabeledField
-                label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
-                icon={<CreditCard className="size-3" />}
-              >
-                <PaymentMethodSelect
-                  context="purchases"
-                  value={paymentMethod}
-                  methods={purchasePaymentMethods}
-                  onChange={(method) => {
-                    const stored = method.legacyValue;
-                    setPaymentMethod(stored);
-                    if (stored !== "split") setSplitPaymentLines([]);
-                    setPaid(stored === "credit" ? "0" : "");
-                    setPaidManuallyEdited(false);
-                    setPaymentSelection((s) => ({
-                      ...s,
-                      method: stored,
-                      paymentMethodId: stored === "cash" ? "cash" : s.paymentMethodId || method.id,
-                    }));
-                  }}
-                  includeCredit
-                  showSettlement={paymentMethod !== "split"}
-                  ensureIds={[paymentMethod]}
-                  className="min-w-0"
-                  settlementClassName="w-[calc(200%+0.375rem)]"
-                  settlement={{
-                    method: paymentMethod,
-                    paymentMethodId: paymentSelection.paymentMethodId ?? null,
-                    reference: transferRef,
-                  }}
-                  onSettlementChange={(next) => {
-                    setTransferRef(next.reference ?? "");
-                    setPaymentSelection((s) => ({ ...s, reference: next.reference ?? "" }));
-                  }}
-                  onChooseSplit={() => {
-                    setPaymentMethod("split");
-                    setPaid("");
-                  }}
-                  isSplitMode={paymentMethod === "split"}
-                />
-              </PosLabeledField>
+                      return (
+                        <button
+                          key={p.id}
+                          onClick={() => addToCart(p)}
+                          className="group relative flex flex-col items-start justify-between gap-2 rounded-2xl border border-border/80 bg-white p-2.5 text-start transition-all duration-150 hover:border-primary/50 hover:shadow-md active:scale-[0.98] dark:bg-card"
+                        >
+                          <div className="w-full">
+                            {/* Tags strip — quality, origin, brand/category, vehicle fitment */}
+                            <div className="mb-1.5 flex flex-wrap items-center gap-1 text-[10px] leading-none">
+                              {catalogConfig.enableQualityGrades && qualityLabel && (
+                                <span
+                                  className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-bold border ${
+                                    qualityLabel.includes("أصلي") ||
+                                    qualityLabel.toLowerCase().includes("genuine") ||
+                                    qualityLabel.toLowerCase().includes("oem")
+                                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                                      : "bg-surface-2 text-foreground/80 border-border/70"
+                                  }`}
+                                >
+                                  <span>{qualityLabel}</span>
+                                </span>
+                              )}
 
-              {paymentMethod === "split" ? (
-                <PosLabeledField
-                  label={lang === "ar" ? "المبلغ المدفوع" : "Amount paid"}
-                  icon={<Wallet className="size-3" />}
-                  emphasis
-                >
-                  <div className="flex h-9 min-w-0 items-center truncate rounded-xl border border-primary/25 bg-primary/[0.04] px-2.5 text-xs font-semibold tabular-nums text-primary">
-                    {money(splitPaidN)}
+                              {catalogConfig.enableOrigins && originLabel && (
+                                <span className="inline-flex items-center gap-0.5 rounded border border-border/60 bg-surface px-1 py-0.5 text-muted-foreground font-medium">
+                                  <span>{originLabel}</span>
+                                </span>
+                              )}
+
+                              {catalogConfig.enableBrands && brandLabel ? (
+                                <span className="inline-flex max-w-[85px] items-center truncate rounded border border-primary/20 bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">
+                                  {brandLabel}
+                                </span>
+                              ) : catLabel ? (
+                                <span className="inline-flex max-w-[85px] items-center truncate rounded bg-surface-2 px-1.5 py-0.5 text-muted-foreground">
+                                  {catLabel}
+                                </span>
+                              ) : null}
+
+                              {catalogConfig.enableMakesAndModels && compats.length > 0 && (
+                                <span
+                                  className="inline-flex max-w-[120px] items-center gap-0.5 truncate rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-semibold text-sky-700 dark:text-sky-300"
+                                  title={compats
+                                    .map((c) => `${c.makeName} - ${c.modelName}`)
+                                    .join(" | ")}
+                                >
+                                  <span>
+                                    🏍️ {uniqueMakes[0] || compats[0].makeName}{" "}
+                                    {compats.length > 1
+                                      ? `(+${compats.length - 1})`
+                                      : compats[0].modelName}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Product name */}
+                            <div className="line-clamp-2 text-xs font-bold leading-snug text-foreground transition-colors group-hover:text-primary sm:text-sm">
+                              {lang === "ar" && p.name_ar ? p.name_ar : p.name}
+                            </div>
+                          </div>
+
+                          {/* Price & stock */}
+                          <div className="mt-2 flex w-full items-center justify-between border-t border-border/40 pt-1.5">
+                            <span className="font-mono text-xs font-black text-primary [unicode-bidi:isolate] sm:text-sm">
+                              {money(purchaseUom.purchase_price)}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                                stock <= 0
+                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                  : "bg-muted text-muted-foreground"
+                              }`}
+                            >
+                              {`${stockInPurchaseUnit} · ${purchaseUom.label || ""}`}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                </PosLabeledField>
-              ) : (
-                <AmountInput
-                  id="purchase-paid"
-                  label={lang === "ar" ? "المبلغ المدفوع" : "Amount paid"}
-                  icon={<Wallet className="size-3" />}
-                  showLabel
-                  dir={lang === "ar" ? "rtl" : "ltr"}
-                  value={
-                    paymentMethod === "credit"
-                      ? "0"
-                      : paidManuallyEdited
-                        ? paid || "0"
-                        : String(total)
-                  }
-                  onValueChange={(value) => {
-                    setPaid(value);
-                    setPaidManuallyEdited(true);
-                  }}
-                  invalid={isOverpaid}
-                  data-form-nav
-                  placeholder={lang === "ar" ? "المدفوع" : "Paid"}
-                  className={POS_FIELD_EMPHASIS_CLASS}
-                />
-              )}
+                ) : viewMode === "list" ? (
+                  <div className="space-y-1.5">
+                    {visibleFiltered.map((p) => {
+                      const stock = stockMap[p.id] ?? 0;
+                      const purchaseUom = getDefaultPurchaseUom(p);
+                      const stockInPurchaseUnit =
+                        stock / Math.max(purchaseUom.factor_to_base, 0.000000001);
+                      const catLabel =
+                        lang === "ar"
+                          ? p.category?.name_ar || p.category?.name
+                          : p.category?.name || p.category?.name_ar;
+
+                      return (
+                        <div
+                          key={p.id}
+                          className="group flex items-center justify-between gap-2.5 rounded-xl border border-border/70 bg-white p-2 transition-all hover:border-primary/50 hover:shadow-xs dark:bg-card"
+                        >
+                          {(p.barcode || p.sku) && (
+                            <span className="hidden shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline-block">
+                              {p.barcode || p.sku}
+                            </span>
+                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary">
+                              {lang === "ar" && p.name_ar ? p.name_ar : p.name}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                              {catLabel && (
+                                <span className="max-w-[120px] truncate">{catLabel}</span>
+                              )}
+                              {p.brand && (
+                                <span className="max-w-[100px] truncate font-medium text-primary">
+                                  {lang === "ar" ? p.brand.name_ar || p.brand.name : p.brand.name}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 text-end">
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                                stock <= 0
+                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                  : "bg-muted/70 text-muted-foreground"
+                              }`}
+                            >
+                              {`${stockInPurchaseUnit} ${purchaseUom.label}`}
+                            </span>
+                          </div>
+
+                          <div className="min-w-[4.5rem] shrink-0 text-end font-mono text-xs font-extrabold text-primary [unicode-bidi:isolate] sm:text-sm">
+                            {money(purchaseUom.purchase_price)}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => addToCart(p)}
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-90"
+                            title={t("pos.add_to_cart")}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-xs">
+                    <table className="w-full text-start text-xs">
+                      <thead>
+                        <tr className="border-b border-border/80 bg-muted/50 text-[11px] font-bold text-muted-foreground">
+                          {(
+                            [
+                              {
+                                key: "code",
+                                label: lang === "ar" ? "الباركود / الرمز" : "Barcode / SKU",
+                                align: "start",
+                              },
+                              {
+                                key: "name",
+                                label: lang === "ar" ? "اسم المنتج" : "Product Name",
+                                align: "start",
+                              },
+                              {
+                                key: "category",
+                                label: lang === "ar" ? "التصنيف والماركة" : "Category & Brand",
+                                align: "start",
+                              },
+                              {
+                                key: "stock",
+                                label: lang === "ar" ? "المتوفر" : "Stock",
+                                align: "center",
+                              },
+                              {
+                                key: "cost",
+                                label: lang === "ar" ? "سعر الشراء" : "Cost",
+                                align: "end",
+                              },
+                            ] as const
+                          ).map((column) => {
+                            const active = catalogTableSort.key === column.key;
+                            const sortLabel = active
+                              ? catalogTableSort.direction === "asc"
+                                ? lang === "ar"
+                                  ? "تصاعدي"
+                                  : "ascending"
+                                : lang === "ar"
+                                  ? "تنازلي"
+                                  : "descending"
+                              : lang === "ar"
+                                ? "غير مرتب"
+                                : "not sorted";
+                            return (
+                              <th
+                                key={column.key}
+                                aria-sort={
+                                  active
+                                    ? catalogTableSort.direction === "asc"
+                                      ? "ascending"
+                                      : "descending"
+                                    : "none"
+                                }
+                                className={`px-3 py-2 ${column.align === "end" ? "text-end" : column.align === "center" ? "text-center" : "text-start"}`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCatalogTableSort((current) => ({
+                                      key: column.key,
+                                      direction:
+                                        current.key === column.key && current.direction === "asc"
+                                          ? "desc"
+                                          : "asc",
+                                    }))
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-full px-1.5 py-1 transition hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                  title={`${column.label} · ${sortLabel}`}
+                                >
+                                  {column.label}
+                                  {active ? (
+                                    catalogTableSort.direction === "asc" ? (
+                                      <ArrowUp className="size-3 text-primary" aria-hidden />
+                                    ) : (
+                                      <ArrowDown className="size-3 text-primary" aria-hidden />
+                                    )
+                                  ) : (
+                                    <ArrowDownUp className="size-3 opacity-40" aria-hidden />
+                                  )}
+                                </button>
+                              </th>
+                            );
+                          })}
+                          <th className="px-3 py-2 text-center">
+                            {lang === "ar" ? "إجراء" : "Action"}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/50">
+                        {tableRows.map((p) => {
+                          const stock = stockMap[p.id] ?? 0;
+                          const purchaseUom = getDefaultPurchaseUom(p);
+                          const stockInPurchaseUnit =
+                            stock / Math.max(purchaseUom.factor_to_base, 0.000000001);
+                          const catLabel =
+                            lang === "ar"
+                              ? p.category?.name_ar || p.category?.name
+                              : p.category?.name || p.category?.name_ar;
+
+                          return (
+                            <tr
+                              key={p.id}
+                              onClick={() => addToCart(p)}
+                              className="cursor-pointer transition hover:bg-primary/[0.04]"
+                            >
+                              <td className="px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                                {p.barcode || p.sku || "—"}
+                              </td>
+                              <td className="px-3 py-2 font-semibold text-foreground">
+                                {lang === "ar" && p.name_ar ? p.name_ar : p.name}
+                              </td>
+                              <td className="px-3 py-2 text-muted-foreground">
+                                {catLabel || "—"}
+                                {p.brand &&
+                                  ` · ${lang === "ar" ? p.brand.name_ar || p.brand.name : p.brand.name}`}
+                              </td>
+                              <td className="px-3 py-2 text-center font-mono font-semibold">
+                                <span
+                                  className={`rounded-md px-1.5 py-0.5 text-[10px] ${
+                                    stock <= 0
+                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                      : "bg-muted/70 text-foreground"
+                                  }`}
+                                >
+                                  {stockInPurchaseUnit}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-end font-mono font-bold text-primary [unicode-bidi:isolate]">
+                                {money(purchaseUom.purchase_price)}
+                              </td>
+                              <td className="px-3 py-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    addToCart(p);
+                                  }}
+                                  className="inline-grid h-6 w-6 place-items-center rounded-md bg-primary/10 text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-90"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Sentinel for infinite scroll loading the next batch */}
+                {visibleFiltered.length < filtered.length && (
+                  <div
+                    ref={catalogSentinelRef}
+                    className="flex items-center justify-center gap-2 py-3 text-center text-xs text-muted-foreground"
+                  >
+                    <span className="inline-block h-2 w-2 rounded-full bg-primary animate-ping" />
+                    <span>
+                      {lang === "ar"
+                        ? `عرض ${visibleFiltered.length} من أصل ${filtered.length} صنف (مرر لتحميل المزيد)`
+                        : `Showing ${visibleFiltered.length} of ${filtered.length} items (scroll for more)`}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ─── Cart Panel (Primary Workspace on All Devices) ─── */}
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 lg:col-start-2 lg:row-start-2">
+            {/* Cart Header */}
+            <div className="mb-1 flex shrink-0 items-center justify-between border-b border-border/60 px-1 pb-1.5">
+              <div className="flex items-center gap-2">
+                <div className="grid size-7 place-items-center rounded-full bg-primary/10 text-primary">
+                  <ShoppingCart className="h-4 w-4" />
+                </div>
+                <h2 className="flex items-center gap-2 text-xs font-bold text-foreground sm:text-sm">
+                  <span>{lang === "ar" ? "سلة المشتريات" : "Purchase cart"}</span>
+                  <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] font-extrabold text-primary">
+                    {cart.length} {lang === "ar" ? "أصناف" : "items"}
+                  </span>
+                </h2>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {paymentMethod !== "split" && splitPaymentLines.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPaymentMethod("split");
+                      setPaid("");
+                    }}
+                    disabled={cart.length === 0 || splitPaymentMethods.length < 2}
+                    aria-pressed={paymentMethod === "split"}
+                    aria-label={lang === "ar" ? "الدفع بأكثر من طريقة" : "Split payment"}
+                    title={
+                      lang === "ar"
+                        ? "توزيع قيمة الفاتورة على أكثر من طريقة دفع"
+                        : "Split the invoice across multiple payment methods"
+                    }
+                    className={`grid size-8 place-items-center rounded-full border transition disabled:opacity-40 ${
+                      paymentMethod === "split"
+                        ? "border-primary/40 bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                    }`}
+                  >
+                    <Layers className="size-4" />
+                  </button>
+                )}
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCart([]);
+                      setPaymentMethod("cash");
+                      setSplitPaymentLines([]);
+                    }}
+                    className="grid size-8 shrink-0 place-items-center rounded-full border border-destructive/20 text-destructive transition hover:bg-destructive/10 active:scale-95"
+                    title={lang === "ar" ? "تفريغ السلة" : "Clear cart"}
+                    aria-label={lang === "ar" ? "تفريغ السلة" : "Clear cart"}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                {!isDesktop && (
+                  <button
+                    type="button"
+                    onClick={() => setMobilePickerOpen(true)}
+                    className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm active:scale-95"
+                    title={t("pos.add_product")}
+                    aria-label={t("pos.add_product")}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {paymentMethod === "split" && (
-              <SplitPaymentEditor
-                total={total}
-                lines={splitPaymentLines}
-                methods={splitPaymentMethods}
-                onChange={setSplitPaymentLines}
-                lang={lang === "ar" ? "ar" : "en"}
-              />
-            )}
+            {/* Product rows scroll while payment controls stay anchored below. */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-0.5 pb-2">
+              <div className="space-y-1">
+                {cart.length === 0 ? (
+                  <div className="grid place-items-center py-12 text-center text-muted-foreground">
+                    <div className="mb-2 grid h-12 w-12 place-items-center rounded-2xl border border-border bg-muted/40">
+                      <ShoppingCart className="h-6 w-6 text-primary opacity-40" />
+                    </div>
+                    <div className="text-xs font-bold text-foreground">
+                      {lang === "ar" ? "سلة المشتريات فارغة" : "Purchase cart is empty"}
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {isDesktop
+                        ? lang === "ar"
+                          ? "اختر من الفهرس أو امسح الباركود لإضافة الأصناف"
+                          : "Click products from catalogue or scan barcode"
+                        : lang === "ar"
+                          ? "اضغط على زر إضافة منتج للبحث والإضافة"
+                          : "Tap add product to search"}
+                    </p>
+                    {!isDesktop && (
+                      <button
+                        type="button"
+                        onClick={() => setMobilePickerOpen(true)}
+                        className="mt-3 grid size-10 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm active:scale-95"
+                        title={t("pos.add_product")}
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  cart.map((line) => (
+                    <div key={line.line_id} className="space-y-1">
+                      <CartLineRow
+                        line={{
+                          id: line.line_id,
+                          name: line.name,
+                          quantity: line.quantity,
+                          unitPrice: line.unit_cost,
+                          taxRate: line.tax_rate,
+                          priceEditable: true,
+                          unitId: line.uom_id ?? line.purchase_uoms?.[0]?.unit_id,
+                          unit: line.uom_label,
+                          unitOptions: line.purchase_uoms.map((uom) => ({
+                            id: uom.unit_id,
+                            label: uom.label,
+                          })),
+                          quantityStep: Math.max(1, Math.round(line.quantity_increment ?? 1)),
+                          unboundedQuantity: true,
+                        }}
+                        labels={{
+                          price: lang === "ar" ? "سعر الشراء" : "Cost",
+                          quantity: t("common.qty"),
+                          remove: t("common.delete"),
+                          stockLabel: t("pos.stock_available"),
+                        }}
+                        formatMoney={money}
+                        onQuantityCommit={(next) => setQty(line.line_id, next)}
+                        onPriceChange={(next) => setCost(line.line_id, next)}
+                        onUnitChange={(unitId) => changePurchaseUom(line.line_id, unitId)}
+                        onRemove={() => setCart((c) => c.filter((x) => x.line_id !== line.line_id))}
+                      />
+                      {line.tracking === "BATCH" && (
+                        <div className="grid grid-cols-2 gap-2 ps-2">
+                          <label className="space-y-1 text-[11px] text-muted-foreground">
+                            <span>{lang === "ar" ? "رقم الدفعة *" : "Batch number *"}</span>
+                            <input
+                              required
+                              dir="ltr"
+                              value={line.batch_number}
+                              onChange={(event) =>
+                                updateCartLine(line.line_id, { batch_number: event.target.value })
+                              }
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                          </label>
+                          <label className="space-y-1 text-[11px] text-muted-foreground">
+                            <span>{lang === "ar" ? "تاريخ الانتهاء" : "Expiry date"}</span>
+                            <input
+                              type="date"
+                              value={line.expiry_date}
+                              onChange={(event) =>
+                                updateCartLine(line.line_id, { expiry_date: event.target.value })
+                              }
+                              className="h-8 w-full rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
 
-            <div>
-              <button
-                type="button"
-                onClick={() => setShowAdditionalFields((visible) => !visible)}
-                aria-expanded={showAdditionalFields}
-                className="flex w-full items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Sparkles className="size-3 text-primary" />
-                  {lang === "ar" ? "ملاحظة وخصم اختياري" : "Optional note & discount"}
-                </span>
-                <span className="text-primary">
-                  {showAdditionalFields
-                    ? lang === "ar"
-                      ? "إخفاء ▲"
-                      : "Hide ▲"
-                    : lang === "ar"
-                      ? "إظهار ▼"
-                      : "Show ▼"}
-                </span>
-              </button>
-              {showAdditionalFields && (
-                <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
+            {/* Fixed payment, totals and note footer */}
+            {/* data-form-nav-scope: the counter's keyboard order. Tab and Enter
+              walk method → reference → paid → discount → note → save. */}
+            <div
+              ref={purchaseFormScopeRef}
+              data-form-nav-scope
+              className="max-h-[56dvh] shrink-0 space-y-1.5 overflow-y-auto overscroll-contain border-t border-border/70 bg-surface/95 pt-2 pr-0.5"
+            >
+              <div className="grid min-w-0 grid-cols-2 items-start gap-1.5">
+                <PosLabeledField
+                  label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
+                  icon={<CreditCard className="size-3" />}
+                >
+                  <PaymentMethodSelect
+                    context="purchases"
+                    value={paymentMethod}
+                    methods={purchasePaymentMethods}
+                    onChange={(method) => {
+                      const stored = method.legacyValue;
+                      setPaymentMethod(stored);
+                      if (stored !== "split") setSplitPaymentLines([]);
+                      setPaid(stored === "credit" ? "0" : "");
+                      setPaidManuallyEdited(false);
+                      setPaymentSelection((s) => ({
+                        ...s,
+                        method: stored,
+                        paymentMethodId:
+                          stored === "cash" ? "cash" : s.paymentMethodId || method.id,
+                      }));
+                    }}
+                    includeCredit
+                    showSettlement={paymentMethod !== "split"}
+                    ensureIds={[paymentMethod]}
+                    className="min-w-0"
+                    settlementClassName="w-[calc(200%+0.375rem)]"
+                    settlement={{
+                      method: paymentMethod,
+                      paymentMethodId: paymentSelection.paymentMethodId ?? null,
+                      reference: transferRef,
+                    }}
+                    onSettlementChange={(next) => {
+                      setTransferRef(next.reference ?? "");
+                      setPaymentSelection((s) => ({ ...s, reference: next.reference ?? "" }));
+                    }}
+                    onChooseSplit={() => {
+                      setPaymentMethod("split");
+                      setPaid("");
+                    }}
+                    isSplitMode={paymentMethod === "split"}
+                  />
+                </PosLabeledField>
+
+                {paymentMethod === "split" ? (
                   <PosLabeledField
-                    label={lang === "ar" ? "الملاحظة" : "Note"}
-                    icon={<StickyNote className="size-3" />}
-                    htmlFor="purchase-note"
-                    className="flex-1"
+                    label={lang === "ar" ? "المبلغ المدفوع" : "Amount paid"}
+                    icon={<Wallet className="size-3" />}
+                    emphasis
                   >
-                    <input
-                      id="purchase-note"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      data-form-nav
-                      placeholder={
-                        lang === "ar" ? "ملاحظة على الفاتورة (اختياري)" : "Invoice note (optional)"
-                      }
-                      className={POS_FIELD_CLASS}
-                    />
+                    <div className="flex h-9 min-w-0 items-center truncate rounded-xl border border-primary/25 bg-primary/[0.04] px-2.5 text-xs font-semibold tabular-nums text-primary">
+                      {money(splitPaidN)}
+                    </div>
                   </PosLabeledField>
+                ) : (
                   <AmountInput
-                    id="purchase-discount"
-                    label={lang === "ar" ? "الخصم" : "Discount"}
-                    icon={<Percent className="size-3" />}
+                    id="purchase-paid"
+                    label={lang === "ar" ? "المبلغ المدفوع" : "Amount paid"}
+                    icon={<Wallet className="size-3" />}
                     showLabel
                     dir={lang === "ar" ? "rtl" : "ltr"}
-                    value={discount}
-                    onValueChange={setDiscount}
+                    value={
+                      paymentMethod === "credit"
+                        ? "0"
+                        : paidManuallyEdited
+                          ? paid || "0"
+                          : String(total)
+                    }
+                    onValueChange={(value) => {
+                      setPaid(value);
+                      setPaidManuallyEdited(true);
+                    }}
+                    invalid={isOverpaid}
                     data-form-nav
-                    placeholder="0"
-                    className={`w-28 shrink-0 ${POS_FIELD_CLASS}`}
+                    placeholder={lang === "ar" ? "المدفوع" : "Paid"}
+                    className={POS_FIELD_EMPHASIS_CLASS}
                   />
+                )}
+              </div>
+
+              {paymentMethod === "split" && (
+                <SplitPaymentEditor
+                  total={total}
+                  lines={splitPaymentLines}
+                  methods={splitPaymentMethods}
+                  onChange={setSplitPaymentLines}
+                  lang={lang === "ar" ? "ar" : "en"}
+                />
+              )}
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdditionalFields((visible) => !visible)}
+                  aria-expanded={showAdditionalFields}
+                  className="flex w-full items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="size-3 text-primary" />
+                    {lang === "ar" ? "ملاحظة وخصم اختياري" : "Optional note & discount"}
+                  </span>
+                  {note.trim() || (Number(discount) || 0) > 0 ? (
+                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                      {lang === "ar" ? "مُدخل" : "filled"}
+                    </span>
+                  ) : (
+                    <span className="text-primary">
+                      {showAdditionalFields
+                        ? lang === "ar"
+                          ? "إخفاء ▲"
+                          : "Hide ▲"
+                        : lang === "ar"
+                          ? "إظهار ▼"
+                          : "Show ▼"}
+                    </span>
+                  )}
+                </button>
+                {showAdditionalFields && (
+                  <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
+                    <PosLabeledField
+                      label={lang === "ar" ? "الملاحظة" : "Note"}
+                      icon={<StickyNote className="size-3" />}
+                      htmlFor="purchase-note"
+                      className="flex-1"
+                    >
+                      <input
+                        id="purchase-note"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        data-form-nav
+                        placeholder={
+                          lang === "ar"
+                            ? "ملاحظة على الفاتورة (اختياري)"
+                            : "Invoice note (optional)"
+                        }
+                        className={POS_FIELD_CLASS}
+                      />
+                    </PosLabeledField>
+                    <AmountInput
+                      id="purchase-discount"
+                      label={lang === "ar" ? "الخصم" : "Discount"}
+                      icon={<Percent className="size-3" />}
+                      showLabel
+                      dir={lang === "ar" ? "rtl" : "ltr"}
+                      value={discount}
+                      onValueChange={setDiscount}
+                      data-form-nav
+                      placeholder="0"
+                      className={`w-28 shrink-0 ${POS_FIELD_CLASS}`}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <PosTotalsCard
+                countLabel={lang === "ar" ? "عدد الأصناف" : "Items"}
+                count={cart.length}
+                rows={[
+                  {
+                    label: lang === "ar" ? "الإجمالي بدون ضريبة" : "Subtotal",
+                    value: money(subtotal),
+                  },
+                  ...(taxTotal > 0
+                    ? [{ label: lang === "ar" ? "قيمة الضريبة" : "Tax", value: money(taxTotal) }]
+                    : []),
+                  ...(discountN > 0
+                    ? [
+                        {
+                          label: lang === "ar" ? "الخصم" : "Discount",
+                          value: `−${money(discountN)}`,
+                        },
+                      ]
+                    : []),
+                ]}
+                highlightRows={[
+                  {
+                    label: lang === "ar" ? "المبلغ المدفوع" : "Amount paid",
+                    value: money(paidN),
+                  },
+                  ...(total - paidN > 0
+                    ? [
+                        {
+                          label: lang === "ar" ? "المتبقي للمورد" : "Supplier balance",
+                          value: money(total - paidN),
+                        },
+                      ]
+                    : []),
+                ]}
+                totalLabel={lang === "ar" ? "الإجمالي" : "Total"}
+                total={money(total)}
+              />
+
+              {isOverpaid && (
+                <p
+                  role="alert"
+                  className="rounded-lg bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive"
+                >
+                  {lang === "ar"
+                    ? "المبلغ المدفوع أكبر من إجمالي الفاتورة"
+                    : "Paid amount exceeds the invoice total"}
+                </p>
+              )}
+            </div>
+
+            {/* ─── Sticky Action Row ─── */}
+            <div className="mt-2 shrink-0 border-t border-border/70 bg-surface/95 pb-1 pt-2">
+              {isOverpaid ? (
+                <button
+                  type="button"
+                  disabled
+                  className="flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-destructive/60 bg-destructive text-sm font-bold text-destructive-foreground opacity-90 shadow-lg shadow-destructive/20"
+                >
+                  <AlertCircle className="h-4 w-4" />
+                  <span>
+                    {lang === "ar"
+                      ? "المبلغ المدفوع أكبر من الإجمالي المطلوب!"
+                      : "Paid amount exceeds total!"}
+                  </span>
+                </button>
+              ) : (
+                <div className="flex gap-2" dir={lang === "ar" ? "rtl" : "ltr"}>
+                  {/* Secondary: price preview */}
+                  <button
+                    type="button"
+                    onClick={openPurchaseQuotation}
+                    disabled={cart.length === 0}
+                    className={`flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl bg-foreground text-background px-4 text-xs font-bold shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${lang === "ar" ? "order-last" : ""}`}
+                  >
+                    <FileText className="h-4 w-4" />
+                    <span className="hidden sm:inline">
+                      {lang === "ar" ? "عرض الأسعار" : "Price preview"}
+                    </span>
+                  </button>
+
+                  {/* Primary: save purchase */}
+                  <button
+                    type="button"
+                    onClick={submitPurchase}
+                    disabled={loading || cart.length === 0}
+                    className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-primary via-primary to-primary/90 px-4 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 transition hover:shadow-primary/35 hover:brightness-105 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50 ${lang === "ar" ? "order-first" : ""}`}
+                  >
+                    {loading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4" />
+                    )}
+                    <span>
+                      {loading
+                        ? lang === "ar"
+                          ? "جاري تسجيل الشراء..."
+                          : "Recording purchase..."
+                        : `${lang === "ar" ? "تسجيل فاتورة الشراء" : "Save purchase"} (Ctrl+↵)`}
+                    </span>
+                  </button>
                 </div>
               )}
             </div>
-
-            <PosTotalsCard
-              countLabel={lang === "ar" ? "عدد الأصناف" : "Items"}
-              count={cart.length}
-              rows={[
-                {
-                  label: lang === "ar" ? "الإجمالي بدون ضريبة" : "Subtotal",
-                  value: money(subtotal),
-                },
-                ...(taxTotal > 0
-                  ? [{ label: lang === "ar" ? "قيمة الضريبة" : "Tax", value: money(taxTotal) }]
-                  : []),
-                ...(discountN > 0
-                  ? [{ label: lang === "ar" ? "الخصم" : "Discount", value: `−${money(discountN)}` }]
-                  : []),
-                {
-                  label: lang === "ar" ? "المبلغ المدفوع" : "Amount paid",
-                  value: money(paidN),
-                },
-                ...(total - paidN > 0
-                  ? [
-                      {
-                        label: lang === "ar" ? "المتبقي للمورد" : "Supplier balance",
-                        value: money(total - paidN),
-                      },
-                    ]
-                  : []),
-              ]}
-              totalLabel={lang === "ar" ? "الإجمالي" : "Total"}
-              total={money(total)}
-            />
-
-            {isOverpaid && (
-              <p
-                role="alert"
-                className="rounded-lg bg-destructive/10 px-2 py-1 text-[10px] font-semibold text-destructive"
-              >
-                {lang === "ar"
-                  ? "المبلغ المدفوع أكبر من إجمالي الفاتورة"
-                  : "Paid amount exceeds the invoice total"}
-              </p>
-            )}
-          </div>
-
-          {/* ─── Sticky Action Row ─── */}
-          <div className="mt-2 shrink-0 border-t border-border/70 bg-surface/95 pb-1 pt-2">
-            {isOverpaid ? (
-              <button
-                type="button"
-                disabled
-                className="flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl border border-destructive/60 bg-destructive text-sm font-bold text-destructive-foreground opacity-90 shadow-lg shadow-destructive/20"
-              >
-                <AlertCircle className="h-4 w-4" />
-                <span>
-                  {lang === "ar"
-                    ? "المبلغ المدفوع أكبر من الإجمالي المطلوب!"
-                    : "Paid amount exceeds total!"}
-                </span>
-              </button>
-            ) : (
-              <div className="flex gap-2" dir={lang === "ar" ? "rtl" : "ltr"}>
-                {/* Secondary: price preview */}
-                <button
-                  type="button"
-                  onClick={openPurchaseQuotation}
-                  disabled={cart.length === 0}
-                  className={`flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl bg-foreground text-background px-4 text-xs font-bold shadow-md shadow-foreground/15 transition hover:opacity-90 active:scale-95 disabled:pointer-events-none disabled:opacity-40 ${lang === "ar" ? "order-last" : ""}`}
-                >
-                  <FileText className="h-4 w-4" />
-                  <span className="hidden sm:inline">
-                    {lang === "ar" ? "عرض الأسعار" : "Price preview"}
-                  </span>
-                </button>
-
-                {/* Primary: save purchase */}
-                <button
-                  type="button"
-                  onClick={submitPurchase}
-                  disabled={loading || cart.length === 0}
-                  className={`flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-primary via-primary to-primary/90 px-4 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 transition hover:shadow-primary/35 hover:brightness-105 active:scale-[0.99] disabled:pointer-events-none disabled:opacity-50 ${lang === "ar" ? "order-first" : ""}`}
-                >
-                  {loading ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" />
-                  )}
-                  <span>
-                    {loading
-                      ? lang === "ar"
-                        ? "جاري تسجيل الشراء..."
-                        : "Recording purchase..."
-                      : `${lang === "ar" ? "تسجيل فاتورة الشراء" : "Save purchase"} (Ctrl+↵)`}
-                  </span>
-                </button>
-              </div>
-            )}
           </div>
         </div>
+
+        {/* New Supplier — the SAME form used by the Suppliers page. */}
+        <SupplierFormDialog
+          open={newSupplierOpen}
+          onClose={() => setNewSupplierOpen(false)}
+          onSaved={(record) => handleSupplierSaved(record)}
+        />
+
+        {/* Unified purchase-invoice print preview — same sheet as the Sales POS. */}
+        {purchasePrintRequest ? (
+          <UniversalPrintPreview
+            open
+            onOpenChange={(open) => {
+              if (!open) setPurchasePrintRequest(null);
+            }}
+            request={purchasePrintRequest}
+            title={lang === "ar" ? "معاينة فاتورة المشتريات" : "Purchase invoice preview"}
+            rtl={lang === "ar"}
+          />
+        ) : null}
+
+        {/* Barcode Camera Scanner */}
+        {scannerOpen && (
+          <BarcodeScanner
+            open={scannerOpen}
+            onDetected={(code) => {
+              setScannerOpen(false);
+              handleBarcode(code);
+            }}
+            onClose={() => setScannerOpen(false)}
+          />
+        )}
+
+        {/* Mobile product picker — reuses the SAME search state and filtering. */}
+        <MobileProductPicker
+          open={mobilePickerOpen && !isDesktop}
+          onClose={() => setMobilePickerOpen(false)}
+          search={search}
+          onSearchChange={setSearch}
+          title={t("pos.add_product_title")}
+          searchPlaceholder={t("pos.search_product")}
+          emptyLabel={lang === "ar" ? "لا توجد منتجات مطابقة" : "No matching products"}
+          inputRef={searchRef}
+          pageSize={60}
+          products={filtered.map((p) => ({
+            id: p.id,
+            name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
+            meta: p.sku || p.barcode || null,
+            value: money(getDefaultPurchaseUom(p).purchase_price),
+            sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
+          }))}
+          onSelect={(id) => {
+            const product = products.find((p) => p.id === id);
+            if (product) addToCart(product);
+            setMobilePickerOpen(false);
+          }}
+        />
+        {quoteRequest ? (
+          <UniversalPrintPreview
+            open
+            onOpenChange={(open) => {
+              if (!open) setQuoteRequest(null);
+            }}
+            request={quoteRequest}
+            title={lang === "ar" ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
+            rtl={lang === "ar"}
+          />
+        ) : null}
       </div>
-
-      {/* New Supplier — the SAME form used by the Suppliers page. */}
-      <SupplierFormDialog
-        open={newSupplierOpen}
-        onClose={() => setNewSupplierOpen(false)}
-        onSaved={(record) => handleSupplierSaved(record)}
-      />
-
-      {/* Unified purchase-invoice print preview — same sheet as the Sales POS. */}
-      {purchasePrintRequest ? (
-        <UniversalPrintPreview
-          open
-          onOpenChange={(open) => {
-            if (!open) setPurchasePrintRequest(null);
-          }}
-          request={purchasePrintRequest}
-          title={lang === "ar" ? "معاينة فاتورة المشتريات" : "Purchase invoice preview"}
-          rtl={lang === "ar"}
-        />
-      ) : null}
-
-      {/* Barcode Camera Scanner */}
-      {scannerOpen && (
-        <BarcodeScanner
-          open={scannerOpen}
-          onDetected={(code) => {
-            setScannerOpen(false);
-            handleBarcode(code);
-          }}
-          onClose={() => setScannerOpen(false)}
-        />
-      )}
-
-      {/* Mobile product picker — reuses the SAME search state and filtering. */}
-      <MobileProductPicker
-        open={mobilePickerOpen && !isDesktop}
-        onClose={() => setMobilePickerOpen(false)}
-        search={search}
-        onSearchChange={setSearch}
-        title={t("pos.add_product_title")}
-        searchPlaceholder={t("pos.search_product")}
-        emptyLabel={lang === "ar" ? "لا توجد منتجات مطابقة" : "No matching products"}
-        inputRef={searchRef}
-        pageSize={60}
-        products={filtered.map((p) => ({
-          id: p.id,
-          name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
-          meta: p.sku || p.barcode || null,
-          value: money(getDefaultPurchaseUom(p).purchase_price),
-          sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
-        }))}
-        onSelect={(id) => {
-          const product = products.find((p) => p.id === id);
-          if (product) addToCart(product);
-          setMobilePickerOpen(false);
-        }}
-      />
-      {quoteRequest ? (
-        <UniversalPrintPreview
-          open
-          onOpenChange={(open) => {
-            if (!open) setQuoteRequest(null);
-          }}
-          request={quoteRequest}
-          title={lang === "ar" ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
-          rtl={lang === "ar"}
-        />
-      ) : null}
-    </div>
+    </>
   );
 }
 
