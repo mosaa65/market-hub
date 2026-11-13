@@ -72,6 +72,9 @@ import {
 } from "@/lib/payments/payment-methods";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { formatUnitLabel } from "@/lib/unit-label";
+import { OperationSuccessModal } from "@/components/communication";
+import type { CustomerContext, InvoiceContext } from "@/lib/communication";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
@@ -298,6 +301,7 @@ const purchasePosGuideConfig: PageGuideConfig = {
 };
 
 function PurchasePOSPage() {
+  const { currencySymbol, companyProfile } = useCompanyCurrency();
   const { isModuleEnabled } = useModules();
   const { t, lang } = useI18n();
   const { config: catalogConfig } = useCatalogModules();
@@ -407,6 +411,16 @@ function PurchasePOSPage() {
    * 3. The bespoke success popup is gone — the preview sheet is the
    *    confirmation, and the toast carries the summary.
    */
+  const [purchaseSuccess, setPurchaseSuccess] = useState<{
+    id: string;
+    number: string;
+    total: number;
+    paid: number;
+    remaining: number;
+    currency: string;
+    customer: CustomerContext | null;
+    invoice: InvoiceContext;
+  } | null>(null);
   const [purchasePrintRequest, setPurchasePrintRequest] = useState<PrintRequest | null>(null);
   const lastPurchasePrintRequestRef = useRef<PrintRequest | null>(null);
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
@@ -1619,12 +1633,58 @@ function PurchasePOSPage() {
           : `Purchase recorded successfully${invoiceNumber ? ` — Invoice ${invoiceNumber}` : ""}`,
       );
 
-      /*
-       * Unified print flow — identical to the Sales POS: build the
-       * supplier_invoice PrintRequest, then honor the operator's printing
-       * settings (direct print / preview sheet / off). The old bespoke
-       * success popup is gone; the preview sheet IS the confirmation.
-       */
+      const remainingDebt = Math.max(0, total - paidN);
+      const effectivePaid = Math.min(Math.max(paidN, 0), total);
+      const finalInvoiceNumber = invoiceNumber ?? String(invoiceId ?? "").slice(0, 8);
+
+      // Unified Operation Success Experience (matches Sales POS & Custody Delivery)
+      setPurchaseSuccess({
+        id: invoiceId ?? finalInvoiceNumber,
+        number: finalInvoiceNumber,
+        total,
+        paid: effectivePaid,
+        remaining: remainingDebt,
+        currency: currencySymbol || "",
+        customer: currentSup
+          ? {
+              id: currentSup.id,
+              name: currentSup.name,
+              phone: currentSup.phone ?? null,
+              balance: typeof currentSup.balance === "number" ? currentSup.balance : remainingDebt,
+              hasLedgerActivity: true,
+            }
+          : {
+              id: supplierId || "cash",
+              name: selectedSupplier?.name || (lang === "ar" ? "مورد نقدي" : "Cash Supplier"),
+              phone: null,
+              balance: 0,
+            },
+        invoice: {
+          id: invoiceId ?? finalInvoiceNumber,
+          invoiceNumber: finalInvoiceNumber,
+          date: purchaseDate,
+          subtotal,
+          tax: taxTotal,
+          discount: discountN,
+          total,
+          paid: effectivePaid,
+          remaining: remainingDebt,
+          status:
+            remainingDebt > 0
+              ? effectivePaid > 0
+                ? lang === "ar"
+                  ? "سداد جزئي"
+                  : "Partial"
+                : lang === "ar"
+                  ? "آجل / غير مدفوع"
+                  : "Unpaid"
+              : lang === "ar"
+                ? "مسدد بالكامل"
+                : "Paid",
+          linesCount: cart.length,
+        },
+      });
+
       const printSettings = getUnifiedPrintSettings();
       const printOverride = printSettings.overrides.purchase_invoice;
       const printBehavior = printOverride?.behavior ?? printSettings.behavior;
@@ -1642,7 +1702,7 @@ function PurchasePOSPage() {
         doc: {
           docType: "purchase_invoice",
           title: lang === "ar" ? "فاتورة مشتريات" : "Purchase Invoice",
-          number: invoiceNumber ?? String(invoiceId ?? "").slice(0, 8),
+          number: finalInvoiceNumber,
           date: purchaseDate,
           partyLabel: lang === "ar" ? "المورد" : "Supplier",
           partyName: currentSup?.name ?? (lang === "ar" ? "مورد نقدي" : "Cash Supplier"),
@@ -1653,8 +1713,8 @@ function PurchasePOSPage() {
               ? (selectedPurchasePaymentMethod?.nameAr ?? paymentMethod)
               : (selectedPurchasePaymentMethod?.nameEn ?? paymentMethod),
           status:
-            total - paidN > 0
-              ? paidN > 0
+            remainingDebt > 0
+              ? effectivePaid > 0
                 ? lang === "ar"
                   ? "سداد جزئي"
                   : "Partial"
@@ -1664,14 +1724,22 @@ function PurchasePOSPage() {
               : lang === "ar"
                 ? "مسدد بالكامل"
                 : "Paid",
-          currency: "",
+          currency: currencySymbol || "",
           subtotal,
           tax: taxTotal,
           discount: discountN,
           total,
-          paid: paidN,
-          balance: Math.max(0, total - paidN),
+          paid: effectivePaid,
+          balance: remainingDebt,
           notes: composedNote ?? undefined,
+          company: companyProfile
+            ? {
+                name: companyProfile.name ?? "",
+                address: companyProfile.address ?? undefined,
+                phone: companyProfile.phone ?? undefined,
+                vat: companyProfile.taxNumber ?? undefined,
+              }
+            : undefined,
           lines: cart.map((l) => ({
             product: l.name,
             unit: l.uom_label || undefined,
@@ -1684,10 +1752,9 @@ function PurchasePOSPage() {
 
       lastPurchasePrintRequestRef.current = printRequest;
 
-      if (printBehavior === "direct" || (printBehavior === "default" && !printSettings.preview)) {
+      // Automatic printing is disabled by default; the user uses the clear Print button on the modal.
+      if (printBehavior === "direct") {
         void printUnifiedDocument(printRequest);
-      } else if (printBehavior !== "off") {
-        setPurchasePrintRequest(printRequest);
       }
 
       // Reset cart and payment
@@ -2969,6 +3036,106 @@ function PurchasePOSPage() {
           />
         ) : null}
       </div>
+
+      {/* New Supplier — the SAME form used by the Suppliers page. */}
+      <SupplierFormDialog
+        open={newSupplierOpen}
+        onClose={() => setNewSupplierOpen(false)}
+        onSaved={(record) => handleSupplierSaved(record)}
+      />
+
+      {/* Unified Operation Success Experience (after a confirmed purchase) */}
+      <OperationSuccessModal
+        open={Boolean(purchaseSuccess)}
+        onClose={() => setPurchaseSuccess(null)}
+        operationId={purchaseSuccess?.id}
+        title={lang === "ar" ? "تم تسجيل فاتورة المشتريات بنجاح" : "Purchase Recorded Successfully"}
+        subtitle={
+          purchaseSuccess
+            ? lang === "ar"
+              ? `تم إصدار فاتورة الشراء رقم ${purchaseSuccess.number} بنجاح`
+              : `Purchase invoice ${purchaseSuccess.number} issued successfully`
+            : undefined
+        }
+        amount={purchaseSuccess?.total}
+        currency={purchaseSuccess?.currency}
+        referenceNumber={purchaseSuccess?.number}
+        customer={purchaseSuccess?.customer}
+        invoice={purchaseSuccess?.invoice}
+        eventType="purchase_invoice_share"
+        onPrint={() => {
+          if (lastPurchasePrintRequestRef.current) {
+            void printUnifiedDocument(lastPurchasePrintRequestRef.current);
+          }
+        }}
+        onViewDocument={() => {
+          if (lastPurchasePrintRequestRef.current) {
+            setPurchaseSuccess(null);
+            setPurchasePrintRequest(lastPurchasePrintRequestRef.current);
+          }
+        }}
+      />
+
+      {/* Unified purchase-invoice print preview — same sheet as the Sales POS. */}
+      {purchasePrintRequest ? (
+        <UniversalPrintPreview
+          open
+          onOpenChange={(open) => {
+            if (!open) setPurchasePrintRequest(null);
+          }}
+          request={purchasePrintRequest}
+          title={lang === "ar" ? "معاينة فاتورة المشتريات" : "Purchase invoice preview"}
+          rtl={lang === "ar"}
+        />
+      ) : null}
+
+      {/* Barcode Camera Scanner */}
+      {scannerOpen && (
+        <BarcodeScanner
+          open={scannerOpen}
+          onDetected={(code) => {
+            setScannerOpen(false);
+            handleBarcode(code);
+          }}
+          onClose={() => setScannerOpen(false)}
+        />
+      )}
+
+      {/* Mobile product picker — reuses the SAME search state and filtering. */}
+      <MobileProductPicker
+        open={mobilePickerOpen && !isDesktop}
+        onClose={() => setMobilePickerOpen(false)}
+        search={search}
+        onSearchChange={setSearch}
+        title={t("pos.add_product_title")}
+        searchPlaceholder={t("pos.search_product")}
+        emptyLabel={lang === "ar" ? "لا توجد منتجات مطابقة" : "No matching products"}
+        inputRef={searchRef}
+        pageSize={60}
+        products={filtered.map((p) => ({
+          id: p.id,
+          name: (lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar) || "—",
+          meta: p.sku || p.barcode || null,
+          value: money(getDefaultPurchaseUom(p).purchase_price),
+          sub: `${t("pos.stock")}: ${(stockMap[p.id] ?? 0) / Math.max(getDefaultPurchaseUom(p).factor_to_base, 0.000000001)} ${getDefaultPurchaseUom(p).label}`,
+        }))}
+        onSelect={(id) => {
+          const product = products.find((p) => p.id === id);
+          if (product) addToCart(product);
+          setMobilePickerOpen(false);
+        }}
+      />
+      {quoteRequest ? (
+        <UniversalPrintPreview
+          open
+          onOpenChange={(open) => {
+            if (!open) setQuoteRequest(null);
+          }}
+          request={quoteRequest}
+          title={lang === "ar" ? "معاينة عرض أسعار الشراء" : "Purchase price preview"}
+          rtl={lang === "ar"}
+        />
+      ) : null}
     </>
   );
 }

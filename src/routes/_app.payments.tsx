@@ -16,6 +16,10 @@ import {
   Plus,
   Printer,
   Receipt,
+  Hash,
+  RefreshCw,
+  Copy,
+  Check,
   Search,
   Share2,
   User,
@@ -36,7 +40,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
-import { PaymentMethodPicker } from "@/components/ui/payment-method";
+import { DynamicPaymentSelector } from "@/components/ui/payment-method";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { AmountInput } from "@/components/ui/amount-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -113,6 +117,71 @@ interface OpenInvoiceOption {
   paid: number;
   remaining: number;
   created_at: string;
+}
+
+
+function ReceiptTableSkeleton() {
+  return (
+    <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
+      <div className="overflow-x-auto">
+        <table className="w-full text-start text-xs border-collapse">
+          <thead>
+            <tr className="border-b border-border/60 bg-muted/30 text-muted-foreground font-semibold">
+              <th className="px-4 py-3 text-start">...</th>
+              <th className="px-3 py-3 text-start">...</th>
+              <th className="px-3 py-3 text-start">...</th>
+              <th className="px-3 py-3 text-start">...</th>
+              <th className="px-3 py-3 text-start">...</th>
+              <th className="px-3 py-3 text-start">...</th>
+              <th className="px-3 py-3 text-start">...</th>
+              <th className="px-4 py-3 text-end">...</th>
+              <th className="px-4 py-3 text-center">...</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border/40">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <tr key={i} className="animate-pulse">
+                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-lg bg-muted/60" /></td>
+                <td className="px-3 py-3.5"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
+                <td className="px-3 py-3.5"><div className="h-5 w-32 rounded-md bg-muted/60" /></td>
+                <td className="px-3 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
+                <td className="px-3 py-3.5"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
+                <td className="px-3 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
+                <td className="px-3 py-3.5"><div className="h-5 w-28 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5 text-end"><div className="ms-auto h-5 w-20 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5 text-center"><div className="mx-auto h-6 w-24 rounded-md bg-muted/60" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ReceiptCardsSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {Array.from({ length: 6 }).map((_, i) => (
+        <div key={i} className="animate-pulse rounded-3xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="h-5 w-24 rounded-lg bg-muted/60" />
+            <div className="h-5 w-20 rounded-md bg-muted/60" />
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-4 w-32 rounded bg-muted/60" />
+            <div className="h-3 w-24 rounded bg-muted/60" />
+          </div>
+          <div className="h-16 rounded-2xl bg-muted/40" />
+          <div className="flex gap-2">
+            <div className="h-6 w-20 rounded-lg bg-muted/60" />
+            <div className="h-6 w-24 rounded-lg bg-muted/60" />
+          </div>
+          <div className="h-9 rounded-xl bg-muted/50" />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 function CustomerReceiptsPage() {
@@ -369,8 +438,29 @@ function CustomerReceiptsPage() {
       return;
     }
 
+    const isElectronicMethod =
+      method === "bank_transfer" ||
+      method === "mobile_money" ||
+      settlement.method === "bank_transfer" ||
+      settlement.paymentMethodId === "bank_transfer" ||
+      settlement.paymentMethodId === "mobile_money";
+
+    if (isElectronicMethod && !settlement.reference?.trim()) {
+      toast.error(
+        isAr
+          ? "يرجى إدخال رقم المرجع أو الحوالة"
+          : "Payment reference / transfer number is required",
+      );
+      return;
+    }
+
     setSaving(true);
     try {
+      const refText = settlement.reference?.trim()
+        ? `${isAr ? "رقم الحوالة/المرجع" : "Ref"}: ${settlement.reference.trim()}`
+        : "";
+      const combinedNote = [note.trim(), refText].filter(Boolean).join(" — ");
+
       const res = await recordCustomerPaymentFn({
         data: {
           customerId: selectedCustomerId,
@@ -378,11 +468,11 @@ function CustomerReceiptsPage() {
           amount: numAmount,
           method: settlement.paymentMethodId || method,
           paymentDate,
-          note: note.trim() || null,
+          note: combinedNote || null,
           cashboxId: settlement.cashboxId || null,
           bankAccountId: settlement.bankAccountId || null,
           paymentMethodId: settlement.paymentMethodId || null,
-          paymentReference: settlement.reference || null,
+          paymentReference: settlement.reference?.trim() || null,
         },
       });
 
@@ -612,23 +702,28 @@ function CustomerReceiptsPage() {
               }
             />
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              fetchPayments();
+              fetchCustomers();
+            }}
+            disabled={loading}
+            title={isAr ? "تحديث البيانات" : "Refresh"}
+            className="grid size-10 shrink-0 place-items-center rounded-2xl border border-border/80 bg-card hover:bg-muted text-muted-foreground transition active:scale-95 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+          </button>
           <RecordsViewToggle
             value={viewMode}
             onChange={(m) => setViewMode(m as any)}
-            />
+          />
         </div>
       </div>
 
       {/* Main Records Display: Table or Cards */}
       {loading ? (
-        <div className="flex min-h-[300px] items-center justify-center rounded-3xl border border-border/70 bg-card p-12">
-          <div className="flex flex-col items-center gap-3 text-muted-foreground">
-            <Loader2 className="size-8 animate-spin text-primary" />
-            <span className="text-xs font-semibold">
-              {isAr ? "جارٍ تحميل سندات القبض..." : "Loading receipts..."}
-            </span>
-          </div>
-        </div>
+        viewMode === "table" ? <ReceiptTableSkeleton /> : <ReceiptCardsSkeleton />
       ) : filteredPayments.length === 0 ? (
         <div className="flex min-h-[300px] flex-col items-center justify-center rounded-3xl border border-dashed border-border/80 bg-card/60 p-12 text-center">
           <div className="grid size-14 place-items-center rounded-3xl bg-muted/60 text-muted-foreground mb-3">
@@ -703,17 +798,25 @@ function CustomerReceiptsPage() {
                         )}
                       </td>
 
-                      {/* Linked Invoice */}
+                      {/* Linked Invoice & Reference */}
                       <td className="px-3 py-3 whitespace-nowrap">
-                        {p.sales_invoices ? (
-                          <span className="font-mono text-[11px] font-bold text-foreground/80 px-1.5 py-0.5 rounded bg-muted">
-                            #{toSystemDigits(p.sales_invoices.invoice_number)}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-muted-foreground/70">
-                            {isAr ? "دفعة على الحساب" : "Account deposit"}
-                          </span>
-                        )}
+                        <div className="flex flex-col gap-1 items-start">
+                          {p.sales_invoices ? (
+                            <span className="font-mono text-[11px] font-bold text-foreground/80 px-1.5 py-0.5 rounded bg-muted">
+                              #{toSystemDigits(p.sales_invoices.invoice_number)}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground/70">
+                              {isAr ? "دفعة على الحساب" : "Account deposit"}
+                            </span>
+                          )}
+                          {p.payment_reference && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-primary/90 bg-primary/10 px-1.5 py-0.5 rounded border border-primary/20">
+                              <Hash className="size-2.5" />
+                              {p.payment_reference}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Payment Method */}
@@ -986,23 +1089,26 @@ function CustomerReceiptsPage() {
             />
           </div>
 
-          {/* Payment Method & Cashbox / Bank Selector */}
+          {/* Payment Method & Cashbox / Bank / Reference Selector */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-foreground block">
               {isAr ? "طريقة ومصدر القبض *" : "Payment Method & Destination *"}
             </label>
-            <PaymentMethodPicker
+            <DynamicPaymentSelector
               context="customer_collection"
               includeCredit={false}
-              value={settlement.paymentMethodId || method}
-              onChange={(nextMethodId) => {
-                setMethod(nextMethodId);
+              value={method}
+              onChange={(nextMethod) => {
+                setMethod(nextMethod);
                 setSettlement((prev) => ({
                   ...prev,
-                  method: nextMethodId,
-                  paymentMethodId: nextMethodId,
+                  method: nextMethod,
+                  paymentMethodId: nextMethod,
                 }));
               }}
+              settlement={settlement}
+              onSettlementChange={setSettlement}
+              disabled={saving}
             />
           </div>
 
