@@ -507,9 +507,7 @@ export function OpeningBalancesPage() {
 
   // السعة الفعالة للكيس بالكيلوجرام (الافتراضي 50 كجم، أو مخصص)
   const activeCustodyBagCapacity =
-    custodyBagCapacity === -1
-      ? Number(custodyCustomCapacity) || 50
-      : custodyBagCapacity || 50;
+    custodyBagCapacity === -1 ? Number(custodyCustomCapacity) || 50 : custodyBagCapacity || 50;
 
   // الحسابات التشغيلية والمالية اللحظية لسطر الأمانة
   const liveRecBags = Number(custodyReceivedBags) || 0;
@@ -2050,7 +2048,8 @@ export function OpeningBalancesPage() {
                       الأرصدة الافتتاحية لأمانات عملاء المطحنة
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      تسجيل الحبوب المستلمة وما تم طحنه وما تم تسليمه فعلياً، وتوليد نواتج التسليم الجاهزة وحساب أجر الخدمة والمديونية.
+                      تسجيل الحبوب المستلمة وما تم طحنه وما تم تسليمه فعلياً، وتوليد نواتج التسليم
+                      الجاهزة وحساب أجر الخدمة والمديونية.
                     </p>
                   </div>
                 </div>
@@ -2207,9 +2206,12 @@ export function OpeningBalancesPage() {
                               const valStr = v == null ? "" : String(v);
                               setCustodyCustomCapacity(valStr);
                               const cap = Number(valStr) || 50;
-                              if (liveRecBags > 0) setCustodyReceivedKg(String(roundNum(liveRecBags * cap)));
-                              if (liveMilBags > 0) setCustodyMilledKg(String(roundNum(liveMilBags * cap)));
-                              if (liveDelBags > 0) setCustodyDeliveredKg(String(roundNum(liveDelBags * cap)));
+                              if (liveRecBags > 0)
+                                setCustodyReceivedKg(String(roundNum(liveRecBags * cap)));
+                              if (liveMilBags > 0)
+                                setCustodyMilledKg(String(roundNum(liveMilBags * cap)));
+                              if (liveDelBags > 0)
+                                setCustodyDeliveredKg(String(roundNum(liveDelBags * cap)));
                             }}
                             min={1}
                             placeholder="سعة الكيس بالكيلوجرام"
@@ -2255,7 +2257,9 @@ export function OpeningBalancesPage() {
                           </label>
                           <QuantityInput
                             value={toNumberOrNull(custodyReceivedBags)}
-                            onValueChange={(v) => handleCustodyReceivedBagsChange(v == null ? "" : String(v))}
+                            onValueChange={(v) =>
+                              handleCustodyReceivedBagsChange(v == null ? "" : String(v))
+                            }
                             min={0}
                             placeholder="أكياس"
                           />
@@ -2290,7 +2294,9 @@ export function OpeningBalancesPage() {
                           </label>
                           <QuantityInput
                             value={toNumberOrNull(custodyMilledBags)}
-                            onValueChange={(v) => handleCustodyMilledBagsChange(v == null ? "" : String(v))}
+                            onValueChange={(v) =>
+                              handleCustodyMilledBagsChange(v == null ? "" : String(v))
+                            }
                             min={0}
                             placeholder="أكياس"
                           />
@@ -2325,7 +2331,9 @@ export function OpeningBalancesPage() {
                           </label>
                           <QuantityInput
                             value={toNumberOrNull(custodyDeliveredBags)}
-                            onValueChange={(v) => handleCustodyDeliveredBagsChange(v == null ? "" : String(v))}
+                            onValueChange={(v) =>
+                              handleCustodyDeliveredBagsChange(v == null ? "" : String(v))
+                            }
                             min={0}
                             placeholder="أكياس"
                           />
@@ -2492,15 +2500,28 @@ export function OpeningBalancesPage() {
                         <tbody className="divide-y divide-border/50">
                           {custodyDraft.map((line, index) => {
                             const customer = customers.data?.find((x) => x.id === line.customerId);
-                            const warehouse = warehouses.data?.find((x) => x.id === line.warehouseId);
-                            const grain = (custodyGrains.data ?? []).find((x) => x.id === line.grainItemId);
-                            const output = (custodyOutputs.data ?? []).find((x) => x.id === line.outputItemId);
+                            const warehouse = warehouses.data?.find(
+                              (x) => x.id === line.warehouseId,
+                            );
+                            const grain = (custodyGrains.data ?? []).find(
+                              (x) => x.id === line.grainItemId,
+                            );
+                            const output = (custodyOutputs.data ?? []).find(
+                              (x) => x.id === line.outputItemId,
+                            );
 
                             return (
-                              <tr key={`${line.grainItemId}-${index}`} className="hover:bg-muted/20 transition">
+                              <tr
+                                key={`${line.grainItemId}-${index}`}
+                                className="hover:bg-muted/20 transition"
+                              >
                                 <td className="p-3">
-                                  <p className="font-bold text-foreground">{customer?.name ?? "—"}</p>
-                                  <p className="text-[11px] text-muted-foreground">{warehouse?.name_ar || warehouse?.name}</p>
+                                  <p className="font-bold text-foreground">
+                                    {customer?.name ?? "—"}
+                                  </p>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {warehouse?.name_ar || warehouse?.name}
+                                  </p>
                                 </td>
 
                                 <td className="p-3">
@@ -2519,18 +2540,30 @@ export function OpeningBalancesPage() {
                                 </td>
 
                                 <td className="p-3 text-end font-mono">
-                                  <span className="font-bold text-foreground">{line.receivedBags ?? line.bags} كيس</span>
-                                  <p className="text-[11px] text-muted-foreground">{line.receivedKg ?? line.kg} كجم</p>
+                                  <span className="font-bold text-foreground">
+                                    {line.receivedBags ?? line.bags} كيس
+                                  </span>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {line.receivedKg ?? line.kg} كجم
+                                  </p>
                                 </td>
 
                                 <td className="p-3 text-end font-mono">
-                                  <span className="font-bold text-teal-700 dark:text-teal-300">{line.milledBags ?? 0} كيس</span>
-                                  <p className="text-[11px] text-muted-foreground">{line.milledKg ?? 0} كجم</p>
+                                  <span className="font-bold text-teal-700 dark:text-teal-300">
+                                    {line.milledBags ?? 0} كيس
+                                  </span>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {line.milledKg ?? 0} كجم
+                                  </p>
                                 </td>
 
                                 <td className="p-3 text-end font-mono">
-                                  <span className="font-bold text-emerald-700 dark:text-emerald-300">{line.deliveredBags ?? 0} كيس</span>
-                                  <p className="text-[11px] text-muted-foreground">{line.deliveredKg ?? 0} كجم</p>
+                                  <span className="font-bold text-emerald-700 dark:text-emerald-300">
+                                    {line.deliveredBags ?? 0} كيس
+                                  </span>
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {line.deliveredKg ?? 0} كجم
+                                  </p>
                                 </td>
 
                                 <td className="p-3 text-center">
@@ -2547,7 +2580,8 @@ export function OpeningBalancesPage() {
 
                                 <td className="p-3 text-end font-mono">
                                   <p className="font-bold text-foreground">
-                                    {(line.totalMillingFee ?? 0).toLocaleString("en-US")} {YER_SYMBOL}
+                                    {(line.totalMillingFee ?? 0).toLocaleString("en-US")}{" "}
+                                    {YER_SYMBOL}
                                   </p>
                                   <p className="text-[11px] text-rose-600 dark:text-rose-400">
                                     متبقي: {(line.remainingAmount ?? 0).toLocaleString("en-US")}
@@ -2558,7 +2592,9 @@ export function OpeningBalancesPage() {
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      setCustodyDraft((lines) => lines.filter((_, i) => i !== index))
+                                      setCustodyDraft((lines) =>
+                                        lines.filter((_, i) => i !== index),
+                                      )
                                     }
                                     className="rounded-lg p-1 text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
                                     title="حذف هذا الصنف من المسودة"
@@ -2619,7 +2655,8 @@ export function OpeningBalancesPage() {
                           {custodyDraftTotals.totalDebt.toLocaleString("en-US")} {YER_SYMBOL}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          أجر كلي: {custodyDraftTotals.totalMillingFee.toLocaleString("en-US")} | مسدد: {custodyDraftTotals.totalPaid.toLocaleString("en-US")}
+                          أجر كلي: {custodyDraftTotals.totalMillingFee.toLocaleString("en-US")} |
+                          مسدد: {custodyDraftTotals.totalPaid.toLocaleString("en-US")}
                         </p>
                       </div>
                     </div>
@@ -2642,7 +2679,8 @@ export function OpeningBalancesPage() {
 
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="text-xs text-muted-foreground">
-                      * الترحيل ينشئ نواتج الطحن الجاهزة في واجهة التسليم ويسجل مديونية أجر الخدمة فورياً.
+                      * الترحيل ينشئ نواتج الطحن الجاهزة في واجهة التسليم ويسجل مديونية أجر الخدمة
+                      فورياً.
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -2672,7 +2710,8 @@ export function OpeningBalancesPage() {
             {/* إشعار السجل الموحد */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-3.5 text-xs text-muted-foreground">
               <span>
-                مستندات الأمانات الافتتاحية تُعرض تلقائياً داخل السجل الموحد مع بقية القيود، ويمكن تصفيتها من فلتر «أمانات المطحنة».
+                مستندات الأمانات الافتتاحية تُعرض تلقائياً داخل السجل الموحد مع بقية القيود، ويمكن
+                تصفيتها من فلتر «أمانات المطحنة».
               </span>
               <button
                 type="button"
@@ -2883,10 +2922,10 @@ export function OpeningBalancesPage() {
 
                           <td className="p-3 text-end font-mono">
                             <span className="font-bold text-foreground">
-                              {isComposite ? line.received_bags ?? 0 : line.bags} كيس
+                              {isComposite ? (line.received_bags ?? 0) : line.bags} كيس
                             </span>
                             <p className="text-[11px] text-muted-foreground">
-                              {isComposite ? line.received_kg ?? 0 : line.kg} كجم
+                              {isComposite ? (line.received_kg ?? 0) : line.kg} كجم
                             </p>
                           </td>
 
