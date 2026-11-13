@@ -143,6 +143,7 @@ function MillingIntakePage() {
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState("");
   const [notes, setNotes] = useState("");
+  const [showAdditionalFields, setShowAdditionalFields] = useState(false);
 
   /**
    * أسطر الاستلام: نوع حبوب مستقل لكل سطر (بر 50كجم ×10 + بر 25كجم ×10 + ...)
@@ -994,44 +995,61 @@ function MillingIntakePage() {
                 </div>
               </div>
 
-              {/* ─── صف الملاحظة والخصم ─── */}
-              <div className="flex items-end gap-1.5">
-                <PosLabeledField
-                  label="الملاحظة على الفاتورة"
-                  icon={<StickyNote className="size-3" />}
-                  htmlFor="intake-note"
-                  className="flex-1"
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowAdditionalFields((visible) => !visible)}
+                  aria-expanded={showAdditionalFields}
+                  className="flex w-full items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
                 >
-                  <input
-                    id="intake-note"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    data-form-nav
-                    placeholder="ملاحظة على الفاتورة (اختياري)…"
-                    className={POS_FIELD_CLASS}
-                  />
-                </PosLabeledField>
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="size-3 text-primary" />
+                    ملاحظة وخصم اختياري
+                  </span>
+                  <span className="text-primary">
+                    {showAdditionalFields ? "إخفاء ▲" : "إظهار ▼"}
+                  </span>
+                </button>
+                {showAdditionalFields && (
+                  <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
+                    <PosLabeledField
+                      label="الملاحظة على الفاتورة"
+                      icon={<StickyNote className="size-3" />}
+                      htmlFor="intake-note"
+                      className="flex-1"
+                    >
+                      <input
+                        id="intake-note"
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        data-form-nav
+                        placeholder="ملاحظة على الفاتورة (اختياري)…"
+                        className={POS_FIELD_CLASS}
+                      />
+                    </PosLabeledField>
 
-                <PosLabeledField
-                  label="الخصم الممنوح"
-                  icon={<Percent className="size-3" />}
-                  htmlFor="intake-discount"
-                  className="w-28 shrink-0"
-                >
-                  <AmountInput
-                    id="intake-discount"
-                    value={discount === "" ? null : Number(discount)}
-                    onValueChange={(v) => setDiscount(v == null ? "" : String(v))}
-                    min={0}
-                    showInWords={false}
-                    data-form-nav
-                    placeholder="0.00"
-                    className={cn(
-                      POS_FIELD_CLASS,
-                      discountInvalid && "border-rose-500 text-rose-600",
-                    )}
-                  />
-                </PosLabeledField>
+                    <PosLabeledField
+                      label="الخصم الممنوح"
+                      icon={<Percent className="size-3" />}
+                      htmlFor="intake-discount"
+                      className="w-28 shrink-0"
+                    >
+                      <AmountInput
+                        id="intake-discount"
+                        value={discount === "" ? null : Number(discount)}
+                        onValueChange={(v) => setDiscount(v == null ? "" : String(v))}
+                        min={0}
+                        showInWords={false}
+                        data-form-nav
+                        placeholder="0.00"
+                        className={cn(
+                          POS_FIELD_CLASS,
+                          discountInvalid && "border-rose-500 text-rose-600",
+                        )}
+                      />
+                    </PosLabeledField>
+                  </div>
+                )}
               </div>
 
               {discountInvalid && (

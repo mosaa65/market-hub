@@ -20,6 +20,7 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { AmountInput } from "@/components/ui/amount-input";
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
+import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { PartyPicker } from "@/components/commerce/party-picker";
@@ -287,40 +288,40 @@ export function InvoiceSummaryPanel({
             placeholder={isRtl ? "كامل المبلغ" : "full amount"}
           />
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <div
+          {/* شريحة المدفوع والمتبقي أسفل الحقل — نفس نمط سلة المشتريات، فلا يحتاج
+              المشغّل التمرير إلى بطاقة الإجماليات ليعرف الوضع لحظيًا. */}
+          <div className="flex items-center gap-1.5">
+            <span
               className={cn(
-                "rounded-lg border px-2 py-1",
-                remaining > 0
-                  ? "border-amber-500/30 bg-amber-500/[0.08]"
-                  : "border-border/60 bg-surface/60",
+                "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums",
+                "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
               )}
             >
-              <span className="block text-[9px] font-semibold text-muted-foreground">
-                {isRtl ? "المتبقي (آجل)" : "Remaining"}
-              </span>
+              {isRtl ? "مدفوع" : "Paid"}
+              <span className="font-mono">{toSystemDigits(money(effectivePaid))}</span>
+            </span>
+            <span
+              className={cn(
+                "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums",
+                remaining > 0
+                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                  : "border-border/70 bg-surface text-muted-foreground",
+              )}
+            >
+              {isRtl ? "متبقٍ" : "Due"}
+              <span className="font-mono">{toSystemDigits(money(remaining))}</span>
+            </span>
+            {change > 0 && (
               <span
                 className={cn(
-                  "block font-mono text-xs font-black tabular-nums",
-                  remaining > 0 ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+                  "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums",
+                  "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
                 )}
               >
-                {toSystemDigits(money(remaining))}
+                {isRtl ? "الباقي" : "Change"}
+                <span className="font-mono">{toSystemDigits(money(change))}</span>
               </span>
-            </div>
-            <div className="rounded-lg border border-border/60 bg-surface/60 px-2 py-1">
-              <span className="block text-[9px] font-semibold text-muted-foreground">
-                {isRtl ? "الباقي للعميل" : "Change"}
-              </span>
-              <span
-                className={cn(
-                  "block font-mono text-xs font-black tabular-nums",
-                  change > 0 ? "text-sky-600 dark:text-sky-400" : "text-muted-foreground",
-                )}
-              >
-                {toSystemDigits(money(change))}
-              </span>
-            </div>
+            )}
           </div>
 
           {remainingError && (
@@ -379,53 +380,6 @@ export function InvoiceSummaryPanel({
           )}
         </div>
 
-        {/* ═══ تفصيل الحساب المالي بنمط سلة المبيعات (POS) ═══ */}
-        <div className="space-y-1.5 border-t border-border/60 bg-muted/20 px-3 py-2 text-xs">
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>{isRtl ? "البنود والكميات" : "Items & Qty"}</span>
-            <span className="font-mono font-bold text-foreground">
-              {toSystemDigits(lineCount)} {isRtl ? "صنف" : "items"}
-              {totalQuantity != null &&
-                totalQuantity > 0 &&
-                ` (${toSystemDigits(Math.round(totalQuantity * 1000) / 1000)})`}
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span>{isRtl ? "المجموع الفرعي" : "Subtotal"}</span>
-            <span className="font-mono font-bold text-foreground">
-              {toSystemDigits(money(subtotal))}
-            </span>
-          </div>
-
-          {Number(discount) > 0 && (
-            <div className="flex items-center justify-between text-[11px] text-rose-600 dark:text-rose-400">
-              <span>{isRtl ? "الخصم الممنوح" : "Discount"}</span>
-              <span className="font-mono font-bold">
-                −{toSystemDigits(money(Number(discount)))}
-              </span>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-            <span>{isRtl ? "المبلغ المدفوع" : "Amount paid"}</span>
-            <span className="font-mono font-bold">{toSystemDigits(money(effectivePaid))}</span>
-          </div>
-
-          {remaining > 0 && (
-            <div className="flex items-center justify-between text-[11px] text-amber-700 dark:text-amber-300 font-bold">
-              <span>{isRtl ? "المتبقي (آجل)" : "Remaining debt"}</span>
-              <span className="font-mono">{toSystemDigits(money(remaining))}</span>
-            </div>
-          )}
-
-          {change > 0 && (
-            <div className="flex items-center justify-between text-[11px] text-sky-600 dark:text-sky-400 font-bold">
-              <span>{isRtl ? "الباقي للعميل" : "Change due"}</span>
-              <span className="font-mono">{toSystemDigits(money(change))}</span>
-            </div>
-          )}
-        </div>
       </div>
 
       {/*
@@ -437,11 +391,36 @@ export function InvoiceSummaryPanel({
        *   • ثم زر الإصدار ملاصقًا — الرقم ثم القرار، بلا بحث.
        */}
       <div className="shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2">
+        <div className="mb-2">
+          <PosTotalsCard
+            countLabel={isRtl ? "عدد البنود" : "Line items"}
+            count={lineCount}
+            rows={[
+              {
+                label: isRtl ? "إجمالي الكميات" : "Total quantity",
+                value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
+              },
+              { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+              { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
+              {
+                label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
+                value: money(remaining),
+                className: remaining > 0 ? "font-semibold text-amber-700 dark:text-amber-300" : "",
+              },
+              ...(change > 0
+                ? [{ label: isRtl ? "الباقي للعميل" : "Change", value: money(change) }]
+                : []),
+            ]}
+            totalLabel=""
+            total=""
+            showTotal={false}
+          />
+        </div>
         <div className="relative overflow-hidden rounded-xl border border-primary/25 bg-gradient-to-br from-primary/[0.07] via-card to-card px-3 py-2.5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
-                {isRtl ? "صافي الإجمالي" : "Net total"}
+                {isRtl ? "صافي الفاتورة الإجمالي" : "Net invoice total"}
               </span>
               <span className="block font-mono text-2xl font-black leading-tight tabular-nums text-foreground">
                 {toSystemDigits(money(total))}

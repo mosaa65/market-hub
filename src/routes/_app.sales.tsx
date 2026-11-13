@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
+import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { AmountInput } from "@/components/ui/amount-input";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
@@ -1133,7 +1134,10 @@ export function SalesPage() {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="flex items-start gap-4">
+      {/* شريط التنقل الجانبي لصفحات قسم المبيعات — يظهر من lg لأعلى */}
+      <SectionSideNav section="sales" />
+      <div className="min-w-0 flex-1 space-y-6 pb-12">
       <InvoiceSectionTabs kind="sales" active="list" />
       {/* ─── Unified Top Header & Quick Action Bar — Full width & responsive ─── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between w-full">
@@ -1926,6 +1930,7 @@ export function SalesPage() {
           void load();
         }}
       />
+      </div>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   UserPlus,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Layers,
   FileText,
   AlertCircle,
@@ -374,6 +375,8 @@ function PurchasePOSPage() {
     method: "cash",
   });
   const [note, setNote] = useState("");
+  const [showAdditionalFields, setShowAdditionalFields] = useState(Boolean(note || discount));
+  const [showAdditionalFields, setShowAdditionalFields] = useState(false);
   const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [transferRef, setTransferRef] = useState("");
 
@@ -2719,39 +2722,60 @@ function PurchasePOSPage() {
               />
             )}
 
-            {/* Notes + discount share one row. Same label slot, height and
-                surface as the payment field above, so the three read as one
-                control group instead of a framed box beside a bare input. */}
-            <div className="flex items-end gap-1.5">
-              <PosLabeledField
-                label={lang === "ar" ? "الملاحظة" : "Note"}
-                icon={<StickyNote className="size-3" />}
-                htmlFor="purchase-note"
-                className="flex-1"
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowAdditionalFields((visible) => !visible)}
+                aria-expanded={showAdditionalFields}
+                className="flex w-full items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
               >
-                <input
-                  id="purchase-note"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  data-form-nav
-                  placeholder={
-                    lang === "ar" ? "ملاحظة على الفاتورة (اختياري)" : "Invoice note (optional)"
-                  }
-                  className={POS_FIELD_CLASS}
-                />
-              </PosLabeledField>
-              <AmountInput
-                id="purchase-discount"
-                label={lang === "ar" ? "الخصم" : "Discount"}
-                icon={<Percent className="size-3" />}
-                showLabel
-                dir={lang === "ar" ? "rtl" : "ltr"}
-                value={discount}
-                onValueChange={setDiscount}
-                data-form-nav
-                placeholder="0"
-                className={`w-28 shrink-0 ${POS_FIELD_CLASS}`}
-              />
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="size-3 text-primary" />
+                  {lang === "ar" ? "ملاحظة وخصم اختياري" : "Optional note & discount"}
+                </span>
+                <span className="text-primary">
+                  {showAdditionalFields
+                    ? lang === "ar"
+                      ? "إخفاء ▲"
+                      : "Hide ▲"
+                    : lang === "ar"
+                      ? "إظهار ▼"
+                      : "Show ▼"}
+                </span>
+              </button>
+              {showAdditionalFields && (
+                <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
+                  <PosLabeledField
+                    label={lang === "ar" ? "الملاحظة" : "Note"}
+                    icon={<StickyNote className="size-3" />}
+                    htmlFor="purchase-note"
+                    className="flex-1"
+                  >
+                    <input
+                      id="purchase-note"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      data-form-nav
+                      placeholder={
+                        lang === "ar" ? "ملاحظة على الفاتورة (اختياري)" : "Invoice note (optional)"
+                      }
+                      className={POS_FIELD_CLASS}
+                    />
+                  </PosLabeledField>
+                  <AmountInput
+                    id="purchase-discount"
+                    label={lang === "ar" ? "الخصم" : "Discount"}
+                    icon={<Percent className="size-3" />}
+                    showLabel
+                    dir={lang === "ar" ? "rtl" : "ltr"}
+                    value={discount}
+                    onValueChange={setDiscount}
+                    data-form-nav
+                    placeholder="0"
+                    className={`w-28 shrink-0 ${POS_FIELD_CLASS}`}
+                  />
+                </div>
+              )}
             </div>
 
             <PosTotalsCard

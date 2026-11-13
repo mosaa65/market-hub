@@ -557,7 +557,10 @@ export function PaymentMethodSelect({
                 : isCredit
                   ? t("customerReceivable")
                   : selectedAccount
-                    ? selectedAccount.name
+                    ? // اسم الحساب نفسه لكل العائلات (الصندوق/البنك/المحفظة)
+                      // — كما يظهر «الصندوق الرئيسي» للنقدية، يظهر «حساب البنك
+                      //   الرئيسي» للتحويل واسم المحفظة للمحفظة.
+                      selectedAccount.name
                     : t("notLinked")}
             </span>
           )}
@@ -736,7 +739,7 @@ export function PaymentMethodSelect({
         onSettlementChange &&
         settlement && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1.5", settlementClassName)}>
-            {selected.ledgerKind === "CASH" && activeCashboxes.length > 1 && (
+            {selected.ledgerKind === "CASH" && activeCashboxes.length > 0 && (
               <select
                 {...(navProps ?? {})}
                 data-form-nav
@@ -762,7 +765,7 @@ export function PaymentMethodSelect({
             )}
 
             {(selected.ledgerKind === "BANK" || selected.ledgerKind === "CARD") &&
-              banks.length > 1 && (
+              banks.length > 0 && (
                 <select
                   {...(navProps ?? {})}
                   data-form-nav
@@ -787,7 +790,7 @@ export function PaymentMethodSelect({
                 </select>
               )}
 
-            {selected.ledgerKind === "WALLET" && wallets.length > 1 && (
+            {selected.ledgerKind === "WALLET" && wallets.length > 0 && (
               <select
                 {...(navProps ?? {})}
                 data-form-nav
