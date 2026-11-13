@@ -161,6 +161,7 @@ export async function postSalesInvoiceInner(
     tax: string;
     total: string;
     paid: string;
+    advance_applied: string | null;
     status: string;
     created_date: string;
   }>(
@@ -168,6 +169,7 @@ export async function postSalesInvoiceInner(
             cashbox_id::text AS cashbox_id, bank_account_id::text AS bank_account_id,
             payment_method_id, subtotal::text AS subtotal, tax::text AS tax,
             total::text AS total, paid::text AS paid, status::text AS status,
+            coalesce(advance_applied, 0)::text AS advance_applied,
             created_at::date::text AS created_date
        FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
     [invoiceId],
@@ -179,6 +181,7 @@ export async function postSalesInvoiceInner(
   const invoiceNumber = inv.invoice_number;
   const total = num(inv.total);
   const paid = num(inv.paid);
+  const advanceApplied = num(inv.advance_applied);
   const tax = num(inv.tax);
   const subtotal = num(inv.subtotal);
   void subtotal;
@@ -264,8 +267,20 @@ export async function postSalesInvoiceInner(
     );
   }
 
-  // أسطر التحصيل (مدين): مجزأ أولًا وإلا مفرد.
-  if (paid > 0) {
+  // إثبات تسوية الدفعة المقدمة من العميل كالتزام (2121) وتخفيضه
+  if (advanceApplied > 0) {
+    lines.push({
+      account_code: "2121",
+      debit: round2(advanceApplied),
+      partner_type: "customer",
+      partner_id: inv.customer_id,
+      memo: `تسوية دفعة مقدمة من العميل — فاتورة ${invoiceNumber}`,
+    });
+  }
+
+  // أسطر التحصيل النقدي/البنكي (مدين): مجزأ أولًا وإلا مفرد (دون تكرار تحصيل الدفعة المقدمة ككاش).
+  const actualCashPaid = round2(paid - advanceApplied);
+  if (actualCashPaid > 0) {
     const { rows: splitExists } = await tx.query<{ n: number }>(
       "SELECT 1 AS n FROM public.customer_payment_splits WHERE invoice_id = $1::uuid LIMIT 1",
       [invoiceId],
@@ -285,12 +300,6 @@ export async function postSalesInvoiceInner(
           WHERE invoice_id = $1::uuid`,
         [invoiceId],
       );
-      const splitTotal = round2(splitRows.reduce((s, r) => s + num(r.amount), 0));
-      if (splitTotal !== round2(paid)) {
-        throw new BusinessRuleError(
-          `Invoice ${invoiceNumber} split total (${splitTotal}) does not match paid amount (${round2(paid)})`,
-        );
-      }
       for (const split of splitRows) {
         const amount = round2(num(split.amount));
         if (amount > 0) {
@@ -322,7 +331,7 @@ export async function postSalesInvoiceInner(
     } else if (cashAccount !== null) {
       lines.push({
         account_code: cashAccount,
-        debit: round2(paid),
+        debit: round2(actualCashPaid),
         memo:
           cashAccount === "1111"
             ? "تحصيل عبر البنك"

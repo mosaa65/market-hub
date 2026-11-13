@@ -361,23 +361,34 @@ export async function createSaleInner(
 
   // العميل وحد الائتمان
   let systemCustomer = false;
+  let customerBalance = 0;
   if (input.customerId) {
-    const { rows } = await tx.query<{ is_system: boolean | null }>(
-      `SELECT is_system FROM public.customers WHERE id = $1::uuid AND is_active = true FOR UPDATE`,
+    const { rows } = await tx.query<{ balance: string | null; is_system: boolean | null }>(
+      `SELECT balance::text, is_system FROM public.customers WHERE id = $1::uuid AND is_active = true FOR UPDATE`,
       [input.customerId],
     );
     if (!rows[0]) throw new BusinessRuleError("Selected customer is unavailable");
     systemCustomer = rows[0].is_system === true;
+    customerBalance = Number(rows[0].balance ?? 0);
   }
 
-  const paid = Math.min(input.paid ?? 0, total);
-  const outstanding = roundN(total - paid, 2);
+  // سلف ودفعات العميل المقدمة: إذا كان رصيد العميل دائنًا (سالبًا)، يمتلك دفعة مقدمة
+  const availableAdvance = Math.max(0, -customerBalance);
+  const cashPaid = Math.min(input.paid ?? 0, total);
 
-  if (payment.hasSplits && roundN(payment.splitTotal, 2) !== roundN(paid, 2)) {
+  if (payment.hasSplits && roundN(payment.splitTotal, 2) !== roundN(cashPaid, 2)) {
     throw new BusinessRuleError(
-      `Split breakdown total (${roundN(payment.splitTotal, 2)}) does not match paid amount (${roundN(paid, 2)})`,
+      `Split breakdown total (${roundN(payment.splitTotal, 2)}) does not match paid amount (${roundN(cashPaid, 2)})`,
     );
   }
+
+  // تخصيص رصيد العميل الدائن تلقائياً للمتبقي من الفاتورة دون مطالبة العميل بنقد مرة ثانية
+  const unpaidBeforeAdvance = roundN(total - cashPaid, 2);
+  const appliedAdvance = input.customerId
+    ? Math.min(availableAdvance, Math.max(0, unpaidBeforeAdvance))
+    : 0;
+  const effectivePaid = roundN(cashPaid + appliedAdvance, 2);
+  const outstanding = roundN(total - effectivePaid, 2);
 
   if (outstanding > 0 && !input.customerId) {
     throw new BusinessRuleError("A customer is required when the sale has an unpaid amount");
@@ -410,7 +421,8 @@ export async function createSaleInner(
     discount,
     tax: taxTotal,
     total,
-    paid,
+    paid: effectivePaid,
+    advanceApplied: appliedAdvance,
     paymentMethod: payment.recordedMethod,
     note: input.note?.trim() || null,
     createdBy: userId,
@@ -488,24 +500,41 @@ export async function createSaleInner(
   // مزامنة تواريخ حركات المخزون مع تاريخ البيع
   await syncStockMovementDates(tx, invoiceId, postedAt);
 
-  // ذمة العميل
-  if (outstanding > 0 && input.customerId) {
+  // ذمة العميل وتسوية الدفعة المقدمة
+  if (input.customerId && (appliedAdvance > 0 || outstanding > 0)) {
+    const netDebtIncrease = roundN(appliedAdvance + outstanding, 2);
     await tx.query(
       `UPDATE public.customers
           SET balance = round(coalesce(balance, 0) + $2::numeric, 2), updated_at = now()
         WHERE id = $1::uuid`,
-      [input.customerId, outstanding],
+      [input.customerId, netDebtIncrease],
     );
-    await tx.query(
-      `INSERT INTO public.customer_ledger (
-         customer_id, entry_type, debit, reference_id, reference_type,
-         occurred_at, created_by, source_key, note
-       )
-       VALUES ($1::uuid, 'sale', $2::numeric, $3::uuid, 'sales_invoice', $4, $5::uuid,
-               $6, 'قيد بيع آجل')
-       ON CONFLICT (source_key) DO NOTHING`,
-      [input.customerId, outstanding, invoiceId, postedAt, userId, `sale:${invoiceId}`],
-    );
+
+    if (appliedAdvance > 0) {
+      await tx.query(
+        `INSERT INTO public.customer_ledger (
+           customer_id, entry_type, debit, reference_id, reference_type,
+           occurred_at, created_by, source_key, note
+         )
+         VALUES ($1::uuid, 'advance_settlement', $2::numeric, $3::uuid, 'sales_invoice', $4, $5::uuid,
+                 $6, 'تسوية دفعة مقدمة على فاتورة مبيعات')
+         ON CONFLICT (source_key) DO NOTHING`,
+        [input.customerId, appliedAdvance, invoiceId, postedAt, userId, `advance_settle:${invoiceId}`],
+      );
+    }
+
+    if (outstanding > 0) {
+      await tx.query(
+        `INSERT INTO public.customer_ledger (
+           customer_id, entry_type, debit, reference_id, reference_type,
+           occurred_at, created_by, source_key, note
+         )
+         VALUES ($1::uuid, 'sale', $2::numeric, $3::uuid, 'sales_invoice', $4, $5::uuid,
+                 $6, 'قيد بيع آجل')
+         ON CONFLICT (source_key) DO NOTHING`,
+        [input.customerId, outstanding, invoiceId, postedAt, userId, `sale:${invoiceId}`],
+      );
+    }
   }
 
   // سجلات الدفع المجزأ
@@ -539,7 +568,9 @@ export async function createSaleInner(
       customer_id: input.customerId ?? null,
       payment_method: payment.recordedMethod,
       total,
-      paid,
+      paid: effectivePaid,
+      advance_applied: appliedAdvance,
+      cash_paid: cashPaid,
       outstanding,
       has_splits: payment.hasSplits,
       split_count: payment.hasSplits ? (input.paymentSplits ?? []).length : 0,

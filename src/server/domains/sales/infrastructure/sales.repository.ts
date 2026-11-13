@@ -475,6 +475,7 @@ export interface InsertInvoiceArgs {
   tax: number;
   total: number;
   paid: number;
+  advanceApplied?: number;
   paymentMethod: string;
   note: string | null;
   createdBy: string;
@@ -482,17 +483,18 @@ export interface InsertInvoiceArgs {
 }
 
 export async function insertSalesInvoice(tx: PoolClient, a: InsertInvoiceArgs): Promise<string> {
+  const advanceApplied = roundN(a.advanceApplied ?? 0, 2);
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.sales_invoices (
        invoice_number, customer_id, warehouse_id, status, payment_status,
        subtotal, discount, tax, total, paid, payment_method, note, created_by,
-       created_at, updated_at
+       advance_applied, created_at, updated_at
      )
      VALUES (
        $1, $2::uuid, $3::uuid, 'confirmed'::public.invoice_status,
        public.derive_payment_status($8::numeric, $7::numeric)::public.payment_status,
        $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::numeric,
-       $9::public.payment_method, $10, $11::uuid, $12, now()
+       $9::public.payment_method, $10, $11::uuid, $12::numeric, $13, now()
      )
      RETURNING id::text AS id`,
     [
@@ -507,6 +509,7 @@ export async function insertSalesInvoice(tx: PoolClient, a: InsertInvoiceArgs): 
       a.paymentMethod,
       a.note,
       a.createdBy,
+      advanceApplied,
       a.createdAt,
     ],
   );
@@ -736,9 +739,11 @@ export async function lockInvoice(tx: PoolClient, invoiceId: string): Promise<In
     discount: string | null;
     total: string | null;
     paid: string | null;
+    advance_applied: string | null;
   }>(
     `SELECT id::text, invoice_number, customer_id::text, warehouse_id::text, status::text,
-            subtotal::text, discount::text, total::text, paid::text
+            subtotal::text, discount::text, total::text, paid::text,
+            coalesce(advance_applied, 0)::text AS advance_applied
        FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
     [invoiceId],
   );
@@ -754,6 +759,7 @@ export async function lockInvoice(tx: PoolClient, invoiceId: string): Promise<In
     discount: Number(r.discount ?? 0),
     total: Number(r.total ?? 0),
     paid: Number(r.paid ?? 0),
+    advanceApplied: Number(r.advance_applied ?? 0),
   };
 }
 
