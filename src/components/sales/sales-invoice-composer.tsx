@@ -28,7 +28,6 @@
  * documents. Posting custody through a sale would push customer grain into the
  * mill's revenue — the one outcome the custody design exists to prevent.
  */
-import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ShoppingBag,
@@ -39,18 +38,14 @@ import {
   CheckCircle2,
   AlertCircle,
   Search,
-  X,
   Receipt,
   FileText,
   ArrowUpDown,
   Warehouse as WarehouseIcon,
   User,
-  Printer,
-  RotateCcw,
   SlidersHorizontal,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
 import { money } from "@/lib/format";
@@ -63,6 +58,8 @@ import { OperationSuccessModal } from "@/components/communication";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import { UniversalPrintPreview } from "@/components/universal-print-preview";
+import type { PrintRequest } from "@/lib/printing";
 import {
   createSalesInvoice,
   fetchSellableProducts,
@@ -160,7 +157,6 @@ function specLabel(spec: ProductSpec, isRtl: boolean): string {
 }
 
 export function SalesInvoiceComposer() {
-  const navigate = useNavigate();
   const { lang, t } = useI18n();
   const { hasRole, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
   const { isModuleEnabled } = useModules();
@@ -232,6 +228,7 @@ export function SalesInvoiceComposer() {
   } | null>(null);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [luxuryPreviewOpen, setLuxuryPreviewOpen] = useState(false);
+  const [quotationRequest, setQuotationRequest] = useState<PrintRequest | null>(null);
   const [customerDialogOpen, setCustomerDialogOpen] = useState(false);
 
   /* ------------------------------------------------------------ loading */
@@ -458,6 +455,15 @@ export function SalesInvoiceComposer() {
    */
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isEditing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
+      if (event.key === "/" && !isEditing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        focusFinder();
+        return;
+      }
       if (event.key === "F2") {
         event.preventDefault();
         focusFinder();
@@ -739,69 +745,50 @@ export function SalesInvoiceComposer() {
     );
   }
 
+  function openSalesQuotation() {
+    if (cart.length === 0) {
+      toast.error(isRtl ? "السلة فارغة" : "Sales cart is empty");
+      return;
+    }
+    setQuotationRequest({
+      doc: {
+        docType: "quotation",
+        title: isRtl ? "عرض سعر مبيعات" : "Sales Price Preview",
+        number: isRtl ? "عرض سعر" : "QUOTE",
+        date: invoiceDate,
+        partyLabel: isRtl ? "العميل" : "Customer",
+        partyName: selectedCustomer?.name ?? (isRtl ? "عميل نقدي" : "Cash customer"),
+        status: isRtl ? "معاينة فقط" : "Preview only",
+        currency: currencySymbol,
+        subtotal,
+        tax: 0,
+        discount: discountN,
+        total,
+        paid: 0,
+        balance: total,
+        notes:
+          note ||
+          (isRtl ? "معاينة فقط — لا تسجل عملية بيع." : "Preview only; no sale is recorded."),
+        lines: lines.map((line) => ({
+          product: line.name,
+          unit: line.kind === "catalog" ? line.unit_label || undefined : undefined,
+          qty: Number(line.quantity) || 0,
+          price: Number(line.unit_price) || 0,
+          total: Math.round(lineTotal(line) * 100) / 100,
+        })),
+      },
+      documentType: "quotation",
+      rtl: isRtl,
+    });
+  }
+
   /* -------------------------------------------------------- render bits */
 
   const inputClass =
     "h-10 w-full rounded-xl border border-border/80 bg-surface px-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20";
 
   return (
-    <div className="space-y-5 pb-12">
-      <PageHeader
-        title={isRtl ? "فاتورة المبيعات" : "Sales Invoice"}
-        subtitle={
-          isRtl
-            ? "فاتورة مبيعات للسلع والخدمات العامة من الكتالوج"
-            : "Sales invoice for catalogue goods and general services"
-        }
-        actions={
-          <button
-            type="button"
-            onClick={() => void navigate({ to: "/sales" })}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition hover:bg-surface-2"
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            {isRtl ? "سجل الفواتير" : "Invoice register"}
-          </button>
-        }
-      />
-
-      {lastInvoice && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
-          <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />
-            <span className="font-semibold">
-              {isRtl ? "آخر فاتورة" : "Last invoice"} #{lastInvoice.number}
-            </span>
-            <span className="font-mono">{toSystemDigits(money(lastInvoice.total))}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => printLast("thermal")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium hover:bg-surface-2"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              {isRtl ? "طباعة حرارية" : "Thermal"}
-            </button>
-            <button
-              type="button"
-              onClick={() => printLast("a4")}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium hover:bg-surface-2"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              A4
-            </button>
-            <button
-              type="button"
-              onClick={() => setLastInvoice(null)}
-              className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      )}
-
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/*
 {/*
        * ════════════════════════════════════════════════════════════════════
@@ -819,11 +806,12 @@ export function SalesInvoiceComposer() {
        * حشوة المحتوى) بدل تخمينه برقم ثابت. المحتوى بداخلها `flex-1` ويُمرَّر
        * داخليًا فقط، فالنموذج بأكمله يسع الشاشة مهما كان طول الجدول.
        */}
-      <div className="flex min-h-0 flex-col lg:-my-6 lg:h-[min(100%,100dvh-4rem)]">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div
           ref={rootRef}
           data-form-nav-scope
-          className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden"
+          dir={isRtl ? "rtl" : "ltr"}
+          className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] items-stretch gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
           /*
            * الارتفاع = املأ بقية الشاشة بدقة: لا رقم ثابت، والحاوية الأب `flex`
            * بارتفاع محدد (`lg:-my-6 lg:flex-1` أسفل)، فنضمن ألا يتجاوز المستند
@@ -832,7 +820,7 @@ export function SalesInvoiceComposer() {
           style={{ height: "100%", minHeight: 0 }}
         >
           {/* ───────────────────────────── عمود المستند */}
-          <div className="order-2 flex min-w-0 flex-col gap-3 lg:order-1 lg:h-full">
+          <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:px-0">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
               {/* ترويسة المستند */}
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
@@ -877,17 +865,6 @@ export function SalesInvoiceComposer() {
                         </option>
                       ))}
                     </select>
-                  )}
-                  {cart.length > 0 && (
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setCart([])}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] text-muted-foreground transition hover:bg-rose-500/10 hover:text-rose-500"
-                    >
-                      <RotateCcw className="size-3" />
-                      {isRtl ? "تفريغ" : "Clear"}
-                    </button>
                   )}
                 </div>
               </div>
@@ -966,7 +943,7 @@ export function SalesInvoiceComposer() {
           </div>
 
           {/* ───────────────────────────── لوحة القرار */}
-          <div className="order-1 min-w-0 lg:order-2 lg:h-full lg:overflow-y-auto custom-scrollbar">
+          <div className="sticky top-0 z-10 min-h-0 min-w-0 overflow-hidden bg-background/95 lg:h-full">
             <div data-summary-panel>
               <InvoiceSummaryPanel
                 isRtl={isRtl}
@@ -1018,6 +995,7 @@ export function SalesInvoiceComposer() {
                 submitting={submitting}
                 canSubmit={lines.length > 0 && payment.isPayable}
                 onSubmit={() => void submit()}
+                onPreviewQuotation={openSalesQuotation}
                 note={note}
                 onNoteChange={setNote}
               />
@@ -1036,6 +1014,18 @@ export function SalesInvoiceComposer() {
           toast.success(`تمت إضافة واختيار العميل: ${newCust.name}`);
         }}
       />
+
+      {quotationRequest && (
+        <UniversalPrintPreview
+          open
+          onOpenChange={(open) => {
+            if (!open) setQuotationRequest(null);
+          }}
+          request={quotationRequest}
+          title={isRtl ? "معاينة عرض سعر المبيعات" : "Sales price preview"}
+          rtl={isRtl}
+        />
+      )}
 
       <OperationSuccessModal
         open={successModalOpen}

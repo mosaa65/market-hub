@@ -10,7 +10,6 @@ export interface PurchasableUom {
   unit_id: string;
   factor_to_base: number;
   cost_price: number;
-  base_cost_price?: number;
   quantity_increment: number;
   label: string;
   is_default_purchase: boolean;
@@ -23,6 +22,7 @@ export interface PurchasableProduct {
   barcode: string | null;
   name: string;
   cost_price: number;
+  base_cost_price?: number;
   tax_rate: number;
   unit_id: string | null;
   item_class: string | null;

@@ -123,18 +123,18 @@ function FiscalPeriodsPage() {
     return [...set].sort((a, b) => b - a);
   }, [periods]);
 
-  // رصيد كل سنة من trial_balance المقصوص على الفترة — نعرض هنا الإجماليات فقط
-  // عبر الاستعلام المباشر من trial_balance (عرض مهاجرة 20) لكل سنة منفردة.
+  // إجماليات السنة من قيود اليومية المرحلة؛ trial_balance عرض تراكمي ولا يحمل حدود فترة.
   const [yearSummaries, setYearSummaries] = useState<Record<number, YearSummary>>({});
 
   const loadYearSummary = useCallback(async (year: number) => {
     const start = `${year}-01-01`;
     const end = `${year}-12-31`;
-    const { data, error: qErr } = await supabase
-      .from("trial_balance" as never)
+    const { data, error: qErr } = await (supabase as any)
+      .from("journal_entries")
       .select("total_debit,total_credit")
-      .gte("period_start", start)
-      .lte("period_end", end);
+      .eq("status", "POSTED")
+      .gte("entry_date", start)
+      .lte("entry_date", end);
     if (qErr) return;
     const rows = (data ?? []) as unknown as { total_debit: number; total_credit: number }[];
     setYearSummaries((prev) => ({

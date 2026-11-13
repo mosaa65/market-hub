@@ -151,6 +151,7 @@ export async function fetchSellableProducts(
   const saleUomsByProduct = new Map<string, SellableUom[]>();
   const barcodeByUom = new Map<string, string[]>();
   const basePrices = new Map<string, number>();
+  const baseCosts = new Map<string, number>();
   if (rows.length) {
     const ids = rows.map((row) => row.id);
     const [uomResult, companyPriceResult] = await Promise.all([
@@ -179,7 +180,6 @@ export async function fetchSellableProducts(
       if (row.default_sale_price != null)
         basePrices.set(row.item_id, Number(row.default_sale_price));
     }
-    const baseCosts = new Map<string, number>();
     if (includeCost) {
       for (const row of companyPriceResult.data ?? []) {
         const cost =

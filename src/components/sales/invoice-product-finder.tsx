@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Package, Search } from "lucid
 import { cn } from "@/lib/utils";
 import { money, getCompanyCurrencySymbol } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
+import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import type { SellableProduct } from "@/lib/sales-invoice";
 
@@ -46,11 +47,15 @@ function filterProducts(products: SellableProduct[], query: string, limit: numbe
   if (!q) return products.slice(0, limit);
   return products
     .filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        (p.sku ?? "").toLowerCase().includes(q) ||
-        (p.barcode ?? "").toLowerCase().includes(q) ||
-        (p.sale_uoms ?? []).some((uom) =>
+      (product) =>
+        fuzzyMatch(
+          [product.name, product.sku, ...(product.sale_uoms ?? []).map((uom) => uom.label)]
+            .filter(Boolean)
+            .join(" "),
+          q,
+        ) ||
+        (product.barcode ?? "").toLowerCase().includes(q) ||
+        (product.sale_uoms ?? []).some((uom) =>
           uom.barcodes.some((code) => code.toLowerCase().includes(q)),
         ),
     )
@@ -180,9 +185,7 @@ export function InvoiceProductFinder({
           aria-activedescendant={open && results[activeIndex] ? optionId(activeIndex) : undefined}
           aria-label={isRtl ? "ابحث عن صنف لإضافته" : "Search for an item to add"}
           placeholder={
-            isRtl
-              ? "ابحث بالاسم أو الكود أو امسح الباركود ثم Enter…"
-              : "Search by name, SKU or scan…"
+            isRtl ? "ابحث باسم الصنف أو الباركود… ( / )" : "Search item or barcode… ( / )"
           }
           className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
         />
