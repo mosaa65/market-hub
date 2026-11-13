@@ -226,11 +226,17 @@ export async function runScheduledBackup(
     customDirsOk = dirsResult.ok;
     customDirsFailed.push(...dirsResult.failed);
 
+    /* الحالة الصادقة: النجاح فقط إذا نجحت كل الوجهات المطلوبة فعلاً.
+     * كان يُسجَّل "success" رغم فشل السحابة عندما تكون الوجهة "مزدوجة" —
+     * فتظهر الواجهة "تم" بلا نسخة حقيقية. الآن أي فشل سحابي مطلوب = فشل. */
+    const cloudRequired = destination === "cloud" || destination === "both";
+    const overallSuccess = !(cloudRequired && cloudError);
+
     // 5) تحديث الإعدادات والسجل
     saveBackupSettings({
       ...settings,
       last_backup_at: new Date().toISOString(),
-      last_backup_status: cloudError && destination !== "local" ? "failed" : "success",
+      last_backup_status: overallSuccess ? "success" : "failed",
       last_backup_type: "auto_scheduled",
       last_backup_file_name: pkg.fileName,
       last_backup_size_bytes: pkg.sizeBytes,
@@ -242,7 +248,7 @@ export async function runScheduledBackup(
       actor_name: actorName,
       action_type: "auto_scheduled",
       storage_type: destination === "cloud" && cloudPath ? "cloud" : destination,
-      status: cloudError && destination !== "local" ? "failed" : "success",
+      status: overallSuccess ? "success" : "failed",
       file_name: pkg.fileName,
       file_size_bytes: pkg.sizeBytes,
       error_message: [cloudError, ...customDirsFailed].filter(Boolean).join("؛ ") || undefined,
@@ -256,7 +262,7 @@ export async function runScheduledBackup(
     }
 
     return {
-      success: !(cloudError && destination === "cloud"),
+      success: overallSuccess,
       fileName: pkg.fileName,
       cloudPath,
       customDirsOk,

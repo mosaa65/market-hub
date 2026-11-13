@@ -721,7 +721,11 @@ export async function uploadBackupToStorage(
       .from(BACKUP_BUCKET)
       .upload(fileName, blob, { upsert: false, contentType: "application/json" });
     if (error) {
-      return { ok: false, path: null, error: error.message };
+      // تلميح جذر مساعد: أشهر سبب فشل الرفع هو غياب حاوية التخزين في دوكر.
+      const hint = /bucket|not found|no such/i.test(error.message)
+        ? " — نفّذ migrations/9902_tenant_backups_bucket.sql لإنشاء الحاوية أولاً"
+        : "";
+      return { ok: false, path: null, error: `${error.message}${hint}` };
     }
     return { ok: true, path: `${BACKUP_BUCKET}/${fileName}`, error: null };
   } catch (err: any) {

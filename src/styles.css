@@ -295,6 +295,38 @@
   --tone-primary-fg: oklch(0.38 0.18 258);
 }
 
+/* ---- النهاري الفاخر الأبيض: بورسلان بارد أنيق (الافتراضي الجديد) ----
+ * أبيض يكاد يكون نقي لكن بلمسة محايدة باردة (hue 250) تمنحه عمقاً و
+ * أناقة بلا بريق أعمى، مع حدود ناعمة وظلال خفيفة تناسب الفخامة الهادئة. */
+:root.light-porcelain,
+.light-porcelain {
+  --background: oklch(0.993 0.002 250);
+  --foreground: oklch(0.165 0.028 258);
+  --surface: oklch(0.981 0.004 250);
+  --surface-elevated: oklch(1 0 0);
+  --surface-2: oklch(0.958 0.005 250);
+  --surface-3: oklch(0.93 0.007 250);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.165 0.028 258);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.165 0.028 258);
+  --secondary: oklch(0.955 0.005 250);
+  --secondary-foreground: oklch(0.2 0.028 258);
+  --muted: oklch(0.955 0.005 250);
+  --muted-foreground: oklch(0.46 0.02 258);
+  --accent: oklch(0.94 0.007 250);
+  --accent-foreground: oklch(0.2 0.028 258);
+  --border: oklch(0.3 0.02 250 / 0.09);
+  --input: oklch(0.3 0.02 250 / 0.11);
+  --sidebar: oklch(0.99 0.003 250);
+  --sidebar-foreground: oklch(0.2 0.028 258);
+  --sidebar-accent: oklch(0.955 0.005 250);
+  --sidebar-accent-foreground: oklch(0.2 0.028 258);
+  --sidebar-border: oklch(0.3 0.02 250 / 0.08);
+  --scrollbar-thumb: oklch(0.3 0.02 258 / 0.22);
+  --scrollbar-thumb-hover: oklch(0.3 0.02 258 / 0.38);
+}
+
 /* ============================================================
  * Mode Variants — درجات أوضاع العرض (نهاري/ليلي)
  * الافتراضي: بدون كلاس إضافي (نفس القيم أعلاه تماماً — لا تغيير).

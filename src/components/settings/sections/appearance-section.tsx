@@ -161,10 +161,17 @@ export function AppearanceSection({ canEdit = true }: AppearanceSectionProps) {
             <div className="grid grid-cols-3 gap-2 shrink-0">
               {[
                 {
+                  variant: "porcelain" as ModeVariantId,
+                  base: "light" as const,
+                  label_ar: "أبيض فخم أنيق",
+                  label_en: "Luxe Porcelain",
+                  icon: Sparkles,
+                },
+                {
                   variant: "default" as ModeVariantId,
                   base: "light" as const,
-                  label_ar: "رخامي",
-                  label_en: "Alabaster",
+                  label_ar: "دافئ أصلي",
+                  label_en: "Warm Original",
                   icon: Sun,
                 },
                 {

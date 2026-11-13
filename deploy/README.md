@@ -1,56 +1,9 @@
-# بيئة الإنتاج المحلية
+# ملفات النشر المحلي
 
-يشغّل هذا المجلد نسخة الإنتاج المعتمدة على جهاز Windows عبر Docker Desktop، وتعمل محليًا دون اعتماد على نطاق عام أو خادم سحابي. بياناتها محفوظة في `deploy/supabase-stack/volumes/db/data`. التطوير يستخدم إعداد Supabase السحابي من `.env`، ولا توجد قاعدة تطوير محلية في Docker.
+يحتوي هذا المجلد على ملفات Compose وإعدادات الأمثلة اللازمة لتشغيل Vortex وSupabase محليًا على Windows. ملفات البيئة الفعلية مثل `deploy/.env.local-production` و`deploy/supabase-stack/.env` خاصة بهذا الجهاز ولا تُحفظ في Git.
 
-لترتيب أوامر التطوير وDocker وقواعد البيانات حسب البيئة، راجع [دليل أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md). هذا الملف يبقى الدليل التفصيلي لتشغيل الإنتاج المحلي.
+**كل أوامر PowerShell الخاصة بالتطوير وDocker وقاعدة البيانات موجودة في مرجع واحد:** [دليل أوامر قواعد البيانات وDocker](../docs/deployment/database-and-docker-commands.md). يبدأ المرجع باختيار البيئة ثم يتدرج إلى التهيئة والتشغيل والنسخ الاحتياطي والترحيل وتحديث التطبيق.
 
-## المتطلبات
+للتثبيت على جهاز عميل جديد، راجع [دليل تثبيت العميل على Windows](../docs/deployment/windows-customer-installation.md). لفهم بنية الإنتاج المحلي وحدود الوصول، راجع [مرجع بيئة الإنتاج المحلية](../docs/deployment/2026-11-04-local-production-docker-runbook.md).
 
-- Windows مع Docker Desktop يعمل وGit for Windows.
-- ملفات الإنتاج الخاصة موجودة: `deploy/.env.local-production` و`deploy/supabase-stack/.env`.
-- صور Docker المطلوبة موجودة محليًا إذا كان الجهاز بلا إنترنت.
-
-## التشغيل والتحقق
-
-استخدم دليل التشغيل التفصيلي في [`docs/deployment/2026-11-04-local-production-docker-runbook.md`](../docs/deployment/2026-11-04-local-production-docker-runbook.md). التطبيق متاح على `http://localhost:3001`، وواجهة Supabase على `http://localhost:8000`، وقاعدة PostgreSQL محلية فقط على `127.0.0.1:5433`.
-
-للوصول الاختياري من هاتف على شبكة Wi-Fi نفسها، شغّل `npm run mobile:local`؛ يكتشف عنوان IPv4 الحالي ويطبع الرابط. يعيد الأمر نشر التطبيق وواجهة API على loopback وعلى عنوان الشبكة المكتشف معًا، لذلك يبقى رابط الكمبيوتر المحلي عاملًا. أوقف الوضع عبر `npm run mobile:local:off`. عند الانتقال إلى Wi-Fi آخر، أعد تشغيل `npm run mobile:local` للحصول على الرابط الجديد. لا تُنشر قاعدة البيانات أو منافذها للهاتف.
-
-تحقق من Compose دون تشغيل أو تعديل البيانات:
-
-```powershell
-docker compose --env-file deploy/supabase-stack/.env --project-name supabase `
-  -f deploy/supabase-stack/docker-compose.yml `
-  -f deploy/supabase-stack/docker-compose.local-production.override.yaml config --quiet
-
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml config --quiet
-```
-
-## بناء تحديثات التطبيق وتشغيلها
-
-بعد تعديل كود التطبيق، ابنِ صورة الإنتاج وشغّل حاوية التطبيق فقط:
-
-```powershell
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build app
-
-docker compose --env-file deploy/.env.local-production `
-  -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml up -d --no-deps app
-```
-
-يُحدّث البناء الصورة `vortex-erp:local-production` ثم يعيد إنشاء الحاوية `vortex-erp-local-production` دون إيقاف قاعدة البيانات. افتح `http://localhost:3001` لرؤية النسخة المحدّثة. أمر `npm run build` وحده لا يحدّث حاوية الإنتاج.
-
-## التطوير
-
-ملف `.env` في جذر المشروع يخص `npm run dev` فقط، ويمكن توجيهه إلى مشروع Supabase سحابي منفصل. لا تنسخ إعدادات أو أسرار الإنتاج المحلية إليه.
-
-## حماية البيانات
-
-- لا تحذف `deploy/supabase-stack/volumes/db/data`؛ هذا مجلد قاعدة الإنتاج.
-- لا تستخدم `docker compose down -v` أو `supabase db reset` على الإنتاج.
-- احفظ نسخًا احتياطية مستقلة للتطبيق وقاعدة البيانات وملفات التخزين.
-- لا تطبق ترحيلات على قاعدة الإنتاج قبل اعتمادها والتحقق من توافقها مع سجل الترحيلات والبيانات الموجودة.
+لا تشغّل `docker compose down -v`، ولا تحذف `deploy/supabase-stack/volumes/`، ولا تستخدم `supabase db reset` على قاعدة تحتوي بيانات مطلوبة.

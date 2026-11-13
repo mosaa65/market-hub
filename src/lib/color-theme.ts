@@ -369,7 +369,7 @@ export const DEFAULT_COLOR_ARCHIVE: ArchivedColor[] = [
  * "default" يعني الأصل بدون أي تغيير.
  */
 export type ModeVariantId =
-  "default" | "luxe" | "pure" | "sand" | "mist" | "slate" | "deep" | "navy" | "cocoa";
+  "default" | "porcelain" | "luxe" | "pure" | "sand" | "mist" | "slate" | "deep" | "navy" | "cocoa";
 
 export interface ModeVariantDefinition {
   id: ModeVariantId;
@@ -384,15 +384,25 @@ export interface ModeVariantDefinition {
 }
 
 export const MODE_VARIANTS: Record<ModeVariantId, ModeVariantDefinition> = {
+  porcelain: {
+    id: "porcelain",
+    base: "light",
+    name_ar: "أبيض بورسلان فاخر",
+    name_en: "Luxe Porcelain White",
+    description_ar: "أبيض فاخر أنيق بلمسة باردة ناعمة — النمط الافتراضي الجديد للنظام",
+    description_en: "Ultra-elegant cool luxurious white — the new default system look",
+    cssClass: "light-porcelain",
+    previewGradient: "from-white via-slate-50 to-slate-200",
+  },
   default: {
     id: "default",
     base: "light",
-    name_ar: "الافتراضي",
-    name_en: "Default",
-    description_ar: "الوضع الأصلي المعتمد للنظام كما هو",
-    description_en: "The original system mode, unchanged",
+    name_ar: "الدافئ الأصلي (عاجي فاخر)",
+    name_en: "Original Warm (Luxury Alabaster)",
+    description_ar: "الوضع الدافئ الأصلي — أبيض عاجي كريمي دافئ مريح للعين",
+    description_en: "The original warm alabaster canvas — cozy cream-white daylight",
     cssClass: "",
-    previewGradient: "from-neutral-100 to-neutral-300",
+    previewGradient: "from-amber-50 to-stone-200",
   },
   luxe: {
     id: "luxe",
@@ -478,16 +488,17 @@ export const MODE_VARIANTS: Record<ModeVariantId, ModeVariantDefinition> = {
 
 export const MODE_VARIANT_STORAGE_KEY = "vortex_mode_variant";
 
-/** قراءة الدرجة المحفوظة من التخزين المحلي مع التحقق من الصحة */
+/** قراءة الدرجة المحفوظة من التخزين المحلي مع التحقق من الصحة.
+ *  الافتراضي أصبح «أبيض بورسلان فاخر» — والدافئ الأصلي يبقى خياراً متاحاً. */
 export function readStoredModeVariant(): ModeVariantId {
-  if (typeof window === "undefined") return "default";
+  if (typeof window === "undefined") return "porcelain";
   try {
     const val = localStorage.getItem(MODE_VARIANT_STORAGE_KEY) as ModeVariantId | null;
     if (val && val in MODE_VARIANTS) return val;
   } catch {
     /* fallback */
   }
-  return "default";
+  return "porcelain";
 }
 
 /**
@@ -722,7 +733,7 @@ export function parseUserThemePreferences(raw: unknown): UserThemePreferences | 
     const modeVariant: ModeVariantId =
       typeof data.modeVariant === "string" && data.modeVariant in MODE_VARIANTS
         ? data.modeVariant
-        : "default";
+        : "porcelain";
 
     const fontTheme = typeof data.fontTheme === "string" ? (data.fontTheme as any) : "ibm-plex";
 
