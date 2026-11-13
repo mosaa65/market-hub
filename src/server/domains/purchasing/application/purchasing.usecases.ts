@@ -30,6 +30,8 @@ import {
   insertPurchaseInvoiceItem,
   insertPurchaseReturn,
   insertPurchaseReturnItem,
+  insertSupplierLedgerEntry,
+  recalculateSupplierBalance,
   isStaff,
   lockPurchaseInvoice,
   lockPurchaseInvoiceForReturn,
@@ -276,15 +278,22 @@ export async function createPurchaseInner(
   const supplier = await lockSupplier(tx, input.supplierId);
   if (!supplier) throw new BusinessRuleError("Selected supplier is unavailable");
 
-  // مع التجزئة، المدفوع هو مجموع الأجزاء نفسها، لا رقم يخمّنه العميل.
-  const paid = splitCount > 0 ? roundN(splitTotal, 2) : Math.min(input.paid ?? 0, total);
+  // سلف المورد: إذا كان رصيد المورد سالبًا، فهو يمتلك سلفة مدفوعة مقدمًا
+  const availableAdvance = Math.max(0, -supplier.balance);
+  const paidCash = splitCount > 0 ? roundN(splitTotal, 2) : Math.min(input.paid ?? 0, total);
 
-  if (paid < 0 || paid > total) {
+  if (paidCash < 0 || paidCash > total) {
     throw new BusinessRuleError(
-      `Paid amount (${paid.toFixed(2)}) must be between zero and the invoice total (${total.toFixed(2)})`,
+      `Paid amount (${paidCash.toFixed(2)}) must be between zero and the invoice total (${total.toFixed(2)})`,
     );
   }
-  if (paid < total && supplier.isSystem) {
+
+  // تطبيق السلفة تلقائياً على المتبقي غير المسدد نقداً دون إخراج نقدية مرة ثانية
+  const unpaidBeforeAdvance = roundN(total - paidCash, 2);
+  const appliedAdvance = Math.min(availableAdvance, Math.max(0, unpaidBeforeAdvance));
+  const effectivePaid = roundN(paidCash + appliedAdvance, 2);
+
+  if (effectivePaid < total && supplier.isSystem) {
     throw new BusinessRuleError(
       "The system cash supplier cannot carry a payable balance — record a paid purchase or choose a real supplier",
     );
@@ -299,7 +308,8 @@ export async function createPurchaseInner(
     discount,
     tax: taxTotal,
     total,
-    paid,
+    paid: effectivePaid,
+    advanceApplied: appliedAdvance,
     paymentMethod: recordedMethod,
     note: input.note?.trim() || null,
     createdBy: userId,
@@ -369,9 +379,58 @@ export async function createPurchaseInner(
     }
   }
 
-  if (paid < total) {
-    await addSupplierBalance(tx, input.supplierId, total - paid);
+  const now = new Date();
+  // 1. إثبات الفاتورة كاملة في دفتر المورد (دائن = إجمالي الفاتورة)
+  await insertSupplierLedgerEntry(tx, {
+    supplierId: input.supplierId,
+    entryType: "INVOICE",
+    debit: 0,
+    credit: total,
+    referenceType: "purchase_invoice",
+    referenceId: invoiceId,
+    dueDate: null,
+    occurredAt: now,
+    createdBy: userId,
+    sourceKey: `purchase_invoice:${invoiceId}`,
+    note: `فاتورة مشتريات رقم ${invoiceNumber}`,
+  });
+
+  // 2. إثبات تسوية السلفة المقدمة إن وجدت (مدين = السلفة المطبقة)
+  if (appliedAdvance > 0) {
+    await insertSupplierLedgerEntry(tx, {
+      supplierId: input.supplierId,
+      entryType: "ADVANCE_SETTLEMENT",
+      debit: appliedAdvance,
+      credit: 0,
+      referenceType: "purchase_invoice",
+      referenceId: invoiceId,
+      dueDate: null,
+      occurredAt: now,
+      createdBy: userId,
+      sourceKey: `purchase_advance:${invoiceId}`,
+      note: `تسوية سلفة سابقة على فاتورة شراء رقم ${invoiceNumber}`,
+    });
   }
+
+  // 3. إثبات السداد النقدي/البنكي إن وُجد (مدين = المسدد فعلياً)
+  if (paidCash > 0) {
+    await insertSupplierLedgerEntry(tx, {
+      supplierId: input.supplierId,
+      entryType: "PAYMENT",
+      debit: paidCash,
+      credit: 0,
+      referenceType: "purchase_invoice",
+      referenceId: invoiceId,
+      dueDate: null,
+      occurredAt: now,
+      createdBy: userId,
+      sourceKey: `purchase_payment:${invoiceId}`,
+      note: `سداد عند الشراء — فاتورة رقم ${invoiceNumber}`,
+    });
+  }
+
+  // مزامنة رصيد المورد المخزن مع حركات الدفتر بدقة تامة
+  await recalculateSupplierBalance(tx, input.supplierId, `فاتورة مشتريات ${invoiceNumber}`);
 
   await insertAudit(tx, {
     actorId: userId,
@@ -383,7 +442,9 @@ export async function createPurchaseInner(
       supplier_id: input.supplierId,
       warehouse_id: input.warehouseId,
       total,
-      paid,
+      paid: effectivePaid,
+      advance_applied: appliedAdvance,
+      paid_cash: paidCash,
       line_count: input.items.length,
       has_splits: splitCount > 0,
       split_count: splitCount,
@@ -537,9 +598,21 @@ export async function postPurchaseInvoiceInner(
     });
   }
 
-  // السداد: إمّا حساب واحد (السلوك السابق) أو حساب لكل طريقة
+  // إثبات تسوية سلفة المورد المقدمة كأصل (1132) وتخفيضه دون إخراج نقدية
+  if (inv.advanceApplied > 0) {
+    lines.push({
+      account_code: "1132",
+      credit: roundN(inv.advanceApplied, 2),
+      memo: "تسوية سلفة المورد مقابل الفاتورة",
+      partner_type: "supplier",
+      partner_id: inv.supplierId,
+    });
+  }
+
+  // السداد النقدي/البنكي: إمّا حساب واحد أو حساب لكل طريقة (بدون إخراج سلفة المورد كنقد مرة ثانية)
+  const actualCashPaid = roundN(inv.paid - (inv.advanceApplied ?? 0), 2);
   const hasSplits = await hasPurchaseSplits(tx, invoiceId);
-  if (inv.paid > 0 && hasSplits) {
+  if (actualCashPaid > 0 && hasSplits) {
     for (const s of await purchaseSplits(tx, invoiceId)) {
       const splitAcct = await resolveDocumentSettlementAccount(
         tx,
@@ -561,8 +634,8 @@ export async function postPurchaseInvoiceInner(
         });
       }
     }
-  } else if (inv.paid > 0 && cashAcct !== null) {
-    lines.push({ account_code: cashAcct, credit: roundN(inv.paid, 2), memo: "سداد للمورد" });
+  } else if (actualCashPaid > 0 && cashAcct !== null) {
+    lines.push({ account_code: cashAcct, credit: roundN(actualCashPaid, 2), memo: "سداد للمورد" });
   }
 
   return createJournalEntry(tx, {

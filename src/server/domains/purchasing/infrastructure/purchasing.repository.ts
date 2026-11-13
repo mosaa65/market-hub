@@ -165,6 +165,7 @@ export interface InsertPurchaseInvoiceArgs {
   tax: number;
   total: number;
   paid: number;
+  advanceApplied?: number;
   paymentMethod: string;
   note: string | null;
   createdBy: string;
@@ -174,15 +175,17 @@ export async function insertPurchaseInvoice(
   tx: PoolClient,
   a: InsertPurchaseInvoiceArgs,
 ): Promise<string> {
+  const advanceApplied = roundN(a.advanceApplied ?? 0, 2);
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.purchase_invoices (
        invoice_number, supplier_id, warehouse_id, status, payment_status,
-       subtotal, discount, tax, total, paid, payment_method, note, created_by
+       subtotal, discount, tax, total, paid, payment_method, note, created_by,
+       advance_applied
      )
      VALUES ($1, $2::uuid, $3::uuid, 'confirmed'::public.invoice_status,
              public.derive_payment_status($8::numeric, $7::numeric)::public.payment_status,
              $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::numeric,
-             $9::public.payment_method, $10, $11::uuid)
+             $9::public.payment_method, $10, $11::uuid, $12::numeric)
      RETURNING id::text AS id`,
     [
       a.invoiceNumber,
@@ -196,6 +199,7 @@ export async function insertPurchaseInvoice(
       a.paymentMethod,
       a.note,
       a.createdBy,
+      advanceApplied,
     ],
   );
   return rows[0].id;
@@ -357,6 +361,7 @@ export interface PurchaseInvoiceLock {
   tax: number;
   total: number;
   paid: number;
+  advanceApplied: number;
   createdAt: string;
 }
 
@@ -377,11 +382,13 @@ export async function lockPurchaseInvoice(
     tax: string | null;
     total: string | null;
     paid: string | null;
+    advance_applied: string | null;
     created_at: string;
   }>(
     `SELECT id::text, invoice_number, supplier_id::text, status::text, payment_method::text,
             cashbox_id::text, bank_account_id::text, payment_method_id, subtotal::text,
-            tax::text, total::text, paid::text, created_at::text
+            tax::text, total::text, paid::text, coalesce(advance_applied, 0)::text AS advance_applied,
+            created_at::text
        FROM public.purchase_invoices WHERE id = $1::uuid FOR UPDATE`,
     [invoiceId],
   );
@@ -400,6 +407,7 @@ export async function lockPurchaseInvoice(
     tax: Number(r.tax ?? 0),
     total: Number(r.total ?? 0),
     paid: Number(r.paid ?? 0),
+    advanceApplied: Number(r.advance_applied ?? 0),
     createdAt: r.created_at,
   };
 }
@@ -803,3 +811,73 @@ export async function balanceAndPostPurchaseReturn(
     },
   );
 }
+
+export async function recalculateSupplierBalance(
+  tx: PoolClient,
+  supplierId: string,
+  reason: string,
+): Promise<number> {
+  try {
+    const { rows } = await tx.query<{ b: string }>(
+      `SELECT public.recalculate_supplier_balance($1::uuid, $2::text)::text AS b`,
+      [supplierId, reason],
+    );
+    return Number(rows[0]?.b ?? 0);
+  } catch {
+    const { rows } = await tx.query<{ b: string }>(
+      `UPDATE public.suppliers s
+          SET balance = coalesce((
+            SELECT round(coalesce(sum(credit - debit), 0), 2)
+              FROM public.supplier_ledger
+             WHERE supplier_id = s.id
+          ), 0),
+          updated_at = now()
+        WHERE id = $1::uuid
+        RETURNING balance::text AS b`,
+      [supplierId],
+    );
+    return Number(rows[0]?.b ?? 0);
+  }
+}
+
+export async function insertSupplierLedgerEntry(
+  tx: PoolClient,
+  args: {
+    supplierId: string;
+    entryType: string;
+    debit: number;
+    credit: number;
+    balanceAfter?: number;
+    referenceType: string;
+    referenceId: string;
+    dueDate?: string | null;
+    occurredAt: Date;
+    createdBy: string;
+    sourceKey: string;
+    note: string;
+  },
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO public.supplier_ledger (
+       supplier_id, entry_type, debit, credit, balance_after,
+       reference_type, reference_id, due_date, occurred_at, created_by, source_key, note
+     )
+     VALUES ($1::uuid, $2::text, $3::numeric, $4::numeric, $5::numeric, $6::text,
+             $7::uuid, $8::date, $9, $10::uuid, $11::text, $12::text)`,
+    [
+      args.supplierId,
+      args.entryType,
+      roundN(args.debit, 2).toFixed(2),
+      roundN(args.credit, 2).toFixed(2),
+      (args.balanceAfter ?? 0).toFixed(2),
+      args.referenceType,
+      args.referenceId,
+      args.dueDate ?? null,
+      args.occurredAt,
+      args.createdBy,
+      args.sourceKey,
+      args.note,
+    ],
+  );
+}
+
