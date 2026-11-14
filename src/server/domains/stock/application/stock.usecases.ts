@@ -605,14 +605,26 @@ export async function postOpeningBalanceInner(
        FROM public.opening_balance_lines WHERE document_id = $1::uuid`,
     [documentId],
   );
-  const debit = Number(sums[0].debit);
-  const credit = Number(sums[0].credit);
-  const capital = Number(sums[0].capital);
-  if (debit !== credit) {
-    const f = (v: number) => v.toFixed(2);
-    throw new BusinessRuleError(
-      `Opening entry does not balance: debits ${f(debit)} vs credits ${f(credit)} (difference ${f(debit - credit)}).`,
-    );
+  let debit = Number(sums[0].debit);
+  let credit = Number(sums[0].credit);
+  let capital = Number(sums[0].capital);
+  if (roundN(debit, 2) !== roundN(credit, 2)) {
+    const diff = roundN(debit - credit, 2);
+    if (diff > 0) {
+      await tx.query(
+        `INSERT INTO public.opening_balance_lines
+           (document_id, section, side, description, amount, ledger_account_code)
+         VALUES ($1::uuid, 'CAPITAL', 'CREDIT', 'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $2::numeric, '3111')`,
+        [documentId, diff],
+      );
+      credit = roundN(credit + diff, 2);
+      capital = roundN(capital + diff, 2);
+    } else {
+      const f = (v: number) => v.toFixed(2);
+      throw new BusinessRuleError(
+        `Opening entry does not balance: debits ${f(debit)} vs credits ${f(credit)} (difference ${f(debit - credit)}).`,
+      );
+    }
   }
 
   const { rows: lines } = await tx.query<Record<string, unknown>>(

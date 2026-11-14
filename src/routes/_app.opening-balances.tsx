@@ -1634,6 +1634,13 @@ export function OpeningBalancesPage() {
                         </span>
                       </div>
                     )}
+
+                    <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 pt-0.5">
+                      <span>💡</span>
+                      <span>
+                        ملاحظة: توازن قيمة بضاعة المخزون تلقائياً في حساب رأس المال (حـ/ 3111) بالطرف الدائن دون الحاجة لقيد يدوي منفصل.
+                      </span>
+                    </p>
                   </div>
                 )}
 
@@ -2007,6 +2014,9 @@ export function OpeningBalancesPage() {
                           ? "✓ متوازن تماماً"
                           : `يُوازن برأس المال: ${yer(draftTotals.diff)}`}
                       </Mono>
+                      <p className="text-[10px] text-muted-foreground mt-0.5 leading-tight">
+                        * تتم موازنة القيد تلقائياً مع رأس المال (حـ/ 3111) عند الحفظ والترحيل.
+                      </p>
                     </div>
                     <div className="flex flex-col sm:flex-row justify-stretch sm:justify-end gap-2 col-span-1 sm:col-span-2 lg:col-span-1">
                       <button

@@ -577,4 +577,6 @@ export async function insertSupplierLedgerPayment(
   );
 }
 
+export { insertCustomerPaymentSplit } from "../../sales/infrastructure/sales.repository";
+
 
