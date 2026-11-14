@@ -5,12 +5,21 @@ export default async function run(page) {
   await page.waitForLoadState("domcontentloaded");
   await page.waitForTimeout(2000);
 
-  // Switch to the email login tab.
+  // Email login (phone provider is disabled on this Supabase project).
   await page.getByRole("button", { name: "البريد الإلكتروني" }).click({ timeout: 10000 });
   await page.waitForSelector('input[type="email"]', { timeout: 10000 });
   await page.fill('input[type="email"]', "mousa.mc13@gmail.com");
-  await page.fill("#login-email-password", "Mm0534035aborak");
-  await page.getByRole("button", { name: /تسجيل الدخول بالبريد/ }).click({ timeout: 10000 });
+  await page.fill("#login-email-password", "Super#2004");
+  // Reset auth state deterministically, then retry once if the first submit fails.
+  for (let i = 0; i < 2; i++) {
+    await page.fill('input[type="email"]', "mousa.mc13@gmail.com");
+    await page.fill("#login-email-password", "Super#2004");
+    await page.locator('button[type="submit"]').last().click({ timeout: 10000 });
+    await page.waitForTimeout(4000);
+    const left = await page.evaluate(() => !location.pathname.includes("auth"));
+    if (left) break;
+  }
+  const toastText = await page.evaluate(() => document.body.innerText.match(/(غير صحيحة|خطأ|فشل|صحيح)[^\n]*/g)?.slice(0, 3));
 
   // Wait until we leave the auth page (successful login redirects).
   await page.waitForFunction(() => !location.pathname.includes("auth"), null, { timeout: 20000 }).catch(() => { });
@@ -18,15 +27,14 @@ export default async function run(page) {
 
   const afterLogin = {
     url: page.url(),
+    toastText,
     text: (await page.evaluate(() => document.body.innerText.slice(0, 300))),
   };
 
   // Go to the production page.
   await page.goto("http://localhost:3000/production");
   await page.waitForTimeout(10000);
-  const production = {
-    url: page.url(),
-    text: (await page.evaluate(() => document.body.innerText.slice(0, 2500))),
-  };
-  return { afterLogin, production };
+  const spinnerGone = await page.evaluate(() => !document.body.innerText.includes("جارٍ تحميل"));
+  const text = await page.evaluate(() => document.body.innerText.slice(0, 2500));
+  return { afterLogin, spinnerGone, text };
 }
