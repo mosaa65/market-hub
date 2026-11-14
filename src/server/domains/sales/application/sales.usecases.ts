@@ -83,8 +83,11 @@ export interface PaymentSplitInput {
   method: string;
   amount: number;
   paymentMethodId?: string | null;
+  payment_method_id?: string | null;
   cashboxId?: string | null;
+  cashbox_id?: string | null;
   bankAccountId?: string | null;
+  bank_account_id?: string | null;
   reference?: string | null;
 }
 
@@ -92,6 +95,9 @@ export interface CreateSaleInput {
   warehouseId: string;
   customerId?: string | null;
   paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
   paid?: number | null;
   discount?: number | null;
   note?: string | null;
@@ -145,9 +151,9 @@ async function validatePayment(tx: PoolClient, input: CreateSaleInput): Promise<
       resolved.push({
         method: s.method,
         amount: s.amount,
-        cashboxId: s.cashboxId ?? null,
-        bankAccountId: s.bankAccountId ?? null,
-        paymentMethodId: s.paymentMethodId ?? null,
+        cashboxId: s.cashboxId ?? s.cashbox_id ?? null,
+        bankAccountId: s.bankAccountId ?? s.bank_account_id ?? null,
+        paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? null,
         reference: s.reference?.trim() || null,
       });
     }
@@ -413,6 +419,7 @@ export async function createSaleInner(
     `${saleDate ?? new Date().toISOString().slice(0, 10)}T${new Date().toISOString().slice(11, 19)}Z`,
   );
 
+  const primaryTender = payment.splits[0];
   const invoiceId = await insertSalesInvoice(tx, {
     invoiceNumber,
     customerId: input.customerId ?? null,
@@ -424,6 +431,9 @@ export async function createSaleInner(
     paid: effectivePaid,
     advanceApplied: appliedAdvance,
     paymentMethod: payment.recordedMethod,
+    cashboxId: input.cashboxId ?? primaryTender?.cashboxId ?? null,
+    bankAccountId: input.bankAccountId ?? primaryTender?.bankAccountId ?? null,
+    paymentMethodId: input.paymentMethodId ?? primaryTender?.paymentMethodId ?? null,
     note: input.note?.trim() || null,
     createdBy: userId,
     createdAt: postedAt,
@@ -519,7 +529,14 @@ export async function createSaleInner(
          VALUES ($1::uuid, 'advance_settlement', $2::numeric, $3::uuid, 'sales_invoice', $4, $5::uuid,
                  $6, 'تسوية دفعة مقدمة على فاتورة مبيعات')
          ON CONFLICT (source_key) DO NOTHING`,
-        [input.customerId, appliedAdvance, invoiceId, postedAt, userId, `advance_settle:${invoiceId}`],
+        [
+          input.customerId,
+          appliedAdvance,
+          invoiceId,
+          postedAt,
+          userId,
+          `advance_settle:${invoiceId}`,
+        ],
       );
     }
 
@@ -537,23 +554,24 @@ export async function createSaleInner(
     }
   }
 
-  // سجلات الدفع المجزأ
-  if (payment.hasSplits) {
+  // سجل تفاصيل الدفع المجزأ الخاص بالفاتورة فقط عندما لا تُنشأ سجلات customer_payments.
+  // التحصيلات المستقلة محفوظة مع payment_id لتجنب تكرارها في الكشوف.
+  if (payment.hasSplits && payment.splits.length > 0) {
     for (const s of payment.splits) {
-      if (s.amount > 0 && input.customerId) {
-        await insertCustomerPaymentSplit(tx, {
-          customerId: input.customerId,
-          invoiceId,
-          method: s.method,
-          amount: s.amount,
-          occurredAt: postedAt,
-          createdBy: userId,
-          cashboxId: s.cashboxId,
-          bankAccountId: s.bankAccountId,
-          paymentMethodId: s.paymentMethodId,
-          reference: s.reference,
-        });
-      }
+      if (s.amount <= 0) continue;
+      await insertCustomerPaymentSplit(tx, {
+        customerId: input.customerId ?? null,
+        invoiceId,
+        method: s.method,
+        amount: s.amount,
+        occurredAt: postedAt,
+        createdBy: userId,
+        paymentId: null,
+        cashboxId: s.cashboxId,
+        bankAccountId: s.bankAccountId,
+        paymentMethodId: s.paymentMethodId,
+        reference: s.reference,
+      });
     }
   }
 

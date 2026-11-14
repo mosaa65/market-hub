@@ -57,7 +57,9 @@ import {
   StatementIntegrityBadge,
   SourceBadge,
 } from "@/components/statements/statement-integrity-badge";
-import { CASH_ENTITY_ID } from "@/lib/statements/adapters/cash";
+import { CASH_ENTITY_ID, treasuryEntityId } from "@/lib/statements/adapters/cash";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { StatementFieldKey, StatementTransaction } from "@/lib/statements/types";
 import {
   ReportFilterMenu,
@@ -142,6 +144,8 @@ export function StatementPage() {
   const searchParams = Route.useSearch();
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
+  const { activeCashboxes } = useCashboxes();
+  const { activeAccounts: activeTreasuryAccounts } = useCompanyBankAccounts();
   const savedPreferences = useMemo(() => getReportPreferences(), []);
 
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
@@ -200,8 +204,45 @@ export function StatementPage() {
 
     async function loadParties() {
       if (partyType === "cash") {
-        setPartyList([]);
-        setPartyId(CASH_ENTITY_ID);
+        const treasuryOptions: PartyOption[] = [
+          {
+            id: CASH_ENTITY_ID,
+            name: ar ? "كل الصناديق والبنوك والمحافظ" : "All cash, banks & wallets",
+          },
+          {
+            id: `${CASH_ENTITY_ID}:unassigned`,
+            name: ar ? "حركات غير محدد وعاؤها" : "Unassigned movements",
+          },
+          ...activeCashboxes.map((box) => ({
+            id: treasuryEntityId("cashbox", box.id),
+            name: ar
+              ? `صندوق: ${box.name_ar} (${box.code})`
+              : `Cashbox: ${box.name_en || box.name_ar} (${box.code})`,
+          })),
+          ...activeTreasuryAccounts.map((account) => ({
+            id: treasuryEntityId("account", account.id),
+            name: `${
+              account.kind === "WALLET"
+                ? ar
+                  ? "محفظة: "
+                  : "Wallet: "
+                : account.kind === "BANK"
+                  ? ar
+                    ? "بنك: "
+                    : "Bank: "
+                  : ar
+                    ? "نقطة بيع: "
+                    : "POS terminal: "
+            }${ar ? account.name_ar : account.name_en || account.name_ar}`,
+          })),
+        ];
+        setPartyList(treasuryOptions);
+        const preferred = searchParams.entityId ?? savedPreferences.entityId;
+        setPartyId(
+          preferred && treasuryOptions.some((option) => option.id === preferred)
+            ? preferred
+            : CASH_ENTITY_ID,
+        );
         return;
       }
 
@@ -233,7 +274,15 @@ export function StatementPage() {
     return () => {
       cancelled = true;
     };
-  }, [partyType]);
+  }, [
+    partyType,
+    activeCashboxes,
+    activeTreasuryAccounts,
+    searchParams.customerId,
+    searchParams.entityId,
+    savedPreferences.entityId,
+    ar,
+  ]);
 
   // استدعاء محرك كشف الحساب
   const { result, layout, company, isLoading, hasSourceData, derived, refetch } = useStatement({
@@ -377,9 +426,9 @@ export function StatementPage() {
   );
 
   const shareContext = useMemo(() => {
-    if (!result) return null;
+    if (!result || partyType === "cash") return null;
     return statementToContext(result);
-  }, [result]);
+  }, [partyType, result]);
 
   function handleShareStatement() {
     if (!result) return;
@@ -523,7 +572,7 @@ export function StatementPage() {
         <div className="panel-elevated p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             {/* قائمة منسدلة لاختيار الطرف */}
-            {partyType !== "cash" && (
+            {(partyType !== "cash" || partyList.length > 0) && (
               <Select value={partyId} onValueChange={setPartyId}>
                 <SelectTrigger className="h-9 w-48 sm:w-64 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm">
                   <SelectValue

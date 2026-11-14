@@ -167,6 +167,9 @@ export interface InsertPurchaseInvoiceArgs {
   paid: number;
   advanceApplied?: number;
   paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
   note: string | null;
   createdBy: string;
 }
@@ -180,12 +183,12 @@ export async function insertPurchaseInvoice(
     `INSERT INTO public.purchase_invoices (
        invoice_number, supplier_id, warehouse_id, status, payment_status,
        subtotal, discount, tax, total, paid, payment_method, note, created_by,
-       advance_applied
+       advance_applied, cashbox_id, bank_account_id, payment_method_id
      )
      VALUES ($1, $2::uuid, $3::uuid, 'confirmed'::public.invoice_status,
              public.derive_payment_status($8::numeric, $7::numeric)::public.payment_status,
              $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::numeric,
-             $9::public.payment_method, $10, $11::uuid, $12::numeric)
+             $9::public.payment_method, $10, $11::uuid, $12::numeric, $13::uuid, $14::uuid, $15::text)
      RETURNING id::text AS id`,
     [
       a.invoiceNumber,
@@ -200,6 +203,9 @@ export async function insertPurchaseInvoice(
       a.note,
       a.createdBy,
       advanceApplied,
+      a.cashboxId ?? null,
+      a.bankAccountId ?? null,
+      a.paymentMethodId ?? null,
     ],
   );
   return rows[0].id;
@@ -880,4 +886,3 @@ export async function insertSupplierLedgerEntry(
     ],
   );
 }
-

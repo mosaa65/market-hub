@@ -282,7 +282,10 @@ export async function postSalesInvoiceInner(
   const actualCashPaid = round2(paid - advanceApplied);
   if (actualCashPaid > 0) {
     const { rows: splitExists } = await tx.query<{ n: number }>(
-      "SELECT 1 AS n FROM public.customer_payment_splits WHERE invoice_id = $1::uuid LIMIT 1",
+      `SELECT 1 AS n
+         FROM public.customer_payment_splits
+        WHERE invoice_id = $1::uuid AND payment_id IS NULL
+        LIMIT 1`,
       [invoiceId],
     );
     if (splitExists.length > 0) {
@@ -297,7 +300,7 @@ export async function postSalesInvoiceInner(
         `SELECT method::text AS method, amount::text AS amount, cashbox_id::text AS cashbox_id,
                 bank_account_id::text AS bank_account_id, payment_method_id, reference_no
            FROM public.customer_payment_splits
-          WHERE invoice_id = $1::uuid`,
+          WHERE invoice_id = $1::uuid AND payment_id IS NULL`,
         [invoiceId],
       );
       for (const split of splitRows) {

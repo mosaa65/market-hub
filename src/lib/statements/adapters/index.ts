@@ -51,7 +51,7 @@ export async function loadStatementSource(
     };
   }
 
-  const data: CashStatementData = await loadCashStatement(lang);
+  const data: CashStatementData = await loadCashStatement(lang, entityId);
   return {
     entity: data.entity,
     entries: data.entries,

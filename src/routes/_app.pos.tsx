@@ -195,6 +195,8 @@ interface SplitPaymentLine {
   amount: string;
   autoAmount?: boolean;
   reference?: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
 }
 
 // Migration 64 records split tenders before posting and resolves each tender's
@@ -1852,17 +1854,65 @@ function POSPage() {
   const missingSplitReference =
     isSplitPayment &&
     splitRows.some((line) => line.method?.requiresReference && !line.reference?.trim());
-  const paymentSplits = splitRows.map((line) => ({
-    method: line.method!.legacyValue,
-    amount: Math.round(line.amount * 100) / 100,
-    payment_method_id: line.method!.id,
-    reference: line.reference?.trim() || null,
-  }));
+  const paymentSplits = splitRows.map((line) => {
+    const paymentMethod = line.method!;
+    let selectedAccount:
+      | (typeof activeCashboxes)[number]
+      | (typeof companyBanks)[number]
+      | (typeof companyWallets)[number]
+      | undefined;
+    if (paymentMethod.ledgerKind === "CASH") {
+      selectedAccount =
+        activeCashboxes.find((box) => box.id === line.cashboxId) ??
+        (paymentMethod.defaultAccount
+          ? activeCashboxes.find((box) => box.account_id === paymentMethod.defaultAccount?.id)
+          : undefined) ??
+        defaultCashbox;
+    } else if (paymentMethod.ledgerKind === "WALLET") {
+      selectedAccount =
+        companyWallets.find((account) => account.id === line.bankAccountId) ??
+        (paymentMethod.defaultAccount
+          ? companyWallets.find(
+              (account) => account.account_id === paymentMethod.defaultAccount?.id,
+            )
+          : undefined) ??
+        defaultWallet;
+    } else if (paymentMethod.ledgerKind === "BANK" || paymentMethod.ledgerKind === "CARD") {
+      selectedAccount =
+        companyBanks.find((account) => account.id === line.bankAccountId) ??
+        (paymentMethod.defaultAccount
+          ? companyBanks.find((account) => account.account_id === paymentMethod.defaultAccount?.id)
+          : undefined) ??
+        defaultBank;
+    }
+    return {
+      method: paymentMethod.legacyValue,
+      amount: Math.round(line.amount * 100) / 100,
+      paymentMethodId: paymentMethod.id,
+      cashboxId: paymentMethod.ledgerKind === "CASH" ? (selectedAccount?.id ?? null) : null,
+      bankAccountId:
+        paymentMethod.ledgerKind === "BANK" ||
+        paymentMethod.ledgerKind === "CARD" ||
+        paymentMethod.ledgerKind === "WALLET"
+          ? (selectedAccount?.id ?? null)
+          : null,
+      reference: line.reference?.trim() || null,
+    };
+  });
 
   function startSplitPayment() {
     const defaultMethod =
       supportedSplitMethods.find((method) => method.legacyValue === "cash") ??
       supportedSplitMethods[0];
+    const defaultTender = defaultMethod
+      ? defaultMethod.ledgerKind === "CASH"
+        ? { cashboxId: defaultCashbox?.id ?? null }
+        : defaultMethod.ledgerKind === "WALLET"
+          ? { bankAccountId: defaultWallet?.id ?? null }
+          : defaultMethod.ledgerKind === "BANK" || defaultMethod.ledgerKind === "CARD"
+            ? { bankAccountId: defaultBank?.id ?? null }
+            : {}
+      : {};
     setIsSplitPayment(true);
     setSplitEditorOpen(true);
     setPaid("");
@@ -1874,6 +1924,7 @@ function POSPage() {
               methodId: defaultMethod.id,
               amount: String(total),
               autoAmount: true,
+              ...defaultTender,
             },
           ]
         : [],
@@ -1893,9 +1944,23 @@ function POSPage() {
       (method) => !usedLegacyValues.has(method.legacyValue),
     );
     if (!nextMethod) return;
+    const defaultTender =
+      nextMethod.ledgerKind === "CASH"
+        ? { cashboxId: defaultCashbox?.id ?? null }
+        : nextMethod.ledgerKind === "WALLET"
+          ? { bankAccountId: defaultWallet?.id ?? null }
+          : nextMethod.ledgerKind === "BANK" || nextMethod.ledgerKind === "CARD"
+            ? { bankAccountId: defaultBank?.id ?? null }
+            : {};
     setSplitPayments((current) => [
       ...current,
-      { key: crypto.randomUUID(), methodId: nextMethod.id, amount: "", autoAmount: false },
+      {
+        key: crypto.randomUUID(),
+        methodId: nextMethod.id,
+        amount: "",
+        autoAmount: false,
+        ...defaultTender,
+      },
     ]);
   }
 
@@ -2149,6 +2214,18 @@ function POSPage() {
             warehouseId: warehouseId,
             customerId: (customerId || null) as any,
             paymentMethod: finalMethod as any,
+            cashboxId:
+              selectedSingleMethod?.ledgerKind === "CASH"
+                ? (settlement.cashboxId ?? defaultCashbox?.id ?? null)
+                : null,
+            bankAccountId:
+              selectedSingleMethod?.ledgerKind === "WALLET"
+                ? (settlement.bankAccountId ?? defaultWallet?.id ?? null)
+                : selectedSingleMethod?.ledgerKind === "BANK" ||
+                    selectedSingleMethod?.ledgerKind === "CARD"
+                  ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
+                  : null,
+            paymentMethodId: selectedSingleMethod?.id ?? null,
             paid: Math.min(Math.max(effectivePaid, 0), total),
             discount: discountN,
             note: finalNote as any,
@@ -2156,7 +2233,16 @@ function POSPage() {
             paymentSplits: (isSplitPayment
               ? paymentSplits
               : finalMethod === "cheque" && effectivePaid > 0
-                ? [{ method: "cheque", amount: Math.min(effectivePaid, total) }]
+                ? [
+                    {
+                      method: "cheque",
+                      amount: Math.min(effectivePaid, total),
+                      paymentMethodId: selectedSingleMethod?.id ?? "cheque",
+                      cashboxId: null,
+                      bankAccountId: null,
+                      reference: settlement.reference?.trim() || null,
+                    },
+                  ]
                 : []) as any,
             items: cart.map((l) => ({
               productId: l.product_id,
@@ -3743,7 +3829,12 @@ function POSPage() {
                   <select
                     value={line.methodId}
                     onChange={(event) =>
-                      updateSplitPayment(line.key, { methodId: event.target.value, reference: "" })
+                      updateSplitPayment(line.key, {
+                        methodId: event.target.value,
+                        reference: "",
+                        cashboxId: null,
+                        bankAccountId: null,
+                      })
                     }
                     aria-label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
                     className="h-9 min-w-0 rounded-full border border-border bg-background px-2 text-[11px] font-medium outline-none focus:border-primary"
@@ -3777,6 +3868,55 @@ function POSPage() {
                   >
                     <Trash2 className="size-3.5" />
                   </button>
+                  {chosen?.ledgerKind === "CASH" && activeCashboxes.length > 1 && (
+                    <select
+                      value={line.cashboxId ?? defaultCashbox?.id ?? ""}
+                      onChange={(event) =>
+                        updateSplitPayment(line.key, { cashboxId: event.target.value })
+                      }
+                      aria-label={lang === "ar" ? "صندوق الدفع" : "Cashbox"}
+                      className="col-span-3 h-8 min-w-0 rounded-md border-border bg-background px-2 text-[11px]"
+                    >
+                      {activeCashboxes.map((box) => (
+                        <option key={box.id} value={box.id}>
+                          {box.name_ar}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {(chosen?.ledgerKind === "BANK" || chosen?.ledgerKind === "CARD") &&
+                    companyBanks.length > 1 && (
+                      <select
+                        value={line.bankAccountId ?? defaultBank?.id ?? ""}
+                        onChange={(event) =>
+                          updateSplitPayment(line.key, { bankAccountId: event.target.value })
+                        }
+                        aria-label={lang === "ar" ? "الحساب البنكي" : "Bank account"}
+                        className="col-span-3 h-8 min-w-0 rounded-md border-border bg-background px-2 text-[11px]"
+                      >
+                        {companyBanks.map((account) => (
+                          <option key={account.id} value={account.id}>
+                            {account.name_ar}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  {chosen?.ledgerKind === "WALLET" && companyWallets.length > 1 && (
+                    <select
+                      value={line.bankAccountId ?? defaultWallet?.id ?? ""}
+                      onChange={(event) =>
+                        updateSplitPayment(line.key, { bankAccountId: event.target.value })
+                      }
+                      aria-label={lang === "ar" ? "المحفظة" : "Wallet"}
+                      className="col-span-3 h-8 min-w-0 rounded-md border-border bg-background px-2 text-[11px]"
+                    >
+                      {companyWallets.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name_ar}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {chosen?.requiresReference && (
                     <input
                       type="text"

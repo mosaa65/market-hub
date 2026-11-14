@@ -477,6 +477,9 @@ export interface InsertInvoiceArgs {
   paid: number;
   advanceApplied?: number;
   paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
   note: string | null;
   createdBy: string;
   createdAt: Date;
@@ -488,13 +491,13 @@ export async function insertSalesInvoice(tx: PoolClient, a: InsertInvoiceArgs): 
     `INSERT INTO public.sales_invoices (
        invoice_number, customer_id, warehouse_id, status, payment_status,
        subtotal, discount, tax, total, paid, payment_method, note, created_by,
-       advance_applied, created_at, updated_at
+       advance_applied, cashbox_id, bank_account_id, payment_method_id, created_at, updated_at
      )
      VALUES (
        $1, $2::uuid, $3::uuid, 'confirmed'::public.invoice_status,
        public.derive_payment_status($8::numeric, $7::numeric)::public.payment_status,
        $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::numeric,
-       $9::public.payment_method, $10, $11::uuid, $12::numeric, $13, now()
+       $9::public.payment_method, $10, $11::uuid, $12::numeric, $13::uuid, $14::uuid, $15::text, $16, now()
      )
      RETURNING id::text AS id`,
     [
@@ -510,6 +513,9 @@ export async function insertSalesInvoice(tx: PoolClient, a: InsertInvoiceArgs): 
       a.note,
       a.createdBy,
       advanceApplied,
+      a.cashboxId ?? null,
+      a.bankAccountId ?? null,
+      a.paymentMethodId ?? null,
       a.createdAt,
     ],
   );
@@ -633,12 +639,13 @@ export async function syncStockMovementDates(
 }
 
 export interface InsertSplitArgs {
-  customerId: string;
+  customerId: string | null;
   invoiceId: string;
   method: string;
   amount: number;
   occurredAt: Date;
   createdBy: string;
+  paymentId?: string | null;
   cashboxId: string | null;
   bankAccountId: string | null;
   paymentMethodId: string | null;
@@ -651,14 +658,15 @@ export async function insertCustomerPaymentSplit(
 ): Promise<void> {
   await tx.query(
     `INSERT INTO public.customer_payment_splits (
-       customer_id, invoice_id, method, amount, occurred_at, created_by,
-       cashbox_id, bank_account_id, payment_method_id, reference_no
-     )
-     VALUES ($1::uuid, $2::uuid, $3::public.payment_method, $4::numeric, $5, $6::uuid,
-             $7::uuid, $8::uuid, $9, $10)`,
+        customer_id, invoice_id, payment_id, method, amount, occurred_at, created_by,
+        cashbox_id, bank_account_id, payment_method_id, reference_no
+       )
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::public.payment_method, $5::numeric, $6, $7::uuid,
+               $8::uuid, $9::uuid, $10, $11)`,
     [
       a.customerId,
       a.invoiceId,
+      a.paymentId ?? null,
       a.method,
       roundN(a.amount, 2),
       a.occurredAt,

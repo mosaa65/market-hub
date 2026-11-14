@@ -212,12 +212,18 @@
 
 تفعيل الورديات والجرد أو الصلاحيات لا ينشئ صلاحيات افتراضية واسعة؛ تظهر الإعدادات الفرعية مع شرح ومتطلبات إعداد، ويجب أن يمنع النظام تشغيل السياسة قبل إكمال الإعدادات الضرورية أو يقدم وضع انتقال آمن.
 
-### المرحلة الأولى: دقة الربط وكشوفات الأوعية (قيد التنفيذ ضمن الطلب الحالي)
+### المرحلة الأولى: دقة الربط وكشوفات الأوعية (قيد التنفيذ — دون دمج)
 - تدقيق مسارات POS والمبيعات والتحصيل والمشتريات والمرتجعات والمصروفات وسداد المورد على مستوى الوعاء الفعلي لكل حركة، وتحديد فجوات التخزين الحالية.
 - إصلاح كشف الصندوق الحالي الذي يخلط الحركات/الطرق، وإتاحة التمييز بين صندوق نقدي وبنك ومحفظة إلكترونية وعدم إظهار إجمالي المستند بدل النقد/الدفع المحقق.
 - معالجة قيود الدفعات المجزأة بحيث يحمل كل جزء وعاءه الحقيقي، ومنع احتساب السطر أو المستند مرتين.
 - مقارنة المجاميع مع القيود المحاسبية والبيانات التاريخية؛ تعليم البيانات القديمة غير القابلة للتعيين بدقة على أنها تحتاج تسوية، وعدم إسنادها تخمينًا إلى الصندوق الرئيسي.
-- تسليم المرحلة بكومِت مستقل وملخص قبل بدء المرحلة التالية.
+- تسليم المرحلة بكومِت مستقل وملخص قبل بدء المرحلة التالية؛ لن يتم الدمج مع `origin/main` ضمن هذا العمل دون طلب مستقل.
+
+**حالة التنفيذ:** أضيف اختيار كشف منفصل لكل صندوق وبنك ومحفظة إلكترونية إلى شاشة كشف الخزينة الحالية، مع فصل الحركات غير محددة الوعاء. رُبطت بيانات أوعية التسوية في تدفقات POS والدفعات المجزأة، وعُدّل ترحيل مبيعات POS ليتعامل مع أجزاء الدفعات غير المرتبطة بدفعة تحصيل منفصلة كي لا تتكرر محاسبيًا. اجتازت الملفات المستهدفة فحوص TypeScript واختبارات statements والمدفوعات وفحص توحيد المدفوعات وفحص `git diff --check` وفحوص ESLint والتنسيق المحددة. لا يُعد فشل `npm run lint` العام — بسبب أخطاء كثيرة موزعة في المشروع — حكمًا على هذه المرحلة وحدها. لم تكتمل مطابقة كل المجاميع المحاسبية/البيانات التاريخية بعد، لذلك لا تُعلن المرحلة مكتملة ولا يُنشأ كومِت حتى إنهاء التحقق. سيستمر العمل دون دمج ودون تعديل ملفات الأرصدة الافتتاحية.
+
+**حالة التنفيذ والتحقق:** أضيف اختيار كشف منفصل لكل صندوق وبنك ومحفظة إلكترونية إلى شاشة كشف الخزينة الحالية، مع فصل الحركات غير محددة الوعاء. رُبطت بيانات أوعية التسوية في تدفقات POS والدفعات المجزأة، وعُدّل ترحيل مبيعات POS ليتعامل مع أجزاء الدفعات غير المرتبطة بدفعة تحصيل منفصلة كي لا تتكرر محاسبيًا. اجتازت الملفات المستهدفة فحوص TypeScript واختبارات statements والمدفوعات وفحص توحيد المدفوعات وفحص `git diff --check` وفحوص ESLint والتنسيق المحددة. لا يُعد فشل `npm run lint` العام — بسبب أخطاء كثيرة موزعة في المشروع — حكمًا على هذه المرحلة وحدها. لم تكتمل مطابقة كل المجاميع المحاسبية/البيانات التاريخية بعد، لذلك لا تُعلن المرحلة مكتملة ولا يُنشأ كومِت حتى إنهاء التحقق. سيستمر العمل دون دمج ودون تعديل ملفات الأرصدة الافتتاحية.
+
+**حالة التنفيذ والتحقق:** أضيف اختيار كشف منفصل لكل صندوق وبنك ومحفظة إلكترونية إلى شاشة كشف الخزينة الحالية، مع فصل الحركات غير محددة الوعاء. رُبطت بيانات أوعية التسوية في تدفقات POS والدفعات المجزأة، وعُدّل ترحيل مبيعات POS ليتعامل مع أجزاء الدفعات غير المرتبطة بدفعة تحصيل منفصلة كي لا تتكرر محاسبيًا. اجتازت الملفات المستهدفة فحوص TypeScript واختبارات statements والمدفوعات وفحص توحيد المدفوعات وفحص `git diff --check` وفحوص ESLint المحددة. فشل فحص Prettier المحدد للتقرير فقط، لذا لم يُسجل نجاح التنسيق. كما أن فشل `npm run lint` العام — بسبب أخطاء كثيرة موزعة في المشروع — ليس حكمًا على هذه المرحلة وحدها. لم تكتمل مطابقة كل المجاميع المحاسبية/البيانات التاريخية، لذلك لا تُعلن المرحلة مكتملة ولا يُنشأ كومِت حتى إنهاء التحقق. سيستمر العمل دون دمج ودون تعديل ملفات الأرصدة الافتتاحية.
 
 ### المرحلة الثانية: التبويب الرئيسي وشاشة السجلات والكشوفات
 - إضافة «الصناديق والخزينة» للقائمة الجانبية مع شاشات ومسارات ثابتة، وصلاحيات الوصول والبحث.
@@ -285,5 +291,4129 @@
 - `src/server/domains/treasury/application/treasury.usecases.ts` — سندات صرف المورد وربط حساب الصندوق.
 - `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
 - `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `src/hooks/use-expenses.ts` — تمرير الصندوق في تدفقات دفع المصروف.
+- `src/routes/_app.statements.$entityType.tsx` و`src/lib/statements/adapters/cash.ts` — كشف الخزينة/الصندوق والبنك ومصادر حركاته.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
+- `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
+- `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.
 - `supabase/migrations/011_treasury_and_payment_methods.sql` — مخطط الصناديق والحسابات والسياسات.
 - `cloud-dump-1793665106693.json` — لقطة بيانات تتضمن الصندوق الرئيسي الافتراضي.

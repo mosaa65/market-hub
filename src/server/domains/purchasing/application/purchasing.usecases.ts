@@ -311,6 +311,9 @@ export async function createPurchaseInner(
     paid: effectivePaid,
     advanceApplied: appliedAdvance,
     paymentMethod: recordedMethod,
+    cashboxId: resolvedCashbox,
+    bankAccountId: input.bankAccountId ?? paymentSplits[0]?.bankAccountId ?? null,
+    paymentMethodId: input.paymentMethodId ?? paymentSplits[0]?.paymentMethodId ?? null,
     note: input.note?.trim() || null,
     createdBy: userId,
   });
@@ -362,7 +365,7 @@ export async function createPurchaseInner(
     }
   }
 
-  // سجلات التجزئة — الحارس المؤجل يتحقق من مطابقة المدفوع عند الالتزام.
+  // تفاصيل تسوية كل جزء لازمة لإظهار كل بنك/محفظة/صندوق على حدة في الكشوف.
   if (splitCount > 0) {
     for (const s of paymentSplits) {
       await insertPaymentSplit(tx, {
