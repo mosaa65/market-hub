@@ -787,7 +787,7 @@ export function OpeningBalancesPage() {
     if (!selected) return;
     const lineRows = (lines.data ?? []).map((l) => {
       const isDebit = l.side === "DEBIT";
-      const p = products.data?.find((x) => x.id === l.product_id);
+      const p = items.data?.find((x: any) => x.id === l.product_id);
       const w = warehouses.data?.find((x) => x.id === l.warehouse_id);
       const c = customers.data?.find((x) => x.id === l.customer_id);
       const s = suppliers.data?.find((x) => x.id === l.supplier_id);
@@ -3012,7 +3012,7 @@ export function OpeningBalancesPage() {
                   <tbody className="divide-y divide-border/50">
                     {lines.data.map((l) => {
                       const isDebit = l.side === "DEBIT";
-                      const p = products.data?.find((x) => x.id === l.product_id);
+                      const p = items.data?.find((x: any) => x.id === l.product_id);
                       const w = warehouses.data?.find((x) => x.id === l.warehouse_id);
                       const c = customers.data?.find((x) => x.id === l.customer_id);
                       const s = suppliers.data?.find((x) => x.id === l.supplier_id);

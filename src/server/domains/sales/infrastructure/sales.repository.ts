@@ -640,7 +640,7 @@ export async function syncStockMovementDates(
 
 export interface InsertSplitArgs {
   customerId: string | null;
-  invoiceId: string;
+  invoiceId: string | null;
   method: string;
   amount: number;
   occurredAt: Date;
@@ -734,6 +734,7 @@ export interface InvoiceRow {
   discount: number;
   total: number;
   paid: number;
+  advanceApplied?: number;
 }
 
 export async function lockInvoice(tx: PoolClient, invoiceId: string): Promise<InvoiceRow | null> {

@@ -1,3 +1,4 @@
+import { round2 } from "../engine";
 /**
  * Statement Adapter — الخزينة / الصندوق (cash)
  *
@@ -280,7 +281,8 @@ export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): L
     (lang === "ar" ? row.expense_categories?.name_ar : null) ??
     row.expense_categories?.name ??
     (lang === "ar" ? "مصروف عام" : "General expense");
-  const settlementId = movementSettlementId(row);
+  const raw = row as unknown as { cashbox_id?: string | null; bank_account_id?: string | null; payment_method_id?: string | null };
+  const settlementId = movementSettlementId(raw);
   return {
     id: `exp:${row.id}`,
     occurredAt: `${row.expense_date}T00:00:00Z`,
@@ -294,9 +296,9 @@ export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): L
     meta: {
       entitySource: "expenses",
       paymentMethod: row.payment_method,
-      paymentMethodId: row.payment_method_id ?? null,
-      cashboxId: row.cashbox_id ?? null,
-      bankAccountId: row.bank_account_id ?? null,
+      paymentMethodId: raw.payment_method_id ?? null,
+      cashboxId: raw.cashbox_id ?? null,
+      bankAccountId: raw.bank_account_id ?? null,
       category: cat,
       settlementId,
       entityId: settlementId ?? CASH_ENTITY_ID,
@@ -560,12 +562,12 @@ export async function loadCashStatement(
           payment_method: split.method ?? row.payment_method,
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
-          payment_method_id: split.payment_method_id,
+          payment_method_id: split.payment_method_id ?? null,
         };
         const entry = customerPaymentToCashEntry(splitRow, lang);
         entry.id = `cp-split:${split.id}`;
         entry.occurredAt = split.occurred_at;
-        entry.reference = split.reference_no;
+        entry.reference = split.reference_no ?? null;
         entry.meta = { ...entry.meta, paymentSplit: true };
         entries.push(entry);
       }
@@ -587,7 +589,7 @@ export async function loadCashStatement(
           payment_method: split.method ?? invoice.payment_method,
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
-          payment_method_id: split.payment_method_id,
+          payment_method_id: split.payment_method_id ?? null,
         };
         const entry = customerInvoicePaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
@@ -630,7 +632,7 @@ export async function loadCashStatement(
           payment_method: split.method ?? invoice.payment_method,
           cashbox_id: split.cashbox_id,
           bank_account_id: split.bank_account_id,
-          payment_method_id: split.payment_method_id,
+          payment_method_id: split.payment_method_id ?? null,
         };
         const entry = supplierPaymentToCashEntry(splitRow, lang);
         if (!entry) continue;
