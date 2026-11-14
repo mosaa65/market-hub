@@ -1428,7 +1428,6 @@ function QuickMillingModal({
                 }))}
                 value={grainItemId || null}
                 onChange={(item) => setGrainItemId(item.id)}
-                lang="ar"
                 disabled={Boolean(initialRow)}
                 placeholder="اختر الحبوب…"
               />
@@ -1525,7 +1524,6 @@ function QuickMillingModal({
                       }))}
                       value={line.itemId || null}
                       onChange={(item) => updateOutputLine(idx, "itemId", item.id)}
-                      lang="ar"
                       placeholder="اختر الناتج (دقيق/نخالة)…"
                     />
                   </div>
