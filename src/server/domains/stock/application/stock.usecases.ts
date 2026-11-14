@@ -619,11 +619,16 @@ export async function postOpeningBalanceInner(
       );
       credit = roundN(credit + diff, 2);
       capital = roundN(capital + diff, 2);
-    } else {
-      const f = (v: number) => v.toFixed(2);
-      throw new BusinessRuleError(
-        `Opening entry does not balance: debits ${f(debit)} vs credits ${f(credit)} (difference ${f(debit - credit)}).`,
+    } else if (diff < 0) {
+      const absDiff = Math.abs(diff);
+      await tx.query(
+        `INSERT INTO public.opening_balance_lines
+           (document_id, section, side, description, amount, ledger_account_code)
+         VALUES ($1::uuid, 'CAPITAL', 'DEBIT', 'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $2::numeric, '3111')`,
+        [documentId, absDiff],
       );
+      debit = roundN(debit + absDiff, 2);
+      capital = roundN(capital - absDiff, 2);
     }
   }
 

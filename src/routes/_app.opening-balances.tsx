@@ -394,6 +394,14 @@ export function OpeningBalancesPage() {
             amount: draftTotals.diff,
             ledger_account_code: "3111",
           });
+        } else if (draftTotals.diff < 0) {
+          finalLines.push({
+            section: "CAPITAL",
+            side: "DEBIT",
+            description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
+            amount: Math.abs(draftTotals.diff),
+            ledger_account_code: "3111",
+          });
         }
 
         let docId: string;
@@ -758,14 +766,15 @@ export function OpeningBalancesPage() {
 
   // Instant one-click auto-balance to capital
   const handleAutoBalanceCapital = () => {
-    if (draftTotals.diff <= 0) return;
-    const balanceAmount = draftTotals.diff;
+    if (draftTotals.diff === 0) return;
+    const isCredit = draftTotals.diff > 0;
+    const balanceAmount = Math.abs(draftTotals.diff);
 
     setDraft((d) => [
       ...d,
       {
         section: "CAPITAL",
-        side: "CREDIT",
+        side: isCredit ? "CREDIT" : "DEBIT",
         description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
         amount: balanceAmount,
         ledger_account_code: "3111",
@@ -2084,7 +2093,7 @@ export function OpeningBalancesPage() {
                       بنود مسودة القيد الحالية ({draft.length})
                     </h4>
 
-                    {draftTotals.diff > 0 && (
+                    {draftTotals.diff !== 0 && (
                       <button
                         type="button"
                         onClick={handleAutoBalanceCapital}
@@ -2215,7 +2224,7 @@ export function OpeningBalancesPage() {
                       >
                         {draftTotals.diff === 0
                           ? "✓ متوازن تماماً"
-                          : `يُوازن برأس المال: ${yer(draftTotals.diff)}`}
+                          : `يُوازن برأس المال: ${yer(Math.abs(draftTotals.diff))}`}
                       </Mono>
                       <p className="text-[10px] text-muted-foreground mt-0.5 leading-tight">
                         * تتم موازنة القيد تلقائياً مع رأس المال (حـ/ 3111) عند الحفظ والترحيل.
