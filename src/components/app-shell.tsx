@@ -389,7 +389,7 @@ const SidebarContents = memo(function SidebarContents({
                       return <Icon className={cn("size-4", selectedExplorerStyle?.iconInactive)} />;
                     })()}
                   </span>
-                  <span className={selectedExplorerStyle?.iconActive}>
+                  <span className="font-bold text-foreground">
                     {sidebarTitle(selectedExplorerGroup)}
                   </span>
                 </div>
@@ -431,11 +431,11 @@ const SidebarContents = memo(function SidebarContents({
                       {!collapsed && (
                         <>
                           <span
-                            className={cn("min-w-0 flex-1 truncate text-start", style.iconActive)}
+                            className="min-w-0 flex-1 truncate text-start font-medium text-foreground/90 group-hover:text-foreground"
                           >
                             {sidebarTitle(group)}
                           </span>
-                          <span className={style.iconInactive}>
+                          <span className="text-muted-foreground/50 transition-colors group-hover:text-muted-foreground">
                             {dir === "rtl" ? (
                               <ArrowLeft className="size-4" />
                             ) : (

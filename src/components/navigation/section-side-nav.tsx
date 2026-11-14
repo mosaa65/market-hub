@@ -108,67 +108,10 @@ const SECTION_TITLES: Record<"sales" | "procurement", { ar: string; en: string }
   procurement: { ar: "صفحات المشتريات", en: "Purchasing pages" },
 };
 
-export function SectionSideNav({
-  section,
-  className,
-}: {
-  section: "sales" | "procurement";
+export function SectionSideNav(_props?: {
+  section?: "sales" | "procurement";
   className?: string;
 }) {
-  const { lang } = useI18n();
-  const isAr = lang === "ar";
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-
-  const items = SECTION_ITEMS[section];
-
-  return (
-    <nav
-      aria-label={isAr ? SECTION_TITLES[section].ar : SECTION_TITLES[section].en}
-      className={cn(
-        // مخفية على الشاشات الصغيرة — الهاتف لا يحتمل عمودًا جانبيًا ثابتًا.
-        "hidden w-52 shrink-0 lg:block",
-        className,
-      )}
-    >
-      <div className="sticky top-24 space-y-1 rounded-2xl border border-border/70 bg-card/60 p-2 shadow-sm backdrop-blur-sm">
-        <p className="px-2 pb-1 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-          {isAr ? SECTION_TITLES[section].ar : SECTION_TITLES[section].en}
-        </p>
-        {items.map((item) => {
-          const clean = item.to.split("?")[0];
-          const isActive =
-            pathname === clean ||
-            (clean !== "/" && pathname.startsWith(`${clean}/`)) ||
-            // «إنشاء فاتورة مبيعات» يخدم المسارين /sales-invoice و /sales-invoice/new
-            (item.id === "sales-invoice-new" && pathname.startsWith("/sales-invoice"));
-          const Icon = item.icon;
-          return (
-            <Link
-              key={item.id}
-              to={item.to}
-              aria-current={isActive ? "page" : undefined}
-              className={cn(
-                "group flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold transition",
-                isActive
-                  ? "bg-primary/12 text-primary ring-1 ring-primary/25"
-                  : "text-muted-foreground hover:bg-surface-2 hover:text-foreground",
-              )}
-            >
-              <span
-                className={cn(
-                  "grid size-6 shrink-0 place-items-center rounded-lg transition",
-                  isActive
-                    ? "bg-primary/15 text-primary"
-                    : "bg-muted/50 text-muted-foreground group-hover:bg-muted",
-                )}
-              >
-                <Icon className="size-3.5" />
-              </span>
-              <span className="min-w-0 flex-1 truncate">{isAr ? item.ar : item.en}</span>
-            </Link>
-          );
-        })}
-      </div>
-    </nav>
-  );
+  // تم إيقاف عرض القائمة الجانبية الداخلية المكررة بطلب المستخدم لتوحيد التنقل عبر القائمة الرئيسية فقط
+  return null;
 }

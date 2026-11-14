@@ -66,6 +66,29 @@ check(
   explorerHomeUnit.groups.length === 1 && explorerHomeUnit.groups[0]?.key === "command_center",
 );
 
+const explorerCustomers = buildSidebarView(sections, "explorer", "customers");
+const explorerCustomerIds = explorerCustomers.groups[0]?.entries.map((e) => e.id) ?? [];
+check(
+  "explorer customers group includes payments (collection of customer payments)",
+  explorerCustomerIds.includes("payments") &&
+    explorerCustomerIds.includes("customers") &&
+    explorerCustomerIds.includes("debts"),
+);
+
+const explorerSuppliers = buildSidebarView(sections, "explorer", "suppliers");
+const explorerSupplierIds = explorerSuppliers.groups[0]?.entries.map((e) => e.id) ?? [];
+check(
+  "explorer suppliers group includes payment-vouchers (disbursements to suppliers)",
+  explorerSupplierIds.includes("suppliers") && explorerSupplierIds.includes("payment-vouchers"),
+);
+
+const explorerVouchers = buildSidebarView(sections, "explorer", "vouchers");
+const explorerVoucherIds = explorerVouchers.groups[0]?.entries.map((e) => e.id) ?? [];
+check(
+  "explorer vouchers group includes both receipt and payment vouchers",
+  explorerVoucherIds.includes("payments") && explorerVoucherIds.includes("payment-vouchers"),
+);
+
 const preferences = parseSidebarPreferences(
   JSON.stringify({
     mode: "focus",

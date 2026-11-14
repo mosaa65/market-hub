@@ -126,29 +126,52 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     titleEn: "Sales Invoices",
     styleCategory: "sales",
     matches: (entry) =>
-      entry.category === "sales" && !["customers", "payments", "debts"].includes(entry.id),
+      (entry.category === "sales" && !["customers", "payments", "debts"].includes(entry.id)) ||
+      entry.id === "reports-sales",
   },
   {
     key: "customers",
     titleAr: "العملاء والتحصيل",
     titleEn: "Customers & Collections",
     styleCategory: "sales",
-    matches: (entry) => ["customers", "debts"].includes(entry.id),
+    matches: (entry) =>
+      [
+        "customers",
+        "debts",
+        "payments",
+        "statement-customers",
+        "reports-customers",
+      ].includes(entry.id),
   },
-  DAILY_GROUPS.find((g) => g.key === "inventory")!,
+  {
+    key: "inventory",
+    titleAr: "المخزون والأصناف",
+    titleEn: "Inventory & Items",
+    styleCategory: "inventory",
+    matches: (entry) => entry.category === "inventory" || entry.id === "reports-inventory",
+  },
   {
     key: "procurement",
     titleAr: "المشتريات والتوريد",
     titleEn: "Purchases & Supply",
     styleCategory: "procurement",
-    matches: (entry) => entry.category === "procurement" && entry.id !== "suppliers",
+    matches: (entry) =>
+      (entry.category === "procurement" && entry.id !== "suppliers") ||
+      entry.id === "reports-purchases",
   },
   {
     key: "suppliers",
     titleAr: "الموردون",
     titleEn: "Suppliers",
     styleCategory: "procurement",
-    matches: (entry) => entry.id === "suppliers",
+    matches: (entry) =>
+      [
+        "suppliers",
+        "payment-vouchers",
+        "statement-suppliers",
+        "supplier-ledger",
+        "reports-suppliers",
+      ].includes(entry.id),
   },
   DAILY_GROUPS.find((g) => g.key === "expenses")!,
   DAILY_GROUPS.find((g) => g.key === "finance")!,
@@ -158,6 +181,20 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
   DAILY_GROUPS.find((g) => g.key === "admin")!,
   DAILY_GROUPS.find((g) => g.key === "settings")!,
 ];
+
+const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
+  customers: ["customers", "payments", "debts", "statement-customers", "reports-customers"],
+  suppliers: [
+    "suppliers",
+    "payment-vouchers",
+    "statement-suppliers",
+    "supplier-ledger",
+    "reports-suppliers",
+  ],
+  sales: ["pos", "sales", "sales-returns", "loyalty", "reports-sales"],
+  procurement: ["purchase-pos", "purchases", "purchase-returns", "reports-purchases"],
+  vouchers: ["payments", "payment-vouchers"],
+};
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {
   daily: DAILY_GROUPS,
@@ -177,7 +214,8 @@ export function buildSidebarView(
 ): SidebarViewResult {
   const entries = sections.flatMap((section) => section.entries);
   const definitions = GROUPS_BY_MODE[mode === "daily" ? "daily" : "activity"];
-  const availableFocusGroups = materializeGroups(entries, definitions);
+  const isSegmented = mode === "explorer" || mode === "focus";
+  const availableFocusGroups = materializeGroups(entries, definitions, isSegmented);
   const groups =
     mode === "explorer"
       ? focusGroup
@@ -190,7 +228,7 @@ export function buildSidebarView(
               (group) => group.key === focusGroup && group.key !== "command_center",
             ),
           ]
-        : materializeGroups(entries, definitions);
+        : materializeGroups(entries, definitions, false);
 
   return { groups, availableFocusGroups };
 }
@@ -198,16 +236,28 @@ export function buildSidebarView(
 function materializeGroups(
   entries: RouteSearchEntry[],
   definitions: GroupDefinition[],
+  allowOverlap = false,
 ): SidebarViewGroup[] {
   const assigned = new Set<string>();
 
   return definitions
     .map(({ matches, ...group }) => {
       const groupEntries = entries.filter((entry) => {
-        if (assigned.has(entry.id) || !matches(entry)) return false;
-        assigned.add(entry.id);
+        if (!allowOverlap && assigned.has(entry.id)) return false;
+        if (!matches(entry)) return false;
+        if (!allowOverlap) assigned.add(entry.id);
         return true;
       });
+
+      const order = PREFERRED_ENTRY_ORDER[group.key];
+      if (order) {
+        groupEntries.sort((a, b) => {
+          const idxA = order.indexOf(a.id);
+          const idxB = order.indexOf(b.id);
+          return (idxA >= 0 ? idxA : 999) - (idxB >= 0 ? idxB : 999);
+        });
+      }
+
       return { ...group, entries: groupEntries };
     })
     .filter((group) => group.entries.length > 0);
