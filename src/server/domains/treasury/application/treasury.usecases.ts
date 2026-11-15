@@ -36,6 +36,7 @@ import {
   insertChequeRegister,
   insertCustomerLedgerPayment,
   insertCustomerPayment,
+  insertCustomerPaymentSplit,
   insertSupplierLedgerPayment,
   insertSupplierPayment,
   supplierCurrentBalance,
@@ -423,6 +424,20 @@ export async function recordCustomerPaymentSplitsInner(
       paymentReference: s.reference ?? null,
     });
     lastId = paymentId;
+
+    await insertCustomerPaymentSplit(tx, {
+      customerId: input.customerId,
+      invoiceId: allocatedInvoiceId,
+      paymentId,
+      method: stored,
+      amount: splitAmount,
+      occurredAt: occurred,
+      createdBy: userId,
+      cashboxId: s.cashboxId ?? null,
+      bankAccountId: s.bankAccountId ?? null,
+      paymentMethodId: methodId,
+      reference: s.reference ?? null,
+    });
 
     await insertCustomerLedgerPayment(tx, {
       customerId: input.customerId,
@@ -1081,3 +1096,13 @@ export async function bounceCheque(
     };
   });
 }
+
+// ── سندات القبض والصرف العامة — المرحلة الثالثة ─────────────────────────────
+export {
+  saveTreasuryVoucherDraftInner,
+  postTreasuryVoucherInner,
+  reverseTreasuryVoucherInner,
+  saveTreasuryVoucherDraft,
+  postTreasuryVoucher,
+  reverseTreasuryVoucher,
+} from "./treasury-vouchers.usecases";

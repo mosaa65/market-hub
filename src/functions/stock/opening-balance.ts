@@ -31,6 +31,8 @@ function normalizeOpeningLine(raw: Record<string, unknown>): Record<string, unkn
     warehouseId: pick("warehouseId", "warehouse_id") ?? null,
     customerId: pick("customerId", "customer_id") ?? null,
     supplierId: pick("supplierId", "supplier_id") ?? null,
+    cashboxId: pick("cashboxId", "cashbox_id") ?? null,
+    bankAccountId: pick("bankAccountId", "bank_account_id") ?? null,
     description: pick("description", "description") ?? null,
     quantity: pick("quantity", "quantity") ?? null,
     unitCost: pick("unitCost", "unit_cost") ?? null,

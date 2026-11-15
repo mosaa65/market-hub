@@ -75,7 +75,7 @@ function AppLayout() {
       {canAccessRoute(
         pathname,
         { roles, isPlatformAdmin, isPlatformSuperadmin, isActive },
-        routeSearch as Record<string, unknown>,
+        routeSearch as unknown as Record<string, unknown>,
       ) ? (
         <Outlet />
       ) : (

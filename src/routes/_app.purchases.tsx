@@ -2268,6 +2268,9 @@ function CreateDialog({
           warehouseId,
           supplierId,
           paymentMethod: toLegacyPaymentValue(paymentMethod),
+          cashboxId: paymentSelection.cashboxId || null,
+          bankAccountId: paymentSelection.bankAccountId || null,
+          paymentMethodId: paymentSelection.paymentMethodId || null,
           paid: paymentMethod === "credit" ? 0 : paidN || total,
           discount: discountN,
           note: (note || null) as never,
@@ -2283,24 +2286,6 @@ function CreateDialog({
         },
       });
       const invId: string | null = res.invoiceId ?? null;
-
-      // Attach treasury settlement details if provided
-      if (invId) {
-        try {
-          await (supabase as any)
-            .from("purchase_invoices")
-            .update({
-              cashbox_id: paymentSelection.cashboxId || null,
-              bank_account_id: paymentSelection.bankAccountId || null,
-              payment_method_id: paymentSelection.paymentMethodId || paymentMethod,
-              payment_reference:
-                paymentSelection.reference || paymentSelection.paymentReference || null,
-            })
-            .eq("id", invId);
-        } catch (updateErr) {
-          console.warn("Could not attach treasury metadata to purchase_invoice:", updateErr);
-        }
-      }
 
       toast.success(t("purchases.recorded"));
       onDone();

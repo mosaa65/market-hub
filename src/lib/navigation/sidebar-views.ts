@@ -79,6 +79,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "finance",
   },
   {
+    key: "treasury",
+    titleAr: "الصناديق والخزينة",
+    titleEn: "Cashboxes & Treasury",
+    styleCategory: "treasury",
+    matches: (entry) => entry.category === "treasury",
+  },
+  {
     key: "opening_balances",
     titleAr: "الأرصدة الافتتاحية",
     titleEn: "Opening Balances",
@@ -175,7 +182,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
   },
   DAILY_GROUPS.find((g) => g.key === "expenses")!,
   DAILY_GROUPS.find((g) => g.key === "finance")!,
-  DAILY_GROUPS.find((g) => g.key === "opening_balances")!,
+  DAILY_GROUPS.find((g) => g.key === "treasury")!,
   DAILY_GROUPS.find((g) => g.key === "statements")!,
   DAILY_GROUPS.find((g) => g.key === "reports")!,
   DAILY_GROUPS.find((g) => g.key === "admin")!,

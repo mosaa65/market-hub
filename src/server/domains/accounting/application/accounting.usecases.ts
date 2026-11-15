@@ -148,7 +148,7 @@ export async function createJournalEntryInner(
       "One or more account codes do not exist. Check the code before posting.",
     );
   }
-  if (Number(check[0].blocked) > 0) {
+  if (!isSystem && Number(check[0].blocked) > 0) {
     throw new BusinessRuleError(
       "One or more accounts is not postable directly (a contra or clearing account). Post through the account that moves it.",
     );

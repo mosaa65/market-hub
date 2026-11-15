@@ -605,14 +605,31 @@ export async function postOpeningBalanceInner(
        FROM public.opening_balance_lines WHERE document_id = $1::uuid`,
     [documentId],
   );
-  const debit = Number(sums[0].debit);
-  const credit = Number(sums[0].credit);
-  const capital = Number(sums[0].capital);
-  if (debit !== credit) {
-    const f = (v: number) => v.toFixed(2);
-    throw new BusinessRuleError(
-      `Opening entry does not balance: debits ${f(debit)} vs credits ${f(credit)} (difference ${f(debit - credit)}).`,
-    );
+  let debit = Number(sums[0].debit);
+  let credit = Number(sums[0].credit);
+  let capital = Number(sums[0].capital);
+  if (roundN(debit, 2) !== roundN(credit, 2)) {
+    const diff = roundN(debit - credit, 2);
+    if (diff > 0) {
+      await tx.query(
+        `INSERT INTO public.opening_balance_lines
+           (document_id, section, side, description, amount, ledger_account_code)
+         VALUES ($1::uuid, 'CAPITAL', 'CREDIT', 'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $2::numeric, '3111')`,
+        [documentId, diff],
+      );
+      credit = roundN(credit + diff, 2);
+      capital = roundN(capital + diff, 2);
+    } else if (diff < 0) {
+      const absDiff = Math.abs(diff);
+      await tx.query(
+        `INSERT INTO public.opening_balance_lines
+           (document_id, section, side, description, amount, ledger_account_code)
+         VALUES ($1::uuid, 'CAPITAL', 'DEBIT', 'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $2::numeric, '3111')`,
+        [documentId, absDiff],
+      );
+      debit = roundN(debit + absDiff, 2);
+      capital = roundN(capital - absDiff, 2);
+    }
   }
 
   const { rows: lines } = await tx.query<Record<string, unknown>>(
@@ -741,21 +758,72 @@ export async function postOpeningBalanceInner(
       jl.push({
         account_code: (l.ledger_account_code as string) ?? defaultAcct,
         ...(isCredit ? { credit: roundN(amount, 2) } : { debit: roundN(amount, 2) }),
+        partner_type: "supplier",
+        partner_id: l.supplier_id as string,
         memo,
+      });
+    } else if (section === "CASH") {
+      let cashAccount = (l.ledger_account_code as string) ?? null;
+      let cashMemo = memo;
+      const cbId = (l.cashbox_id as string | null) || (l.ref_id as string | null);
+      if (cbId) {
+        const { rows: cbRows } = await tx.query<{ name_ar: string; code: string; ledger_account_code: string | null }>(
+          "SELECT name_ar, code, ledger_account_code FROM public.cashboxes WHERE id = $1::uuid",
+          [cbId],
+        );
+        if (cbRows[0]) {
+          if (!cashAccount) cashAccount = cbRows[0].ledger_account_code ?? "1101";
+          cashMemo = `رصيد افتتاحي — صندوق: ${cbRows[0].name_ar} (${cbRows[0].code})`;
+        }
+      }
+      if (!cashAccount) cashAccount = "1101";
+
+      jl.push({
+        account_code: cashAccount,
+        ...(l.side === "DEBIT" ? { debit: roundN(amount, 2) } : { credit: roundN(amount, 2) }),
+        partner_type: "cashbox",
+        partner_id: cbId,
+        memo: cashMemo,
+      });
+    } else if (section === "BANK") {
+      let bankAccount = (l.ledger_account_code as string) ?? null;
+      let bankMemo = memo;
+      const baId = (l.bank_account_id as string | null) || (l.ref_id as string | null);
+      let pType = "bank";
+      if (baId) {
+        const { rows: baRows } = await tx.query<{ name_ar: string; bank_name: string; kind: string; ledger_account_code: string | null }>(
+          "SELECT name_ar, bank_name, kind, ledger_account_code FROM public.company_bank_accounts WHERE id = $1::uuid",
+          [baId],
+        );
+        if (baRows[0]) {
+          const isWallet = (baRows[0].kind ?? "").toUpperCase() === "WALLET";
+          pType = isWallet ? "wallet" : "bank";
+          if (!bankAccount) {
+            bankAccount = baRows[0].ledger_account_code ?? (isWallet ? "1131" : "1111");
+          }
+          bankMemo = isWallet
+            ? `رصيد افتتاحي — محفظة: ${baRows[0].bank_name} (${baRows[0].name_ar})`
+            : `رصيد افتتاحي — بنك: ${baRows[0].bank_name} (${baRows[0].name_ar})`;
+        }
+      }
+      if (!bankAccount) bankAccount = "1111";
+
+      jl.push({
+        account_code: bankAccount,
+        ...(l.side === "DEBIT" ? { debit: roundN(amount, 2) } : { credit: roundN(amount, 2) }),
+        partner_type: pType,
+        partner_id: baId,
+        memo: bankMemo,
       });
     } else {
       const fallback =
-        section === "CASH"
-          ? "1101"
-          : section === "BANK"
-            ? "1111"
-            : section === "ASSET"
-              ? "1411"
-              : section === "LIABILITY"
-                ? "2111"
-                : section === "CAPITAL"
-                  ? "3111"
-                  : null;
+        section === "ASSET"
+          ? "1411"
+          : section === "LIABILITY"
+            ? "2111"
+            : section === "CAPITAL"
+              ? "3111"
+              : null;
       const account = (l.ledger_account_code as string) ?? fallback;
       if (!account) {
         throw new BusinessRuleError(`No ledger account mapping for ${section}`);
@@ -860,9 +928,9 @@ export async function reverseOpeningBalanceInner(
   await tx.query(
     `INSERT INTO public.opening_balance_lines
        (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
-        customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code)
+        customer_id, supplier_id, cashbox_id, bank_account_id, description, quantity, unit_cost, amount, ledger_account_code)
      SELECT $2::uuid, section, CASE WHEN side = 'DEBIT' THEN 'CREDIT' ELSE 'DEBIT' END,
-       ref_type, ref_id, product_id, warehouse_id, customer_id, supplier_id,
+       ref_type, ref_id, product_id, warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
        'عكس: ' || description, quantity, unit_cost, amount, ledger_account_code
        FROM public.opening_balance_lines WHERE document_id = $1::uuid`,
     [input.documentId, newId],

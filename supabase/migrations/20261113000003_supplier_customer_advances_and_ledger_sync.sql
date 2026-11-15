@@ -11,12 +11,16 @@
 
 BEGIN;
 
--- 0. إضافة أعمدة تخصيص السلف والدفعات المقدمة للفواتير
+-- 0. إضافة أعمدة تخصيص السلف والدفعات المقدمة للفواتير وربط أوعية الخزينة بالأرصدة الافتتاحية
 ALTER TABLE public.purchase_invoices
   ADD COLUMN IF NOT EXISTS advance_applied numeric(14,2) DEFAULT 0 NOT NULL;
 
 ALTER TABLE public.sales_invoices
   ADD COLUMN IF NOT EXISTS advance_applied numeric(14,2) DEFAULT 0 NOT NULL;
+
+ALTER TABLE public.opening_balance_lines
+  ADD COLUMN IF NOT EXISTS cashbox_id uuid REFERENCES public.cashboxes(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS bank_account_id uuid REFERENCES public.company_bank_accounts(id) ON DELETE SET NULL;
 
 -- 1. غرس وتحديث حسابات السلف والدفعات المقدمة في شجرة الحسابات
 INSERT INTO public.accounts (code, name_ar, account_type, parent_id, is_system, is_postable, notes)

@@ -24,6 +24,7 @@ const GROUP_ORDER: RouteCategory[] = [
   "inventory",
   "procurement",
   "finance",
+  "treasury",
   "milling",
   "admin",
   "settings",

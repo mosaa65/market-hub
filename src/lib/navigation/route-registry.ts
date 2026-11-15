@@ -31,6 +31,7 @@ export type RouteCategory =
   | "procurement"
   | "expenses"
   | "finance"
+  | "treasury"
   | "opening_balances"
   | "production"
   | "milling"
@@ -244,11 +245,11 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "statement-cash",
     path: "/statements/cash",
-    titleAr: "حركة الصندوق والبنك",
-    titleEn: "Cash & Bank Movements",
-    descriptionAr: "حركات الصندوق والبنك والرصيد المتسلسل",
-    descriptionEn: "Cash and bank movements with a running balance",
-    keywords: withSynonyms(["كشف", "صندوق", "بنك", "خزينة"], SEARCH_SYNONYMS.statement),
+    titleAr: "السجلات والكشوفات للصناديق والبنوك والمحافظ",
+    titleEn: "Cashbox, Bank & Wallet Registers",
+    descriptionAr: "حركات كل صندوق وحساب بنكي ومحفظة إلكترونية برصيدها المتسلسل",
+    descriptionEn: "Cashbox, bank and e-wallet movements with separate running balances",
+    keywords: withSynonyms(["كشف", "صندوق", "بنك", "محفظة", "خزينة"], SEARCH_SYNONYMS.statement),
     category: "statements",
     moduleId: "payments",
     requiredRoles: FINANCE,
@@ -1387,6 +1388,45 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     i18nKey: "nav.settings_sidebar",
   },
   {
+    id: "treasury-registers",
+    path: "/treasury",
+    titleAr: "السجلات والكشوفات",
+    titleEn: "Registers & Statements",
+    descriptionAr: "بطاقات الصناديق والبنوك وسجل الحركات المالي وكشوف الأوعية",
+    descriptionEn: "Cashbox, bank & wallet registers and movement log",
+    keywords: withSynonyms(["خزينة", "صناديق", "كشف", "سجل", "بنك", "محفظة"], SEARCH_SYNONYMS.statement),
+    category: "treasury",
+    moduleId: "payments",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.treasury_registers",
+  },
+  {
+    id: "treasury-vouchers",
+    path: "/treasury/vouchers",
+    titleAr: "سندات القبض والصرف العامة",
+    titleEn: "General Receipt & Payment Vouchers",
+    descriptionAr: "إصدار وإدارة واعتماد سندات القبض والصرف وترحيلها محاسبياً",
+    descriptionEn: "Issue, manage and post general receipt and payment vouchers",
+    keywords: withSynonyms(["سند", "قبض", "صرف", "سندات", "توريد", "خزينة"], SEARCH_SYNONYMS.statement),
+    category: "treasury",
+    moduleId: "payments",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.treasury_vouchers",
+  },
+  {
+    id: "communication-settings",
+    path: "/settings?section=communication",
+    titleAr: "رسائل العملاء",
+    titleEn: "Customer Messaging",
+    descriptionAr: "تخصيص قوالب رسائل الواتساب والمصطلحات والمعاينة",
+    descriptionEn: "Customize WhatsApp messages, terms & live preview",
+    keywords: ["رسائل", "واتساب", "عملاء", "قوالب", "تواصل", "communication", "whatsapp"],
+    category: "settings",
+    moduleId: "core",
+    requiredRoles: ["owner", "manager"],
+    i18nKey: "nav.settings_communication",
+  },
+  {
     id: "backup-settings",
     path: "/settings?section=backup",
     titleAr: "النسخ الاحتياطي والأمان",
@@ -1423,6 +1463,7 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
   { category: "procurement", titleKey: "nav.section.procurement" },
   { category: "expenses", titleKey: "nav.section.expenses" },
   { category: "finance", titleKey: "nav.section.finance" },
+  { category: "treasury", titleKey: "nav.section.treasury" },
   { category: "opening_balances", titleKey: "nav.section.opening_balances" },
   { category: "admin", titleKey: "nav.section.admin" },
   /**
@@ -1447,24 +1488,6 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
 export const SIDEBAR_HIDDEN_IDS = new Set<string>([
   "returns",
   "milling",
-  "company-settings",
-  "invoicing-settings",
-  "printing-settings",
-  "payment-methods-settings",
-  "stock-settings",
-  "number-format-settings",
-  "subscription-settings",
-  "milling-mode-settings",
-  "appearance-settings",
-  "catalog-settings",
-  "sidebar-navigation-settings",
-  "backup-settings",
-  /*
-   * milling-milling و milling-delivery لم يعودا مخفيين: أصبحا واجهتين
-   * مستقلتين كاملتين (طحن الأمانات / تسليم الأمانات) بطلب المالك،
-   * وتُعمد عرضهما في القائمة الجانبية تحت قسم المطحنة.
-   */
-  // تبقى واجهة الإعدادات مدخلاً واحداً؛ أقسامها تظهر في شريطها الداخلي فقط.
 ]);
 
 /** قسم في القائمة الجانبية مُشتق من السجل المركزي. */

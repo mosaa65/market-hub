@@ -50,8 +50,10 @@ import {
   ChevronDown,
   PackageCheck,
   Hourglass,
+  Printer,
 } from "lucide-react";
 
+import { printReport } from "@/lib/pdf";
 import { ModuleGuard } from "@/lib/modules";
 import {
   OPENING_SECTIONS,
@@ -148,6 +150,8 @@ export function OpeningBalancesPage() {
   const [bankAccountId, setBankAccountId] = useState("");
   const [selectedAccountCode, setSelectedAccountCode] = useState("");
   const [updateProductCostPrice, setUpdateProductCostPrice] = useState(true);
+  const [assetName, setAssetName] = useState("");
+  const [accumulatedDepreciation, setAccumulatedDepreciation] = useState("");
 
   // تبويب أمانات المطحنة: مستقل عن القيد المحاسبي، يدعم دورة حياة الصنف والجانب المالي لأجر الخدمة.
   const [custodyDraft, setCustodyDraft] = useState<CustodyOpeningLineDraft[]>([]);
@@ -389,6 +393,14 @@ export function OpeningBalancesPage() {
             side: "CREDIT",
             description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
             amount: draftTotals.diff,
+            ledger_account_code: "3111",
+          });
+        } else if (draftTotals.diff < 0) {
+          finalLines.push({
+            section: "CAPITAL",
+            side: "DEBIT",
+            description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
+            amount: Math.abs(draftTotals.diff),
             ledger_account_code: "3111",
           });
         }
@@ -697,7 +709,10 @@ export function OpeningBalancesPage() {
       desc = `رصيد بنك / محفظة: ${ba ? `${ba.bank_name} — ${ba.name_ar}` : "الحساب البنكي"} (حـ/ 1111)`;
     } else if (section === "ASSET") {
       const acct = accounts.data?.find((a) => a.code === selectedAccountCode);
-      desc = `أصول ثابتة: ${acct ? `${acct.name_ar} (${acct.code})` : "حـ/ 1411"}`;
+      const acctLabel = acct ? `${acct.name_ar} (${acct.code})` : "حـ/ 1411";
+      desc = assetName.trim()
+        ? `أصل ثابت: ${assetName.trim()} (${acctLabel})`
+        : `أصول ثابتة: ${acctLabel}`;
     } else if (section === "LIABILITY") {
       const acct = accounts.data?.find((a) => a.code === selectedAccountCode);
       desc = `التزامات وقروض: ${acct ? `${acct.name_ar} (${acct.code})` : "حـ/ 2111"}`;
@@ -705,8 +720,7 @@ export function OpeningBalancesPage() {
       desc = "رأس المال الافتتاحي للمنشأة (حـ/ 3111)";
     }
 
-    setDraft((d) => [
-      ...d,
+    const newItems: OpeningLineDraft[] = [
       {
         section,
         side,
@@ -718,10 +732,26 @@ export function OpeningBalancesPage() {
         warehouse_id: section === "STOCK" ? warehouseId : null,
         customer_id: section === "RECEIVABLE" ? refId : null,
         supplier_id: section === "PAYABLE" ? refId : null,
+        cashbox_id: section === "CASH" ? cashboxId : null,
+        bank_account_id: section === "BANK" ? bankAccountId : null,
+        ref_type: section === "CASH" ? "cashbox" : section === "BANK" ? "bank_account" : null,
+        ref_id: section === "CASH" ? cashboxId : section === "BANK" ? bankAccountId : null,
         ledger_account_code: selectedAccountCode || meta.defaultAccountCode,
         update_cost_price: section === "STOCK" ? updateProductCostPrice : false,
       },
-    ]);
+    ];
+
+    if (section === "ASSET" && Number(accumulatedDepreciation) > 0) {
+      newItems.push({
+        section: "ASSET",
+        side: "CREDIT",
+        description: `مجمع إهلاك سابق للأصل: ${assetName.trim() || desc} (حـ/ 1491)`,
+        amount: Number(accumulatedDepreciation),
+        ledger_account_code: "1491",
+      });
+    }
+
+    setDraft((d) => [...d, ...newItems]);
 
     setError(null);
     setAmount("");
@@ -729,24 +759,104 @@ export function OpeningBalancesPage() {
     setUnitCost("");
     setRefId("");
     setSelectedAccountCode("");
+    setAssetName("");
+    setAccumulatedDepreciation("");
   };
 
   // Instant one-click auto-balance to capital
   const handleAutoBalanceCapital = () => {
-    if (draftTotals.diff <= 0) return;
-    const balanceAmount = draftTotals.diff;
+    if (draftTotals.diff === 0) return;
+    const isCredit = draftTotals.diff > 0;
+    const balanceAmount = Math.abs(draftTotals.diff);
 
     setDraft((d) => [
       ...d,
       {
         section: "CAPITAL",
-        side: "CREDIT",
+        side: isCredit ? "CREDIT" : "DEBIT",
         description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
         amount: balanceAmount,
         ledger_account_code: "3111",
       },
     ]);
     setNotice("تمت موازنة القيد الافتتاحي برأس المال بنجاح");
+  };
+
+  const handlePrintOpeningVoucher = () => {
+    if (!selected) return;
+    const lineRows = (lines.data ?? []).map((l) => {
+      const isDebit = l.side === "DEBIT";
+      const p = items.data?.find((x: any) => x.id === l.product_id);
+      const w = warehouses.data?.find((x) => x.id === l.warehouse_id);
+      const c = customers.data?.find((x) => x.id === l.customer_id);
+      const s = suppliers.data?.find((x) => x.id === l.supplier_id);
+      const cb = cashboxes.data?.find((x) => x.id === l.cashbox_id || x.id === l.ref_id);
+      const ba = bankAccounts.data?.find((x) => x.id === l.bank_account_id || x.id === l.ref_id);
+      const acct = accounts.data?.find((x) => x.code === l.ledger_account_code);
+
+      const entityBadge =
+        p
+          ? `صنف: ${p.name_ar || p.name}${w ? ` (${w.name_ar || w.name})` : ""}`
+          : c
+            ? `عميل: ${c.name}`
+            : s
+              ? `مورد: ${s.name}`
+              : cb
+                ? `صندوق: ${cb.name_ar} (${cb.code})`
+                : ba
+                  ? `${ba.kind === "WALLET" ? "محفظة" : "بنك"}: ${ba.bank_name} — ${ba.name_ar}`
+                  : "—";
+
+      const qtyInfo =
+        Number(l.quantity) > 0
+          ? ` (الكمية: ${l.quantity} × التكلفة: ${yer(Number(l.unit_cost) || 0)})`
+          : "";
+
+      return {
+        section: OPENING_SECTIONS.find((sec) => sec.value === l.section)?.label ?? l.section,
+        side: isDebit ? "مدين" : "دائن",
+        account: `${l.ledger_account_code || "—"}${acct ? ` — ${acct.name_ar}` : ""}`,
+        party: entityBadge,
+        desc: `${l.description || ""}${qtyInfo}`,
+        debit: isDebit ? yer(Number(l.amount)) : "—",
+        credit: !isDebit ? yer(Number(l.amount)) : "—",
+      };
+    });
+
+    printReport({
+      title: "سند قيد افتتاحي للمنشأة",
+      subtitle: `مستند رقم: ${selected.document_number} ${selected.notes ? `— ${selected.notes}` : ""}`,
+      date: `تاريخ السريان: ${selected.effective_date}`,
+      currency: "ر.ي",
+      summaryCards: [
+        { label: "إجمالي المدين (الأصول)", value: yer(selected.total_debits), color: "#10b981" },
+        {
+          label: "إجمالي الدائن (الخصوم ورأس المال)",
+          value: yer(selected.total_credits),
+          color: "#6366f1",
+        },
+        {
+          label: "حالة القيد",
+          value:
+            selected.status === "POSTED"
+              ? "مرحَّل نهائياً"
+              : selected.status === "REVERSED"
+                ? "معكوس"
+                : "مسودة غير مرحلة",
+          color: selected.status === "POSTED" ? "#10b981" : "#f59e0b",
+        },
+      ],
+      columns: [
+        { key: "section", header: "القسم المحاسبي" },
+        { key: "side", header: "الطرف" },
+        { key: "account", header: "رقم واسم الحساب" },
+        { key: "party", header: "الطرف / المستودع" },
+        { key: "desc", header: "البيان والشرح" },
+        { key: "debit", header: "المدين (ر.ي)", align: "right" },
+        { key: "credit", header: "الدائن (ر.ي)", align: "right" },
+      ],
+      rows: lineRows,
+    });
   };
 
   const removeDraftLine = (index: number) => {
@@ -768,6 +878,10 @@ export function OpeningBalancesPage() {
           warehouse_id: line.warehouse_id,
           customer_id: line.customer_id,
           supplier_id: line.supplier_id,
+          cashbox_id: line.cashbox_id,
+          bank_account_id: line.bank_account_id,
+          ref_type: line.ref_type,
+          ref_id: line.ref_id,
           quantity: line.quantity,
           unit_cost: line.unit_cost,
           ledger_account_code: line.ledger_account_code,
@@ -1384,22 +1498,58 @@ export function OpeningBalancesPage() {
                       لقطة عينية لأمانات العملاء — لا تُنشئ مخزوناً أو قيمة مالية.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-2 gap-2 py-3 text-xs">
-                      <div>
-                        <span className="text-muted-foreground block text-[11px]">
-                          المدين (الأصول):
-                        </span>
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          {yer(row.total_debits)}
-                        </span>
+                    <div className="space-y-2 py-3 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <span className="text-muted-foreground block text-[11px]">
+                            المدين (الأصول):
+                          </span>
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                            {yer(row.total_debits)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block text-[11px]">
+                            الدائن (الخصوم):
+                          </span>
+                          <span className="font-mono font-bold text-foreground">
+                            {yer(row.total_credits)}
+                          </span>
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-muted-foreground block text-[11px]">
-                          الدائن (الخصوم):
-                        </span>
-                        <span className="font-mono font-bold text-foreground">
-                          {yer(row.total_credits)}
-                        </span>
+
+                      {/* ملخص تفصيلي غني باللغة العربية لبنود القيد */}
+                      <div className="flex flex-wrap gap-1 pt-1.5 border-t border-border/40">
+                        {row.stock_amount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                            📦 مخزون: {yer(row.stock_amount)}
+                          </span>
+                        )}
+                        {row.receivable_amount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                            👥 عملاء: {yer(row.receivable_amount)}
+                          </span>
+                        )}
+                        {row.payable_amount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
+                            🏢 موردون: {yer(row.payable_amount)}
+                          </span>
+                        )}
+                        {(row.cash_amount > 0 || row.bank_amount > 0) && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                            💵 نقدية وبنوك: {yer(row.cash_amount + row.bank_amount)}
+                          </span>
+                        )}
+                        {row.asset_amount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-700 dark:text-purple-300">
+                            🏛️ أصول: {yer(row.asset_amount)}
+                          </span>
+                        )}
+                        {row.capital_amount > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                            ⚖️ رأس المال: {yer(row.capital_amount)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -1625,6 +1775,13 @@ export function OpeningBalancesPage() {
                         </span>
                       </div>
                     )}
+
+                    <p className="text-[11px] text-muted-foreground flex items-center gap-1.5 pt-0.5">
+                      <span>💡</span>
+                      <span>
+                        ملاحظة: توازن قيمة بضاعة المخزون تلقائياً في حساب رأس المال (حـ/ 3111) بالطرف الدائن دون الحاجة لقيد يدوي منفصل.
+                      </span>
+                    </p>
                   </div>
                 )}
 
@@ -1805,12 +1962,82 @@ export function OpeningBalancesPage() {
                   </div>
                 )}
 
-                {/* ─── الحسابات المالية الإضافية للأصول والالتزامات ─── */}
-                {(section === "ASSET" || section === "LIABILITY") && (
+                {/* ─── الحسابات والمدخلات الخاصة بالأصول الثابتة ─── */}
+                {section === "ASSET" && (
+                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-foreground">
+                          اسم أو مواصفات الأصل الثابت
+                        </label>
+                        <input
+                          type="text"
+                          value={assetName}
+                          onChange={(e) => setAssetName(e.target.value)}
+                          placeholder="مثال: شاحنة نقل دينا 2020 / خط طحن كهربائي"
+                          className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-foreground">
+                          تصنيف حساب الأصل من دليل الحسابات
+                        </label>
+                        <select
+                          value={selectedAccountCode}
+                          onChange={(e) => setSelectedAccountCode(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
+                        >
+                          <option value="">— الحساب الافتراضي ({meta.defaultAccountCode}) —</option>
+                          {relevantAccounts.map((a) => (
+                            <option key={a.id} value={a.code}>
+                              {a.code} — {a.name_ar}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-primary/10">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-foreground">
+                          مجمع الإهلاك السابق للأصل (اختياري — دائن حـ/ 1491)
+                        </label>
+                        <AmountInput
+                          min={0}
+                          aria-label="مجمع الإهلاك السابق"
+                          value={toNumberOrNull(accumulatedDepreciation)}
+                          onValueChange={(v) =>
+                            setAccumulatedDepreciation(v == null ? "" : String(v))
+                          }
+                          placeholder="0.00 ر.ي (إذا كان للأصل إهلاك سابق)"
+                          wordsClassName="text-[10px]"
+                        />
+                        <p className="text-[10px] text-muted-foreground mt-1">
+                          💡 سيتم تسجيل مجمع الإهلاك تلقائياً بالطرف الدائن (حـ/ 1491) لضبط القيمة الدفترية للأصل.
+                        </p>
+                      </div>
+
+                      {Number(amount) > 0 && Number(accumulatedDepreciation) > 0 && (
+                        <div className="flex flex-col justify-center rounded-xl bg-surface/80 p-3 text-xs border border-border/60">
+                          <span className="text-muted-foreground text-[11px]">
+                            صافي القيمة الدفترية الافتتاحية:
+                          </span>
+                          <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            {yer(Math.max(0, Number(amount) - Number(accumulatedDepreciation)))}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* ─── الحساب المالي للالتزامات الأخرى ─── */}
+                {section === "LIABILITY" && (
                   <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
                     <div className="max-w-md">
                       <label className="mb-1.5 block text-xs font-bold text-foreground">
-                        اختر الحساب المالي المحدد من دليل الحسابات
+                        اختر حساب الالتزام من دليل الحسابات
                       </label>
                       <select
                         value={selectedAccountCode}
@@ -1865,7 +2092,7 @@ export function OpeningBalancesPage() {
                       بنود مسودة القيد الحالية ({draft.length})
                     </h4>
 
-                    {draftTotals.diff > 0 && (
+                    {draftTotals.diff !== 0 && (
                       <button
                         type="button"
                         onClick={handleAutoBalanceCapital}
@@ -1996,8 +2223,11 @@ export function OpeningBalancesPage() {
                       >
                         {draftTotals.diff === 0
                           ? "✓ متوازن تماماً"
-                          : `يُوازن برأس المال: ${yer(draftTotals.diff)}`}
+                          : `يُوازن برأس المال: ${yer(Math.abs(draftTotals.diff))}`}
                       </Mono>
+                      <p className="text-[10px] text-muted-foreground mt-0.5 leading-tight">
+                        * تتم موازنة القيد تلقائياً مع رأس المال (حـ/ 3111) عند الحفظ والترحيل.
+                      </p>
                     </div>
                     <div className="flex flex-col sm:flex-row justify-stretch sm:justify-end gap-2 col-span-1 sm:col-span-2 lg:col-span-1">
                       <button
@@ -2417,7 +2647,7 @@ export function OpeningBalancesPage() {
                           إجمالي أجر الطحن (أكياس مطحونة × الأجر)
                         </label>
                         <div className="h-10 w-full rounded-xl border border-border bg-muted/40 px-3 flex items-center font-mono text-xs font-bold text-foreground">
-                          {liveTotalFee.toLocaleString("en-US")} {YER_SYMBOL}
+                          {yer(liveTotalFee)}
                         </div>
                       </div>
 
@@ -2447,7 +2677,7 @@ export function OpeningBalancesPage() {
                                   : "text-emerald-600 dark:text-emerald-400"
                             }
                           >
-                            {liveRemainingDebt.toLocaleString("en-US")} {YER_SYMBOL}
+                            {yer(liveRemainingDebt)}
                           </span>
                           <span className="text-[10px] font-sans font-normal text-muted-foreground">
                             {liveRemainingDebt > 0
@@ -2580,11 +2810,10 @@ export function OpeningBalancesPage() {
 
                                 <td className="p-3 text-end font-mono">
                                   <p className="font-bold text-foreground">
-                                    {(line.totalMillingFee ?? 0).toLocaleString("en-US")}{" "}
-                                    {YER_SYMBOL}
+                                    {yer(line.totalMillingFee ?? 0)}
                                   </p>
                                   <p className="text-[11px] text-rose-600 dark:text-rose-400">
-                                    متبقي: {(line.remainingAmount ?? 0).toLocaleString("en-US")}
+                                    متبقي: {yer(line.remainingAmount ?? 0)}
                                   </p>
                                 </td>
 
@@ -2652,11 +2881,10 @@ export function OpeningBalancesPage() {
                           إجمالي المديونية على العملاء
                         </span>
                         <p className="text-base font-black font-mono text-rose-600 dark:text-rose-400">
-                          {custodyDraftTotals.totalDebt.toLocaleString("en-US")} {YER_SYMBOL}
+                          {yer(custodyDraftTotals.totalDebt)}
                         </p>
                         <p className="text-[10px] text-muted-foreground">
-                          أجر كلي: {custodyDraftTotals.totalMillingFee.toLocaleString("en-US")} |
-                          مسدد: {custodyDraftTotals.totalPaid.toLocaleString("en-US")}
+                          أجر كلي: {yer(custodyDraftTotals.totalMillingFee)} | مسدد: {yer(custodyDraftTotals.totalPaid)}
                         </p>
                       </div>
                     </div>
@@ -2735,17 +2963,41 @@ export function OpeningBalancesPage() {
             subtitle="سجل الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام"
             icon={<Layers className="size-5" />}
             onClose={() => setSelectedKey(null)}
+            extraHeaderActions={
+              <button
+                type="button"
+                onClick={handlePrintOpeningVoucher}
+                disabled={!lines.data?.length}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer shadow-xs disabled:opacity-40"
+                title="طباعة سند القيد الافتتاحي الرسمي"
+              >
+                <Printer className="size-3.5 text-primary" />
+                <span>طباعة السند</span>
+              </button>
+            }
             footer={
-              selected.status === "DRAFT" ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full">
                 <button
                   type="button"
-                  onClick={() => post.mutate(selected.id)}
-                  disabled={!selected.is_balanced || post.isPending}
-                  className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                  onClick={handlePrintOpeningVoucher}
+                  disabled={!lines.data?.length}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-4 py-2 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer disabled:opacity-40"
                 >
-                  ترحيل المستند الآن
+                  <Printer className="size-3.5 text-primary" />
+                  <span>طباعة سند القيد (PDF)</span>
                 </button>
-              ) : null
+
+                {selected.status === "DRAFT" && (
+                  <button
+                    type="button"
+                    onClick={() => post.mutate(selected.id)}
+                    disabled={!selected.is_balanced || post.isPending}
+                    className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
+                  >
+                    ترحيل المستند الآن
+                  </button>
+                )}
+              </div>
             }
           >
             <div className="grid grid-cols-2 gap-3">
@@ -2788,33 +3040,80 @@ export function OpeningBalancesPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                      <th className="p-3 text-start font-semibold">القسم المحاسبي</th>
+                      <th className="p-3 text-start font-semibold">القسم والطرف المحاسبي</th>
                       <th className="p-3 text-start font-semibold">طرف القيد</th>
-                      <th className="p-3 text-start font-semibold">رقم الحساب</th>
+                      <th className="p-3 text-start font-semibold">رقم واسم الحساب</th>
                       <th className="p-3 text-start font-semibold">البيان والشرح الكامل</th>
                       <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
-                    {lines.data.map((l) => (
-                      <tr key={l.id} className="hover:bg-muted/30 transition">
-                        <td className="p-3 font-semibold text-foreground">
-                          {OPENING_SECTIONS.find((s) => s.value === l.section)?.label ?? l.section}
-                        </td>
-                        <td className="p-3">
-                          <Pill tone={l.side === "DEBIT" ? "emerald" : "rose"}>
-                            {l.side === "DEBIT" ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
-                          </Pill>
-                        </td>
-                        <td className="p-3 font-mono text-muted-foreground">
-                          {l.ledger_account_code || "—"}
-                        </td>
-                        <td className="p-3 text-foreground font-medium">{l.description}</td>
-                        <td className="p-3 text-end font-mono font-bold text-foreground">
-                          {yer(l.amount)}
-                        </td>
-                      </tr>
-                    ))}
+                    {lines.data.map((l) => {
+                      const isDebit = l.side === "DEBIT";
+                      const p = items.data?.find((x: any) => x.id === l.product_id);
+                      const w = warehouses.data?.find((x) => x.id === l.warehouse_id);
+                      const c = customers.data?.find((x) => x.id === l.customer_id);
+                      const s = suppliers.data?.find((x) => x.id === l.supplier_id);
+                      const cb = cashboxes.data?.find(
+                        (x) => x.id === l.cashbox_id || x.id === l.ref_id,
+                      );
+                      const ba = bankAccounts.data?.find(
+                        (x) => x.id === l.bank_account_id || x.id === l.ref_id,
+                      );
+                      const acct = accounts.data?.find((x) => x.code === l.ledger_account_code);
+
+                      const entityBadge = p
+                        ? `صنف: ${p.name_ar || p.name}${w ? ` — مستودع: ${w.name_ar || w.name}` : ""}`
+                        : c
+                          ? `عميل: ${c.name}`
+                          : s
+                            ? `مورد: ${s.name}`
+                            : cb
+                              ? `صندوق: ${cb.name_ar} (${cb.code})`
+                              : ba
+                                ? `${ba.kind === "WALLET" ? "محفظة" : "بنك"}: ${ba.bank_name} — ${ba.name_ar}`
+                                : null;
+
+                      return (
+                        <tr key={l.id} className="hover:bg-muted/30 transition">
+                          <td className="p-3">
+                            <span className="font-semibold text-foreground block">
+                              {OPENING_SECTIONS.find((sec) => sec.value === l.section)?.label ??
+                                l.section}
+                            </span>
+                            {entityBadge && (
+                              <span className="block text-[11px] font-medium text-primary/90 mt-0.5">
+                                {entityBadge}
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3">
+                            <Pill tone={isDebit ? "emerald" : "rose"}>
+                              {isDebit ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
+                            </Pill>
+                          </td>
+                          <td className="p-3 font-mono text-muted-foreground">
+                            <div>{l.ledger_account_code || "—"}</div>
+                            {acct && (
+                              <div className="text-[10px] text-muted-foreground font-sans truncate max-w-[130px]">
+                                {acct.name_ar}
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-3 text-foreground font-medium">
+                            <p>{l.description}</p>
+                            {Number(l.quantity) > 0 && (
+                              <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                                الكمية: {l.quantity} × التكلفة: {yer(Number(l.unit_cost) || 0)}
+                              </p>
+                            )}
+                          </td>
+                          <td className="p-3 text-end font-mono font-bold text-foreground">
+                            {yer(l.amount)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -2960,7 +3259,7 @@ export function OpeningBalancesPage() {
                           <td className="p-3 text-end font-mono">
                             {isComposite && (line.remaining_amount ?? 0) !== 0 ? (
                               <span className="font-bold text-rose-600 dark:text-rose-400">
-                                {(line.remaining_amount ?? 0).toLocaleString("en-US")} {YER_SYMBOL}
+                                {yer(line.remaining_amount ?? 0)}
                               </span>
                             ) : (
                               <span className="text-muted-foreground">خالص</span>
@@ -3181,6 +3480,7 @@ function OpeningDetailsSheet({
   subtitle,
   icon,
   onClose,
+  extraHeaderActions,
   footer,
   children,
 }: {
@@ -3188,6 +3488,7 @@ function OpeningDetailsSheet({
   subtitle: string;
   icon: React.ReactNode;
   onClose: () => void;
+  extraHeaderActions?: React.ReactNode;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -3213,14 +3514,17 @@ function OpeningDetailsSheet({
               <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid size-9 place-items-center rounded-full bg-surface-2 text-muted-foreground hover:text-foreground transition cursor-pointer"
-            title="إغلاق"
-          >
-            <X className="size-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {extraHeaderActions}
+            <button
+              type="button"
+              onClick={onClose}
+              className="grid size-9 place-items-center rounded-full bg-surface-2 text-muted-foreground hover:text-foreground transition cursor-pointer"
+              title="إغلاق"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
         </div>
 
         <div className="mt-5">{children}</div>

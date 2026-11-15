@@ -21,8 +21,11 @@ const splitSchema = z.object({
   method: z.string().min(1),
   amount: z.number().positive(),
   paymentMethodId: z.string().nullable().optional(),
+  payment_method_id: z.string().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
+  cashbox_id: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
+  bank_account_id: z.string().uuid().nullable().optional(),
   reference: z.string().nullable().optional(),
 });
 
@@ -30,6 +33,9 @@ const inputSchema = z.object({
   warehouseId: z.string().uuid(),
   customerId: z.string().uuid().nullable().optional(),
   paymentMethod: z.string().min(1),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
   paid: z.number().min(0).nullable().optional(),
   discount: z.number().min(0).nullable().optional(),
   note: z.string().nullable().optional(),

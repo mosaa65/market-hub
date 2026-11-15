@@ -541,6 +541,8 @@ export interface OpeningLineInput {
   warehouseId?: string | null;
   customerId?: string | null;
   supplierId?: string | null;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
   description?: string | null;
   quantity?: number | null;
   unitCost?: number | null;
@@ -554,18 +556,25 @@ export async function insertOpeningBalanceLine(
   l: OpeningLineInput,
   side: "DEBIT" | "CREDIT",
 ): Promise<void> {
+  const cashboxId = l.cashboxId ?? (l.section === "CASH" ? l.refId : null);
+  const bankAccountId = l.bankAccountId ?? (l.section === "BANK" ? l.refId : null);
+  const refType = l.refType ?? (l.section === "CASH" ? "cashbox" : l.section === "BANK" ? "bank_account" : null);
+  const refId = l.refId ?? (l.section === "CASH" ? cashboxId : l.section === "BANK" ? bankAccountId : null);
+
   await tx.query(
     `INSERT INTO public.opening_balance_lines
        (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
-        customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code)
+        customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code,
+        cashbox_id, bank_account_id)
      VALUES ($1::uuid, $2, $3::text, $4, $5::uuid, $6::uuid, $7::uuid,
-             $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14)`,
+             $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14,
+             $15::uuid, $16::uuid)`,
     [
       documentId,
       l.section,
       side,
-      l.refType ?? null,
-      l.refId ?? null,
+      refType ?? null,
+      refId ?? null,
       l.productId ?? null,
       l.warehouseId ?? null,
       l.customerId ?? null,
@@ -575,6 +584,8 @@ export async function insertOpeningBalanceLine(
       l.unitCost ?? null,
       l.amount ?? null,
       (l.ledgerAccountCode ?? "").trim() ? l.ledgerAccountCode!.trim() : null,
+      cashboxId ?? null,
+      bankAccountId ?? null,
     ],
   );
 }
