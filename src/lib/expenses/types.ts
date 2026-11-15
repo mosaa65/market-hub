@@ -272,6 +272,7 @@ export interface ExpenseLookupCategory {
   name_ar: string | null;
   account_id?: string | null;
   account_code?: string | null;
+  account_name?: string | null;
   account_name_ar?: string | null;
   is_active: boolean;
   sort_order: number;

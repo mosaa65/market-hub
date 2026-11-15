@@ -13,12 +13,13 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { MillingField, MillingInput, MillingSelect } from "@/components/milling/milling-ui";
+import { MillingField, MillingInput } from "@/components/milling/milling-ui";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useExpenseLookups, useExpenseMutations } from "@/hooks/use-expenses";
 import { expenseKeys, parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
-import { Coins, Factory, Sparkles } from "lucide-react";
+import { Factory, Sparkles, Tag, Search, CheckCircle2, ChevronDown, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface QuickProductionExpenseDialogProps {
   open: boolean;
@@ -53,14 +54,78 @@ export function QuickProductionExpenseDialog({
     paymentMethodId: "cash",
   });
   const [submitting, setSubmitting] = useState(false);
+  const [catSearch, setCatSearch] = useState("");
+  const [catOpen, setCatOpen] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
 
-  // تصنيفات مؤهلة للإنتاج ومركز التكلفة
+  // تصنيفات مؤهلة للإنتاج ومركز التكلفة مع إزالة التكرار وإعطاء الأولوية للحساب الرسمي
   const eligibleCategories = useMemo(() => {
-    return (lookups.data?.categories ?? []).filter(
-      (c) => c.is_active && c.production_cost_eligible && c.account_id,
-    );
-  }, [lookups.data?.categories]);
+    const raw = (lookups.data?.categories ?? [])
+      .filter((c) => c.is_active && c.production_cost_eligible && c.account_id)
+      .sort((a, b) => (b.usage_count || 0) - (a.usage_count || 0));
+
+    const seen = new Set<string>();
+    const result: typeof raw = [];
+
+    for (const cat of raw) {
+      const code = (cat.account_code || "").trim();
+      const accId = (cat.account_id || "").trim();
+      const label = (ar ? cat.name_ar || cat.name : cat.name || "").trim().toLowerCase();
+      // منع التكرار بناءً على رمز الحساب المحاسبي أو المعرف
+      const key = code ? `code_${code}` : accId ? `acc_${accId}` : label || cat.id;
+
+      if (!seen.has(key) || cat.id === categoryId) {
+        seen.add(key);
+        result.push(cat);
+      }
+    }
+    return result;
+  }, [lookups.data?.categories, ar, categoryId]);
+
+  const selectedCategory = useMemo(() => {
+    return eligibleCategories.find((c) => c.id === categoryId);
+  }, [eligibleCategories, categoryId]);
+
+  // إرجاع الاسم الرسمي للحساب المالي (مثل 5316 · مواد تعبئة وتغليف)
+  const getCategoryDisplayName = (cat: (typeof eligibleCategories)[number]) => {
+    const code = cat.account_code?.trim();
+    const officialName =
+      cat.account_name_ar?.trim() ||
+      cat.account_name?.trim() ||
+      (ar ? cat.name_ar || cat.name : cat.name);
+    return code ? `${code} · ${officialName}` : officialName;
+  };
+
+  const filteredCategories = useMemo(() => {
+    const q = catSearch.trim().toLowerCase();
+    if (!q) return eligibleCategories;
+    return eligibleCategories.filter((cat) => {
+      const name = (ar ? cat.name_ar || cat.name : cat.name || "").toLowerCase();
+      const code = (cat.account_code || "").toLowerCase();
+      const accName = (cat.account_name_ar || cat.account_name || "").toLowerCase();
+      return name.includes(q) || code.includes(q) || accName.includes(q);
+    });
+  }, [eligibleCategories, catSearch, ar]);
+
+  const handleSelectCategory = (cat: (typeof eligibleCategories)[number]) => {
+    setCategoryId(cat.id);
+    setCatOpen(false);
+    setCatSearch("");
+    const officialTitle = getCategoryDisplayName(cat);
+
+    // إذا كان الوصف فارغاً أو يطابق اسماً قديماً يتم تعبئته بالاسم الرسمي مباشرة
+    if (
+      !description.trim() ||
+      eligibleCategories.some(
+        (c) =>
+          getCategoryDisplayName(c) === description.trim() ||
+          (c.name_ar && c.name_ar === description.trim()) ||
+          c.name === description.trim(),
+      )
+    ) {
+      setDescription(officialTitle);
+    }
+  };
 
   const parsedAmount = parseAmount(amountStr);
   const isValid =
@@ -72,6 +137,8 @@ export function QuickProductionExpenseDialog({
     setDescription("");
     setPaymentMethod("cash");
     setSettlement({ method: "cash", paymentMethodId: "cash" });
+    setCatSearch("");
+    setCatOpen(false);
   };
 
   const handleSaveAndAllocate = async () => {
@@ -85,10 +152,6 @@ export function QuickProductionExpenseDialog({
       const lineAmount = roundMoney(parsedAmount.value);
       const reqKey = globalThis.crypto?.randomUUID?.() ?? `prod-exp-${Date.now()}`;
 
-      /*
-       * الرسائل موحّدة: كل خطوات العملية تعمل بوضع صامت (silent) في الـ hooks
-       * ورسالة واحدة فقط تظهر هنا في النهاية — نجاح واحد أو فشل واحد.
-       */
       // 1. إنشاء المصروف مسنداً لمركز التكلفة مباشرة
       const created = await mutations.create.mutateAsync({
         expense_date: today(),
@@ -198,25 +261,133 @@ export function QuickProductionExpenseDialog({
             />
           </div>
 
-          {/* البند — بنفس أسلوب قوائم المطحنة المنسدلة */}
-          <MillingField label={ar ? "بند المصروف الإنتاجي *" : "Production Expense Category *"}>
-            <MillingSelect
-              value={categoryId}
-              onChange={(e) => {
-                setCategoryId(e.target.value);
-                const found = eligibleCategories.find((c) => c.id === e.target.value);
-                if (found && !description) {
-                  setDescription(ar ? found.name_ar || found.name : found.name);
-                }
-              }}
+          {/* البند وقائمة الاختيار الحديثة مع البحث والأيقونات والحساب الرسمي */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-foreground">
+              {ar ? "بند وحساب المصروف الإنتاجي *" : "Production Expense Account *"}
+            </label>
+
+            <button
+              type="button"
+              disabled={lookups.isLoading}
+              onClick={() => setCatOpen((prev) => !prev)}
+              className={cn(
+                "flex h-11 w-full items-center justify-between rounded-xl border border-input bg-background px-3 text-start text-sm font-semibold transition hover:border-primary/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20",
+                !categoryId && "text-muted-foreground font-normal",
+              )}
             >
-              <option value="">{ar ? "اختر بند المصروف…" : "Select expense category…"}</option>
-              {eligibleCategories.map((cat) => (
-                <option key={cat.id} value={cat.id}>
-                  {ar ? cat.name_ar || cat.name : cat.name}
-                </option>
-              ))}
-            </MillingSelect>
+              <span className="flex items-center gap-2.5 truncate">
+                <span
+                  className={cn(
+                    "grid size-7 shrink-0 place-items-center rounded-lg",
+                    selectedCategory
+                      ? "bg-primary/10 text-primary"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  <Tag className="size-3.5" />
+                </span>
+                <span className="truncate">
+                  {selectedCategory
+                    ? getCategoryDisplayName(selectedCategory)
+                    : ar
+                      ? "اختر بند وحساب المصروف…"
+                      : "Choose expense account…"}
+                </span>
+              </span>
+              <ChevronDown
+                className={cn(
+                  "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                  catOpen && "rotate-180",
+                )}
+              />
+            </button>
+
+            {/* القائمة المنبثقة للبحث والاختيار المرتب */}
+            {catOpen && (
+              <div className="rounded-xl border border-border/80 bg-popover p-2 shadow-lg space-y-2 animate-in fade-in-50 zoom-in-95">
+                <div className="flex items-center gap-2 rounded-lg border border-input bg-background px-2.5 py-1.5">
+                  <Search className="size-4 shrink-0 text-muted-foreground" />
+                  <input
+                    autoFocus
+                    type="text"
+                    value={catSearch}
+                    onChange={(e) => setCatSearch(e.target.value)}
+                    placeholder={
+                      ar
+                        ? "ابحث برمز الحساب (مثلاً: 5316) أو الاسم…"
+                        : "Search by account code or name…"
+                    }
+                    className="h-7 w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
+                  />
+                  {catSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setCatSearch("")}
+                      className="text-muted-foreground hover:text-foreground p-0.5"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="max-h-52 overflow-y-auto space-y-1">
+                  {filteredCategories.length === 0 ? (
+                    <div className="py-4 text-center text-xs text-muted-foreground">
+                      {ar ? "لا توجد بنود مطابقة للبحث" : "No matching expense accounts"}
+                    </div>
+                  ) : (
+                    filteredCategories.map((cat) => {
+                      const active = cat.id === categoryId;
+                      const displayName = getCategoryDisplayName(cat);
+                      const hasDiffInternalName =
+                        cat.name_ar &&
+                        cat.account_name_ar &&
+                        cat.name_ar.trim() !== cat.account_name_ar.trim();
+
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleSelectCategory(cat)}
+                          className={cn(
+                            "flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-start transition",
+                            active
+                              ? "bg-primary/10 text-primary font-bold ring-1 ring-primary/30"
+                              : "hover:bg-muted text-foreground",
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={cn(
+                                "grid size-7 shrink-0 place-items-center rounded-lg",
+                                active
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-muted text-muted-foreground",
+                              )}
+                            >
+                              <Tag className="size-3.5" />
+                            </span>
+                            <div className="min-w-0">
+                              <span className="block truncate text-xs font-bold leading-snug">
+                                {displayName}
+                              </span>
+                              {hasDiffInternalName && (
+                                <span className="block truncate text-[10px] text-muted-foreground">
+                                  {ar ? `مرتبط بـ: ${cat.name_ar}` : `Linked: ${cat.name}`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {active && <CheckCircle2 className="size-4 shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
             {eligibleCategories.length === 0 && !lookups.isLoading && (
               <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
                 {ar
@@ -224,7 +395,7 @@ export function QuickProductionExpenseDialog({
                   : "No production-eligible categories. Enable eligibility in expense setup."}
               </p>
             )}
-          </MillingField>
+          </div>
 
           {/* البيان */}
           <MillingField label={ar ? "البيان / الوصف *" : "Description / Memo *"}>

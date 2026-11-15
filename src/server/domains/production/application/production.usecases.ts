@@ -63,6 +63,7 @@ import {
   readProduct,
   readProductionOrder,
   readUnit,
+  toDateString,
   companyCostingMethodOrThrow,
   restoreBatchQuantities,
   laterMovementExistsForProduct,
@@ -113,7 +114,9 @@ export async function createProductionOrderInner(
   if (!staff || !roleOk) {
     throw new AuthorizationError("ليس لديك صلاحية إنشاء تشغيلة إنتاج");
   }
-  const productionDate = input.productionDate ?? new Date().toISOString().slice(0, 10);
+  const productionDate = input.productionDate
+    ? toDateString(input.productionDate)
+    : toDateString(new Date());
   if (!input.warehouseId || !input.costCenterId || !productionDate) {
     throw new BusinessRuleError("المستودع ومركز التكلفة وتاريخ الإنتاج مطلوبة");
   }
@@ -1450,7 +1453,8 @@ export async function productionCostSources(session: ServerSession): Promise<unk
               e.expense_date::text, coalesce(l.description, e.description, 'مصروف') AS description,
               coalesce(c.name_ar, c.name, 'مصروف') AS category_name,
               coalesce(l.cost_center_id, e.cost_center_id)::text AS cost_center_id,
-              a.code, l.net_amount::text,
+              a.code, a.code AS account_code, a.name AS account_name, a.name_ar AS account_name_ar,
+              l.net_amount::text,
               coalesce(sum(pa.amount), 0)::text AS allocated_amount,
               greatest(l.net_amount - coalesce(sum(pa.amount), 0), 0)::text AS available_amount
          FROM public.expense_lines l
@@ -1463,7 +1467,7 @@ export async function productionCostSources(session: ServerSession): Promise<unk
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
           AND l.net_amount > 0
         GROUP BY l.id, e.id, e.reference, e.expense_date, l.description, e.description,
-                 c.name_ar, c.name, l.cost_center_id, e.cost_center_id, a.code, l.net_amount
+                 c.name_ar, c.name, l.cost_center_id, e.cost_center_id, a.code, a.name, a.name_ar, l.net_amount
        HAVING l.net_amount - coalesce(sum(pa.amount), 0) > 0
         ORDER BY e.expense_date DESC, e.reference, l.line_no`,
     );
@@ -1648,7 +1652,7 @@ export async function productionOrderCostDetail(
             AND (coalesce(c.production_cost_eligible, false) IS FALSE
                  OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid)
           ORDER BY e.expense_date DESC, e.reference`,
-        [order.id, order.costCenterId, order.productionDate],
+        [order.id, order.costCenterId, toDateString(order.productionDate)],
       )
     ).rows;
 

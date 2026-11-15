@@ -513,26 +513,42 @@ function POSPage() {
       (payload) => {
         if (payload.eventType === "UPDATE") {
           const updated = payload.new as any;
+          /*
+           * احترام إعدادات الصنف لحظياً: إذا عُطّل الصنف أو أُزيل من البيع
+           * (أو صار ذمة عميل في نقطة البيع) يُحذف من الكتالوج فوراً، وإلا
+           * يبقى ظاهراً وقابلاً للبيع من القائمة القديمة حتى تحديث الصفحة.
+           */
+          const stillSellableHere =
+            updated.is_active === true &&
+            updated.is_sellable === true &&
+            updated.is_custody_item !== true &&
+            !(
+              millingMode === "simplified" &&
+              ["RAW_MATERIAL", "PACKAGING", "SERVICE"].includes(updated.item_class)
+            );
           setProducts((prev) =>
-            prev.map((p) =>
-              p.id === updated.id
-                ? {
-                    ...p,
-                    ...updated,
-                    // Realtime payloads don't include joined/enriched catalog fields.
-                    sale_uoms: p.sale_uoms,
-                    category: p.category,
-                    brand: p.brand,
-                    unit: p.unit,
-                    origin: p.origin,
-                    quality: p.quality,
-                  }
-                : p,
-            ),
+            stillSellableHere
+              ? prev.map((p) =>
+                  p.id === updated.id
+                    ? {
+                        ...p,
+                        ...updated,
+                        // Realtime payloads don't include joined/enriched catalog fields.
+                        sale_uoms: p.sale_uoms,
+                        category: p.category,
+                        brand: p.brand,
+                        unit: p.unit,
+                        origin: p.origin,
+                        quality: p.quality,
+                      }
+                    : p,
+                )
+              : prev.filter((p) => p.id !== updated.id),
           );
         } else if (payload.eventType === "INSERT") {
-          // Do not insert a raw realtime row into the POS catalog: it lacks UOM and pricing enrichment.
-          // The next catalog refresh will add it with complete sales data.
+          // لا يُدرج صف Realtime الخام في كتالوج نقطة البيع: يفتقد إثراء
+          // الوحدات والأسعار. نطلب إكمال الفهرس لإضافته ببياناته الكاملة.
+          void loadAll();
         } else if (payload.eventType === "DELETE") {
           const deleted = payload.old as any;
           setProducts((prev) => prev.filter((p) => p.id !== deleted.id));
@@ -608,7 +624,7 @@ function POSPage() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [warehouseId]);
+  }, [warehouseId, millingMode]);
 
   async function loadAll() {
     setSaleUomsLoaded(false);

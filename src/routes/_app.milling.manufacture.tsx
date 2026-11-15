@@ -230,9 +230,17 @@ export function CompanyProductionPage() {
     return kg === null ? Number.NaN : sum + kg;
   }, 0);
 
-  const expenseSources = (data?.expenseSources ?? []).filter(
-    (source) => source.cost_center_id === costCenterId && Number(source.available_amount) > 0,
-  );
+  const expenseSources = useMemo(() => {
+    const raw = (data?.expenseSources ?? []).filter(
+      (source) => source.cost_center_id === costCenterId && Number(source.available_amount) > 0,
+    );
+    const seen = new Set<string>();
+    return raw.filter((item) => {
+      if (seen.has(item.expense_line_id)) return false;
+      seen.add(item.expense_line_id);
+      return true;
+    });
+  }, [data?.expenseSources, costCenterId]);
   const selectedCostCenter = data?.centers.find((center) => center.id === costCenterId);
   const selectedCostCenterLabel =
     selectedCostCenter?.name_ar || selectedCostCenter?.name || "مركز التكلفة المحدد";
@@ -811,16 +819,28 @@ export function CompanyProductionPage() {
                       }}
                     >
                       <option value="">اختر بنداً مرحّلاً</option>
-                      {expenseSources.map((item) => (
-                        <option key={item.expense_line_id} value={item.expense_line_id}>
-                          {item.reference} · {item.category_name} · متاح{" "}
-                          {fmtNum(Number(item.available_amount))}
-                        </option>
-                      ))}
+                      {expenseSources.map((item) => {
+                        const accCode = item.account_code || item.code;
+                        const accName = item.account_name_ar || item.account_name || item.category_name;
+                        const alreadyPicked = expenses.some(
+                          (other, otherIdx) => otherIdx !== index && other.expenseLineId === item.expense_line_id,
+                        );
+                        return (
+                          <option
+                            key={item.expense_line_id}
+                            value={item.expense_line_id}
+                            disabled={alreadyPicked}
+                          >
+                            {accCode ? `${accCode} · ` : ""}{accName} ({item.reference}) · متاح{" "}
+                            {fmtNum(Number(item.available_amount))}
+                            {alreadyPicked ? " (مخصص بسطر آخر)" : ""}
+                          </option>
+                        );
+                      })}
                     </MillingSelect>
                     {source && (
                       <span className="mt-1 block text-[11px] text-muted-foreground">
-                        {`${source.description} · صافي البند ${fmtNum(Number(source.net_amount))} · المتاح ${fmtNum(Number(source.available_amount))}`}
+                        {`${(source.account_code || source.code) ? `${source.account_code || source.code} · ` : ""}${source.account_name_ar || source.account_name || source.category_name} · ${source.description} · صافي البند ${fmtNum(Number(source.net_amount))} · المتاح ${fmtNum(Number(source.available_amount))}`}
                         {Number(source.allocated_amount) > 0
                           ? ` · محمّل سابقاً ${fmtNum(Number(source.allocated_amount))}`
                           : ""}

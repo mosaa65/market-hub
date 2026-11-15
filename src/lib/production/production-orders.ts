@@ -79,6 +79,9 @@ export interface ProductionExpenseSource {
   category_name: string;
   cost_center_id: string | null;
   account_code: string;
+  code?: string | null;
+  account_name?: string | null;
+  account_name_ar?: string | null;
   net_amount: number;
   allocated_amount: number;
   available_amount: number;

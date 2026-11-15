@@ -145,6 +145,27 @@ export async function readProductionOrder(
   return mapOrder(rows[0]);
 }
 
+export function toDateString(value: unknown): string {
+  if (!value) return "";
+  if (value instanceof Date) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, "0");
+    const d = String(value.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(value).trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (match) return `${match[1]}-${match[2]}-${match[3]}`;
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, "0");
+    const d = String(parsed.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return s.slice(0, 10);
+}
+
 function mapOrder(r: RawOrder | undefined): ProductionOrderRow | null {
   if (!r) return null;
   return {
@@ -152,7 +173,7 @@ function mapOrder(r: RawOrder | undefined): ProductionOrderRow | null {
     orderNumber: String(r.order_number),
     warehouseId: String(r.warehouse_id),
     costCenterId: String(r.cost_center_id),
-    productionDate: String(r.production_date).slice(0, 10),
+    productionDate: toDateString(r.production_date),
     status: String(r.status),
     materialCost: Number(r.material_cost ?? 0),
     conversionCost: Number(r.conversion_cost ?? 0),
@@ -517,7 +538,7 @@ export async function readExpenseEntry(
   if (!rows[0]) return null;
   return {
     status: rows[0].status,
-    expenseDate: String(rows[0].expense_date).slice(0, 10),
+    expenseDate: toDateString(rows[0].expense_date),
     costCenterId: rows[0].cost_center_id,
     taxRecoverable: rows[0].tax_recoverable === true,
   };
@@ -719,7 +740,7 @@ function mapOutput(r: RawOutput): OutputRow {
     unitCost: Number(r.unit_cost ?? 0),
     inventoryAccountCode: String(r.inventory_account_code),
     batchNumber: (r.batch_number as string | null) ?? null,
-    expiryDate: r.expiry_date ? String(r.expiry_date).slice(0, 10) : null,
+    expiryDate: r.expiry_date ? toDateString(r.expiry_date) : null,
     tracking: String(r.tracking),
     batchId: (r.batch_id as string | null) ?? null,
     stockMovementId: (r.stock_movement_id as string | null) ?? null,
