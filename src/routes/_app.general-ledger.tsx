@@ -32,7 +32,14 @@ import {
   FileSpreadsheet,
   AlertTriangle,
   CheckCircle2,
+  Search,
+  Filter,
+  ArrowUpDown,
+  RefreshCw,
+  ArrowDownLeft,
+  X,
 } from "lucide-react";
+import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 
 /**
  * T-17: دفتر الأستاذ العام.
@@ -59,6 +66,7 @@ interface LedgerRow {
   id: string;
   entry_number: string;
   entry_date: string;
+  occurred_at: string;
   source_type: string | null;
   memo: string | null;
   account_code: string;
@@ -84,6 +92,48 @@ interface InvoiceStatusRow {
   ledger_state: string;
 }
 
+function sourceLabelForFilter(source: string | null, lang: string) {
+  const labels: Record<string, [string, string]> = {
+    sales_invoice: ["فاتورة مبيعات", "Sales Invoice"],
+    purchase_invoice: ["فاتورة مشتريات", "Purchase Invoice"],
+    expense: ["مصروف", "Expense"],
+    expense_payment: ["سداد مصروف", "Expense Payment"],
+    sales_return: ["مرتجع مبيعات", "Sales Return"],
+    purchase_return: ["مرتجع مشتريات", "Purchase Return"],
+    stock_adjustment: ["تسوية مخزون", "Stock Adjustment"],
+    customer_payment: ["تحصيل عميل", "Customer Receipt"],
+    customer_advance_payment: ["دفعة مقدمة", "Customer Advance"],
+    opening_balance: ["رصيد افتتاحي", "Opening Balance"],
+    journal_reversal: ["عكس قيد", "Journal Reversal"],
+  };
+  return (
+    labels[source ?? ""]?.[lang === "ar" ? 0 : 1] ?? (lang === "ar" ? "قيد يدوي" : "Manual Entry")
+  );
+}
+
+function formatLedgerDateTime(dateValue: string, timestamp: string) {
+  const date = new Date(`${dateValue}T12:00:00`);
+  const postedAt = new Date(timestamp);
+  return {
+    date: Number.isNaN(date.getTime())
+      ? dateValue
+      : new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Aden",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        }).format(date),
+    time: Number.isNaN(postedAt.getTime())
+      ? "—"
+      : new Intl.DateTimeFormat("en-GB", {
+          timeZone: "Asia/Aden",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+        }).format(postedAt),
+  };
+}
+
 function GeneralLedgerPage() {
   const { t, lang } = useI18n();
   const today = new Date().toISOString().slice(0, 10);
@@ -100,6 +150,9 @@ function GeneralLedgerPage() {
   const [notPosted, setNotPosted] = useState<InvoiceStatusRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [sourceFilter, setSourceFilter] = useState("ALL");
+  const [sortOrder, setSortOrder] = useState<"date_desc" | "date_asc">("date_asc");
 
   useEffect(() => {
     void loadAccounts();
@@ -127,7 +180,7 @@ function GeneralLedgerPage() {
     const q = supabase
       .from("journal_lines" as never)
       .select(
-        "id,debit,credit,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,status,source_type,memo)",
+        "id,debit,credit,entry_id,account_id,accounts(code,name_ar),journal_entries!inner(entry_number,entry_date,created_at,status,source_type,memo)",
       )
       .neq("journal_entries.status", "DRAFT")
       .gte("journal_entries.entry_date", fromDate)
@@ -151,6 +204,7 @@ function GeneralLedgerPage() {
       journal_entries: {
         entry_number: string;
         entry_date: string;
+        created_at: string;
         source_type: string | null;
         memo: string | null;
       };
@@ -174,6 +228,7 @@ function GeneralLedgerPage() {
         id: l.id,
         entry_number: l.journal_entries.entry_number,
         entry_date: l.journal_entries.entry_date,
+        occurred_at: l.journal_entries.created_at,
         source_type: l.journal_entries.source_type,
         memo: l.journal_entries.memo,
         account_code: l.accounts?.code ?? "—",
@@ -206,11 +261,41 @@ function GeneralLedgerPage() {
     setNotPosted((invoiceRes.data ?? []) as unknown as InvoiceStatusRow[]);
   }
 
+  const visibleRows = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    const filtered = rows.filter((row) => {
+      const source = sourceLabelForFilter(row.source_type, lang);
+      const matchesSource = sourceFilter === "ALL" || row.source_type === sourceFilter;
+      const text = [row.entry_number, row.account_code, row.account_name, row.memo, source]
+        .join(" ")
+        .toLocaleLowerCase();
+      return matchesSource && (!query || text.includes(query));
+    });
+    return filtered.sort((a, b) => {
+      if (sortOrder === "date_desc")
+        return (
+          b.entry_date.localeCompare(a.entry_date) || b.entry_number.localeCompare(a.entry_number)
+        );
+      return (
+        a.entry_date.localeCompare(b.entry_date) || a.entry_number.localeCompare(b.entry_number)
+      );
+    });
+  }, [rows, search, sourceFilter, sortOrder, lang]);
+
   const totals = useMemo(() => {
-    const debit = rows.reduce((a, r) => a + r.debit, 0);
-    const credit = rows.reduce((a, r) => a + r.credit, 0);
+    const debit = visibleRows.reduce((a, r) => a + r.debit, 0);
+    const credit = visibleRows.reduce((a, r) => a + r.credit, 0);
     return { debit, credit, balance: Math.round((debit - credit) * 100) / 100 };
-  }, [rows]);
+  }, [visibleRows]);
+
+  const ledgerSources = useMemo(
+    () => [
+      ...new Set(
+        rows.map((row) => row.source_type).filter((value): value is string => Boolean(value)),
+      ),
+    ],
+    [rows],
+  );
 
   const sourceLabel = (s: string | null) => {
     switch (s) {
@@ -283,7 +368,7 @@ function GeneralLedgerPage() {
           align: "right",
         },
       ],
-      rows: rows as any,
+      rows: visibleRows as any,
       rtl: lang === "ar",
     });
   }
@@ -303,7 +388,7 @@ function GeneralLedgerPage() {
         { key: "credit", header: "دائن", format: "money" },
         { key: "running", header: "الرصيد الجاري", format: "money" },
       ],
-      rows: rows as any,
+      rows: visibleRows as any,
       rtl: lang === "ar",
     });
   }
@@ -336,6 +421,44 @@ function GeneralLedgerPage() {
       />
 
       <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <VortexMetricCard
+            title={lang === "ar" ? "إجمالي المدين" : "Total Debit"}
+            value={totals.debit}
+            currency={getCompanyCurrencySymbol()}
+            type="currency"
+            tone="danger"
+            icon={<ArrowDownLeft />}
+            subtitle={lang === "ar" ? "حسب النتائج الحالية" : "Current result set"}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "إجمالي الدائن" : "Total Credit"}
+            value={totals.credit}
+            currency={getCompanyCurrencySymbol()}
+            type="currency"
+            tone="success"
+            icon={<BookOpen />}
+            subtitle={lang === "ar" ? "حسب النتائج الحالية" : "Current result set"}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "الرصيد الصافي" : "Net Movement"}
+            value={totals.balance}
+            currency={getCompanyCurrencySymbol()}
+            type="currency"
+            tone="info"
+            highlight
+            icon={<Calendar />}
+            subtitle={`${fromDate} → ${toDate}`}
+          />
+          <VortexMetricCard
+            title={lang === "ar" ? "عدد الحركات" : "Ledger Lines"}
+            value={visibleRows.length}
+            type="count"
+            tone="default"
+            icon={<CheckCircle2 />}
+            subtitle={lang === "ar" ? "ضمن الحساب والفترة" : "For selected account and period"}
+          />
+        </div>
         {/* Controls */}
         <div className="panel-elevated p-4 flex flex-wrap items-end gap-4">
           <div className="flex items-center gap-3">
@@ -374,6 +497,16 @@ function GeneralLedgerPage() {
               </SelectContent>
             </Select>
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            onClick={() => void loadLedger()}
+            disabled={loading}
+          >
+            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
+            {lang === "ar" ? "تحديث" : "Refresh"}
+          </Button>
         </div>
 
         {/* Reconciliation panels */}
@@ -499,6 +632,62 @@ function GeneralLedgerPage() {
             </span>
           </div>
 
+          <div className="flex flex-col gap-2 border-b border-border/60 p-3 sm:flex-row">
+            <div className="relative min-w-0 flex-1">
+              <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  lang === "ar"
+                    ? "ابحث برقم القيد أو الحساب أو البيان"
+                    : "Search entry, account or memo"
+                }
+                className="h-9 rounded-xl ps-9"
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  aria-label={lang === "ar" ? "مسح" : "Clear"}
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
+            <label className="relative flex items-center">
+              <Filter className="pointer-events-none absolute start-3 size-4 text-muted-foreground" />
+              <select
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
+                aria-label={lang === "ar" ? "تصفية المصدر" : "Filter source"}
+                className="h-9 w-full appearance-none rounded-xl border border-border/70 bg-background ps-9 pe-3 text-sm sm:w-48"
+              >
+                <option value="ALL">{lang === "ar" ? "كل المصادر" : "All sources"}</option>
+                {ledgerSources.map((source) => (
+                  <option key={source} value={source}>
+                    {sourceLabel(source)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="relative flex items-center">
+              <ArrowUpDown className="pointer-events-none absolute start-3 size-4 text-muted-foreground" />
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)}
+                aria-label={lang === "ar" ? "ترتيب النتائج" : "Sort results"}
+                className="h-9 w-full appearance-none rounded-xl border border-border/70 bg-background ps-9 pe-3 text-sm sm:w-48"
+              >
+                <option value="date_asc">
+                  {lang === "ar" ? "التاريخ: الأقدم" : "Date: oldest"}
+                </option>
+                <option value="date_desc">
+                  {lang === "ar" ? "التاريخ: الأحدث" : "Date: newest"}
+                </option>
+              </select>
+            </label>
+          </div>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
@@ -526,7 +715,7 @@ function GeneralLedgerPage() {
                       {t("common.loading")}
                     </TableCell>
                   </TableRow>
-                ) : rows.length === 0 ? (
+                ) : visibleRows.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
                       {lang === "ar"
@@ -535,11 +724,17 @@ function GeneralLedgerPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  rows.map((r, idx) => (
+                  visibleRows.map((r, idx) => (
                     <TableRow key={r.id} className="hover:bg-surface-2/60">
                       <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {r.entry_date}
+                      <TableCell className="text-xs">
+                        <div className="font-medium">
+                          {formatLedgerDateTime(r.entry_date, r.occurred_at).date}
+                        </div>
+                        <div className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
+                          <Calendar className="size-3" />
+                          {formatLedgerDateTime(r.entry_date, r.occurred_at).time}
+                        </div>
                       </TableCell>
                       <TableCell className="font-mono text-xs font-semibold text-primary">
                         {r.entry_number}
@@ -566,8 +761,8 @@ function GeneralLedgerPage() {
             </Table>
           </div>
 
-          {rows.length > 0 && (
-            <div className="mt-4 flex justify-end gap-8 text-sm font-bold border-t border-border pt-3">
+          {visibleRows.length > 0 && (
+            <div className="mt-4 flex flex-wrap justify-end gap-4 sm:gap-8 text-sm font-bold border-t border-border pt-3">
               <span>
                 {lang === "ar" ? "إجمالي المدين:" : "Total Debit:"}{" "}
                 <span className="font-mono text-rose-400">{money(totals.debit)}</span>
