@@ -6,7 +6,6 @@ import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
@@ -19,26 +18,29 @@ import {
 } from "@/components/ui/table";
 import {
   Plus,
-  TrendingUp,
-  TrendingDown,
   Wallet,
   Receipt,
   Users,
   Truck,
   Eye,
   ArrowUpRight,
-  CircleDollarSign,
   RefreshCw,
+  BookOpen,
+  FileSpreadsheet,
+  FolderTree,
+  ChevronLeft,
+  ChevronRight,
+  ReceiptText,
 } from "lucide-react";
 import { ExpenseDetailDrawer } from "@/components/expenses/expense-detail-drawer";
 import {
   ExpenseStatusBadge,
   ExpensePaymentBadge,
 } from "@/components/expenses/expense-status-badge";
-import { useExpenseLookups } from "@/hooks/use-expenses";
 import { fetchUnifiedExpenseStats } from "@/lib/expenses/financial-bridge";
 import { listExpensesFn } from "@/functions/reports/expense-reads";
 import type { ExpenseListRow } from "@/lib/expenses/types";
+import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 
 export const Route = createFileRoute("/_app/finance")({
   head: () => ({ meta: [{ title: "Finance — Vortex ERP" }] }),
@@ -57,6 +59,7 @@ interface Stats {
   receivables: number;
   payables: number;
   expensesTotal: number;
+  expensesPaid: number;
   cashIn: number;
   cashOut: number;
 }
@@ -70,75 +73,79 @@ function FinancePage() {
   const [expenses, setExpenses] = useState<ExpenseListRow[]>([]);
   const [debtors, setDebtors] = useState<any[]>([]);
   const [creditors, setCreditors] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Dialog and drawer states
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
 
-  const lookups = useExpenseLookups();
-
   const load = useCallback(async () => {
-    const [sales, purchases, expRes, expenseStats, custs, supps] = await Promise.all([
-      supabase
-        .from("sales_invoices")
-        .select("total,paid,payment_method")
-        .order("created_at", { ascending: false })
-        .limit(3000),
-      supabase
-        .from("purchase_invoices")
-        .select("total,paid,payment_method")
-        .order("created_at", { ascending: false })
-        .limit(3000),
-      listExpensesFn({
-        data: {
-          search: null,
-          status: null,
-          limit: 50,
-          cursorDate: null,
-          cursorId: null,
-        },
-      }),
-      fetchUnifiedExpenseStats(),
-      supabase
-        .from("customers")
-        .select("id,name,balance")
-        .gt("balance", 0)
-        .order("balance", { ascending: false })
-        .limit(20),
-      supabase
-        .from("suppliers")
-        .select("id,name,balance")
-        .gt("balance", 0)
-        .order("balance", { ascending: false })
-        .limit(20),
-    ]);
+    setLoading(true);
+    try {
+      const [sales, purchases, expRes, expenseStats, custs, supps] = await Promise.all([
+        supabase
+          .from("sales_invoices")
+          .select("total,paid")
+          .order("created_at", { ascending: false })
+          .limit(3000),
+        supabase
+          .from("purchase_invoices")
+          .select("total,paid")
+          .order("created_at", { ascending: false })
+          .limit(3000),
+        listExpensesFn({
+          data: {
+            search: null,
+            status: null,
+            limit: 15,
+            cursorDate: null,
+            cursorId: null,
+          },
+        }),
+        fetchUnifiedExpenseStats(),
+        supabase
+          .from("customers")
+          .select("id,name,balance")
+          .gt("balance", 0)
+          .order("balance", { ascending: false })
+          .limit(15),
+        supabase
+          .from("suppliers")
+          .select("id,name,balance")
+          .gt("balance", 0)
+          .order("balance", { ascending: false })
+          .limit(15),
+      ]);
 
-    const s = sales.data ?? [];
-    const p = purchases.data ?? [];
-    const salesTotal = s.reduce((a, r: any) => a + Number(r.total || 0), 0);
-    const salesPaid = s.reduce((a, r: any) => a + Number(r.paid || 0), 0);
-    const purchasesTotal = p.reduce((a, r: any) => a + Number(r.total || 0), 0);
-    const purchasesPaid = p.reduce((a, r: any) => a + Number(r.paid || 0), 0);
+      const s = sales.data ?? [];
+      const p = purchases.data ?? [];
+      const salesTotal = s.reduce((a, r: any) => a + Number(r.total || 0), 0);
+      const salesPaid = s.reduce((a, r: any) => a + Number(r.paid || 0), 0);
+      const purchasesTotal = p.reduce((a, r: any) => a + Number(r.total || 0), 0);
+      const purchasesPaid = p.reduce((a, r: any) => a + Number(r.paid || 0), 0);
 
-    // Accrual expense is recognized total; Cash out includes actual paid amount
-    const expensesTotal = expenseStats.postedTotal;
-    const expenseCashPaid = expenseStats.paidCashOut;
+      const expensesTotal = expenseStats.postedTotal;
+      const expenseCashPaid = expenseStats.paidCashOut;
 
-    setStats({
-      salesTotal,
-      salesPaid,
-      purchasesTotal,
-      purchasesPaid,
-      receivables: salesTotal - salesPaid,
-      payables: purchasesTotal - purchasesPaid + expenseStats.outstandingTotal,
-      expensesTotal,
-      cashIn: salesPaid,
-      cashOut: purchasesPaid + expenseCashPaid,
-    });
+      setStats({
+        salesTotal,
+        salesPaid,
+        purchasesTotal,
+        purchasesPaid,
+        receivables: Math.max(0, salesTotal - salesPaid),
+        payables: Math.max(0, purchasesTotal - purchasesPaid + expenseStats.outstandingTotal),
+        expensesTotal,
+        expensesPaid: expenseCashPaid,
+        cashIn: salesPaid,
+        cashOut: purchasesPaid + expenseCashPaid,
+      });
 
-    setExpenses((expRes ?? []) as unknown as ExpenseListRow[]);
-    setDebtors(custs.data ?? []);
-    setCreditors(supps.data ?? []);
+      setExpenses((expRes ?? []) as unknown as ExpenseListRow[]);
+      setDebtors(custs.data ?? []);
+      setCreditors(supps.data ?? []);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -151,8 +158,49 @@ function FinancePage() {
   };
 
   const netCash = useMemo(() => (stats ? stats.cashIn - stats.cashOut : 0), [stats]);
-  const grossProfit = useMemo(() => (stats ? stats.salesTotal - stats.purchasesTotal : 0), [stats]);
-  const netProfit = useMemo(() => grossProfit - (stats?.expensesTotal ?? 0), [grossProfit, stats]);
+
+  const navHub = [
+    {
+      to: "/daily-journal",
+      title: ar ? "دفتر اليومية العامة" : "Daily General Journal",
+      desc: ar
+        ? "سجل القيود المحاسبية وسندات القيد ومراجعة التوازن"
+        : "Posted vouchers and balance auditing",
+      icon: BookOpen,
+      tone: "border-primary/30 hover:border-primary/60 bg-primary/[0.03]",
+      iconTone: "bg-primary/10 text-primary",
+    },
+    {
+      to: "/general-ledger",
+      title: ar ? "دفتر الأستاذ العام" : "General Ledger",
+      desc: ar
+        ? "كشوفات الحسابات التفصيلية ومطابقة الأرصدة التراكمية"
+        : "Account movements and running balances",
+      icon: FileSpreadsheet,
+      tone: "border-emerald-500/20 hover:border-emerald-500/50 bg-emerald-500/[0.03]",
+      iconTone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    },
+    {
+      to: "/chart-of-accounts",
+      title: ar ? "دليل الحسابات" : "Chart of Accounts",
+      desc: ar
+        ? "هيكل الحسابات والأصول والخصوم والمصروفات والإيرادات"
+        : "Accounts tree and classification structure",
+      icon: FolderTree,
+      tone: "border-amber-500/20 hover:border-amber-500/50 bg-amber-500/[0.03]",
+      iconTone: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    },
+    {
+      to: "/expenses/archive",
+      title: ar ? "سجل المصروفات" : "Expense Register",
+      desc: ar
+        ? "أرشيف المصروفات التشغيلية والاعتماد وسندات الصرف"
+        : "Operational expenses and payment register",
+      icon: ReceiptText,
+      tone: "border-rose-500/20 hover:border-rose-500/50 bg-rose-500/[0.03]",
+      iconTone: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    },
+  ];
 
   return (
     <>
@@ -160,184 +208,216 @@ function FinancePage() {
         title={t("finance.title")}
         subtitle={
           ar
-            ? "الذمم، التدفق النقدي، المصروفات والأرباح الموحدة"
-            : "Receivables, payables, cashflow and profit"
+            ? "نظرة تنفيذية موحدة على السيولة النقدية، الذمم، والعمليات المالية"
+            : "Executive view of cashflow, receivables, payables, and accounting hubs"
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/expenses/archive" search={{} as any}>
-              <ActionButton tone="outline" size="sm" icon={<Receipt />}>
-                {ar ? "سجل المصروفات الكامل" : "Expense register"}
-              </ActionButton>
-            </Link>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 rounded-xl border-border/80"
+              onClick={() => void load()}
+              disabled={loading}
+              title={ar ? "تحديث المؤشرات" : "Refresh data"}
+            >
+              <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span>{ar ? "تحديث" : "Refresh"}</span>
+            </Button>
             <Link
               to="/expenses/new"
               search={{} as any}
-              className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground hover:bg-primary/90"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:bg-primary/90"
             >
               <Plus className="size-3.5" />
-              {ar ? "مصروف جديد" : "New expense"}
+              <span>{ar ? "مصروف جديد" : "New expense"}</span>
             </Link>
           </div>
         }
       />
 
-      <div className="flex flex-col">
-        <section className="order-2 mb-5 rounded-3xl border border-border/70 bg-gradient-to-br from-primary/[0.08] via-card to-card p-4 shadow-sm sm:p-5">
-          <div className="mb-4 flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                <span className="grid size-8 place-items-center rounded-xl bg-primary/12 text-primary">
-                  <CircleDollarSign className="size-4" />
-                </span>
-                {ar ? "ملخص الوضع المالي" : "Financial overview"}
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {ar
-                  ? "نظرة سريعة على حركة المنشأة وأهم الأرقام الحالية"
-                  : "A quick view of the business cash and performance"}
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-9 rounded-xl"
-              onClick={() => void load()}
-              title={ar ? "تحديث البيانات" : "Refresh data"}
-            >
-              <RefreshCw className="size-4" />
-            </Button>
+      <div className="space-y-6">
+        {/* 1. كروت المؤشرات المالية الأربعة الموحدة مع تصميم النظام */}
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <VortexMetricCard
+            title={ar ? "صافي التدفق النقدي" : "Net Cashflow"}
+            value={money(netCash)}
+            isCurrency
+            tone={netCash >= 0 ? "success" : "danger"}
+            icon={<Wallet />}
+            subtitle={
+              ar
+                ? `الوارد: ${money(stats?.cashIn ?? 0)} | المنصرف: ${money(stats?.cashOut ?? 0)}`
+                : `In: ${money(stats?.cashIn ?? 0)} | Out: ${money(stats?.cashOut ?? 0)}`
+            }
+          />
+          <VortexMetricCard
+            title={ar ? "الذمم المدينة (العملاء)" : "Receivables (Customers)"}
+            value={money(stats?.receivables ?? 0)}
+            isCurrency
+            tone="warning"
+            icon={<Users />}
+            subtitle={
+              ar
+                ? `${debtors.length} عملاء عليهم أرصدة قائمة`
+                : `${debtors.length} customers with outstanding balance`
+            }
+          />
+          <VortexMetricCard
+            title={ar ? "الذمم الدائنة (الموردين)" : "Payables (Suppliers)"}
+            value={money(stats?.payables ?? 0)}
+            isCurrency
+            tone="danger"
+            icon={<Truck />}
+            subtitle={
+              ar
+                ? `${creditors.length} موردين لهم أرصدة قائمة`
+                : `${creditors.length} suppliers with outstanding balance`
+            }
+          />
+          <VortexMetricCard
+            title={ar ? "المصروفات التشغيلية" : "Operating Expenses"}
+            value={money(stats?.expensesTotal ?? 0)}
+            isCurrency
+            tone="info"
+            icon={<Receipt />}
+            subtitle={
+              ar
+                ? `المسدد نقداً: ${money(stats?.expensesPaid ?? 0)}`
+                : `Paid in cash: ${money(stats?.expensesPaid ?? 0)}`
+            }
+          />
+        </section>
+
+        {/* 2. بوابة الوصول المالي السريع إلى الشاشات الأساسية */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              {ar ? "بوابات المحاسبة والمالية" : "Accounting & Financial Hubs"}
+            </h2>
           </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              icon={<TrendingUp className="h-4 w-4" />}
-              label={ar ? "الإيرادات" : "Revenue"}
-              value={money(stats?.salesTotal ?? 0)}
-              tone="pos"
-            />
-            <StatCard
-              icon={<Receipt className="h-4 w-4" />}
-              label={ar ? "المصروفات المرحلة" : "Expenses"}
-              value={money(stats?.expensesTotal ?? 0)}
-              tone="neg"
-            />
-            <StatCard
-              icon={<Wallet className="h-4 w-4" />}
-              label={ar ? "صافي الربح" : "Net profit"}
-              value={money(netProfit)}
-              tone={netProfit >= 0 ? "pos" : "neg"}
-            />
-            <StatCard
-              icon={<TrendingUp className="h-4 w-4" />}
-              label={ar ? "صافي النقدية" : "Net cash"}
-              value={money(netCash)}
-              tone={netCash >= 0 ? "pos" : "neg"}
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {navHub.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  search={{} as any}
+                  className={`group relative flex flex-col justify-between rounded-2xl border p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${item.tone}`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`grid size-9 place-items-center rounded-xl ${item.iconTone}`}
+                      >
+                        <Icon className="size-4" />
+                      </span>
+                      {ar ? (
+                        <ChevronLeft className="size-4 text-muted-foreground/60 transition-transform group-hover:-translate-x-1 group-hover:text-foreground" />
+                      ) : (
+                        <ChevronRight className="size-4 text-muted-foreground/60 transition-transform group-hover:translate-x-1 group-hover:text-foreground" />
+                      )}
+                    </div>
+                    <h3 className="mt-3 font-bold text-sm text-foreground">{item.title}</h3>
+                    <p className="mt-1 text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                      {item.desc}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </section>
 
-        <div className="order-3 mb-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <StatCard
-            icon={<TrendingDown className="h-4 w-4" />}
-            label={ar ? "المشتريات" : "Purchases"}
-            value={money(stats?.purchasesTotal ?? 0)}
-            tone="neg"
-          />
-          <StatCard
-            icon={<Users className="h-4 w-4" />}
-            label={ar ? "ذمم مدينة" : "Receivables"}
-            value={money(stats?.receivables ?? 0)}
-            tone="warn"
-          />
-          <StatCard
-            icon={<Truck className="h-4 w-4" />}
-            label={ar ? "ذمم دائنة شاملة" : "Payables"}
-            value={money(stats?.payables ?? 0)}
-            tone="warn"
-          />
-          <StatCard
-            icon={<TrendingUp className="h-4 w-4" />}
-            label={ar ? "النقد الداخل" : "Cash in"}
-            value={money(stats?.cashIn ?? 0)}
-            tone="pos"
-          />
-          <StatCard
-            icon={<TrendingDown className="h-4 w-4" />}
-            label={ar ? "النقد الخارج" : "Cash out"}
-            value={money(stats?.cashOut ?? 0)}
-            tone="neg"
-          />
-        </div>
+        {/* 3. تبويبات التفاصيل المنظمة */}
+        <Tabs defaultValue="expenses" className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <TabsList className="h-10 rounded-xl border border-border/70 bg-muted/40 p-1">
+              <TabsTrigger value="expenses" className="rounded-lg text-xs font-semibold">
+                {ar ? "أحدث المصروفات" : "Recent Expenses"}
+              </TabsTrigger>
+              {isModuleEnabled("payments") && (
+                <TabsTrigger value="debtors" className="rounded-lg text-xs font-semibold">
+                  {ar ? "العملاء المدينون" : "Outstanding Debtors"}
+                  {debtors.length > 0 && (
+                    <span className="ms-1.5 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                      {debtors.length}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+              {isModuleEnabled("purchases") && (
+                <TabsTrigger value="creditors" className="rounded-lg text-xs font-semibold">
+                  {ar ? "الموردون الدائنون" : "Outstanding Creditors"}
+                  {creditors.length > 0 && (
+                    <span className="ms-1.5 rounded-full bg-rose-500/20 px-1.5 py-0.2 text-[10px] font-mono text-rose-600 dark:text-rose-400">
+                      {creditors.length}
+                    </span>
+                  )}
+                </TabsTrigger>
+              )}
+            </TabsList>
 
-        <Tabs defaultValue="expenses" className="order-1 mb-6">
-          <TabsList className="mb-4 h-auto w-full justify-start gap-1 overflow-x-auto rounded-2xl border border-border/70 bg-muted/40 p-1">
-            <TabsTrigger value="expenses">{ar ? "المصروفات" : "Expenses"}</TabsTrigger>
-            {isModuleEnabled("payments") && (
-              <TabsTrigger value="debtors">{ar ? "العملاء المدينون" : "Debtors"}</TabsTrigger>
-            )}
-            {isModuleEnabled("purchases") && (
-              <TabsTrigger value="creditors">{ar ? "الموردون الدائنون" : "Creditors"}</TabsTrigger>
-            )}
-          </TabsList>
+            <Link
+              to="/expenses/archive"
+              search={{} as any}
+              className="inline-flex items-center text-xs font-semibold text-primary hover:underline"
+            >
+              <span>{ar ? "عرض الأرشيف المالي الكامل" : "View complete archive"}</span>
+              <ArrowUpRight className="ms-1 size-3.5" />
+            </Link>
+          </div>
 
           <TabsContent value="expenses" className="mt-0">
-            <Card className="overflow-hidden rounded-3xl border-border/70 shadow-sm">
-              <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-border/60 py-4">
-                <CardTitle className="text-base">
-                  {ar ? "آخر المصروفات المسجلة" : "Recent expenses"}
-                </CardTitle>
-                <Link to="/expenses/archive" search={{} as any}>
-                  <Button variant="ghost" size="sm" className="text-xs">
-                    {ar ? "عرض السجل التفصيلي" : "View full register"}
-                    <ArrowUpRight className="h-3.5 w-3.5 ms-1" />
-                  </Button>
-                </Link>
-              </CardHeader>
-              <CardContent className="overflow-x-auto p-0">
-                <Table className="min-w-[760px]">
+            <Card className="overflow-hidden rounded-2xl border-border/70 shadow-sm">
+              <CardContent className="p-0">
+                <Table>
                   <TableHeader>
-                    <TableRow>
+                    <TableRow className="bg-muted/30">
                       <TableHead>{ar ? "المرجع" : "Reference"}</TableHead>
                       <TableHead>{ar ? "التاريخ" : "Date"}</TableHead>
-                      <TableHead>{ar ? "التصنيف / الوصف" : "Category / Description"}</TableHead>
+                      <TableHead>{ar ? "التصنيف والبيان" : "Category & Memo"}</TableHead>
                       <TableHead>{ar ? "الحالة" : "Status"}</TableHead>
                       <TableHead>{ar ? "السداد" : "Settlement"}</TableHead>
-                      <TableHead className="text-end">
-                        {ar ? "المبلغ الإجمالي" : "Total amount"}
-                      </TableHead>
-                      <TableHead className="text-end">{ar ? "المتبقي" : "Remaining"}</TableHead>
-                      <TableHead className="w-12"></TableHead>
+                      <TableHead className="text-end">{ar ? "المبلغ" : "Amount"}</TableHead>
+                      <TableHead className="w-12 text-center"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {expenses.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
-                          {ar ? "لا توجد مصروفات مسجلة" : "No expenses yet"}
+                        <TableCell
+                          colSpan={7}
+                          className="py-10 text-center text-muted-foreground text-xs"
+                        >
+                          {ar ? "لا توجد مصروفات مسجلة حديثاً" : "No recent expenses"}
                         </TableCell>
                       </TableRow>
                     ) : (
                       expenses.map((e) => (
                         <TableRow
                           key={e.id}
-                          className="cursor-pointer hover:bg-muted/50"
+                          className="cursor-pointer text-xs hover:bg-muted/40"
                           onClick={() => handleOpenDetail(e.id)}
                         >
-                          <TableCell className="font-mono text-xs font-semibold text-primary">
+                          <TableCell className="font-mono font-bold text-primary">
                             {e.reference}
                           </TableCell>
-                          <TableCell className="font-mono text-xs">{e.expense_date}</TableCell>
+                          <TableCell className="font-mono text-muted-foreground">
+                            {e.expense_date}
+                          </TableCell>
                           <TableCell>
-                            <div className="font-medium text-xs">
+                            <div className="font-semibold text-foreground">
                               {ar
                                 ? e.primary_category_ar || e.primary_category || "—"
                                 : e.primary_category || "—"}
                             </div>
-                            {e.description ? (
-                              <div className="text-[11px] text-muted-foreground truncate max-w-[240px]">
+                            {e.description && (
+                              <div className="mt-0.5 max-w-[260px] truncate text-[11px] text-muted-foreground">
                                 {e.description}
                               </div>
-                            ) : null}
+                            )}
                           </TableCell>
                           <TableCell>
                             <ExpenseStatusBadge status={e.status} />
@@ -349,27 +429,18 @@ function FinancePage() {
                               status={e.status}
                             />
                           </TableCell>
-                          <TableCell className="text-end font-mono font-medium">
+                          <TableCell className="text-end font-mono font-bold text-foreground">
                             {money(Number(e.total_amount || 0))}
                           </TableCell>
-                          <TableCell className="text-end font-mono text-xs text-muted-foreground">
-                            {Number(e.remaining_amount || 0) > 0.005 ? (
-                              <span className="text-amber-600 font-semibold">
-                                {money(Number(e.remaining_amount || 0))}
-                              </span>
-                            ) : (
-                              <span className="text-emerald-600">—</span>
-                            )}
-                          </TableCell>
-                          <TableCell onClick={(ev) => ev.stopPropagation()}>
+                          <TableCell onClick={(ev) => ev.stopPropagation()} className="text-center">
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="size-7"
+                              className="size-7 rounded-lg text-muted-foreground hover:bg-primary/10 hover:text-primary"
                               onClick={() => handleOpenDetail(e.id)}
-                              title={ar ? "معاينة المستند" : "View document"}
+                              title={ar ? "معاينة التفاصيل" : "View details"}
                             >
-                              <Eye className="h-3.5 w-3.5" />
+                              <Eye className="size-3.5" />
                             </Button>
                           </TableCell>
                         </TableRow>
@@ -381,24 +452,28 @@ function FinancePage() {
             </Card>
           </TabsContent>
 
-          <TabsContent value="debtors">
+          <TabsContent value="debtors" className="mt-0">
             <BalanceTable
               rows={debtors}
-              emptyMsg={ar ? "لا توجد ذمم مدينة" : "No outstanding debtors"}
+              emptyMsg={
+                ar ? "لا توجد ذمم مدينة قائمة على العملاء" : "No outstanding customer debts"
+              }
               ar={ar}
+              tone="warning"
             />
           </TabsContent>
-          <TabsContent value="creditors">
+
+          <TabsContent value="creditors" className="mt-0">
             <BalanceTable
               rows={creditors}
-              emptyMsg={ar ? "لا توجد ذمم دائنة" : "No outstanding creditors"}
+              emptyMsg={ar ? "لا توجد ذمم دائنة قائمة للموردين" : "No outstanding supplier credits"}
               ar={ar}
+              tone="danger"
             />
           </TabsContent>
         </Tabs>
       </div>
 
-      {/* تفاصيل المصروف — الإنشاء والتعديل من واجهتيهما المستقلتين */}
       <ExpenseDetailDrawer
         entryId={selectedEntryId}
         open={detailOpen}
@@ -411,55 +486,56 @@ function FinancePage() {
   );
 }
 
-function StatCard({
-  icon,
-  label,
-  value,
+function BalanceTable({
+  rows,
+  emptyMsg,
+  ar,
   tone,
 }: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  tone: "pos" | "neg" | "warn";
+  rows: any[];
+  emptyMsg: string;
+  ar: boolean;
+  tone: "warning" | "danger";
 }) {
-  const color =
-    tone === "pos" ? "text-emerald-500" : tone === "neg" ? "text-rose-500" : "text-amber-500";
+  const isWarning = tone === "warning";
   return (
-    <Card className="rounded-2xl border-border/70 bg-card/80 shadow-none">
-      <CardContent className="p-3.5 sm:p-4">
-        <div className={`flex min-w-0 items-center gap-2 text-xs ${color}`}>
-          {icon}
-          <span className="truncate">{label}</span>
-        </div>
-        <div className="mt-2 truncate text-lg font-semibold font-mono sm:text-xl">{value}</div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function BalanceTable({ rows, emptyMsg, ar }: { rows: any[]; emptyMsg: string; ar: boolean }) {
-  return (
-    <Card className="overflow-hidden rounded-3xl border-border/70 shadow-sm">
-      <CardContent className="overflow-x-auto p-0">
-        <Table className="min-w-[460px]">
+    <Card className="overflow-hidden rounded-2xl border-border/70 shadow-sm">
+      <CardContent className="p-0">
+        <Table>
           <TableHeader>
-            <TableRow>
+            <TableRow className="bg-muted/30">
+              <TableHead className="w-12 text-center">#</TableHead>
               <TableHead>{ar ? "الاسم" : "Name"}</TableHead>
-              <TableHead className="text-end">{ar ? "الرصيد" : "Balance"}</TableHead>
+              <TableHead className="text-end">
+                {ar ? "الرصيد القائم" : "Outstanding Balance"}
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={2} className="text-center text-muted-foreground py-8">
+                <TableCell colSpan={3} className="py-10 text-center text-muted-foreground text-xs">
                   {emptyMsg}
                 </TableCell>
               </TableRow>
             ) : (
-              rows.map((r) => (
-                <TableRow key={r.id}>
-                  <TableCell>{r.name}</TableCell>
-                  <TableCell className="text-end font-mono">{money(Number(r.balance))}</TableCell>
+              rows.map((r, idx) => (
+                <TableRow key={r.id} className="text-xs hover:bg-muted/40">
+                  <TableCell className="text-center font-mono text-muted-foreground">
+                    {idx + 1}
+                  </TableCell>
+                  <TableCell className="font-semibold text-foreground">{r.name}</TableCell>
+                  <TableCell className="text-end font-mono font-bold">
+                    <span
+                      className={
+                        isWarning
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-rose-600 dark:text-rose-400"
+                      }
+                    >
+                      {money(Number(r.balance))}
+                    </span>
+                  </TableCell>
                 </TableRow>
               ))
             )}
