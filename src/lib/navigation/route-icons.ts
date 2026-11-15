@@ -53,6 +53,7 @@ import {
   Crown,
   HardDriveDownload,
   PanelLeft,
+  MessageSquare,
   type LucideIcon,
 } from "lucide-react";
 
@@ -117,6 +118,8 @@ const ICONS: Record<string, LucideIcon> = {
   "vortex-ui": Sparkles,
   "platform-admin": Crown,
   settings: Settings,
+  "treasury-registers": Wallet,
+  "communication-settings": MessageSquare,
   "company-settings": Building2,
   "invoicing-settings": CircleDollarSign,
   "number-format-settings": Hash,
@@ -148,6 +151,7 @@ export function routeCategoryLabel(category: string, isAr: boolean): string {
     expenses: ["المصروفات", "Expenses"],
     milling: ["المطحنة", "Milling"],
     admin: ["الإدارة", "Admin"],
+    treasury: ["الصناديق والخزينة", "Treasury"],
     settings: ["الإعدادات", "Settings"],
   };
   const pair = labels[category] ?? ["عام", "General"];

@@ -65,6 +65,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "finance",
   },
   {
+    key: "treasury",
+    titleAr: "الصناديق والخزينة",
+    titleEn: "Cashboxes & Treasury",
+    styleCategory: "treasury",
+    matches: (entry) => entry.category === "treasury",
+  },
+  {
     key: "opening_balances",
     titleAr: "الأرصدة الافتتاحية",
     titleEn: "Opening Balances",
@@ -102,8 +109,8 @@ const DAILY_GROUPS: GroupDefinition[] = [
 ];
 
 const ACTIVITY_GROUPS: GroupDefinition[] = [
-  DAILY_GROUPS[0],
-  DAILY_GROUPS[1],
+  DAILY_GROUPS[0], // command_center
+  DAILY_GROUPS[1], // milling
   {
     key: "sales",
     titleAr: "فواتير المبيعات",
@@ -119,7 +126,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     styleCategory: "sales",
     matches: (entry) => ["customers", "payments", "debts"].includes(entry.id),
   },
-  DAILY_GROUPS[3],
+  DAILY_GROUPS[3], // inventory
   {
     key: "procurement",
     titleAr: "المشتريات والموردون",
@@ -149,6 +156,13 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "finance",
   },
   {
+    key: "treasury",
+    titleAr: "الصناديق والخزينة",
+    titleEn: "Cashboxes & Treasury",
+    styleCategory: "treasury",
+    matches: (entry) => entry.category === "treasury",
+  },
+  {
     key: "opening_balances",
     titleAr: "الأرصدة الافتتاحية",
     titleEn: "Opening Balances",
@@ -162,9 +176,27 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     styleCategory: "statements",
     matches: (entry) => entry.category === "statements",
   },
-  DAILY_GROUPS[8],
-  DAILY_GROUPS[10],
-  DAILY_GROUPS[11],
+  {
+    key: "reports",
+    titleAr: "التقارير",
+    titleEn: "Reports",
+    styleCategory: "reports",
+    matches: (entry) => entry.category === "reports",
+  },
+  {
+    key: "admin",
+    titleAr: "الإدارة",
+    titleEn: "Administration",
+    styleCategory: "admin",
+    matches: (entry) => entry.category === "admin",
+  },
+  {
+    key: "settings",
+    titleAr: "النظام والإعدادات",
+    titleEn: "System & Settings",
+    styleCategory: "settings",
+    matches: (entry) => entry.category === "settings",
+  },
 ];
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {

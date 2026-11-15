@@ -74,6 +74,8 @@ const en: Dict = {
   "nav.section.inventory": "Inventory & Warehouses",
   "nav.section.sales": "Sales & Collection",
   "nav.section.finance": "Accounting & Finance",
+  "nav.section.treasury": "Cashboxes & Treasury",
+  "nav.treasury_registers": "Registers & Statements",
   "nav.section.opening_balances": "Opening Balances",
   "nav.section.expenses": "Expenses",
   "nav.section.settings": "System & Settings",
@@ -118,6 +120,7 @@ const en: Dict = {
   "nav.settings_backup": "Backup & Security",
   "nav.settings_plan": "Plan & Subscription",
   "nav.settings_milling": "Milling Mode",
+  "nav.settings_communication": "Customer Messaging",
 
   // Records view — the three presentations and their chrome
   "records.view.cards": "Cards",
@@ -1272,6 +1275,8 @@ const ar: Dict = {
   "nav.section.inventory": "المخزون والمستودعات",
   "nav.section.sales": "البيع والتحصيل",
   "nav.section.finance": "المحاسبة والمالية",
+  "nav.section.treasury": "الصناديق والخزينة",
+  "nav.treasury_registers": "السجلات والكشوفات",
   "nav.section.opening_balances": "الأرصدة الافتتاحية",
   "nav.section.expenses": "المصروفات",
   "nav.section.milling": "المطحنة والأمانات",
@@ -1316,6 +1321,7 @@ const ar: Dict = {
   "nav.settings_backup": "النسخ الاحتياطي والأمان",
   "nav.settings_plan": "الباقة والاشتراك",
   "nav.settings_milling": "نمط تشغيل المطحنة",
+  "nav.settings_communication": "رسائل العملاء",
 
   // عرض السجلات — الأوضاع الثلاثة وأدواتها
   "records.view.cards": "بطاقات",
