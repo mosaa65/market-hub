@@ -99,23 +99,23 @@ export const DEFAULT_PRODUCT_FIELD_VISIBILITY: Record<ProductFieldSurface, Produ
     },
     form: {
       nameAr: true,
-      nameEn: true,
+      nameEn: false,
       category: true,
       role: true,
-      sku: true,
-      barcode: true,
-      shelf: true,
+      sku: false,
+      barcode: false,
+      shelf: false,
       brand: true,
       unit: true,
       cost: true,
       minStock: true,
-      packageWeight: true,
-      tax: true,
+      packageWeight: false,
+      tax: false,
       status: true,
     },
   };
 
-const STORAGE_KEY = "market-hub:product-fields:v1";
+const STORAGE_KEY = "market-hub:product-fields:v2";
 
 const isSurface = (value: unknown): value is ProductFieldSurface =>
   value === "view" || value === "detail" || value === "form";

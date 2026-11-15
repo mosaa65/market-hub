@@ -3633,23 +3633,6 @@ function ProductDialog({
                   </div>
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                {showForm("sku") && (
-                  <label className="block space-y-1">
-                    <span className="text-xs font-medium">
-                      {lang === "ar" ? "رمز الصنف (SKU)" : "SKU"}
-                    </span>
-                    <VortexTextInput
-                      dir="ltr"
-                      clearable
-                      value={form.sku}
-                      onChange={(event) => setForm({ ...form, sku: event.target.value })}
-                      placeholder="PRD-001"
-                      className="h-10 rounded-xl font-mono text-sm"
-                    />
-                  </label>
-                )}
-              </div>
             </div>
 
             <section className="space-y-2.5 border-t border-border/50 pt-3">
@@ -3810,31 +3793,52 @@ function ProductDialog({
               </button>
               {showAdditional && (
                 <div className="mt-3 space-y-3">
-                  {isModuleEnabled("barcode") && showForm("barcode") && (
-                    <div>
-                      <label className="mb-1 block text-xs font-medium">
-                        {lang === "ar" ? "الباركود الافتراضي" : "Default barcode"}
-                      </label>
-                      <div className="flex gap-2">
-                        <VortexTextInput
-                          dir="ltr"
-                          clearable
-                          value={form.barcode}
-                          onChange={(event) => setForm({ ...form, barcode: event.target.value })}
-                          placeholder="628100..."
-                          className="h-10 flex-1 rounded-xl font-mono text-sm"
-                        />
-                        <IconButton
-                          type="button"
-                          size="md"
-                          round
-                          variant="outline"
-                          tooltip
-                          ariaLabel={lang === "ar" ? "مسح الباركود" : "Scan barcode"}
-                          icon={<ScanBarcode className="size-4" />}
-                          onClick={() => setScannerOpen(true)}
-                        />
-                      </div>
+                  {(showForm("sku") || (isModuleEnabled("barcode") && showForm("barcode"))) && (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {showForm("sku") && (
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium">
+                            {lang === "ar" ? "رمز الصنف (SKU)" : "SKU"}
+                          </span>
+                          <VortexTextInput
+                            dir="ltr"
+                            clearable
+                            value={form.sku}
+                            onChange={(event) => setForm({ ...form, sku: event.target.value })}
+                            placeholder="PRD-001"
+                            className="h-10 rounded-xl font-mono text-sm"
+                          />
+                        </label>
+                      )}
+                      {isModuleEnabled("barcode") && showForm("barcode") && (
+                        <div>
+                          <label className="mb-1 block text-xs font-medium">
+                            {lang === "ar" ? "الباركود الافتراضي" : "Default barcode"}
+                          </label>
+                          <div className="flex gap-2">
+                            <VortexTextInput
+                              dir="ltr"
+                              clearable
+                              value={form.barcode}
+                              onChange={(event) =>
+                                setForm({ ...form, barcode: event.target.value })
+                              }
+                              placeholder="628100..."
+                              className="h-10 flex-1 rounded-xl font-mono text-sm"
+                            />
+                            <IconButton
+                              type="button"
+                              size="md"
+                              round
+                              variant="outline"
+                              tooltip
+                              ariaLabel={lang === "ar" ? "مسح الباركود" : "Scan barcode"}
+                              icon={<ScanBarcode className="size-4" />}
+                              onClick={() => setScannerOpen(true)}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                   {showForm("nameEn") && (
@@ -3953,71 +3957,77 @@ function ProductDialog({
                         {quickAddPanel("origin")}
                       </div>
                     )}
-                    {policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED" && (
-                      <>
-                        <div>
-                          <label className="mb-1 block text-xs font-medium">
-                            {lang === "ar" ? "نوع العبوة" : "Packaging type"}
-                          </label>
-                          <div className="flex gap-2">
-                            <FormCombobox
-                              title={lang === "ar" ? "نوع العبوة" : "Packaging type"}
-                              value={form.package_type_id}
-                              onChange={(value) => setForm({ ...form, package_type_id: value })}
-                              placeholder={lang === "ar" ? "بدون تحديد" : "Not specified"}
-                              clearLabel={lang === "ar" ? "بدون تحديد" : "Not specified"}
-                              clearable
-                              icon={<Package className="size-4" />}
-                              lang={lang}
-                              options={meta.packagingTypes.map((item) => ({
-                                id: item.id,
-                                label:
-                                  lang === "ar"
-                                    ? item.name_ar || item.name_en || item.code
-                                    : item.name_en || item.name_ar || item.code,
-                                badge: item.code,
-                              }))}
-                              className="flex-1"
-                            />
-                            {canManageReferenceData && (
-                              <IconButton
-                                type="button"
-                                size="md"
-                                round
-                                variant="outline"
-                                tooltip
-                                ariaLabel={lang === "ar" ? "إضافة نوع عبوة" : "Add packaging type"}
-                                onClick={() => openQuickAdd("packagingType")}
-                                icon={<Plus className="size-4" />}
+                    {showForm("packageWeight") &&
+                      policy.item_nature === "GOOD" &&
+                      policy.inventory_policy === "TRACKED" && (
+                        <>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium">
+                              {lang === "ar" ? "نوع العبوة" : "Packaging type"}
+                            </label>
+                            <div className="flex gap-2">
+                              <FormCombobox
+                                title={lang === "ar" ? "نوع العبوة" : "Packaging type"}
+                                value={form.package_type_id}
+                                onChange={(value) => setForm({ ...form, package_type_id: value })}
+                                placeholder={lang === "ar" ? "بدون تحديد" : "Not specified"}
+                                clearLabel={lang === "ar" ? "بدون تحديد" : "Not specified"}
+                                clearable
+                                icon={<Package className="size-4" />}
+                                lang={lang}
+                                options={meta.packagingTypes.map((item) => ({
+                                  id: item.id,
+                                  label:
+                                    lang === "ar"
+                                      ? item.name_ar || item.name_en || item.code
+                                      : item.name_en || item.name_ar || item.code,
+                                  badge: item.code,
+                                }))}
+                                className="flex-1"
                               />
-                            )}
+                              {canManageReferenceData && (
+                                <IconButton
+                                  type="button"
+                                  size="md"
+                                  round
+                                  variant="outline"
+                                  tooltip
+                                  ariaLabel={
+                                    lang === "ar" ? "إضافة نوع عبوة" : "Add packaging type"
+                                  }
+                                  onClick={() => openQuickAdd("packagingType")}
+                                  icon={<Plus className="size-4" />}
+                                />
+                              )}
+                            </div>
+                            {quickAddPanel("packagingType")}
                           </div>
-                          {quickAddPanel("packagingType")}
-                        </div>
-                        <label className="block space-y-1">
-                          <span className="text-xs font-medium">
-                            {lang === "ar"
-                              ? "الوزن الصافي للعبوة (كجم)"
-                              : "Net package weight (kg)"}
-                          </span>
-                          <NumberInput
-                            value={
-                              form.package_weight_kg === "" ? null : Number(form.package_weight_kg)
-                            }
-                            onValueChange={(value) =>
-                              setForm({
-                                ...form,
-                                package_weight_kg: value == null ? "" : String(value),
-                              })
-                            }
-                            min={0}
-                            decimal
-                            placeholder={lang === "ar" ? "مثال: 25" : "e.g. 25"}
-                            className="h-10 rounded-xl"
-                          />
-                        </label>
-                      </>
-                    )}
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium">
+                              {lang === "ar"
+                                ? "الوزن الصافي للعبوة (كجم)"
+                                : "Net package weight (kg)"}
+                            </span>
+                            <NumberInput
+                              value={
+                                form.package_weight_kg === ""
+                                  ? null
+                                  : Number(form.package_weight_kg)
+                              }
+                              onValueChange={(value) =>
+                                setForm({
+                                  ...form,
+                                  package_weight_kg: value == null ? "" : String(value),
+                                })
+                              }
+                              min={0}
+                              decimal
+                              placeholder={lang === "ar" ? "مثال: 25" : "e.g. 25"}
+                              className="h-10 rounded-xl"
+                            />
+                          </label>
+                        </>
+                      )}
                     {showForm("shelf") && (
                       <label className="block space-y-1">
                         <span className="text-xs font-medium">

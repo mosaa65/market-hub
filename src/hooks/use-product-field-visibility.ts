@@ -19,7 +19,7 @@ export function useProductFieldVisibility() {
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "market-hub:product-fields:v1") {
+      if (event.key === "market-hub:product-fields:v2") {
         setState(loadProductFieldVisibility());
       }
     };
