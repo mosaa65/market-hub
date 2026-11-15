@@ -276,6 +276,60 @@ export function supplierVoucherToCashEntry(
 }
 
 /** تحويل مصروف إلى صادر صندوق */
+export interface TreasuryVoucherRow {
+  id: string;
+  voucher_number: string;
+  voucher_type: "RECEIPT" | "PAYMENT";
+  voucher_date: string;
+  amount: number | null;
+  payment_method: string | null;
+  payment_reference?: string | null;
+  party_name: string;
+  description: string;
+  status: string;
+  created_at?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+}
+
+export function treasuryVoucherToCashEntry(
+  row: TreasuryVoucherRow,
+  lang: "ar" | "en" = "ar",
+): LedgerEntry | null {
+  if (row.status !== "POSTED") return null;
+  const amt = Number(row.amount ?? 0);
+  if (amt <= 0) return null;
+  const isReceipt = row.voucher_type === "RECEIPT";
+  const settlementId = movementSettlementId(row);
+  const who = row.party_name || (lang === "ar" ? "طرف عام" : "General Party");
+  const defaultDesc = isReceipt
+    ? (lang === "ar" ? `سند قبض عام ${row.voucher_number} — ${who}` : `Receipt voucher ${row.voucher_number} — ${who}`)
+    : (lang === "ar" ? `سند صرف عام ${row.voucher_number} — ${who}` : `Payment voucher ${row.voucher_number} — ${who}`);
+
+  return {
+    id: `tv-cash:${row.id}`,
+    occurredAt: row.created_at || `${row.voucher_date}T00:00:00Z`,
+    kind: isReceipt ? "payment" : "expense",
+    debit: isReceipt ? amt : 0,
+    credit: isReceipt ? 0 : amt,
+    reference: row.voucher_number,
+    description: row.description || defaultDesc,
+    referenceId: row.id,
+    referenceType: "treasury_voucher",
+    meta: {
+      entitySource: "treasury_vouchers",
+      paymentMethod: row.payment_method,
+      cashboxId: row.cashbox_id ?? null,
+      bankAccountId: row.bank_account_id ?? null,
+      settlementId,
+      counterparty: who,
+      voucherNumber: row.voucher_number,
+      voucherType: row.voucher_type,
+      entityId: settlementId ?? CASH_ENTITY_ID,
+    },
+  };
+}
+
 export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): LedgerEntry {
   const cat =
     (lang === "ar" ? row.expense_categories?.name_ar : null) ??
@@ -394,6 +448,7 @@ export async function loadCashStatement(
     expensesRes,
     expensePaymentsRes,
     supplierPaymentsRes,
+    treasuryVouchersRes,
   ] = await Promise.all([
     (supabase as any)
       .from("cashboxes")
@@ -466,6 +521,13 @@ export async function loadCashStatement(
       .select(
         "id, voucher_number, supplier_id, amount, payment_method, payment_date, notes, created_at, cashbox_id, bank_account_id, suppliers(name)",
       )
+      .order("created_at", { ascending: true }),
+    (supabase as any)
+      .from("treasury_vouchers")
+      .select(
+        "id, voucher_number, voucher_type, voucher_date, amount, payment_method, payment_reference, party_name, description, status, created_at, cashbox_id, bank_account_id",
+      )
+      .eq("status", "POSTED")
       .order("created_at", { ascending: true }),
   ]);
 
@@ -653,6 +715,11 @@ export async function loadCashStatement(
     if (!entry) continue;
     entries.push(entry);
   }
+  for (const row of (treasuryVouchersRes?.data ?? []) as unknown as TreasuryVoucherRow[]) {
+    const entry = treasuryVoucherToCashEntry(row, lang);
+    if (!entry) continue;
+    entries.push(entry);
+  }
   for (const row of legacyRows) {
     if (bridgedLegacyIds.has(row.id)) continue;
     const entry = expenseToCashEntry(row, lang);
@@ -754,7 +821,10 @@ export async function loadCashStatement(
       expenses: round2(
         filteredEntries
           .filter(
-            (row) => row.referenceType === "expense" || row.referenceType === "expense_payment",
+            (row) =>
+              row.referenceType === "expense" ||
+              row.referenceType === "expense_payment" ||
+              (row.referenceType === "treasury_voucher" && row.credit > 0),
           )
           .reduce((sum, row) => sum + row.credit, 0),
       ),

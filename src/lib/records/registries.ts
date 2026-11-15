@@ -544,7 +544,75 @@ export const TREASURY_REGISTERS_COLUMNS: ColumnRegistry = {
   ],
 };
 
+export const TREASURY_VOUCHERS_COLUMNS: ColumnRegistry = {
+  id: "treasury-vouchers",
+  columns: [
+    {
+      key: "voucherNumber",
+      labelAr: "رقم السند",
+      labelEn: "Voucher #",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "voucherDate",
+      labelAr: "التاريخ",
+      labelEn: "Date",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "partyName",
+      labelAr: "الطرف المقابل",
+      labelEn: "Party",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "vessel",
+      labelAr: "الوعاء المالي",
+      labelEn: "Vessel",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "counterAccount",
+      labelAr: "الحساب المقابل",
+      labelEn: "Counter Account",
+      defaultVisible: true,
+    },
+    {
+      key: "amount",
+      labelAr: "المبلغ",
+      labelEn: "Amount",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "status",
+      labelAr: "الحالة",
+      labelEn: "Status",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "description",
+      labelAr: "البيان التوضيحي",
+      labelEn: "Description",
+      defaultVisible: true,
+    },
+    {
+      key: "actions",
+      labelAr: "إجراءات",
+      labelEn: "Actions",
+      essential: true,
+      defaultVisible: true,
+    },
+  ],
+};
+
 export const COLUMN_REGISTRIES: Record<string, ColumnRegistry> = {
+  "treasury-vouchers": TREASURY_VOUCHERS_COLUMNS,
   "treasury-registers": TREASURY_REGISTERS_COLUMNS,
   products: PRODUCTS_COLUMNS,
   "custody-products": CUSTODY_PRODUCTS_COLUMNS,

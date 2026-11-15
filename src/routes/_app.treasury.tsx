@@ -3,7 +3,7 @@
  * الأرصدة والمؤشرات اليومية محجوبة إلى حين اعتماد دفتر الحركات والتحقق من مطابقته.
  */
 
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouterState, Outlet } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
@@ -15,6 +15,8 @@ import {
   Eye,
   SlidersHorizontal,
   Layers,
+  FileText,
+  ArrowLeftRight,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
@@ -53,11 +55,20 @@ import {
 import { kindLabel } from "@/lib/statements/engine";
 import type { StatementEntryKind } from "@/lib/statements/types";
 import { formatSystemNumber } from "@/lib/format-preferences";
+import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({ meta: [{ title: "السجلات والكشوفات — الصناديق والخزينة | فورتيكس ERP" }] }),
-  component: TreasuryRegistersPage,
+  component: TreasuryRouteWrapper,
 });
+
+function TreasuryRouteWrapper() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/treasury") {
+    return <Outlet />;
+  }
+  return <TreasuryRegistersPage />;
+}
 
 /** حركة نقدية مع بيانات الوعاء الفعلي للعرض والبحث. */
 export interface TreasuryMovementRow {
@@ -453,11 +464,32 @@ export function TreasuryRegistersPage() {
       />
 
       {/* ─── مجموعة الصناديق والخزينة ─── */}
-      <div className="flex items-center gap-2 border-b border-border pb-3">
-        <span className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-primary text-primary-foreground shadow-sm">
+      <div className="flex items-center gap-2 border-b border-border pb-3 flex-wrap">
+        <button
+          type="button"
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold bg-primary text-primary-foreground shadow-sm transition-all"
+        >
           <Wallet className="size-4" />
           {isRtl ? "السجلات والكشوفات" : "Registers & Statements"}
-        </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate({ to: "/treasury/vouchers" as never })}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-all border border-border/50"
+        >
+          <FileText className="size-4" />
+          {isRtl ? "سندات القبض والصرف" : "Receipt & Payment Vouchers"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => navigate({ to: "/transfers" as never })}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-all border border-border/50"
+        >
+          <ArrowLeftRight className="size-4" />
+          {isRtl ? "التحويلات المالية" : "Transfers"}
+        </button>
       </div>
 
       {/* لا تُعرض أرصدة أو مؤشرات يومية قبل اعتماد دفتر الحركات ومطابقته. */}
@@ -619,7 +651,7 @@ export function TreasuryRegistersPage() {
                   </Badge>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                  <span>{isRtl ? "محفظة إلكترونية" : "E-wallet"}</span>
+                  <span>{paymentMethodLabel("wallet", isRtl ? "ar" : "en")}</span>
                   <span className="text-primary font-semibold hover:underline">
                     {isSelected ? (isRtl ? "محدد حالياً" : "Selected") : (isRtl ? "تصفية السجل" : "Filter")}
                   </span>
