@@ -118,9 +118,10 @@ SELECT
   now()
 FROM seed s
 ON CONFLICT (id) DO UPDATE
-  SET encrypted_password = EXCLUDED.encrypted_password
-  WHERE auth.users.encrypted_password IS NULL
-    AND auth.users.email = EXCLUDED.email;
+  SET encrypted_password = EXCLUDED.encrypted_password,
+      phone = EXCLUDED.phone,
+      email_confirmed_at = COALESCE(auth.users.email_confirmed_at, EXCLUDED.email_confirmed_at),
+      phone_confirmed_at = COALESCE(auth.users.phone_confirmed_at, EXCLUDED.phone_confirmed_at);
 
 -- ── 2) auth.identities ──────────────────────────────────────────────────────
 -- GoTrue لا يقرأ البريد من auth.users مباشرة عند الدخول، بل من هنا — صف لكل
