@@ -592,9 +592,8 @@ export function OpeningBalancesPage() {
    * مأخوذة من `rowMatchesKind` نفسها حتى لا يفترق تعريفان للمعنى نفسه.
    */
   const rowKindIdOf = (row: OpeningLogRow): string => {
-    if (row.kind === "CUSTODY") return "CUSTODY";
     const first = OPENING_KIND_FILTERS.find(
-      (filter) => filter.id !== "all" && filter.id !== "CUSTODY" && rowMatchesKind(row, filter.id),
+      (filter) => filter.id !== "all" && rowMatchesKind(row, filter.id),
     );
     return first?.id ?? "ACCOUNTING";
   };
@@ -606,10 +605,7 @@ export function OpeningBalancesPage() {
         key: "entry_kind",
         label: "طبيعة المستند",
         type: "select",
-        options: [
-          { value: "ACCOUNTING", label: "قيد محاسبي" },
-          { value: "CUSTODY", label: "أمانات مطحنة" },
-        ],
+        options: [{ value: "ACCOUNTING", label: "قيد محاسبي" }],
       },
       {
         key: "kind",
