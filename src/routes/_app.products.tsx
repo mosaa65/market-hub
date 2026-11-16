@@ -1,7 +1,6 @@
 import { FormCombobox } from "@/components/products/product-form-combobox";
 import { cn } from "@/lib/utils";
 import {
-  VortexDrawerDialog,
   VortexTextInput,
   VortexCurrencyInput,
   VortexNumberInput,
@@ -41,7 +40,6 @@ import {
   MapPin,
   Loader2,
   Check,
-  DollarSign,
   SlidersHorizontal,
   X,
   Copy,
@@ -50,6 +48,7 @@ import {
   Globe2,
   Award,
   Bookmark,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
@@ -2612,6 +2611,19 @@ function ProductDialog({
   const { isVisible: isFieldVisible } = useProductFieldVisibility();
   const showForm = (key: ProductFieldKey) => isFieldVisible("form", key);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [showAdditional, setShowAdditional] = useState(() =>
+    Boolean(
+      initial &&
+      (initial.brand_id ||
+        initial.origin_id ||
+        initial.quality_grade_id ||
+        initial.package_type_id ||
+        initial.shelf_location ||
+        Number(initial.tax_rate) > 0 ||
+        initial.tracking === "BATCH" ||
+        initial.name),
+    ),
+  );
   const [categoryQuickAddOpen, setCategoryQuickAddOpen] = useState(false);
   const [categoryNameAr, setCategoryNameAr] = useState("");
   const [categoryNameEn, setCategoryNameEn] = useState("");
@@ -2761,28 +2773,28 @@ function ProductDialog({
     setPurchaseUomId(
       initial?.purchase_uom_id ?? base?.unit_id ?? initial?.base_uom_id ?? initial?.unit_id ?? "",
     );
-    setAlternateUoms(
-      (data.rows as any[])
-        .filter((row) => !row.is_base)
-        .map((row) => {
-          const price = priceById.get(row.id) as any;
-          const codes = (codesById.get(row.id) ?? []).sort(
-            (a, b) => Number(b.is_primary) - Number(a.is_primary),
-          );
-          return {
-            unit_id: row.unit_id,
-            factor_to_base: String(row.factor_to_base),
-            conversion_basis: row.conversion_basis,
-            conversion_note: row.conversion_note ?? "",
-            quantity_increment: String(row.quantity_increment),
-            can_purchase: row.can_purchase,
-            can_sell: row.can_sell,
-            sale_price: price?.sale_price == null ? "" : String(price.sale_price),
-            purchase_price: price?.purchase_price == null ? "" : String(price.purchase_price),
-            barcodes: codes.map((code) => code.barcode).join("\n"),
-          } as ProductUomDraft;
-        }),
-    );
+    const loadedAlternateUoms = (data.rows as any[])
+      .filter((row) => !row.is_base)
+      .map((row) => {
+        const price = priceById.get(row.id) as any;
+        const codes = (codesById.get(row.id) ?? []).sort(
+          (a, b) => Number(b.is_primary) - Number(a.is_primary),
+        );
+        return {
+          unit_id: row.unit_id,
+          factor_to_base: String(row.factor_to_base),
+          conversion_basis: row.conversion_basis,
+          conversion_note: row.conversion_note ?? "",
+          quantity_increment: String(row.quantity_increment),
+          can_purchase: row.can_purchase,
+          can_sell: row.can_sell,
+          sale_price: price?.sale_price == null ? "" : String(price.sale_price),
+          purchase_price: price?.purchase_price == null ? "" : String(price.purchase_price),
+          barcodes: codes.map((code) => code.barcode).join("\n"),
+        } as ProductUomDraft;
+      });
+    setAlternateUoms(loadedAlternateUoms);
+    if (loadedAlternateUoms.length > 0) setShowAdditional(true);
   }, [initial, productUomSettingsQuery.data]);
 
   useEffect(() => {
@@ -3407,197 +3419,150 @@ function ProductDialog({
   }
 
   return (
-    <VortexDrawerDialog
-      open={true}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) onClose();
-      }}
-      size="xl"
-      className="sm:max-w-4xl sm:h-[min(90vh,820px)]"
-      bodyClassName="bg-muted/[0.16] px-4 py-4 sm:px-6 sm:py-5"
-      icon={<Package className="size-5" />}
-      title={initial ? t("products.edit_product") : t("products.new_product")}
-      subtitle={
-        lang === "ar" ? "بيانات الصنف والتسعير والمخزون" : "Item details, pricing and inventory"
-      }
-      footer={
-        <div className="flex w-full items-center gap-2">
-          <button
-            type="submit"
-            form="product-form"
-            disabled={
-              saving ||
-              (canManageUoms &&
-                productUomSchemaReady &&
-                !!initial &&
-                (productUomSettingsQuery.isLoading || productUomSettingsQuery.isError))
-            }
-            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-2xl bg-foreground text-xs font-bold text-background shadow-lg shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 sm:text-sm"
-          >
-            <Check className="size-4 text-primary" />
-            <span>
-              {saving ? (lang === "ar" ? "جارٍ الحفظ..." : "Saving...") : t("common.save")}
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      onClick={() => !saving && onClose()}
+    >
+      <div
+        className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-border/70 bg-background shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl"
+        onClick={(event) => event.stopPropagation()}
+        dir={lang === "ar" ? "rtl" : "ltr"}
+      >
+        <header className="flex shrink-0 items-center justify-between border-b border-border/60 px-4 py-3 sm:px-5">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Package className="size-5" />
             </span>
-          </button>
+            <div>
+              <h2 className="text-base font-bold">
+                {initial ? t("products.edit_product") : t("products.new_product")}
+              </h2>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {lang === "ar"
+                  ? "الأساسيات أولاً، والتفاصيل الإضافية عند الحاجة"
+                  : "Essentials first, optional details when needed"}
+              </p>
+            </div>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-12 items-center gap-1.5 rounded-2xl bg-muted/80 px-4 text-xs font-bold text-muted-foreground transition hover:text-foreground active:scale-[0.98] sm:text-sm"
+            disabled={saving}
             aria-label={t("common.cancel")}
+            className="grid size-8 place-items-center rounded-full bg-muted text-muted-foreground hover:text-foreground"
           >
-            <X className="size-3.5" />
-            <span>{t("common.cancel")}</span>
+            <X className="size-4" />
           </button>
-        </div>
-      }
-    >
-      <form
-        id="product-form"
-        onSubmit={submit}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-4 sm:gap-5"
-      >
-        {/* One form only. Each group is a visual fieldset, never a nested form. */}
-        <section
-          id="product-section-general"
-          className="scroll-mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 space-y-4 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-xs sm:p-5"
-        >
-          <SectionHeading
-            icon={<Package className="size-4" />}
-            title={lang === "ar" ? "البيانات الأساسية" : "Basic information"}
-            action={
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-muted/70 px-2.5 py-1 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground">
-                <input
-                  type="checkbox"
-                  checked={form.is_active}
-                  onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
-                  className="size-3.5 rounded border-border accent-primary"
-                />
-                <span>{lang === "ar" ? "نشط" : "Active"}</span>
-              </label>
-            }
-          />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label={t("products.name_ar")} required>
-              {(p) => (
+        </header>
+
+        <form id="product-form" onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+                <span className="flex items-center gap-2">
+                  <Package className="size-3.5 text-primary" />
+                  {lang === "ar" ? "البيانات الأساسية" : "Product details"}
+                </span>
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={form.is_active}
+                    onChange={(event) => setForm({ ...form, is_active: event.target.checked })}
+                    className="size-3.5 rounded accent-primary"
+                  />
+                  <span>{lang === "ar" ? "مفعّل" : "Active"}</span>
+                </label>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium">
+                  {t("products.name_ar")} <b className="text-rose-500">*</b>
+                </span>
                 <VortexTextInput
-                  id={p.id}
-                  aria-describedby={p["aria-describedby"]}
+                  required
+                  autoFocus
                   dir="rtl"
                   clearable
                   value={form.name_ar}
-                  onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-                  placeholder={
-                    lang === "ar" ? "أدخل اسم الصنف بالعربية..." : "Arabic product name..."
-                  }
-                  className="rounded-full"
+                  onChange={(event) => setForm({ ...form, name_ar: event.target.value })}
+                  placeholder={lang === "ar" ? "مثال: زيت نباتي 1.5 لتر" : "Arabic product name"}
+                  className="h-11 rounded-xl text-sm font-medium"
                 />
-              )}
-            </FormField>
-
-            {showForm("nameEn") && (
-              <FormField label={t("products.name_en")}>
-                {(p) => (
-                  <VortexTextInput
-                    id={p.id}
-                    aria-describedby={p["aria-describedby"]}
-                    dir="ltr"
-                    clearable
-                    value={form.name}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder={
-                      lang === "ar" ? "English product name..." : "English product name..."
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium">
+                    {lang === "ar" ? "سعر البيع" : "Sale price"} <b className="text-rose-500">*</b>
+                  </span>
+                  <VortexCurrencyInput
+                    value={form.sale_price === "" ? null : Number(form.sale_price)}
+                    onValueChange={(value) =>
+                      setForm({ ...form, sale_price: value == null ? "" : String(value) })
                     }
-                    className="rounded-full"
+                    min={0}
+                    currencySymbol={getCompanyCurrencySymbol()}
+                    placeholder="0.00"
+                    className="h-10 rounded-xl text-sm"
                   />
+                </label>
+                {canViewCost && showForm("cost") && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium">
+                      {lang === "ar" ? "سعر التكلفة أو الشراء" : "Cost / purchase price"}
+                    </span>
+                    <VortexCurrencyInput
+                      value={form.cost_price === "" ? null : Number(form.cost_price)}
+                      onValueChange={(value) =>
+                        setForm({ ...form, cost_price: value == null ? "" : String(value) })
+                      }
+                      min={0}
+                      currencySymbol={getCompanyCurrencySymbol()}
+                      placeholder="0.00"
+                      className="h-10 rounded-xl text-sm"
+                    />
+                  </label>
                 )}
-              </FormField>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {showForm("role") && (
-              <FormField
-                label={lang === "ar" ? "تصنيف الصنف" : "Item classification"}
-                hint={
-                  lang === "ar"
-                    ? "للعرض والتقارير؛ لا يحدد وحده صلاحية البيع أو الشراء أو سياسة المخزون."
-                    : "For display and reporting. This alone does not control selling, purchasing, or stock policy."
-                }
-              >
-                {(p) => (
-                  <FormCombobox
-                    id={p.id}
-                    aria-describedby={p["aria-describedby"]}
-                    title={lang === "ar" ? "تصنيف الصنف" : "Item classification"}
-                    value={form.item_class}
-                    onChange={(val) => setForm({ ...form, item_class: val })}
-                    placeholder={lang === "ar" ? "تلقائي (حسب السياسة)" : "Automatic (by policy)"}
-                    clearLabel={lang === "ar" ? "تلقائي (حسب السياسة)" : "Automatic (by policy)"}
-                    clearable
-                    icon={<Boxes className="size-4" />}
-                    lang={lang}
-                    options={(Object.keys(ITEM_ROLE_STYLES) as ItemClass[]).map((role) => ({
-                      id: role,
-                      label:
-                        lang === "ar"
-                          ? ITEM_ROLE_STYLES[role].labelAr
-                          : ITEM_ROLE_STYLES[role].labelEn,
-                      badge: role,
-                    }))}
-                  />
-                )}
-              </FormField>
-            )}
-
-            {showForm("category") && (
-              <FormField label={t("products.category")}>
-                {(p) => (
-                  <div className="space-y-2">
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {showForm("category") && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">
+                      {lang === "ar" ? "المجموعات والتصنيف" : "Groups & category"}
+                    </label>
                     <div className="flex gap-2">
                       <FormCombobox
-                        id={p.id}
-                        aria-describedby={p["aria-describedby"]}
-                        title={t("products.category")}
+                        title={lang === "ar" ? "المجموعات والتصنيف" : "Groups & category"}
                         value={form.category_id}
-                        onChange={(val) => setForm({ ...form, category_id: val })}
-                        placeholder={lang === "ar" ? "اختر التصنيف..." : "Select category..."}
+                        onChange={(value) => setForm({ ...form, category_id: value })}
+                        placeholder={lang === "ar" ? "اختر المجموعة أو التصنيف" : "Select category"}
                         clearLabel={lang === "ar" ? "بدون تصنيف" : "No category"}
                         clearable
                         icon={<Tag className="size-4" />}
                         lang={lang}
-                        options={meta.categories.map((c) => ({
-                          id: c.id,
-                          label: labelOf(c.name, c.name_ar),
-                          sublabel:
-                            c.name_ar && c.name && c.name_ar !== c.name
-                              ? lang === "ar"
-                                ? c.name
-                                : c.name_ar
-                              : null,
+                        options={meta.categories.map((item) => ({
+                          id: item.id,
+                          label: labelOf(item.name, item.name_ar),
                         }))}
                         className="flex-1"
                       />
                       <IconButton
                         type="button"
-                        size="lg"
+                        size="md"
                         round
                         variant="outline"
                         tooltip
-                        ariaLabel={lang === "ar" ? "إضافة تصنيف جديد" : "Add category"}
-                        aria-expanded={categoryQuickAddOpen}
+                        ariaLabel={lang === "ar" ? "إضافة تصنيف" : "Add category"}
                         onClick={() => setCategoryQuickAddOpen((open) => !open)}
-                        icon={<Plus />}
+                        icon={<Plus className="size-4" />}
                       />
                     </div>
                     {categoryQuickAddOpen && (
-                      <div className="animate-in fade-in-0 slide-in-from-top-1 space-y-2 rounded-2xl border border-primary/20 bg-primary/[0.035] p-3 duration-150">
-                        <div className="grid gap-2 sm:grid-cols-2">
+                      <div className="mt-2 space-y-2 rounded-xl border border-primary/20 bg-primary/[0.04] p-3">
+                        <div className="grid grid-cols-2 gap-2">
                           <VortexTextInput
                             value={categoryNameAr}
                             onChange={(event) => setCategoryNameAr(event.target.value)}
                             dir="rtl"
-                            placeholder={lang === "ar" ? "اسم التصنيف بالعربية" : "Arabic name"}
-                            aria-label={
+                            placeholder={
                               lang === "ar" ? "اسم التصنيف بالعربية" : "Arabic category name"
                             }
                           />
@@ -3605,14 +3570,7 @@ function ProductDialog({
                             value={categoryNameEn}
                             onChange={(event) => setCategoryNameEn(event.target.value)}
                             dir="ltr"
-                            placeholder={
-                              lang === "ar"
-                                ? "الاسم بالإنجليزية (اختياري)"
-                                : "English name (optional)"
-                            }
-                            aria-label={
-                              lang === "ar" ? "الاسم بالإنجليزية" : "English category name"
-                            }
+                            placeholder={lang === "ar" ? "الاسم بالإنجليزية" : "English name"}
                           />
                         </div>
                         <div className="flex justify-end gap-2">
@@ -3630,754 +3588,641 @@ function ProductDialog({
                             loading={savingCategory}
                             onClick={() => void addCategoryQuickly()}
                           >
-                            {lang === "ar" ? "إضافة التصنيف" : "Add category"}
+                            {lang === "ar" ? "إضافة واختيار" : "Add and select"}
                           </Button>
                         </div>
                       </div>
                     )}
                   </div>
                 )}
-              </FormField>
-            )}
-
-            {config.enableUnits && showForm("unit") && (
-              <FormField label={t("products.unit")}>
-                {(p) => (
-                  <>
+                {config.enableUnits && showForm("unit") && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">
+                      {lang === "ar" ? "وحدة القياس" : "Unit"}
+                    </label>
                     <div className="flex gap-2">
                       <FormCombobox
-                        id={p.id}
-                        aria-describedby={p["aria-describedby"]}
-                        title={t("products.unit")}
+                        title={lang === "ar" ? "وحدة القياس" : "Unit"}
                         value={form.unit_id}
-                        onChange={(val) => setForm({ ...form, unit_id: val })}
-                        placeholder={lang === "ar" ? "اختر وحدة القياس..." : "Select unit..."}
+                        onChange={(value) => setForm({ ...form, unit_id: value })}
+                        placeholder={lang === "ar" ? "اختر الوحدة" : "Select unit"}
                         clearLabel={lang === "ar" ? "بدون وحدة" : "No unit"}
                         clearable
                         icon={<Scale className="size-4" />}
                         lang={lang}
-                        options={meta.units.map((u) => ({
-                          id: u.id,
-                          label: labelOf(u.name, u.name_ar),
-                          sublabel: u.short_name
-                            ? `${lang === "ar" ? "الرمز" : "Code"}: ${u.short_name}`
-                            : null,
-                          badge: u.dimension_code ?? undefined,
+                        options={meta.units.map((item) => ({
+                          id: item.id,
+                          label: labelOf(item.name, item.name_ar),
+                          sublabel: item.short_name || null,
+                          badge: item.dimension_code,
                         }))}
                         className="flex-1"
                       />
                       <IconButton
                         type="button"
-                        size="lg"
+                        size="md"
                         round
                         variant="outline"
                         tooltip
-                        ariaLabel={lang === "ar" ? "إضافة وحدة قياس" : "Add a unit"}
-                        aria-expanded={quickAddKind === "unit"}
+                        ariaLabel={lang === "ar" ? "إضافة وحدة" : "Add unit"}
                         onClick={() => openQuickAdd("unit")}
-                        icon={<Plus />}
+                        icon={<Plus className="size-4" />}
                       />
                     </div>
                     {quickAddPanel("unit")}
-                  </>
-                )}
-              </FormField>
-            )}
-
-            {config.enableUnits && canManageUoms && productUomSchemaReady && (
-              <div className="sm:col-span-2">
-                {productUomSettingsQuery.isLoading && initial ? (
-                  <div className="rounded-xl border border-border/60 bg-card/70 p-4 text-xs text-muted-foreground">
-                    {lang === "ar"
-                      ? "جارٍ تحميل وحدات الصنف وأسعاره وباركوداته..."
-                      : "Loading item units, prices and barcodes..."}
                   </div>
-                ) : productUomSettingsQuery.isError && initial ? (
-                  <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-xs text-destructive">
-                    {lang === "ar"
-                      ? "تعذر تحميل إعدادات وحدات هذا الصنف، لذلك لن يمكن حفظ التغييرات حتى إعادة المحاولة."
-                      : "This item's unit settings could not be loaded, so changes cannot be saved until they load successfully."}
-                  </div>
-                ) : (
-                  <ProductUomSettingsEditor
-                    lang={lang}
-                    units={meta.units}
-                    baseUnitId={form.unit_id}
-                    rows={alternateUoms}
-                    onRowsChange={setAlternateUoms}
-                    salesUnitId={salesUomId}
-                    onSalesUnitChange={setSalesUomId}
-                    purchaseUnitId={purchaseUomId}
-                    onPurchaseUnitChange={setPurchaseUomId}
-                    canSell={policy.is_sellable}
-                    canPurchase={policy.is_purchasable}
-                    disabled={saving || productUomSchemaQuery.isLoading}
-                  />
                 )}
               </div>
-            )}
+            </div>
 
-            {config.enableUnits &&
-              canManageUoms &&
-              !productUomSchemaReady &&
-              !productUomSchemaQuery.isLoading && (
-                <p className="sm:col-span-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs leading-5 text-warning">
-                  {lang === "ar"
-                    ? "إعداد الوحدات المتعددة غير متاح بعد في قاعدة البيانات. أُبقي اختيار وحدة الأساس الحالي فقط حتى تطبيق migrations 101–102."
-                    : "Multiple item units are not available in this database yet. The base-unit field remains available until migrations 101–102 are applied."}
-                </p>
-              )}
-
-            {showForm("sku") && (
-              <FormField label={t("products.sku")}>
-                {(p) => (
-                  <VortexTextInput
-                    id={p.id}
-                    aria-describedby={p["aria-describedby"]}
-                    dir="ltr"
-                    clearable
-                    value={form.sku}
-                    onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                    placeholder="PRD-001"
-                    className="rounded-full"
-                  />
-                )}
-              </FormField>
-            )}
-
-            {showForm("shelf") && (
-              <FormField label={lang === "ar" ? "موقع الرف / المستودع" : "Shelf location"}>
-                {(p) => (
-                  <VortexTextInput
-                    id={p.id}
-                    aria-describedby={p["aria-describedby"]}
-                    value={form.shelf_location}
-                    onChange={(e) => setForm({ ...form, shelf_location: e.target.value })}
-                    placeholder={lang === "ar" ? "رف A-12" : "Shelf A-12"}
-                    className="rounded-full"
-                  />
-                )}
-              </FormField>
-            )}
-          </div>
-
-          {isModuleEnabled("barcode") && showForm("barcode") && (
-            <FormField label={t("products.barcode")}>
-              {(p) => (
-                <div className="flex items-center gap-2">
-                  <VortexTextInput
-                    id={p.id}
-                    aria-describedby={p["aria-describedby"]}
-                    dir="ltr"
-                    clearable
-                    value={form.barcode}
-                    onChange={(e) => setForm({ ...form, barcode: e.target.value })}
-                    placeholder="628100..."
-                    className="min-w-0 flex-1 rounded-full font-mono"
-                  />
-                  <IconButton
+            <section className="space-y-2.5 border-t border-border/50 pt-3">
+              <h3 className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                <SlidersHorizontal className="size-3.5 text-primary" />
+                {lang === "ar" ? "طبيعة المنتج ودوره" : "Product type & role"}
+              </h3>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  {
+                    key: "stock",
+                    title: lang === "ar" ? "سلعة مخزنية" : "Stocked good",
+                    icon: <Package className="size-4" />,
+                    selected:
+                      policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED",
+                    apply: () =>
+                      setPolicy((current) => ({
+                        ...current,
+                        item_nature: "GOOD",
+                        inventory_policy: "TRACKED",
+                        costing_method: "MOVING_AVERAGE",
+                        is_sellable: true,
+                        is_purchasable: true,
+                      })),
+                  },
+                  {
+                    key: "service",
+                    title: lang === "ar" ? "خدمة" : "Service",
+                    icon: <Sparkles className="size-4" />,
+                    selected: policy.item_nature === "SERVICE",
+                    apply: () =>
+                      setPolicy((current) => ({
+                        ...current,
+                        item_nature: "SERVICE",
+                        inventory_policy: "UNTRACKED",
+                        tracking: "NONE",
+                        costing_method: "NONE",
+                        is_sellable: true,
+                        is_purchasable: false,
+                      })),
+                  },
+                  {
+                    key: "nonstock",
+                    title: lang === "ar" ? "غير مخزني" : "Non-stocked",
+                    icon: <Boxes className="size-4" />,
+                    selected:
+                      policy.item_nature === "GOOD" && policy.inventory_policy === "UNTRACKED",
+                    apply: () =>
+                      setPolicy((current) => ({
+                        ...current,
+                        item_nature: "GOOD",
+                        inventory_policy: "UNTRACKED",
+                        tracking: "NONE",
+                        costing_method: "NONE",
+                        is_sellable: true,
+                        is_purchasable: true,
+                      })),
+                  },
+                ].map((choice) => (
+                  <button
+                    key={choice.key}
                     type="button"
-                    size="lg"
-                    round
-                    variant="outline"
-                    tooltip
-                    ariaLabel={lang === "ar" ? "مسح الباركود بالكاميرا" : "Scan barcode"}
-                    icon={<ScanBarcode />}
-                    onClick={() => setScannerOpen(true)}
-                  />
-                </div>
-              )}
-            </FormField>
-          )}
-        </section>
-
-        {/* Tab 2: Pricing & Margins */}
-        <section
-          id="product-section-pricing"
-          className="scroll-mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 space-y-4 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-xs sm:p-5"
-        >
-          <SectionHeading
-            icon={<DollarSign className="size-4" />}
-            title={lang === "ar" ? "التسعير" : "Pricing"}
-          />
-          <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <FormField label={t("common.price")} required>
-                {(p) => (
-                  <VortexCurrencyInput
-                    id={p.id}
-                    aria-describedby={p["aria-describedby"]}
-                    value={form.sale_price === "" ? null : Number(form.sale_price)}
-                    onValueChange={(num) =>
-                      setForm({ ...form, sale_price: num == null ? "" : String(num) })
-                    }
-                    min={0}
-                    currencySymbol={getCompanyCurrencySymbol()}
-                    placeholder="0.00"
-                    className="rounded-full"
-                  />
-                )}
-              </FormField>
-
-              {canViewCost && showForm("cost") && (
-                <FormField label={t("common.cost")}>
-                  <VortexCurrencyInput
-                    value={form.cost_price === "" ? null : Number(form.cost_price)}
-                    onValueChange={(num) =>
-                      setForm({ ...form, cost_price: num == null ? "" : String(num) })
-                    }
-                    min={0}
-                    currencySymbol={getCompanyCurrencySymbol()}
-                    placeholder="0.00"
-                    className="rounded-full"
-                  />
-                </FormField>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {showForm("tax") && (
-                <FormField label={t("products.tax_rate")}>
-                  {(p) => (
-                    <NumberInput
-                      {...p}
-                      value={form.tax_rate === "" ? null : Number(form.tax_rate)}
-                      onValueChange={(v) =>
-                        setForm({ ...form, tax_rate: v == null ? "" : String(v) })
-                      }
-                      min={0}
-                      max={100}
-                      suffix="%"
-                      placeholder="0"
-                    />
-                  )}
-                </FormField>
-              )}
-            </div>
-          </>
-        </section>
-
-        {/* Tab 3: Specs & Inventory */}
-        <section
-          id="product-section-specs"
-          className="scroll-mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 space-y-4 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-xs sm:p-5"
-        >
-          <SectionHeading
-            icon={<Layers className="size-4" />}
-            title={lang === "ar" ? "المخزون والمواصفات" : "Inventory & specifications"}
-          />
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {policy.item_nature === "GOOD" &&
-              policy.inventory_policy === "TRACKED" &&
-              showForm("minStock") && (
-                <FormField
-                  label={
-                    lang === "ar"
-                      ? "حد التنبيه الأدنى لهذا المنتج في المخزون"
-                      : "This product's minimum stock alert threshold"
-                  }
-                  hint={
-                    lang === "ar"
-                      ? "يظهر تنبيه النقص عندما يساوي رصيد المنتج بوحدة قياسه هذا الحد أو يقل عنه. لا ينشئ هذا الحقل طلب شراء تلقائيًا."
-                      : "A low-stock alert appears when this product's on-hand quantity in its unit reaches or falls below this value. This does not create a purchase order."
-                  }
-                >
-                  {(p) => (
-                    <NumberInput
-                      {...p}
-                      value={form.min_stock === "" ? null : Number(form.min_stock)}
-                      onValueChange={(v) =>
-                        setForm({ ...form, min_stock: v == null ? "" : String(v) })
-                      }
-                      min={0}
-                      decimal={false}
-                      placeholder="0"
-                    />
-                  )}
-                </FormField>
-              )}
-
-            {policy.item_nature === "GOOD" &&
-              policy.inventory_policy === "TRACKED" &&
-              showForm("packageWeight") && (
-                <>
-                  <FormField
-                    label={lang === "ar" ? "نوع العبوة" : "Package type"}
-                    hint={
-                      lang === "ar"
-                        ? "وصف العبوة فقط؛ معاملات التحويل والباركود والسعر لكل وحدة تُضبط في وحدات الصنف."
-                        : "Describes the package only. Unit conversions, barcodes and unit prices are configured under item units."
-                    }
+                    aria-pressed={choice.selected}
+                    onClick={choice.apply}
+                    className={cn(
+                      "flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-1.5 text-center text-[11px] font-semibold transition",
+                      choice.selected
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:bg-muted/50",
+                    )}
                   >
-                    {(p) => (
-                      <div className="flex gap-2">
-                        <FormCombobox
-                          id={p.id}
-                          aria-describedby={p["aria-describedby"]}
-                          title={lang === "ar" ? "نوع العبوة" : "Package type"}
-                          value={form.package_type_id}
-                          onChange={(val) => setForm({ ...form, package_type_id: val })}
-                          placeholder={lang === "ar" ? "بدون تحديد" : "Not specified"}
-                          clearLabel={lang === "ar" ? "بدون تحديد" : "Not specified"}
-                          clearable
-                          icon={<Package className="size-4" />}
+                    {choice.icon}
+                    <span>{choice.title}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {showForm("role") && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium">
+                      {lang === "ar" ? "دور المنتج" : "Product role"}
+                    </label>
+                    <FormCombobox
+                      title={lang === "ar" ? "دور المنتج" : "Product role"}
+                      value={form.item_class}
+                      onChange={(value) => setForm({ ...form, item_class: value })}
+                      placeholder={lang === "ar" ? "تلقائي حسب طبيعة المنتج" : "Automatic"}
+                      clearLabel={lang === "ar" ? "تلقائي" : "Automatic"}
+                      clearable
+                      icon={<Boxes className="size-4" />}
+                      lang={lang}
+                      options={(Object.keys(ITEM_ROLE_STYLES) as ItemClass[]).map((role) => ({
+                        id: role,
+                        label:
+                          lang === "ar"
+                            ? ITEM_ROLE_STYLES[role].labelAr
+                            : ITEM_ROLE_STYLES[role].labelEn,
+                        badge: role,
+                      }))}
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="mb-1 block text-xs font-medium">
+                    {lang === "ar" ? "متاح للتداول" : "Availability"}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { key: "is_sellable" as const, label: lang === "ar" ? "للبيع" : "For sale" },
+                      {
+                        key: "is_purchasable" as const,
+                        label: lang === "ar" ? "للشراء" : "For purchase",
+                      },
+                    ].map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-pressed={policy[item.key]}
+                        onClick={() =>
+                          setPolicy((current) => ({ ...current, [item.key]: !current[item.key] }))
+                        }
+                        className={cn(
+                          "flex h-10 items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-semibold",
+                          policy[item.key]
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                            : "border-border text-muted-foreground",
+                        )}
+                      >
+                        {policy[item.key] && <Check className="size-3.5" />}
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section>
+              <button
+                type="button"
+                aria-expanded={showAdditional}
+                onClick={() => setShowAdditional((shown) => !shown)}
+                className="flex w-full items-center justify-between rounded-xl border border-border/70 bg-muted/20 px-3.5 py-2.5 text-xs font-semibold"
+              >
+                <span className="flex items-center gap-2">
+                  <Plus className="size-3.5 text-primary" />
+                  {lang === "ar" ? "معلومات إضافية" : "Additional information"}
+                </span>
+                <span className="text-primary">
+                  {showAdditional
+                    ? lang === "ar"
+                      ? "إخفاء −"
+                      : "Hide −"
+                    : lang === "ar"
+                      ? "إظهار +"
+                      : "Show +"}
+                </span>
+              </button>
+              {showAdditional && (
+                <div className="mt-3 space-y-3">
+                  {(showForm("sku") || (isModuleEnabled("barcode") && showForm("barcode"))) && (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      {showForm("sku") && (
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium">
+                            {lang === "ar" ? "رمز الصنف (SKU)" : "SKU"}
+                          </span>
+                          <VortexTextInput
+                            dir="ltr"
+                            clearable
+                            value={form.sku}
+                            onChange={(event) => setForm({ ...form, sku: event.target.value })}
+                            placeholder="PRD-001"
+                            className="h-10 rounded-xl font-mono text-sm"
+                          />
+                        </label>
+                      )}
+                      {isModuleEnabled("barcode") && showForm("barcode") && (
+                        <div>
+                          <label className="mb-1 block text-xs font-medium">
+                            {lang === "ar" ? "الباركود الافتراضي" : "Default barcode"}
+                          </label>
+                          <div className="flex gap-2">
+                            <VortexTextInput
+                              dir="ltr"
+                              clearable
+                              value={form.barcode}
+                              onChange={(event) =>
+                                setForm({ ...form, barcode: event.target.value })
+                              }
+                              placeholder="628100..."
+                              className="h-10 flex-1 rounded-xl font-mono text-sm"
+                            />
+                            <IconButton
+                              type="button"
+                              size="md"
+                              round
+                              variant="outline"
+                              tooltip
+                              ariaLabel={lang === "ar" ? "مسح الباركود" : "Scan barcode"}
+                              icon={<ScanBarcode className="size-4" />}
+                              onClick={() => setScannerOpen(true)}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  {showForm("nameEn") && (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-medium">
+                        {lang === "ar" ? "اسم المنتج بالإنجليزية" : "English product name"}
+                      </span>
+                      <VortexTextInput
+                        dir="ltr"
+                        clearable
+                        value={form.name}
+                        onChange={(event) => setForm({ ...form, name: event.target.value })}
+                        placeholder="English product name"
+                        className="h-10 rounded-xl text-sm"
+                      />
+                    </label>
+                  )}
+                  {config.enableUnits && canManageUoms && productUomSchemaReady && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">
+                        {lang === "ar"
+                          ? "وحدات البيع والشراء الإضافية"
+                          : "Additional sales and purchase units"}
+                      </label>
+                      {productUomSettingsQuery.isLoading && initial ? (
+                        <p className="text-xs text-muted-foreground">
+                          {lang === "ar" ? "جارٍ تحميل الوحدات..." : "Loading units..."}
+                        </p>
+                      ) : (
+                        <ProductUomSettingsEditor
                           lang={lang}
-                          options={[
-                            ...(form.package_type_id &&
-                            !meta.packagingTypes.some((item) => item.id === form.package_type_id)
-                              ? [
-                                  {
-                                    id: form.package_type_id,
-                                    label:
-                                      lang === "ar"
-                                        ? "نوع محفوظ غير متاح"
-                                        : "Saved type unavailable",
-                                    badge: lang === "ar" ? "محفوظ" : "Saved",
-                                  },
-                                ]
-                              : []),
-                            ...meta.packagingTypes.map((item) => ({
-                              id: item.id,
-                              label:
-                                lang === "ar"
-                                  ? item.name_ar || item.name_en || item.code
-                                  : item.name_en || item.name_ar || item.code,
-                              sublabel: item.code ? `كود: ${item.code}` : null,
-                              badge: !item.is_active
-                                ? lang === "ar"
-                                  ? "غير نشط"
-                                  : "Inactive"
-                                : undefined,
-                              disabled: !item.is_active && item.id !== form.package_type_id,
-                            })),
-                          ]}
-                          className="flex-1"
+                          units={meta.units}
+                          baseUnitId={form.unit_id}
+                          rows={alternateUoms}
+                          onRowsChange={setAlternateUoms}
+                          salesUnitId={salesUomId}
+                          onSalesUnitChange={setSalesUomId}
+                          purchaseUnitId={purchaseUomId}
+                          onPurchaseUnitChange={setPurchaseUomId}
+                          canSell={policy.is_sellable}
+                          canPurchase={policy.is_purchasable}
+                          disabled={saving || productUomSchemaQuery.isLoading}
                         />
-                        {canManageReferenceData && (
+                      )}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {config.enableBrands && showForm("brand") && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">
+                          {lang === "ar" ? "العلامة التجارية" : "Brand"}
+                        </label>
+                        <div className="flex gap-2">
+                          <FormCombobox
+                            title={lang === "ar" ? "العلامة التجارية" : "Brand"}
+                            value={form.brand_id}
+                            onChange={(value) => setForm({ ...form, brand_id: value })}
+                            placeholder={lang === "ar" ? "اختر العلامة" : "Select brand"}
+                            clearLabel={lang === "ar" ? "بدون علامة" : "No brand"}
+                            clearable
+                            icon={<Bookmark className="size-4" />}
+                            lang={lang}
+                            options={meta.brands.map((item) => ({
+                              id: item.id,
+                              label: labelOf(item.name, item.name_ar),
+                            }))}
+                            className="flex-1"
+                          />
                           <IconButton
                             type="button"
-                            size="lg"
+                            size="md"
                             round
                             variant="outline"
                             tooltip
-                            ariaLabel={lang === "ar" ? "إضافة نوع عبوة" : "Add package type"}
-                            aria-expanded={quickAddKind === "packagingType"}
-                            onClick={() => openQuickAdd("packagingType")}
-                            icon={<Plus />}
+                            ariaLabel={lang === "ar" ? "إضافة علامة" : "Add brand"}
+                            onClick={() => openQuickAdd("brand")}
+                            icon={<Plus className="size-4" />}
                           />
-                        )}
+                        </div>
+                        {quickAddPanel("brand")}
                       </div>
                     )}
-                  </FormField>
-                  {quickAddKind === "packagingType" && (
-                    <div className="sm:col-span-2">{quickAddPanel("packagingType")}</div>
-                  )}
-                  <FormField
-                    label={
-                      lang === "ar"
-                        ? "الوزن الصافي المعتاد للعبوة (كجم)"
-                        : "Usual net package weight (kg)"
-                    }
-                    hint={
-                      lang === "ar"
-                        ? "اختياري للعبوات ذات وزن صافٍ ثابت، مثل كيس حبوب. تستخدمه مسارات شراء الأكياس والطحن فقط؛ التحويل التجاري العام يضبط بوحدات الصنف."
-                        : "Optional for packages with a fixed net weight, such as grain sacks. Bag purchasing and milling use it; general trade conversions belong to item units."
-                    }
-                  >
-                    {(p) => (
-                      <NumberInput
-                        {...p}
-                        value={
-                          form.package_weight_kg === "" ? null : Number(form.package_weight_kg)
-                        }
-                        onValueChange={(v) =>
-                          setForm({ ...form, package_weight_kg: v == null ? "" : String(v) })
-                        }
-                        min={0}
-                        decimal
-                        placeholder={lang === "ar" ? "مثال: 25" : "e.g. 25"}
-                      />
+                    {config.enableOrigins && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">
+                          {lang === "ar" ? "بلد المنشأ" : "Country of origin"}
+                        </label>
+                        <div className="flex gap-2">
+                          <FormCombobox
+                            title={lang === "ar" ? "بلد المنشأ" : "Country of origin"}
+                            value={form.origin_id}
+                            onChange={(value) => setForm({ ...form, origin_id: value })}
+                            placeholder={lang === "ar" ? "اختر بلد المنشأ" : "Select origin"}
+                            clearLabel={lang === "ar" ? "بدون تحديد" : "Not specified"}
+                            clearable
+                            icon={<Globe2 className="size-4" />}
+                            lang={lang}
+                            options={meta.origins.map((item) => ({
+                              id: item.id,
+                              label: lang === "ar" ? item.name_ar : item.name,
+                              badge: item.code,
+                            }))}
+                            className="flex-1"
+                          />
+                          <IconButton
+                            type="button"
+                            size="md"
+                            round
+                            variant="outline"
+                            tooltip
+                            ariaLabel={lang === "ar" ? "إضافة بلد" : "Add origin"}
+                            onClick={() => openQuickAdd("origin")}
+                            icon={<Plus className="size-4" />}
+                          />
+                        </div>
+                        {quickAddPanel("origin")}
+                      </div>
                     )}
-                  </FormField>
-                </>
-              )}
-
-            {config.enableBrands && showForm("brand") && (
-              <FormField label={t("products.brand")}>
-                {(p) => (
-                  <>
-                    <div className="flex gap-2">
-                      <FormCombobox
-                        id={p.id}
-                        aria-describedby={p["aria-describedby"]}
-                        title={t("products.brand")}
-                        value={form.brand_id}
-                        onChange={(val) => setForm({ ...form, brand_id: val })}
-                        placeholder={lang === "ar" ? "اختر العلامة التجارية..." : "Select brand..."}
-                        clearLabel={lang === "ar" ? "بدون علامة تجارية" : "No brand"}
-                        clearable
-                        icon={<Bookmark className="size-4" />}
-                        lang={lang}
-                        options={meta.brands.map((b) => ({
-                          id: b.id,
-                          label: labelOf(b.name, b.name_ar),
-                          sublabel:
-                            b.name_ar && b.name && b.name_ar !== b.name
-                              ? lang === "ar"
-                                ? b.name
-                                : b.name_ar
-                              : null,
-                        }))}
-                        className="flex-1"
-                      />
-                      <IconButton
+                    {showForm("packageWeight") &&
+                      policy.item_nature === "GOOD" &&
+                      policy.inventory_policy === "TRACKED" && (
+                        <>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium">
+                              {lang === "ar" ? "نوع العبوة" : "Packaging type"}
+                            </label>
+                            <div className="flex gap-2">
+                              <FormCombobox
+                                title={lang === "ar" ? "نوع العبوة" : "Packaging type"}
+                                value={form.package_type_id}
+                                onChange={(value) => setForm({ ...form, package_type_id: value })}
+                                placeholder={lang === "ar" ? "بدون تحديد" : "Not specified"}
+                                clearLabel={lang === "ar" ? "بدون تحديد" : "Not specified"}
+                                clearable
+                                icon={<Package className="size-4" />}
+                                lang={lang}
+                                options={meta.packagingTypes.map((item) => ({
+                                  id: item.id,
+                                  label:
+                                    lang === "ar"
+                                      ? item.name_ar || item.name_en || item.code
+                                      : item.name_en || item.name_ar || item.code,
+                                  badge: item.code,
+                                }))}
+                                className="flex-1"
+                              />
+                              {canManageReferenceData && (
+                                <IconButton
+                                  type="button"
+                                  size="md"
+                                  round
+                                  variant="outline"
+                                  tooltip
+                                  ariaLabel={
+                                    lang === "ar" ? "إضافة نوع عبوة" : "Add packaging type"
+                                  }
+                                  onClick={() => openQuickAdd("packagingType")}
+                                  icon={<Plus className="size-4" />}
+                                />
+                              )}
+                            </div>
+                            {quickAddPanel("packagingType")}
+                          </div>
+                          <label className="block space-y-1">
+                            <span className="text-xs font-medium">
+                              {lang === "ar"
+                                ? "الوزن الصافي للعبوة (كجم)"
+                                : "Net package weight (kg)"}
+                            </span>
+                            <NumberInput
+                              value={
+                                form.package_weight_kg === ""
+                                  ? null
+                                  : Number(form.package_weight_kg)
+                              }
+                              onValueChange={(value) =>
+                                setForm({
+                                  ...form,
+                                  package_weight_kg: value == null ? "" : String(value),
+                                })
+                              }
+                              min={0}
+                              decimal
+                              placeholder={lang === "ar" ? "مثال: 25" : "e.g. 25"}
+                              className="h-10 rounded-xl"
+                            />
+                          </label>
+                        </>
+                      )}
+                    {showForm("shelf") && (
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium">
+                          {lang === "ar" ? "موقع الرف" : "Shelf location"}
+                        </span>
+                        <VortexTextInput
+                          value={form.shelf_location}
+                          onChange={(event) =>
+                            setForm({ ...form, shelf_location: event.target.value })
+                          }
+                          placeholder={lang === "ar" ? "رف A-12، ممر 3" : "Shelf A-12"}
+                          className="h-10 rounded-xl text-sm"
+                        />
+                      </label>
+                    )}
+                    {config.enableQualityGrades && (
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">
+                          {lang === "ar" ? "درجة الجودة" : "Quality grade"}
+                        </label>
+                        <div className="flex gap-2">
+                          <FormCombobox
+                            title={lang === "ar" ? "درجة الجودة" : "Quality grade"}
+                            value={form.quality_grade_id}
+                            onChange={(value) => setForm({ ...form, quality_grade_id: value })}
+                            placeholder={lang === "ar" ? "اختر درجة الجودة" : "Select grade"}
+                            clearLabel={lang === "ar" ? "بدون درجة" : "No grade"}
+                            clearable
+                            icon={<Award className="size-4" />}
+                            lang={lang}
+                            options={meta.qualities.map((item) => ({
+                              id: item.id,
+                              label: lang === "ar" ? item.name_ar : item.name,
+                              badge: item.code,
+                            }))}
+                            className="flex-1"
+                          />
+                          <IconButton
+                            type="button"
+                            size="md"
+                            round
+                            variant="outline"
+                            tooltip
+                            ariaLabel={lang === "ar" ? "إضافة درجة جودة" : "Add grade"}
+                            onClick={() => openQuickAdd("quality")}
+                            icon={<Plus className="size-4" />}
+                          />
+                        </div>
+                        {quickAddPanel("quality")}
+                      </div>
+                    )}
+                    {showForm("tax") && (
+                      <label className="block space-y-1">
+                        <span className="text-xs font-medium">
+                          {lang === "ar" ? "نسبة الضريبة" : "Tax rate"}
+                        </span>
+                        <NumberInput
+                          value={form.tax_rate === "" ? null : Number(form.tax_rate)}
+                          onValueChange={(value) =>
+                            setForm({ ...form, tax_rate: value == null ? "" : String(value) })
+                          }
+                          min={0}
+                          max={100}
+                          suffix="%"
+                          placeholder="0"
+                          className="h-10 rounded-xl"
+                        />
+                      </label>
+                    )}
+                    {policy.item_nature === "GOOD" &&
+                      policy.inventory_policy === "TRACKED" &&
+                      showForm("minStock") && (
+                        <label className="block space-y-1">
+                          <span className="text-xs font-medium">
+                            {lang === "ar" ? "حد التنبيه الأدنى للمخزون" : "Minimum stock alert"}
+                          </span>
+                          <NumberInput
+                            value={form.min_stock === "" ? null : Number(form.min_stock)}
+                            onValueChange={(value) =>
+                              setForm({ ...form, min_stock: value == null ? "" : String(value) })
+                            }
+                            min={0}
+                            decimal={false}
+                            placeholder="0"
+                            className="h-10 rounded-xl"
+                          />
+                        </label>
+                      )}
+                  </div>
+                  {policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED" && (
+                    <div className="flex items-center justify-between rounded-xl border border-border/70 px-3 py-2.5">
+                      <span className="text-xs font-medium">
+                        {lang === "ar" ? "تتبع الدفعات والصلاحية" : "Batch & expiry tracking"}
+                      </span>
+                      <button
                         type="button"
-                        size="lg"
-                        round
-                        variant="outline"
-                        tooltip
-                        ariaLabel={lang === "ar" ? "إضافة علامة تجارية" : "Add a brand"}
-                        aria-expanded={quickAddKind === "brand"}
-                        onClick={() => openQuickAdd("brand")}
-                        icon={<Plus />}
-                      />
-                    </div>
-                    {quickAddPanel("brand")}
-                  </>
-                )}
-              </FormField>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {config.enableOrigins && (
-              <FormField label={lang === "ar" ? "بلد المنشأ" : "Country of origin"}>
-                {(p) => (
-                  <>
-                    <div className="flex gap-2">
-                      <FormCombobox
-                        id={p.id}
-                        aria-describedby={p["aria-describedby"]}
-                        title={lang === "ar" ? "بلد المنشأ" : "Country of origin"}
-                        value={form.origin_id}
-                        onChange={(val) => setForm({ ...form, origin_id: val })}
-                        placeholder={lang === "ar" ? "اختر بلد المنشأ..." : "Select origin..."}
-                        clearLabel={lang === "ar" ? "بدون بلد منشأ" : "No origin"}
-                        clearable
-                        icon={<Globe2 className="size-4" />}
-                        lang={lang}
-                        options={meta.origins.map((o) => ({
-                          id: o.id,
-                          label: lang === "ar" ? o.name_ar : o.name,
-                          sublabel: o.code ? `كود: ${o.code}` : null,
-                          badge:
-                            lang === "ar" && o.name && o.name !== o.name_ar ? o.name : undefined,
-                        }))}
-                        className="flex-1"
-                      />
-                      <IconButton
-                        type="button"
-                        size="lg"
-                        round
-                        variant="outline"
-                        tooltip
-                        ariaLabel={lang === "ar" ? "إضافة بلد منشأ" : "Add a country of origin"}
-                        aria-expanded={quickAddKind === "origin"}
-                        onClick={() => openQuickAdd("origin")}
-                        icon={<Plus />}
-                      />
-                    </div>
-                    {quickAddPanel("origin")}
-                  </>
-                )}
-              </FormField>
-            )}
-
-            {config.enableQualityGrades && (
-              <FormField
-                label={lang === "ar" ? "درجة الجودة" : "Quality grade"}
-                hint={
-                  lang === "ar"
-                    ? "صفة افتراضية ثابتة للصنف؛ تسجيل جودة مختلفة لكل توريد/دفعة غير متاح في مسار الشراء الحالي."
-                    : "A fixed default for the item. The current purchase flow cannot record a different grade per receipt or batch."
-                }
-              >
-                {(p) => (
-                  <>
-                    <div className="flex gap-2">
-                      <FormCombobox
-                        id={p.id}
-                        aria-describedby={p["aria-describedby"]}
-                        title={lang === "ar" ? "درجة الجودة" : "Quality grade"}
-                        value={form.quality_grade_id}
-                        onChange={(val) => setForm({ ...form, quality_grade_id: val })}
-                        placeholder={
-                          lang === "ar" ? "اختر درجة الجودة..." : "Select quality grade..."
+                        role="switch"
+                        aria-checked={policy.tracking === "BATCH"}
+                        onClick={() =>
+                          setPolicy((current) => ({
+                            ...current,
+                            tracking: current.tracking === "BATCH" ? "NONE" : "BATCH",
+                          }))
                         }
-                        clearLabel={lang === "ar" ? "بدون درجة جودة" : "No quality grade"}
-                        clearable
-                        icon={<Award className="size-4" />}
+                        className={cn(
+                          "relative inline-flex h-6 w-11 rounded-full transition-colors",
+                          policy.tracking === "BATCH" ? "bg-primary" : "bg-muted",
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "size-5 rounded-full bg-white shadow transition-transform",
+                            policy.tracking === "BATCH"
+                              ? "ltr:translate-x-5 rtl:-translate-x-5"
+                              : "translate-x-0",
+                          )}
+                        />
+                      </button>
+                    </div>
+                  )}
+                  {policy.tracking === "BATCH" && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">
+                        {lang === "ar" ? "طريقة صرف الدفعات" : "Batch dispatch strategy"}
+                      </label>
+                      <FormCombobox
+                        title={lang === "ar" ? "طريقة صرف الدفعات" : "Batch dispatch strategy"}
+                        value={batchDispatchStrategy}
+                        onChange={(value) =>
+                          setBatchDispatchStrategy(value as "INHERIT" | "FEFO" | "FIFO" | "MANUAL")
+                        }
+                        placeholder={lang === "ar" ? "حسب إعدادات النظام" : "System default"}
+                        clearable={false}
                         lang={lang}
-                        options={meta.qualities.map((q) => ({
-                          id: q.id,
-                          label: lang === "ar" ? q.name_ar : q.name,
-                          badge: q.code ?? undefined,
-                        }))}
-                        className="flex-1"
-                      />
-                      <IconButton
-                        type="button"
-                        size="lg"
-                        round
-                        variant="outline"
-                        tooltip
-                        ariaLabel={lang === "ar" ? "إضافة درجة جودة" : "Add a quality grade"}
-                        aria-expanded={quickAddKind === "quality"}
-                        onClick={() => openQuickAdd("quality")}
-                        icon={<Plus />}
+                        options={[
+                          {
+                            id: "INHERIT",
+                            label: lang === "ar" ? "افتراضي النظام" : "System default",
+                          },
+                          { id: "FEFO", label: "FEFO" },
+                          { id: "FIFO", label: "FIFO" },
+                          { id: "MANUAL", label: lang === "ar" ? "اختيار يدوي" : "Manual" },
+                        ]}
                       />
                     </div>
-                    {quickAddPanel("quality")}
-                  </>
-                )}
-              </FormField>
-            )}
-          </div>
-        </section>
-
-        {/* Tab 4: Item Nature & Policies */}
-        <section
-          id="product-section-policy"
-          className="scroll-mt-4 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 space-y-4 rounded-2xl border border-border/60 bg-card/80 p-4 shadow-xs sm:p-5"
-        >
-          <SectionHeading
-            icon={<SlidersHorizontal className="size-4" />}
-            title={lang === "ar" ? "طبيعة وسياسة الصنف" : "Item nature & policy"}
-          />
-          <p
-            role="status"
-            className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3 text-xs leading-relaxed text-muted-foreground"
-          >
-            {policy.item_nature === "SERVICE"
-              ? lang === "ar"
-                ? "خدمة أو عمل: تظهر كسطر خدمة ولا تُسجّل لها كمية مستودع أو قيمة مخزون."
-                : "Service: available on relevant invoices without stock balance or stock valuation."
-              : policy.inventory_policy === "UNTRACKED"
-                ? lang === "ar"
-                  ? "سلعة فعلية تُعد للبيع أو الشراء أو كليهما، لكن بلا حفظ كمية بالمستودع أو تقييمها كرصيد مخزني؛ هذا الخيار لا يحولها إلى خدمة."
-                  : "A physical good configured for purchase, sale, or both without a warehouse quantity or inventory valuation; it remains a good, not a service."
-                : lang === "ar"
-                  ? "سلعة ضمن مخزون المنشأة: يزيد رصيدها عند الاستلام وينقص عند الصرف أو البيع، ويسجل النظام كميتها وقيمتها."
-                  : "Company stock: receipts increase on-hand quantity and issues or sales decrease it; the system records its quantity and value."}
-          </p>
-          <div className="space-y-4">
-            <SettingsChoice
-              label={lang === "ar" ? "طبيعة الصنف" : "Item nature"}
-              value={policy.item_nature}
-              options={[
-                { value: "GOOD", label: ITEM_NATURE_LABELS.GOOD[lang === "ar" ? "ar" : "en"] },
-                {
-                  value: "SERVICE",
-                  label: ITEM_NATURE_LABELS.SERVICE[lang === "ar" ? "ar" : "en"],
-                },
-              ]}
-              onChange={(value) => {
-                if (value === "SERVICE") {
-                  setPolicy((current) => ({
-                    ...current,
-                    item_nature: "SERVICE",
-                    inventory_policy: "UNTRACKED",
-                    tracking: "NONE",
-                    costing_method: "NONE",
-                    is_sellable: true,
-                    is_purchasable: false,
-                  }));
-                } else if (policy.item_nature === "SERVICE") {
-                  setPolicy({ ...DEFAULT_ITEM_POLICY });
-                } else {
-                  setPolicy((current) => ({ ...current, item_nature: "GOOD" }));
-                }
-              }}
-            />
-
-            {policy.item_nature === "GOOD" && (
-              <SettingsChoice
-                label={lang === "ar" ? "سياسة المخزون" : "Inventory policy"}
-                value={policy.inventory_policy}
-                options={[
-                  {
-                    value: "TRACKED",
-                    label: INVENTORY_POLICY_LABELS.TRACKED[lang === "ar" ? "ar" : "en"],
-                  },
-                  {
-                    value: "UNTRACKED",
-                    label: INVENTORY_POLICY_LABELS.UNTRACKED[lang === "ar" ? "ar" : "en"],
-                  },
-                ]}
-                onChange={(value) => {
-                  const nextPolicy = value as InventoryPolicy;
-                  setPolicy((current) => {
-                    if (nextPolicy === "TRACKED") {
-                      return {
-                        ...current,
-                        inventory_policy: nextPolicy,
-                        tracking: current.tracking,
-                        costing_method:
-                          current.costing_method === "NONE"
-                            ? "MOVING_AVERAGE"
-                            : current.costing_method,
-                      };
-                    }
-                    return {
-                      ...current,
-                      inventory_policy: nextPolicy,
-                      tracking: "NONE",
-                      costing_method: "NONE",
-                      is_sellable: current.is_sellable,
-                      is_purchasable: current.is_purchasable,
-                    };
-                  });
-                }}
-              />
-            )}
-
-            {policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED" && (
-              <>
-                <SettingsChoice
-                  label={lang === "ar" ? "طريقة التتبع" : "Tracking method"}
-                  value={policy.tracking}
-                  options={[
-                    { value: "NONE", label: TRACKING_LABELS.NONE[lang === "ar" ? "ar" : "en"] },
-                    { value: "BATCH", label: TRACKING_LABELS.BATCH[lang === "ar" ? "ar" : "en"] },
-                    {
-                      value: "SERIAL",
-                      label:
-                        lang === "ar"
-                          ? "الأرقام التسلسلية — غير متاحة حالياً"
-                          : "Serial numbers — unavailable currently",
-                      disabled: true,
-                    },
-                  ]}
-                  onChange={(value) =>
-                    setPolicy((current) => ({
-                      ...current,
-                      tracking: value as ItemTracking,
-                    }))
-                  }
-                />
-                <p className="-mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                  {lang === "ar"
-                    ? "عند اختيار تتبّع الدفعات، يسجل الشراء رقم الدفعة وتاريخ الانتهاء إن توفر؛ ويُخصّص البيع من الدفعات وفق ترتيب الصنف أو الاختيار اليدوي. هذا مستقل عن تقييم تكلفة المخزون."
-                    : "With batch tracking enabled, purchases record a batch number and expiry date when available; sales allocate batches by the item's dispatch rule or manual selection. This is separate from inventory cost valuation."}
-                </p>
-              </>
-            )}
-
-            {policy.item_nature === "GOOD" && policy.inventory_policy === "TRACKED" && (
-              <div className="space-y-2 rounded-2xl border border-border/70 bg-surface/60 p-3">
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="font-medium text-muted-foreground">
-                    {lang === "ar" ? "تقييم المخزون المركزي" : "Central stock valuation"}
-                  </span>
-                  <span className="font-semibold text-foreground">
-                    {COSTING_METHOD_LABELS[companyCostingMethod]?.[lang === "ar" ? "ar" : "en"] ??
-                      companyCostingMethod}
-                  </span>
+                  )}
                 </div>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  {lang === "ar"
-                    ? "تُحدد طريقة التقييم على مستوى المنشأة وتطبق على الأصناف المخزنية؛ FIFO في إعداد الدفعات يعني ترتيب الصرف فقط ولا يغير تكلفة المخزون."
-                    : "Valuation is controlled centrally for the company and applies to tracked items. FIFO in batch settings controls lot dispatch only; it does not change inventory cost."}
-                </p>
-                {companyCostingMethod !== "MOVING_AVERAGE" && (
-                  <p
-                    role="alert"
-                    className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300"
-                  >
-                    {lang === "ar"
-                      ? "إعداد المنشأة الحالي غير مكتمل في محرك التكلفة. استخدم المتوسط المرجح المتحرك من إعدادات المخزون حتى يكتمل دعم الطريقة المحفوظة."
-                      : "The saved company method is incomplete in the cost engine. Switch to moving weighted average in Stock Settings until this method is fully supported."}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {policy.item_nature === "GOOD" &&
-              policy.inventory_policy === "TRACKED" &&
-              policy.tracking === "BATCH" && (
-                <>
-                  <SettingsChoice
-                    label={
-                      lang === "ar" ? "ترتيب صرف دفعات هذا الصنف" : "Batch dispatch for this item"
-                    }
-                    value={batchDispatchStrategy}
-                    options={[
-                      {
-                        value: "INHERIT",
-                        label: lang === "ar" ? "استخدام إعداد الشركة" : "Use company setting",
-                      },
-                      {
-                        value: "FEFO",
-                        label:
-                          lang === "ar"
-                            ? "الأقرب انتهاءً أولاً (FEFO)"
-                            : "Earliest expiry first (FEFO)",
-                      },
-                      {
-                        value: "FIFO",
-                        label:
-                          lang === "ar"
-                            ? "الأقدم استلاماً أولاً (FIFO)"
-                            : "Oldest receipt first (FIFO)",
-                      },
-                      {
-                        value: "MANUAL",
-                        label:
-                          lang === "ar"
-                            ? "اختيار الدفعة يدوياً عند البيع"
-                            : "Choose batch manually at sale",
-                      },
-                    ]}
-                    onChange={(value) =>
-                      setBatchDispatchStrategy(value as "INHERIT" | "FEFO" | "FIFO" | "MANUAL")
-                    }
-                  />
-                  <p className="-mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                    {lang === "ar"
-                      ? "هذا يحدد دفعة الصرف لهذا الصنف فقط. عند استخدام إعداد الشركة، يطبق ترتيب الصرف العام. لا يغيّر طريقة تقييم تكلفة المخزون."
-                      : "This sets lot dispatch for this item. Company setting is used when inherited. It does not change inventory cost valuation."}
-                  </p>
-                </>
               )}
-
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              <SettingsToggle
-                label={lang === "ar" ? "متاح للبيع" : "Available for sales"}
-                checked={policy.is_sellable}
-                onChange={(checked) => setPolicy((c) => ({ ...c, is_sellable: checked }))}
-              />
-              <SettingsToggle
-                label={lang === "ar" ? "متاح للشراء" : "Available for purchase"}
-                checked={policy.is_purchasable}
-                onChange={(checked) => setPolicy((c) => ({ ...c, is_purchasable: checked }))}
-              />
-            </div>
+            </section>
           </div>
-        </section>
-      </form>
-
+          <footer className="flex shrink-0 gap-2 border-t border-border/60 px-4 py-3 sm:px-5">
+            <button
+              type="submit"
+              disabled={
+                saving ||
+                (canManageUoms &&
+                  productUomSchemaReady &&
+                  !!initial &&
+                  (productUomSettingsQuery.isLoading || productUomSettingsQuery.isError))
+              }
+              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground text-xs font-bold text-background transition hover:opacity-95 disabled:opacity-50 sm:text-sm"
+            >
+              {saving ? (
+                <Loader2 className="size-4 animate-spin text-primary" />
+              ) : (
+                <Check className="size-4 text-primary" />
+              )}
+              <span>
+                {saving ? (lang === "ar" ? "جارٍ الحفظ..." : "Saving...") : t("common.save")}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="flex h-11 items-center gap-1.5 rounded-xl bg-muted px-4 text-xs font-semibold text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3.5" />
+              <span>{t("common.cancel")}</span>
+            </button>
+          </footer>
+        </form>
+      </div>
       {scannerOpen && (
         <BarcodeScanner
           open={scannerOpen}
           onClose={() => setScannerOpen(false)}
           onDetected={(detected) => {
-            setForm((c) => ({ ...c, barcode: detected }));
+            setForm((current) => ({ ...current, barcode: detected }));
             setScannerOpen(false);
             toast.success(lang === "ar" ? "تم مسح الباركود بنجاح" : "Barcode scanned");
           }}
         />
       )}
-    </VortexDrawerDialog>
+    </div>
   );
 }
 
