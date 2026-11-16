@@ -76,11 +76,16 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { RecordsSortPanel } from "@/components/ui/records-panels";
-import { type SortOption } from "@/components/ui/table-toolbar";
+import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import {
+  applyFilters,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { OPENING_BALANCES_COLUMNS } from "@/lib/records/registries";
 import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
@@ -107,6 +112,9 @@ export function OpeningBalancesPage() {
   const [kindFilter, setKindFilter] = useState<OpeningKindFilter>("all");
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
+  /** Unified advanced filter panel state. */
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState<FilterValues>({});
   /** المفتاح المختار في السجل الموحد: "ob:<id>" للقيود المحاسبية. */
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
@@ -553,7 +561,67 @@ export function OpeningBalancesPage() {
     return accounting;
   }, [documents.data]);
 
-  // Filtered rows for Records View (status + entry type + search)
+  /**
+   * البادئة النصية لكل صف في فلتر «نوع المستند» — قيمة واحدة لكل سطر،
+   * مأخوذة من `rowMatchesKind` نفسها حتى لا يفترق تعريفان للمعنى نفسه.
+   */
+  const rowKindIdOf = (row: OpeningLogRow): string => {
+    if (row.kind === "CUSTODY") return "CUSTODY";
+    const first = OPENING_KIND_FILTERS.find(
+      (filter) => filter.id !== "all" && filter.id !== "CUSTODY" && rowMatchesKind(row, filter.id),
+    );
+    return first?.id ?? "ACCOUNTING";
+  };
+
+  /** تعريفات لوحة الفلترة المتقدمة الموحدة. */
+  const openingFilterDefinitions: FilterDefinition[] = useMemo(
+    () => [
+      {
+        key: "entry_kind",
+        label: "طبيعة المستند",
+        type: "select",
+        options: [
+          { value: "ACCOUNTING", label: "قيد محاسبي" },
+          { value: "CUSTODY", label: "أمانات مطحنة" },
+        ],
+      },
+      {
+        key: "kind",
+        label: "نوع القيد",
+        type: "select",
+        options: OPENING_KIND_FILTERS.filter((filter) => filter.id !== "all").map((filter) => ({
+          value: filter.id,
+          label: filter.label,
+        })),
+      },
+      {
+        key: "effective_date",
+        label: "تاريخ السريان",
+        type: "date-range",
+      },
+    ],
+    [],
+  );
+
+  const activeFilterCount = useMemo(
+    () =>
+      Object.values(filters).filter((value) => {
+        if (value == null) return false;
+        if (typeof value === "string") return value !== "";
+        return Boolean(value.from || value.to);
+      }).length,
+    [filters],
+  );
+
+  /** عدّادات شرائح الحالة السريعة — على المجموعة الكاملة لا على المفلترة. */
+  const openingCounts = useMemo(() => {
+    const posted = unifiedRows.filter((row) => row.status === "POSTED").length;
+    const draft = unifiedRows.filter((row) => row.status === "DRAFT").length;
+    const reversed = unifiedRows.filter((row) => row.status === "REVERSED").length;
+    return { total: unifiedRows.length, posted, draft, reversed };
+  }, [unifiedRows]);
+
+  // Filtered rows for Records View (status + advanced filters + search)
   const filteredRows = useMemo(() => {
     let list = unifiedRows;
     if (statusFilter !== "all") {
@@ -571,8 +639,16 @@ export function OpeningBalancesPage() {
           (d.notes && d.notes.toLowerCase().includes(q)),
       );
     }
-    return list;
-  }, [unifiedRows, statusFilter, kindFilter, searchQuery]);
+    return applyFilters(
+      list,
+      filters,
+      {
+        entry_kind: (row) => row.kind,
+        kind: (row) => rowKindIdOf(row),
+      },
+      { dateAccessors: { effective_date: (row) => row.effective_date } },
+    );
+  }, [unifiedRows, statusFilter, kindFilter, searchQuery, filters]);
 
   // Sorted rows (sort panel + table header sort share the same state)
   const sortedRows = useMemo(() => {
@@ -628,11 +704,19 @@ export function OpeningBalancesPage() {
   // Unified Columns Definition — القيود المحاسبية الافتتاحية
   const allColumns: DataTableColumn<OpeningLogRow>[] = [
     {
+      /*
+       * التاريخ لم يعد عمودًا مستقلًا: صار سطرًا تحت رقم المستند داخل عمود
+       * «رقم السند». قراءة السند تبدأ برقمه وتاريخه معًا، وعمودين منفصلين
+       * كانا يستهلكان عرضًا في جدول يضم أصلاً تفصيل الأقسام المالية.
+       */
       key: "document_number",
-      header: "رقم المستند",
+      header: "رقم السند",
       sortable: true,
       cell: (row) => (
-        <span className="font-mono font-bold text-foreground text-xs">{row.document_number}</span>
+        <div className="flex flex-col gap-0.5 py-0.5">
+          <span className="font-mono font-bold text-foreground text-xs">{row.document_number}</span>
+          <span className="font-mono text-[10px] text-muted-foreground">{row.effective_date}</span>
+        </div>
       ),
     },
     {
@@ -640,12 +724,6 @@ export function OpeningBalancesPage() {
       header: "نوع القيد",
       sortable: true,
       cell: (row) => <KindPill kind={row.kind} />,
-    },
-    {
-      key: "effective_date",
-      header: "تاريخ السريان",
-      sortable: true,
-      cell: (row) => <span className="text-muted-foreground text-xs">{row.effective_date}</span>,
     },
     {
       key: "status",
@@ -939,13 +1017,19 @@ export function OpeningBalancesPage() {
               />
             </div>
 
-            {/* شريط الأدوات الموحد: بحث وتصفية وتبديل عرض */}
+            {/*
+              شريط الأدوات الموحد + الفلترة السريعة الموحدة بنفس ترتيب شاشة المنتجات:
+              بحث → فلترة → ترتيب → تبديل العرض → اختيار الأعمدة، ثم شرائح الحالة.
+            */}
             <RecordsToolbar
               searchValue={searchQuery}
               onSearchChange={setSearchQuery}
               searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
-              compactSearch
               resultCount={sortedRows.length}
+              filterLabel="فلترة"
+              activeFilterCount={activeFilterCount}
+              onFilterOpen={() => setFiltersOpen(true)}
+              onClearFilters={() => setFilters({})}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
               onSortOpen={() => setSortOpen(true)}
@@ -956,31 +1040,50 @@ export function OpeningBalancesPage() {
               onToggleColumn={openingColumns.toggle}
               onResetColumns={openingColumns.reset}
             >
-              {/* فلتر نوع القيد (قائمة منسدلة) + فلاتر الحالة السريعة */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <OpeningKindDropdown value={kindFilter} onChange={setKindFilter} />
-                <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-                {[
-                  { id: "all", label: "كافة الحالات" },
-                  { id: "POSTED", label: "المرحَّلة فقط" },
-                  { id: "DRAFT", label: "المسودات فقط" },
-                  { id: "REVERSED", label: "المعكوسة" },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setStatusFilter(f.id as any)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                      statusFilter === f.id
-                        ? "bg-primary text-primary-foreground shadow-xs"
-                        : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
+              <QuickFilterBar
+                value={statusFilter}
+                onChange={(id) => setStatusFilter(id as typeof statusFilter)}
+                ariaLabel="فلترة أرصدة الافتتاح السريعة"
+                items={[
+                  {
+                    id: "all",
+                    label: "الكل",
+                    count: openingCounts.total,
+                    tone: "primary",
+                  },
+                  {
+                    id: "POSTED",
+                    label: "المرحَّلة",
+                    count: openingCounts.posted,
+                    tone: "success",
+                  },
+                  {
+                    id: "DRAFT",
+                    label: "المسودات",
+                    count: openingCounts.draft,
+                    tone: "warning",
+                  },
+                  {
+                    id: "REVERSED",
+                    label: "المعكوسة",
+                    count: openingCounts.reversed,
+                    tone: "danger",
+                  },
+                ]}
+              />
             </RecordsToolbar>
+
+            {/* لوحة الفلترة المتقدمة الموحدة: نوع القيد + نوع المستند */}
+            <RecordsFilterPanel
+              open={filtersOpen}
+              onClose={() => setFiltersOpen(false)}
+              definitions={openingFilterDefinitions}
+              values={filters}
+              onSubmit={(next) => {
+                setFilters(next);
+                setFiltersOpen(false);
+              }}
+            />
 
             {/* السجل الموحد (RecordsView) */}
             <RecordsView
@@ -1883,81 +1986,11 @@ const OPENING_KIND_FILTERS: { id: OpeningKindFilter; label: string; icon: React.
   { id: "CAPITAL", label: "قيود رأس المال", icon: <Coins className="h-3.5 w-3.5" /> },
 ];
 
-/** قائمة منسدلة لاختيار نوع القيد — الافتراضي «كل القيود». */
-function OpeningKindDropdown({
-  value,
-  onChange,
-}: {
-  value: OpeningKindFilter;
-  onChange: (value: OpeningKindFilter) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const current = OPENING_KIND_FILTERS.find((f) => f.id === value) ?? OPENING_KIND_FILTERS[0];
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-label="نوع القيد"
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer",
-            value !== "all"
-              ? "border-primary/45 bg-primary/12 text-primary"
-              : "border-border/70 bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground",
-          )}
-        >
-          {current.icon}
-          <span>{current.label}</span>
-          <ChevronDown
-            className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")}
-            aria-hidden
-          />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={6}
-        className="w-56 rounded-2xl border border-border/60 bg-popover/95 p-1.5 shadow-xl backdrop-blur-2xl"
-      >
-        <div
-          className="flex max-h-72 flex-col gap-0.5 overflow-y-auto custom-scrollbar"
-          role="listbox"
-        >
-          {OPENING_KIND_FILTERS.map((f) => {
-            const selected = f.id === value;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => {
-                  onChange(f.id);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 py-2 text-start text-xs transition-colors cursor-pointer",
-                  selected
-                    ? "border-primary/25 bg-primary/10 font-bold text-primary"
-                    : "text-foreground hover:border-border/60 hover:bg-surface-2/60",
-                )}
-              >
-                <span className="inline-flex items-center gap-2">
-                  {f.icon}
-                  {f.label}
-                </span>
-                {selected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
-              </button>
-            );
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
+/**
+ * اختيار نوع القيد نُقل إلى لوحة الفلترة المتقدمة الموحّدة
+ * (`RecordsFilterPanel`) بدل القائمة المنسدلة المحلية، حتى يكون الوصول إلى
+ * الفلترة من مكان واحد وبنفس الترتيب على كل الشاشات.
+ */
 
 /** هل ينتمي المستند إلى نوع القيد المطلوب؟ (المستند قد يحمل أكثر من قسم) */
 function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
