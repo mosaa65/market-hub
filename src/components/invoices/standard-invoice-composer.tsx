@@ -1366,7 +1366,7 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
             onClose={() => setSuccessOpen(false)}
             operationId={savedInvoice.id || savedInvoice.number}
             title={ar ? "تم إصدار الفاتورة بنجاح" : "Invoice created successfully"}
-            subtitle={`${partyTitle}: ${selectedParty?.name || ""}`}
+            subtitle={selectedParty?.name ? `${partyTitle}: ${selectedParty.name}` : undefined}
             amount={savedInvoice.total}
             referenceNumber={savedInvoice.number}
             customer={

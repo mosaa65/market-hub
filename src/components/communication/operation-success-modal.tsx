@@ -5,7 +5,6 @@ import {
   FileText,
   AlertCircle,
   MessageSquareText,
-  Receipt,
   CheckCircle2,
   User,
   CreditCard,
@@ -28,8 +27,8 @@ import {
 } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useI18n } from "@/lib/i18n";
-import { money } from "@/lib/format";
-import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
+import { getCompanyCurrencySymbol } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
 
 export interface OperationSuccessModalProps {
@@ -136,6 +135,14 @@ export function OperationSuccessModal({
   const displayAmount = amount ?? invoice?.total ?? payment?.amount;
   const displayRef = referenceNumber || invoice?.invoiceNumber || payment?.receiptNumber;
   const remainingBal = invoice?.remaining ?? payment?.remainingBalance ?? customer?.balance;
+  const displayCurrency = currency || getCompanyCurrencySymbol();
+  const formatAmount = (value: number) =>
+    toSystemDigits(
+      new Intl.NumberFormat("en-US", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      }).format(value),
+    );
 
   return (
     <Modal
@@ -176,8 +183,8 @@ export function OperationSuccessModal({
               {isAr ? "قيمة المستند / المبلغ" : "Document Amount"}
             </span>
             <div className="text-3xl sm:text-4xl font-black text-foreground font-mono tracking-tight">
-              {money(displayAmount)}{" "}
-              <span className="text-sm font-bold text-muted-foreground">{currency || ""}</span>
+              {formatAmount(displayAmount)}{" "}
+              <span className="text-sm font-bold text-muted-foreground">{displayCurrency}</span>
             </div>
             <div className="pt-1.5 flex items-center justify-center">
               <VortexDateBadge
@@ -201,18 +208,6 @@ export function OperationSuccessModal({
             </div>
           )}
 
-          {displayRef && (
-            <div className="flex items-center justify-between pb-2 border-b border-border/50">
-              <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
-                <Receipt className="size-3.5 text-primary" />{" "}
-                {isAr ? "رقم السند / المستند:" : "Reference #:"}
-              </span>
-              <span className="font-mono font-bold text-foreground">
-                #{toSystemDigits(displayRef)}
-              </span>
-            </div>
-          )}
-
           {payment?.method && (
             <div className="flex items-center justify-between pb-2 border-b border-border/50">
               <span className="text-muted-foreground flex items-center gap-1.5 font-bold">
@@ -229,7 +224,7 @@ export function OperationSuccessModal({
                 {isAr ? "الرصيد المتبقي:" : "Remaining Balance:"}
               </span>
               <span className="font-mono font-bold text-rose-600 dark:text-rose-400">
-                {money(remainingBal)} {currency || ""}
+                {formatAmount(remainingBal)} {displayCurrency}
               </span>
             </div>
           )}

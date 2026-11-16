@@ -3050,13 +3050,6 @@ function PurchasePOSPage() {
         onClose={() => setPurchaseSuccess(null)}
         operationId={purchaseSuccess?.id}
         title={lang === "ar" ? "تم تسجيل فاتورة المشتريات بنجاح" : "Purchase Recorded Successfully"}
-        subtitle={
-          purchaseSuccess
-            ? lang === "ar"
-              ? `تم إصدار فاتورة الشراء رقم ${purchaseSuccess.number} بنجاح`
-              : `Purchase invoice ${purchaseSuccess.number} issued successfully`
-            : undefined
-        }
         amount={purchaseSuccess?.total}
         currency={purchaseSuccess?.currency}
         referenceNumber={purchaseSuccess?.number}

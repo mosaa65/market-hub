@@ -1173,11 +1173,6 @@ function CustomerReceiptsPage() {
           open={Boolean(successReceipt)}
           onClose={() => setSuccessReceipt(null)}
           title={isAr ? "تم إصدار سند القبض بنجاح" : "Receipt Issued Successfully"}
-          subtitle={
-            isAr
-              ? `تم تحصيل المبلغ وقيد السند رقم #${successReceipt.receiptNumber}`
-              : `Receipt #${successReceipt.receiptNumber} recorded`
-          }
           amount={successReceipt.amount}
           currency={successReceipt.currency}
           referenceNumber={successReceipt.receiptNumber}
