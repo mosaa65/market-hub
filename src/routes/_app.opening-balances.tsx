@@ -188,6 +188,25 @@ export function OpeningBalancesPage() {
     }
   }, [bankAccounts.data, bankAccountId]);
 
+  /**
+   * الحساب المحاسبي المختار لقسم البنوك والمحافظ.
+   * `selectedAccountCode` مشترك بين BANK وASSET وLIABILITY؛ داخل BANK نأخذ منه
+   * الحساب المختار وإلا نرجع إلى 1111 (البنوك) وهو افتراضي القسم.
+   */
+  const bankAccountCode = useMemo(() => {
+    if (section === "BANK" && selectedAccountCode) return selectedAccountCode;
+    return "1111";
+  }, [selectedAccountCode, section]);
+
+  /**
+   * الحساب الذي سيُرحَّل إليه السطر فعلاً.
+   *
+   * قبل ذلك كان كل بند BANK يُرسل `"1111"` ثابتاً حتى لو اختار المستخدم 1131،
+   * فتذهب أرصدة المحافظ الإلكترونية إلى حساب البنوك وتختل فروق الدليل.
+   */
+  const accountCodeForLine =
+    section === "BANK" ? bankAccountCode : selectedAccountCode || meta.defaultAccountCode;
+
   // When section changes, set natural side default
   useEffect(() => {
     if (section === "PAYABLE" || section === "LIABILITY" || section === "CAPITAL") {
@@ -345,8 +364,15 @@ export function OpeningBalancesPage() {
       const cb = cashboxes.data?.find((c) => c.id === cashboxId);
       desc = `نقدية بالصندوق: ${cb ? cb.name_ar : "الصندوق الرئيسي"} (حـ/ 1101)`;
     } else if (section === "BANK") {
+      /*
+       * الوصف يُبنى من الحساب المحاسبي المختار (1111 البنوك أو 1131 المحافظ)
+       * لأن هو الترحيل الفعلي؛ الربط التشغيلي بالبنك اختياري ولا يغيّر الحساب.
+       */
+      const acct = accounts.data?.find((a) => a.code === bankAccountCode);
       const ba = bankAccounts.data?.find((b) => b.id === bankAccountId);
-      desc = `رصيد بنك / محفظة: ${ba ? `${ba.bank_name} — ${ba.name_ar}` : "الحساب البنكي"} (حـ/ 1111)`;
+      const kindLabel = bankAccountCode.startsWith("113") ? "محفظة إلكترونية" : "بنك";
+      const entity = ba ? ` — ${ba.bank_name} ${ba.name_ar}` : "";
+      desc = `رصيد ${kindLabel}: ${acct ? `${acct.name_ar} (${acct.code})` : `حـ/ ${bankAccountCode}`}${entity}`;
     } else if (section === "ASSET") {
       const acct = accounts.data?.find((a) => a.code === selectedAccountCode);
       const acctLabel = acct ? `${acct.name_ar} (${acct.code})` : "حـ/ 1411";
@@ -373,10 +399,10 @@ export function OpeningBalancesPage() {
         customer_id: section === "RECEIVABLE" ? refId : null,
         supplier_id: section === "PAYABLE" ? refId : null,
         cashbox_id: section === "CASH" ? cashboxId : null,
-        bank_account_id: section === "BANK" ? bankAccountId : null,
+        bank_account_id: section === "BANK" ? bankAccountId || null : null,
         ref_type: section === "CASH" ? "cashbox" : section === "BANK" ? "bank_account" : null,
-        ref_id: section === "CASH" ? cashboxId : section === "BANK" ? bankAccountId : null,
-        ledger_account_code: selectedAccountCode || meta.defaultAccountCode,
+        ref_id: section === "CASH" ? cashboxId : section === "BANK" ? bankAccountId || null : null,
+        ledger_account_code: accountCodeForLine,
         update_cost_price: false,
       },
     ];
@@ -894,6 +920,21 @@ export function OpeningBalancesPage() {
     }
     return [];
   }, [accounts.data, section]);
+
+  /**
+   * الحسابات **المحاسبية** المتاحة لقسم البنوك والمحافظ — بغض النظر عن القسم
+   * المختار حالياً، لأن قسم BANK يعرضها داخل نموذجه مباشرة.
+   *
+   * المنشأة تُمسك حساباً واحداً للبنوك (1111) وحساباً واحداً للمحافظ (1131)،
+   * ولا تُنشئ حساباً لكل بنك أو محفظة. لذلك الاختيار هنا على مستوى الحساب
+   * المحاسبي وليس على مستوى الحساب البنكي التشغيلي.
+   */
+  const bankChartAccounts = useMemo(() => {
+    if (!accounts.data) return [];
+    return accounts.data.filter(
+      (a) => a.code.startsWith("111") || a.code.startsWith("113") || a.code === "1101",
+    );
+  }, [accounts.data]);
 
   return (
     <ModuleGuard moduleId="expenses">
@@ -1441,26 +1482,66 @@ export function OpeningBalancesPage() {
                     <div className="flex items-center gap-2 border-b border-primary/15 pb-2.5">
                       <Landmark className="h-4 w-4 text-primary" />
                       <span className="text-xs font-bold text-foreground">
-                        تحديد الحساب البنكي أو المحفظة الإلكترونية
+                        تحديد الحساب المحاسبي للبنك أو المحفظة الإلكترونية
                       </span>
                     </div>
 
                     <div className="max-w-md">
                       <label className="mb-1.5 block text-xs font-bold text-foreground">
-                        اختر الحساب البنكي / المحفظة *
+                        اختر الحساب من دليل الحسابات *
                       </label>
+                      {/*
+                        الاختيار هنا هو **الحساب المحاسبي** (حـ/ 1111 البنوك أو
+                        حـ/ 1131 المحافظ الإلكترونية)، لأن المنشأة تُمسك حسابًا
+                        واحدًا لكل نوع ولا تنشئ حسابًا لكل بنك أو محفظة.
+
+                        كان الحقل السابق يسرد `company_bank_accounts` — وهي سجلات
+                        تشغيلية اختيارية قد تكون فارغة تمامًا، فيظهر صندوق اختيار
+                        بلا خيارات ويستحيل إكمال البند. الحساب المحاسبي موجود دومًا
+                        في دليل الحسابات، وصلاحيته هي ما يحدد ترحيل القيد فعلاً.
+                      */}
                       <select
-                        value={bankAccountId}
-                        onChange={(e) => setBankAccountId(e.target.value)}
+                        value={selectedAccountCode}
+                        onChange={(e) => setSelectedAccountCode(e.target.value)}
                         className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
                       >
-                        {(bankAccounts.data ?? []).map((ba) => (
-                          <option key={ba.id} value={ba.id}>
-                            {ba.bank_name} — {ba.name_ar}{" "}
-                            {ba.account_number ? `(${ba.account_number})` : ""}
+                        <option value="">
+                          — الحساب الافتراضي (حـ/ {meta.defaultAccountCode}) —
+                        </option>
+                        {bankChartAccounts.map((a) => (
+                          <option key={a.id} value={a.code}>
+                            {a.code} — {a.name_ar}
                           </option>
                         ))}
                       </select>
+
+                      {bankChartAccounts.length === 0 && (
+                        <p className="mt-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                          لا يوجد في دليل الحسابات حساب بنكي أو محفظة قابل للترحيل (حـ/ 1111 أو
+                          1131). راجع دليل الحسابات أولاً.
+                        </p>
+                      )}
+
+                      {(bankAccounts.data ?? []).length > 0 && (
+                        <div className="mt-3 space-y-1.5">
+                          <label className="block text-[11px] font-bold text-muted-foreground">
+                            ربط تشغيلي اختياري (اسم البنك/المحفظة ورقم الحساب)
+                          </label>
+                          <select
+                            value={bankAccountId}
+                            onChange={(e) => setBankAccountId(e.target.value)}
+                            className="h-9 w-full rounded-xl border border-border bg-surface px-3 text-[11px] font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
+                          >
+                            <option value="">— بدون ربط تشغيلي —</option>
+                            {(bankAccounts.data ?? []).map((ba) => (
+                              <option key={ba.id} value={ba.id}>
+                                {ba.bank_name} — {ba.name_ar}{" "}
+                                {ba.account_number ? `(${ba.account_number})` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

@@ -9,6 +9,7 @@
  *  - create_journal_entry يبقى حتى المرحلة 9 (المحاسبة).
  */
 import type { PoolClient } from "pg";
+import { BusinessRuleError } from "@/server/shared/errors/domain-error";
 
 /** تقريب مطابق لدلالات round(numeric, d) في PostgreSQL (نصف للأعلى بعيدًا عن الصفر). */
 export function roundN(value: number, digits: number): number {
@@ -580,33 +581,56 @@ export async function insertOpeningBalanceLine(
   const refId =
     l.refId ?? (l.section === "CASH" ? cashboxId : l.section === "BANK" ? bankAccountId : null);
 
-  await tx.query(
-    `INSERT INTO public.opening_balance_lines
-       (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
-        customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code,
-        cashbox_id, bank_account_id)
-     VALUES ($1::uuid, $2, $3::text, $4, $5::uuid, $6::uuid, $7::uuid,
-             $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14,
-             $15::uuid, $16::uuid)`,
-    [
-      documentId,
-      l.section,
-      side,
-      refType ?? null,
-      refId ?? null,
-      l.productId ?? null,
-      l.warehouseId ?? null,
-      l.customerId ?? null,
-      l.supplierId ?? null,
-      (l.description ?? "").trim() ? l.description!.trim() : l.section,
-      l.quantity ?? null,
-      l.unitCost ?? null,
-      l.amount ?? null,
-      (l.ledgerAccountCode ?? "").trim() ? l.ledgerAccountCode!.trim() : null,
-      cashboxId ?? null,
-      bankAccountId ?? null,
-    ],
-  );
+  try {
+    await tx.query(
+      `INSERT INTO public.opening_balance_lines
+         (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
+          customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code,
+          cashbox_id, bank_account_id)
+       VALUES ($1::uuid, $2, $3::text, $4, $5::uuid, $6::uuid, $7::uuid,
+               $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14,
+               $15::uuid, $16::uuid)`,
+      [
+        documentId,
+        l.section,
+        side,
+        refType ?? null,
+        refId ?? null,
+        l.productId ?? null,
+        l.warehouseId ?? null,
+        l.customerId ?? null,
+        l.supplierId ?? null,
+        (l.description ?? "").trim() ? l.description!.trim() : l.section,
+        l.quantity ?? null,
+        l.unitCost ?? null,
+        l.amount ?? null,
+        (l.ledgerAccountCode ?? "").trim() ? l.ledgerAccountCode!.trim() : null,
+        cashboxId ?? null,
+        bankAccountId ?? null,
+      ],
+    );
+  } catch (err) {
+    /*
+     * 42703 = undefined_column، 42P01 = undefined_table، 42883 = undefined_function.
+     *
+     * كانت هذه الأخطاء تصل للمستخدم بصيغة PostgreSQL الخام
+     * (column "cashbox_id" of relation "opening_balance_lines" does not exist)،
+     * فيُقرأ ذلك كخطأ في بيانات القيد بينما السبب الحقيقي أن مخطط القاعدة
+     * لم يستلم هجرةً أضافت العمود. الترجمة أدناه تنقل التشخيص إلى مكانه
+     * الصحيح وتعطي المشغّل إجراءً واضحًا بدل اسم عمود غامض.
+     */
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "42703" || code === "42P01" || code === "42883") {
+      const original = (err as Error).message;
+      throw new BusinessRuleError(
+        "مخطط قاعدة البيانات غير مكتمل: عمود أو كائن مطلوب لحفظ بند الرصيد الافتتاحي غير موجود. " +
+          "طبّق آخر التهجرات (migrations) على قاعدة البيانات ثم أعد المحاولة. " +
+          `(${original})`,
+        { code, hint: "apply_migrations" },
+      );
+    }
+    throw err;
+  }
 }
 
 export async function lockOpeningDocument(
