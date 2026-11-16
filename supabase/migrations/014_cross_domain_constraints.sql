@@ -1251,27 +1251,6 @@ ALTER TABLE ONLY public.stock_movements
     ADD CONSTRAINT stock_movements_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id) ON DELETE CASCADE;
 
 --
--- Name: stock_opening_items stock_opening_items_opening_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: supabase_admin
---
-
-ALTER TABLE ONLY public.stock_opening_items
-    ADD CONSTRAINT stock_opening_items_opening_id_fkey FOREIGN KEY (opening_id) REFERENCES public.stock_openings(id) ON DELETE CASCADE;
-
---
--- Name: stock_opening_items stock_opening_items_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: supabase_admin
---
-
-ALTER TABLE ONLY public.stock_opening_items
-    ADD CONSTRAINT stock_opening_items_product_id_fkey FOREIGN KEY (product_id) REFERENCES public.products(id);
-
---
--- Name: stock_openings stock_openings_warehouse_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: supabase_admin
---
-
-ALTER TABLE ONLY public.stock_openings
-    ADD CONSTRAINT stock_openings_warehouse_id_fkey FOREIGN KEY (warehouse_id) REFERENCES public.warehouses(id);
-
---
 -- Name: stock_transfer_items stock_transfer_items_product_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: supabase_admin
 --
 

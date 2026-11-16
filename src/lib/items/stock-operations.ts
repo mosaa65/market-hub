@@ -5,11 +5,13 @@
  * directly, because stock, its ledger and the owning document must move
  * together or not at all (design sections 10 and 18).
  *
- * The three concepts this module keeps apart, on purpose:
+ * The concepts this module keeps apart, on purpose:
  *
- *   postOpeningStock()     a standing balance, NOT a purchase
  *   postStockAdjustment()  a correction to a balance, NOT a purchase
  *   receiveCustomerOwned() material we hold but do not own
+ *
+ * (رصيد أول المدة للمنتجات أُزيل من النظام؛ القيد الافتتاحي المحاسبي
+ * يتولى بقية الأقسام في واجهة الأرصدة الافتتاحية.)
  *
  * A purchase is a purchase. It goes through `create_purchase` in the
  * procurement module, and it is the only thing that shows in the purchase
@@ -19,7 +21,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { receiveCustomerOwnedStockFn } from "@/functions/inventory/receive-customer-owned-stock";
 import { releaseCustomerOwnedStockFn } from "@/functions/inventory/release-customer-owned-stock";
-import { postOpeningStockFn } from "@/functions/stock/post-opening-stock";
 import { postStockAdjustmentFn } from "@/functions/stock/post-stock-adjustment";
 
 const db = supabase as any;
@@ -28,49 +29,6 @@ export interface StockOperationResult {
   ok: boolean;
   id?: string;
   message?: string;
-}
-
-/* --------------------------------------------------------- opening stock */
-
-export interface OpeningStockLine {
-  productId: string;
-  quantity: number;
-  unitCost: number;
-  note?: string;
-}
-
-/**
- * Posts an opening balance. Design rule #6: this creates a real stock position
- * and its ledger entry, and it must never be counted as a purchase.
- */
-export async function postOpeningStock(input: {
-  warehouseId: string;
-  effectiveDate: string;
-  note?: string;
-  lines: OpeningStockLine[];
-}): Promise<StockOperationResult> {
-  if (input.lines.length === 0) {
-    return { ok: false, message: "لا توجد بنود في رصيد أول المدة." };
-  }
-
-  try {
-    const res = await postOpeningStockFn({
-      data: {
-        warehouseId: input.warehouseId,
-        effectiveDate: input.effectiveDate,
-        note: input.note ?? null,
-        items: input.lines.map((line) => ({
-          productId: line.productId,
-          quantity: line.quantity,
-          unitCost: line.unitCost,
-          note: line.note ?? null,
-        })),
-      },
-    });
-    return { ok: true, id: res.openingId };
-  } catch (err) {
-    return { ok: false, message: (err as Error).message };
-  }
 }
 
 /* ------------------------------------------------------ stock adjustment */

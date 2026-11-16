@@ -61,7 +61,6 @@ import { Route as AppSuppliersRouteImport } from './routes/_app.suppliers'
 import { Route as AppTaxDeclarationsRouteImport } from './routes/_app.tax-declarations'
 import { Route as AppTransfersRouteImport } from './routes/_app.transfers'
 import { Route as AppTreasuryRouteImport } from './routes/_app.treasury'
-import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
 import { Route as AppTrialBalanceRouteImport } from './routes/_app.trial-balance'
 import { Route as AppUsersRouteImport } from './routes/_app.users'
 import { Route as AppVortexUiRouteImport } from './routes/_app.vortex-ui'
@@ -93,6 +92,7 @@ import { Route as AppReportsSalesRouteImport } from './routes/_app.reports.sales
 import { Route as AppReportsSuppliersRouteImport } from './routes/_app.reports.suppliers'
 import { Route as AppSalesInvoiceNewRouteImport } from './routes/_app.sales-invoice.new'
 import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.statements.$entityType'
+import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -353,12 +353,6 @@ const AppTreasuryRoute = AppTreasuryRouteImport.update({
   path: '/treasury',
   getParentRoute: () => AppRoute,
 } as any)
-
-const AppTreasuryVouchersRoute = AppTreasuryVouchersRouteImport.update({
-  id: '/vouchers',
-  path: '/vouchers',
-  getParentRoute: () => AppTreasuryRoute,
-} as any)
 const AppTrialBalanceRoute = AppTrialBalanceRouteImport.update({
   id: '/trial-balance',
   path: '/trial-balance',
@@ -519,6 +513,11 @@ const AppStatementsEntityTypeRoute = AppStatementsEntityTypeRouteImport.update({
   path: '/statements/$entityType',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTreasuryVouchersRoute = AppTreasuryVouchersRouteImport.update({
+  id: '/vouchers',
+  path: '/vouchers',
+  getParentRoute: () => AppTreasuryRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -573,7 +572,6 @@ export interface FileRoutesByFullPath {
   '/transfers': typeof AppTransfersRoute
   '/treasury': typeof AppTreasuryRouteWithChildren
   '/trial-balance': typeof AppTrialBalanceRoute
-  '/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
@@ -604,6 +602,7 @@ export interface FileRoutesByFullPath {
   '/reports/suppliers': typeof AppReportsSuppliersRoute
   '/sales-invoice/new': typeof AppSalesInvoiceNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
+  '/treasury/vouchers': typeof AppTreasuryVouchersRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -658,7 +657,6 @@ export interface FileRoutesByTo {
   '/transfers': typeof AppTransfersRoute
   '/treasury': typeof AppTreasuryRouteWithChildren
   '/trial-balance': typeof AppTrialBalanceRoute
-  '/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/users': typeof AppUsersRoute
   '/vortex-ui': typeof AppVortexUiRoute
   '/warehouses': typeof AppWarehousesRoute
@@ -689,6 +687,7 @@ export interface FileRoutesByTo {
   '/reports/suppliers': typeof AppReportsSuppliersRoute
   '/sales-invoice/new': typeof AppSalesInvoiceNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
+  '/treasury/vouchers': typeof AppTreasuryVouchersRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -745,7 +744,6 @@ export interface FileRoutesById {
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/treasury': typeof AppTreasuryRouteWithChildren
   '/_app/trial-balance': typeof AppTrialBalanceRoute
-  '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/vortex-ui': typeof AppVortexUiRoute
   '/_app/warehouses': typeof AppWarehousesRoute
@@ -776,6 +774,7 @@ export interface FileRoutesById {
   '/_app/reports/suppliers': typeof AppReportsSuppliersRoute
   '/_app/sales-invoice/new': typeof AppSalesInvoiceNewRoute
   '/_app/statements/$entityType': typeof AppStatementsEntityTypeRoute
+  '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -862,6 +861,7 @@ export interface FileRouteTypes {
     | '/reports/suppliers'
     | '/sales-invoice/new'
     | '/statements/$entityType'
+    | '/treasury/vouchers'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -946,6 +946,7 @@ export interface FileRouteTypes {
     | '/reports/suppliers'
     | '/sales-invoice/new'
     | '/statements/$entityType'
+    | '/treasury/vouchers'
   id:
     | '__root__'
     | '/'
@@ -1031,6 +1032,7 @@ export interface FileRouteTypes {
     | '/_app/reports/suppliers'
     | '/_app/sales-invoice/new'
     | '/_app/statements/$entityType'
+    | '/_app/treasury/vouchers'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1405,13 +1407,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTreasuryRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/treasury/vouchers': {
-      id: '/_app/treasury/vouchers'
-      path: '/vouchers'
-      fullPath: '/treasury/vouchers'
-      preLoaderRoute: typeof AppTreasuryVouchersRouteImport
-      parentRoute: typeof AppTreasuryRoute
-    }
     '/_app/trial-balance': {
       id: '/_app/trial-balance'
       path: '/trial-balance'
@@ -1628,6 +1623,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/statements/$entityType'
       preLoaderRoute: typeof AppStatementsEntityTypeRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_app/treasury/vouchers': {
+      id: '/_app/treasury/vouchers'
+      path: '/vouchers'
+      fullPath: '/treasury/vouchers'
+      preLoaderRoute: typeof AppTreasuryVouchersRouteImport
+      parentRoute: typeof AppTreasuryRoute
     }
   }
 }
@@ -1880,3 +1882,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

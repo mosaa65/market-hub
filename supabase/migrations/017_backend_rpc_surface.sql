@@ -82,7 +82,7 @@ DECLARE
     'fn_next_document_number', 'fn_format_document_number',
     'fn_resolve_document_numbering', 'fn_document_numbering_sequence_name',
     'next_invoice_number', 'next_journal_number',
-    'next_stock_opening_number', 'next_stock_adjustment_number',
+    'next_stock_adjustment_number',
     'next_supplier_voucher_number', 'derive_payment_status'
   ];
 

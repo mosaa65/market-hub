@@ -1,6 +1,6 @@
 /**
  * Use Cases: المخزون — المرحلة 4.
- * post_opening_stock، post_stock_adjustment، create/update_opening_balance،
+ * post_stock_adjustment، create/update_opening_balance،
  * set_company_costing_method — مطابقة لدوال 006/009 الأصلية حرفيًا (التحقق،
  * الترتيب، رسائل الرفض).
  *
@@ -27,15 +27,12 @@ import {
   insertOpeningBalanceLine,
   insertStockAdjustment,
   insertStockAdjustmentItem,
-  insertStockOpening,
-  insertStockOpeningItem,
   insertStockTransfer,
   insertStockTransferItem,
   itemNatureAndPolicy,
   lockCostingSettings,
   lockOpeningDocument,
   nextStockAdjustmentNumber,
-  nextStockOpeningNumber,
   nextTransferNumber,
   OPENING_SECTIONS,
   roundN,
@@ -44,7 +41,6 @@ import {
   updateCostingSettings,
   updateOpeningDocument,
   updateStockAdjustmentTotal,
-  updateStockOpeningTotal,
   anyCompanyStockOrCostLayers,
   isStaff,
   type OpeningLineInput,
@@ -68,133 +64,6 @@ async function itemEffectivePolicy(tx: PoolClient, productId: string): Promise<s
     [productId],
   );
   return rows[0].policy;
-}
-
-// ── post_opening_stock ─────────────────────────────────────────────────────
-
-export interface OpeningStockLineInput {
-  productId: string;
-  quantity: number;
-  unitCost: number;
-  note?: string | null;
-}
-
-/** التنفيذ الداخلي داخل معاملة ممرّرة — للتغليف العام وللاختبار. */
-export async function postOpeningStockInner(
-  tx: PoolClient,
-  actorId: string,
-  input: {
-    warehouseId: string;
-    effectiveDate?: string | null;
-    note?: string | null;
-    items: OpeningStockLineInput[];
-  },
-): Promise<string> {
-  const session: ServerSession = {
-    userId: actorId,
-    claims: { sub: actorId, role: "authenticated" },
-  };
-  await assertAnyRole(
-    tx,
-    session,
-    ["owner", "manager", "warehouse", "accountant"],
-    "You are not permitted to post opening stock",
-  );
-  if (!input.warehouseId) throw new BusinessRuleError("Warehouse is required");
-  if (!Array.isArray(input.items) || input.items.length === 0) {
-    throw new BusinessRuleError("Opening stock requires at least one item");
-  }
-
-  // التحقق الكامل قبل كتابة رأس المستند (كما في الأصل)
-  for (const line of input.items) {
-    if (!line.productId || line.quantity === null || line.quantity <= 0) {
-      throw new BusinessRuleError("Every opening line requires an item and a positive quantity");
-    }
-    if (line.unitCost < 0) throw new BusinessRuleError("Unit cost cannot be negative");
-    const { nature } = await itemNatureAndPolicy(tx, line.productId);
-    if (nature === null) {
-      throw new BusinessRuleError(`Item ${line.productId} does not exist`);
-    }
-    if (nature === "SERVICE") {
-      throw new BusinessRuleError(
-        `Item ${line.productId} is a SERVICE and cannot hold an inventory balance`,
-      );
-    }
-    const policy = await itemEffectivePolicy(tx, line.productId);
-    if (policy !== "TRACKED") {
-      throw new BusinessRuleError(
-        `Item ${line.productId} has inventory policy ${policy}, so it cannot receive an opening balance (only TRACKED items can)`,
-      );
-    }
-  }
-
-  const number = await nextStockOpeningNumber(tx);
-  const openingId = await insertStockOpening(tx, {
-    number,
-    warehouseId: input.warehouseId,
-    effectiveDate: input.effectiveDate ?? null,
-    note: input.note ?? null,
-    createdBy: session.userId,
-  });
-
-  let total = 0;
-  for (const line of input.items) {
-    const lineTotal = roundN(line.quantity * line.unitCost, 2);
-    total += lineTotal;
-    await insertStockOpeningItem(tx, {
-      openingId,
-      productId: line.productId,
-      quantity: line.quantity,
-      unitCost: line.unitCost,
-      totalCost: lineTotal,
-      note: line.note ?? null,
-    });
-    await postStockDelta(tx, {
-      productId: line.productId,
-      warehouseId: input.warehouseId,
-      ownerType: "COMPANY",
-      ownerId: null,
-      signedQty: line.quantity,
-      unitCost: line.unitCost,
-      movementKind: "OPENING",
-      sourceType: "stock_opening",
-      sourceId: openingId,
-      note: line.note ?? "رصيد أول المدة",
-      actorId: session.userId,
-      movementTypeLegacy: "opening",
-    });
-  }
-
-  await updateStockOpeningTotal(tx, openingId, total);
-  await insertAudit(tx, {
-    actorId: session.userId,
-    action: "stock_opening.posted",
-    entityType: "stock_opening",
-    entityId: openingId,
-    payload: {
-      document_number: number,
-      warehouse_id: input.warehouseId,
-      effective_date: input.effectiveDate ?? null,
-      lines: input.items.length,
-      total_value: total,
-    },
-  });
-  return openingId;
-}
-
-/** الغلاف العام: يفتح معاملة واحدة ويستدعي المنطق الداخلي. */
-export async function postOpeningStock(
-  session: ServerSession,
-  input: {
-    warehouseId: string;
-    effectiveDate?: string | null;
-    note?: string | null;
-    items: OpeningStockLineInput[];
-  },
-): Promise<{ openingId: string }> {
-  return withTransaction((tx) =>
-    postOpeningStockInner(tx, session.userId, input).then((openingId) => ({ openingId })),
-  );
 }
 
 // ── post_stock_adjustment ──────────────────────────────────────────────────
@@ -358,14 +227,15 @@ function validateOpeningLine(l: OpeningLineInput): void {
   if (!OPENING_SECTIONS.includes(l.section as (typeof OPENING_SECTIONS)[number])) {
     throw new BusinessRuleError(`Unknown opening section: ${l.section}`);
   }
+  if (l.section === "STOCK") {
+    // أرصدة المنتجات الافتتاحية أُزيلت من النظام كلياً — لا تُقبل بستوك هنا.
+    throw new BusinessRuleError(
+      "Stock opening balances are no longer supported; opening entries are limited to receivables, payables, cash, bank, assets, liabilities and capital",
+    );
+  }
   const amount = l.amount ?? 0;
   if (amount <= 0) {
     throw new BusinessRuleError(`Line amount must be greater than zero (section ${l.section})`);
-  }
-  if (l.section === "STOCK" && (!l.productId || !l.warehouseId || (l.quantity ?? 0) <= 0)) {
-    throw new BusinessRuleError(
-      "Stock opening line requires an item, warehouse and positive quantity",
-    );
   }
   if (l.section === "RECEIVABLE" && !l.customerId) {
     throw new BusinessRuleError("Receivable opening line requires a customer");
@@ -374,7 +244,6 @@ function validateOpeningLine(l: OpeningLineInput): void {
     throw new BusinessRuleError("Payable opening line requires a supplier");
   }
 }
-
 /** المورد النقدي كيان تجميعي للمشتريات الفورية، وليس مورداً ذا رصيد افتتاحي مستقل. */
 async function assertOpeningSupplierIsNotSystemCash(
   tx: PoolClient,
@@ -389,20 +258,6 @@ async function assertOpeningSupplierIsNotSystemCash(
   if (rows[0].is_system) {
     throw new BusinessRuleError(
       "Opening balances cannot be assigned to the system cash supplier; record balances against the actual suppliers",
-    );
-  }
-}
-
-/** أمانات العملاء عينية خارج ميزانية ومخزون الشركة؛ لا تقبل في STOCK إطلاقاً. */
-async function assertCompanyOwnedOpeningStock(tx: PoolClient, productId: string): Promise<void> {
-  const { rows } = await tx.query<{ is_custody_item: boolean }>(
-    "SELECT coalesce(is_custody_item, false) AS is_custody_item FROM public.products WHERE id = $1::uuid",
-    [productId],
-  );
-  if (!rows[0]) throw new BusinessRuleError("Stock opening item does not exist");
-  if (rows[0].is_custody_item) {
-    throw new BusinessRuleError(
-      "Customer custody items cannot be posted as company opening stock; use the milling custody opening balance instead",
     );
   }
 }
@@ -452,9 +307,6 @@ export async function createOpeningBalance(
 
     for (const l of lines) {
       validateOpeningLine(l);
-      if (l.section === "STOCK" && l.productId) {
-        await assertCompanyOwnedOpeningStock(tx, l.productId);
-      }
       if (l.section === "RECEIVABLE" && l.customerId) {
         const { rows: cRow } = await tx.query<{ is_system: boolean }>(
           "SELECT is_system FROM public.customers WHERE id = $1::uuid",
@@ -499,9 +351,6 @@ export async function updateOpeningBalance(
 
     for (const l of lines) {
       validateOpeningLine(l);
-      if (l.section === "STOCK" && l.productId) {
-        await assertCompanyOwnedOpeningStock(tx, l.productId);
-      }
       if (l.section === "RECEIVABLE" && l.customerId) {
         const { rows: cRow } = await tx.query<{ is_system: boolean }>(
           "SELECT is_system FROM public.customers WHERE id = $1::uuid",
@@ -658,43 +507,10 @@ export async function postOpeningBalanceInner(
     const description = (l.description as string) ?? "";
     const memo = `رصيد افتتاحي — ${description}`;
     if (section === "STOCK") {
-      const productId = l.product_id as string;
-      const warehouseId = l.warehouse_id as string;
-      const qty = Number(l.quantity);
-      const unitCost = Number(l.unit_cost) || 0;
-      const note = `رصيد افتتاحي ${doc.documentNumber}`;
-      await postStockDelta(tx, {
-        productId,
-        warehouseId,
-        ownerType: "COMPANY",
-        ownerId: null,
-        signedQty: qty,
-        unitCost,
-        movementKind: "OPENING" as const,
-        sourceType: "opening_balance",
-        sourceId: documentId,
-        note,
-        actorId: userId,
-        movementTypeLegacy: "opening",
-      });
-
-      // إذا كان الصنف غير مسجل له سعر تكلفة أساسي (أو صفراً)، يتم تحديث سعر تكلفة بطاقة الصنف
-      if (unitCost > 0) {
-        await tx.query(
-          `UPDATE public.products 
-              SET cost_price = $2::numeric, updated_at = now() 
-            WHERE id = $1::uuid AND (cost_price IS NULL OR cost_price = 0)`,
-          [productId, unitCost],
-        );
-      }
-
-      const { rows: acct } = await tx.query<{ code: string | null }>(
-        `SELECT coalesce($2::text,
-           CASE p.item_class WHEN 'RAW_MATERIAL' THEN '1311' WHEN 'BY_PRODUCT' THEN '1314' ELSE '1313' END) AS code
-           FROM public.products p WHERE p.id = $1::uuid`,
-        [productId, (l.ledger_account_code as string) ?? null],
+      // أرصدة المنتجات الافتتاحية أُزيلت — لا حركات مخزون ولا تحديث تكلفة صنف هنا.
+      throw new BusinessRuleError(
+        `Stock opening lines are no longer supported (document ${doc.documentNumber})`,
       );
-      jl.push({ account_code: acct[0].code!, debit: roundN(amount, 2), memo });
     } else if (section === "RECEIVABLE") {
       const isDebit = l.side !== "CREDIT";
       const debitVal = isDebit ? amount : 0;
@@ -767,10 +583,13 @@ export async function postOpeningBalanceInner(
       let cashMemo = memo;
       const cbId = (l.cashbox_id as string | null) || (l.ref_id as string | null);
       if (cbId) {
-        const { rows: cbRows } = await tx.query<{ name_ar: string; code: string; ledger_account_code: string | null }>(
-          "SELECT name_ar, code, ledger_account_code FROM public.cashboxes WHERE id = $1::uuid",
-          [cbId],
-        );
+        const { rows: cbRows } = await tx.query<{
+          name_ar: string;
+          code: string;
+          ledger_account_code: string | null;
+        }>("SELECT name_ar, code, ledger_account_code FROM public.cashboxes WHERE id = $1::uuid", [
+          cbId,
+        ]);
         if (cbRows[0]) {
           if (!cashAccount) cashAccount = cbRows[0].ledger_account_code ?? "1101";
           cashMemo = `رصيد افتتاحي — صندوق: ${cbRows[0].name_ar} (${cbRows[0].code})`;
@@ -791,7 +610,12 @@ export async function postOpeningBalanceInner(
       const baId = (l.bank_account_id as string | null) || (l.ref_id as string | null);
       let pType = "bank";
       if (baId) {
-        const { rows: baRows } = await tx.query<{ name_ar: string; bank_name: string; kind: string; ledger_account_code: string | null }>(
+        const { rows: baRows } = await tx.query<{
+          name_ar: string;
+          bank_name: string;
+          kind: string;
+          ledger_account_code: string | null;
+        }>(
           "SELECT name_ar, bank_name, kind, ledger_account_code FROM public.company_bank_accounts WHERE id = $1::uuid",
           [baId],
         );
@@ -945,21 +769,10 @@ export async function reverseOpeningBalanceInner(
     const section = l.section as string;
     const amount = Number(l.amount);
     if (section === "STOCK") {
-      const note = `عكس رصيد افتتاحي ${doc.documentNumber}`;
-      await postStockDelta(tx, {
-        productId: l.product_id as string,
-        warehouseId: l.warehouse_id as string,
-        ownerType: "COMPANY",
-        ownerId: null,
-        signedQty: -Number(l.quantity),
-        unitCost: Number(l.unit_cost) || 0,
-        movementKind: "ADJUSTMENT" as const,
-        sourceType: "opening_balance_reversal",
-        sourceId: newId,
-        note,
-        actorId: userId,
-        movementTypeLegacy: "opening",
-      });
+      // أرصدة المنتجات الافتتاحية أُزيلت — لا يوجد ما يُخصم من المخزون عند العكس.
+      throw new BusinessRuleError(
+        `Stock opening lines are no longer supported (document ${doc.documentNumber})`,
+      );
     } else if (section === "RECEIVABLE") {
       const isDebit = l.side !== "CREDIT";
       const revDebit = isDebit ? 0 : amount;

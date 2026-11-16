@@ -28,6 +28,7 @@ export function useCompanyCurrency() {
   return {
     currency: query.data?.currency?.trim() || "YER",
     currencySymbol: query.data?.currency_symbol?.trim() || "ر.ي",
+    currencyCode: query.data?.currency?.trim() || "YER",
     companyProfile: getCachedCompanyProfile(),
     isLoading: query.isLoading,
   };

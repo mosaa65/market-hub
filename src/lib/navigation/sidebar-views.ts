@@ -183,6 +183,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
   DAILY_GROUPS.find((g) => g.key === "expenses")!,
   DAILY_GROUPS.find((g) => g.key === "finance")!,
   DAILY_GROUPS.find((g) => g.key === "treasury")!,
+  DAILY_GROUPS.find((g) => g.key === "opening_balances")!,
   DAILY_GROUPS.find((g) => g.key === "statements")!,
   DAILY_GROUPS.find((g) => g.key === "reports")!,
   DAILY_GROUPS.find((g) => g.key === "admin")!,

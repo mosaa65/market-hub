@@ -126,17 +126,19 @@ export function TreasuryVouchersPage() {
   const { accounts: bankAccounts, isLoading: banksLoading } = useCompanyBankAccounts();
 
   // جلب شجرة الحسابات القابلة للترحيل
-  const { data: accountsList = [] } = useQuery({
+  const { data: accountsList = [] } = useQuery<
+    { id: string; code: string; name_ar: string; account_type: string }[]
+  >({
     queryKey: ["chart-of-accounts-postable"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("accounts")
+        .from("accounts" as never)
         .select("id, code, name_ar, account_type")
         .eq("is_active", true)
         .eq("is_postable", true)
         .order("code");
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []) as { id: string; code: string; name_ar: string; account_type: string }[];
     },
     staleTime: 5 * 60 * 1000,
   });
@@ -164,7 +166,9 @@ export function TreasuryVouchersPage() {
       const nextNum = await generateNextVoucherNumber(activeTab);
       setFormVoucherNumber(nextNum);
     } catch {
-      setFormVoucherNumber(`${activeTab === "RECEIPT" ? "RV" : "PV"}-${new Date().getFullYear()}-0001`);
+      setFormVoucherNumber(
+        `${activeTab === "RECEIPT" ? "RV" : "PV"}-${new Date().getFullYear()}-0001`,
+      );
     }
 
     setEditingVoucherId(null);
@@ -207,7 +211,8 @@ export function TreasuryVouchersPage() {
     mutationFn: async () => {
       if (!formPartyName.trim()) throw new Error("يجب كتابة اسم الطرف المقابل");
       if (!formCounterAccountId) throw new Error("يجب اختيار الحساب المالي المقابل");
-      if (!formAmount || Number(formAmount) <= 0) throw new Error("يجب إدخال مبلغ صحيح أكبر من الصفر");
+      if (!formAmount || Number(formAmount) <= 0)
+        throw new Error("يجب إدخال مبلغ صحيح أكبر من الصفر");
       if (!formDescription.trim()) throw new Error("يجب إدخال البيان التوضيحي للسند");
 
       const input: SaveVoucherInput = {
@@ -251,7 +256,9 @@ export function TreasuryVouchersPage() {
       return postVoucher(voucherId);
     },
     onSuccess: () => {
-      toast.success(isRtl ? "تم اعتماد السند وترحيل القيد المحاسبي بنجاح" : "Voucher posted & ledger committed");
+      toast.success(
+        isRtl ? "تم اعتماد السند وترحيل القيد المحاسبي بنجاح" : "Voucher posted & ledger committed",
+      );
       queryClient.invalidateQueries({ queryKey: ["treasury-vouchers"] });
       queryClient.invalidateQueries({ queryKey: ["cash-statement"] });
       queryClient.invalidateQueries({ queryKey: ["treasury-registers"] });
@@ -267,7 +274,8 @@ export function TreasuryVouchersPage() {
     mutationFn: async () => {
       if (!formPartyName.trim()) throw new Error("يجب كتابة اسم الطرف المقابل");
       if (!formCounterAccountId) throw new Error("يجب اختيار الحساب المالي المقابل");
-      if (!formAmount || Number(formAmount) <= 0) throw new Error("يجب إدخال مبلغ صحيح أكبر من الصفر");
+      if (!formAmount || Number(formAmount) <= 0)
+        throw new Error("يجب إدخال مبلغ صحيح أكبر من الصفر");
       if (!formDescription.trim()) throw new Error("يجب إدخال البيان التوضيحي للسند");
 
       const input: SaveVoucherInput = {
@@ -292,7 +300,11 @@ export function TreasuryVouchersPage() {
       return postVoucher(draft.voucherId);
     },
     onSuccess: () => {
-      toast.success(isRtl ? "تم إصدار واعتماد السند وترحيله محاسبياً بنجاح" : "Voucher created, posted & committed");
+      toast.success(
+        isRtl
+          ? "تم إصدار واعتماد السند وترحيله محاسبياً بنجاح"
+          : "Voucher created, posted & committed",
+      );
       setIsFormOpen(false);
       queryClient.invalidateQueries({ queryKey: ["treasury-vouchers"] });
       queryClient.invalidateQueries({ queryKey: ["cash-statement"] });
@@ -388,8 +400,12 @@ export function TreasuryVouchersPage() {
             >
               <Plus className="size-4" />
               {activeTab === "RECEIPT"
-                ? isRtl ? "سند قبض جديد" : "New Receipt"
-                : isRtl ? "سند صرف جديد" : "New Payment"}
+                ? isRtl
+                  ? "سند قبض جديد"
+                  : "New Receipt"
+                : isRtl
+                  ? "سند صرف جديد"
+                  : "New Payment"}
             </Button>
           </div>
         }
@@ -476,8 +492,12 @@ export function TreasuryVouchersPage() {
         <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm flex flex-col justify-between">
           <span className="text-xs font-semibold text-muted-foreground">
             {activeTab === "RECEIPT"
-              ? isRtl ? "إجمالي المقبوضات المرحلة" : "Total Posted Receipts"
-              : isRtl ? "إجمالي المدفوعات المرحلة" : "Total Posted Payments"}
+              ? isRtl
+                ? "إجمالي المقبوضات المرحلة"
+                : "Total Posted Receipts"
+              : isRtl
+                ? "إجمالي المدفوعات المرحلة"
+                : "Total Posted Payments"}
           </span>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="text-2xl font-black text-foreground">
@@ -520,9 +540,7 @@ export function TreasuryVouchersPage() {
             {isRtl ? "سندات ملغاة ومعكوسة" : "Reversed Vouchers"}
           </span>
           <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-destructive">
-              {stats.reversedCount}
-            </span>
+            <span className="text-2xl font-black text-destructive">{stats.reversedCount}</span>
             <span className="text-xs font-medium text-muted-foreground">
               {isRtl ? "سند ملغي" : "reversed"}
             </span>
@@ -536,15 +554,25 @@ export function TreasuryVouchersPage() {
           <div className="flex items-center justify-between pb-4 border-b border-border/60">
             <div className="flex items-center gap-3">
               <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-                {activeTab === "RECEIPT" ? <Wallet className="size-5" /> : <CreditCard className="size-5" />}
+                {activeTab === "RECEIPT" ? (
+                  <Wallet className="size-5" />
+                ) : (
+                  <CreditCard className="size-5" />
+                )}
               </div>
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-foreground">
                   {editingVoucherId
-                    ? isRtl ? "تعديل مسودة السند" : "Edit Voucher Draft"
+                    ? isRtl
+                      ? "تعديل مسودة السند"
+                      : "Edit Voucher Draft"
                     : activeTab === "RECEIPT"
-                    ? isRtl ? "إصدار سند قبض عام جديد" : "Issue New General Receipt"
-                    : isRtl ? "إصدار سند صرف عام جديد" : "Issue New General Payment"}
+                      ? isRtl
+                        ? "إصدار سند قبض عام جديد"
+                        : "Issue New General Receipt"
+                      : isRtl
+                        ? "إصدار سند صرف عام جديد"
+                        : "Issue New General Payment"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   {isRtl
@@ -610,8 +638,12 @@ export function TreasuryVouchersPage() {
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">
                 {activeTab === "RECEIPT"
-                  ? isRtl ? "المودع / المستلم منه" : "Received From (Party)"
-                  : isRtl ? "المستفيد / المدفوع له" : "Paid To (Beneficiary)"}
+                  ? isRtl
+                    ? "المودع / المستلم منه"
+                    : "Received From (Party)"
+                  : isRtl
+                    ? "المستفيد / المدفوع له"
+                    : "Paid To (Beneficiary)"}
                 <span className="text-destructive ms-1">*</span>
               </Label>
               <Input
@@ -636,8 +668,8 @@ export function TreasuryVouchersPage() {
                     setFormBankAccountId("");
                     setFormPaymentMethod("CASH");
                   } else {
-                    const firstMatch = bankAccounts?.find(
-                      (b) => (val === "wallet" ? b.kind === "WALLET" : b.kind !== "WALLET"),
+                    const firstMatch = bankAccounts?.find((b) =>
+                      val === "wallet" ? b.kind === "WALLET" : b.kind !== "WALLET",
                     );
                     setFormBankAccountId(firstMatch?.id || "");
                     setFormCashboxId("");
@@ -652,9 +684,7 @@ export function TreasuryVouchersPage() {
                   <SelectItem value="cashbox">
                     {isRtl ? "صندوق نقدي (خزينة)" : "Cashbox"}
                   </SelectItem>
-                  <SelectItem value="bank">
-                    {isRtl ? "حساب بنكي" : "Bank Account"}
-                  </SelectItem>
+                  <SelectItem value="bank">{isRtl ? "حساب بنكي" : "Bank Account"}</SelectItem>
                   <SelectItem value="wallet">
                     {paymentMethodLabel("wallet", isRtl ? "ar" : "en")}
                   </SelectItem>
@@ -666,8 +696,12 @@ export function TreasuryVouchersPage() {
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">
                 {formVesselType === "cashbox"
-                  ? isRtl ? "الصندوق النقدي" : "Cashbox Account"
-                  : isRtl ? "الحساب البنكي / المحفظة" : "Bank / Wallet Account"}
+                  ? isRtl
+                    ? "الصندوق النقدي"
+                    : "Cashbox Account"
+                  : isRtl
+                    ? "الحساب البنكي / المحفظة"
+                    : "Bank / Wallet Account"}
                 <span className="text-destructive ms-1">*</span>
               </Label>
               {formVesselType === "cashbox" ? (
@@ -698,7 +732,9 @@ export function TreasuryVouchersPage() {
                   </SelectTrigger>
                   <SelectContent>
                     {(bankAccounts ?? [])
-                      .filter((b) => (formVesselType === "wallet" ? b.kind === "WALLET" : b.kind !== "WALLET"))
+                      .filter((b) =>
+                        formVesselType === "wallet" ? b.kind === "WALLET" : b.kind !== "WALLET",
+                      )
                       .map((b) => (
                         <SelectItem key={b.id} value={b.id}>
                           {b.name_ar} {b.account_number ? `— ${b.account_number}` : ""}
@@ -718,17 +754,29 @@ export function TreasuryVouchersPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="CASH">{paymentMethodLabel("cash", isRtl ? "ar" : "en")}</SelectItem>
-                    <SelectItem value="bank_transfer">{paymentMethodLabel("bank_transfer", isRtl ? "ar" : "en")}</SelectItem>
-                    <SelectItem value="mobile_money">{paymentMethodLabel("mobile_money", isRtl ? "ar" : "en")}</SelectItem>
-                    <SelectItem value="cheque">{paymentMethodLabel("cheque", isRtl ? "ar" : "en")}</SelectItem>
-                    <SelectItem value="card">{paymentMethodLabel("card", isRtl ? "ar" : "en")}</SelectItem>
+                    <SelectItem value="CASH">
+                      {paymentMethodLabel("cash", isRtl ? "ar" : "en")}
+                    </SelectItem>
+                    <SelectItem value="bank_transfer">
+                      {paymentMethodLabel("bank_transfer", isRtl ? "ar" : "en")}
+                    </SelectItem>
+                    <SelectItem value="mobile_money">
+                      {paymentMethodLabel("mobile_money", isRtl ? "ar" : "en")}
+                    </SelectItem>
+                    <SelectItem value="cheque">
+                      {paymentMethodLabel("cheque", isRtl ? "ar" : "en")}
+                    </SelectItem>
+                    <SelectItem value="card">
+                      {paymentMethodLabel("card", isRtl ? "ar" : "en")}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">{isRtl ? "رقم المرجع / الشيك" : "Ref / Cheque #"}</Label>
+                <Label className="text-xs font-semibold">
+                  {isRtl ? "رقم المرجع / الشيك" : "Ref / Cheque #"}
+                </Label>
                 <Input
                   value={formPaymentReference}
                   onChange={(e) => setFormPaymentReference(e.target.value)}
@@ -753,14 +801,18 @@ export function TreasuryVouchersPage() {
                 }}
               >
                 <SelectTrigger className="text-sm">
-                  <SelectValue placeholder={isRtl ? "اختر الحساب المقابل من دليل الحسابات" : "Select account"} />
+                  <SelectValue
+                    placeholder={isRtl ? "اختر الحساب المقابل من دليل الحسابات" : "Select account"}
+                  />
                 </SelectTrigger>
                 <SelectContent className="max-h-72">
                   {accountsList.map((acc) => (
                     <SelectItem key={acc.id} value={acc.id}>
                       <span className="font-mono text-muted-foreground me-2">{acc.code}</span>
                       <span>{acc.name_ar}</span>
-                      <span className="text-[11px] text-muted-foreground ms-2">({acc.account_type})</span>
+                      <span className="text-[11px] text-muted-foreground ms-2">
+                        ({acc.account_type})
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -774,12 +826,10 @@ export function TreasuryVouchersPage() {
                 <span className="text-destructive ms-1">*</span>
               </Label>
               <div className="relative">
-                <Input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
+                <AmountInput
+                  min={0.01}
                   value={formAmount}
-                  onChange={(e) => setFormAmount(e.target.value === "" ? "" : Number(e.target.value))}
+                  onValueChange={(v) => setFormAmount(v ?? "")}
                   placeholder="0.00"
                   className="pe-12 text-base font-bold font-mono"
                 />
@@ -792,7 +842,9 @@ export function TreasuryVouchersPage() {
             {/* تفقيط المبلغ فور إدخاله */}
             <div className="md:col-span-3 text-xs bg-muted/40 p-2.5 rounded-xl text-primary font-medium border border-border/40">
               <span className="font-bold me-1">{isRtl ? "التفقيط:" : "In Words:"}</span>
-              <span>{typeof formAmount === "number" && formAmount > 0 ? tafqit(formAmount) : "—"}</span>
+              <span>
+                {typeof formAmount === "number" && formAmount > 0 ? tafqit(formAmount) : "—"}
+              </span>
             </div>
 
             {/* البيان */}
@@ -806,8 +858,12 @@ export function TreasuryVouchersPage() {
                 onChange={(e) => setFormDescription(e.target.value)}
                 placeholder={
                   activeTab === "RECEIPT"
-                    ? isRtl ? "مثال: إيداع نقدي لرأس المال / إيراد خدمات عامة..." : "e.g., Capital contribution..."
-                    : isRtl ? "مثال: مسحوبات شخصية / سداد التزام عام..." : "e.g., Owner drawings..."
+                    ? isRtl
+                      ? "مثال: إيداع نقدي لرأس المال / إيراد خدمات عامة..."
+                      : "e.g., Capital contribution..."
+                    : isRtl
+                      ? "مثال: مسحوبات شخصية / سداد التزام عام..."
+                      : "e.g., Owner drawings..."
                 }
                 className="text-sm"
               />
@@ -820,7 +876,9 @@ export function TreasuryVouchersPage() {
                 rows={2}
                 value={formNotes}
                 onChange={(e) => setFormNotes(e.target.value)}
-                placeholder={isRtl ? "أي تفاصيل أو مستندات داعمة إضافية..." : "Additional details..."}
+                placeholder={
+                  isRtl ? "أي تفاصيل أو مستندات داعمة إضافية..." : "Additional details..."
+                }
                 className="text-sm resize-none"
               />
             </div>
@@ -828,12 +886,7 @@ export function TreasuryVouchersPage() {
 
           {/* أزرار الإجراءات */}
           <div className="mt-6 pt-4 border-t border-border/60 flex items-center justify-between flex-wrap gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsFormOpen(false)}
-            >
+            <Button type="button" variant="outline" size="sm" onClick={() => setIsFormOpen(false)}>
               {isRtl ? "إلغاء وإغلاق" : "Cancel"}
             </Button>
 
@@ -848,8 +901,12 @@ export function TreasuryVouchersPage() {
               >
                 <Save className="size-4" />
                 {saveDraftMutation.isPending
-                  ? isRtl ? "جارٍ الحفظ..." : "Saving..."
-                  : isRtl ? "حفظ كمسودة" : "Save Draft"}
+                  ? isRtl
+                    ? "جارٍ الحفظ..."
+                    : "Saving..."
+                  : isRtl
+                    ? "حفظ كمسودة"
+                    : "Save Draft"}
               </Button>
 
               <Button
@@ -861,8 +918,12 @@ export function TreasuryVouchersPage() {
               >
                 <Check className="size-4" />
                 {saveAndPostMutation.isPending
-                  ? isRtl ? "جارٍ الترحيل..." : "Posting..."
-                  : isRtl ? "اعتماد وترحيل فوري" : "Post & Commit"}
+                  ? isRtl
+                    ? "جارٍ الترحيل..."
+                    : "Posting..."
+                  : isRtl
+                    ? "اعتماد وترحيل فوري"
+                    : "Post & Commit"}
               </Button>
             </div>
           </div>
@@ -883,10 +944,7 @@ export function TreasuryVouchersPage() {
 
         <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap justify-end">
           {/* فلتر الحالة */}
-          <Select
-            value={statusFilter}
-            onValueChange={(val: any) => setStatusFilter(val)}
-          >
+          <Select value={statusFilter} onValueChange={(val: any) => setStatusFilter(val)}>
             <SelectTrigger className="w-36 text-xs font-medium">
               <SelectValue />
             </SelectTrigger>
@@ -899,10 +957,7 @@ export function TreasuryVouchersPage() {
           </Select>
 
           {/* فلتر الوعاء المالي */}
-          <Select
-            value={vesselFilter}
-            onValueChange={setVesselFilter}
-          >
+          <Select value={vesselFilter} onValueChange={setVesselFilter}>
             <SelectTrigger className="w-44 text-xs font-medium">
               <SelectValue />
             </SelectTrigger>
@@ -933,7 +988,9 @@ export function TreasuryVouchersPage() {
                 <th className="py-3 px-3 text-start">{isRtl ? "التاريخ" : "Date"}</th>
                 <th className="py-3 px-3 text-start">{isRtl ? "الطرف المقابل" : "Party"}</th>
                 <th className="py-3 px-3 text-start">{isRtl ? "الوعاء المالي" : "Vessel"}</th>
-                <th className="py-3 px-3 text-start">{isRtl ? "الحساب المقابل" : "Counter Account"}</th>
+                <th className="py-3 px-3 text-start">
+                  {isRtl ? "الحساب المقابل" : "Counter Account"}
+                </th>
                 <th className="py-3 px-3 text-end">{isRtl ? "المبلغ" : "Amount"}</th>
                 <th className="py-3 px-3 text-center">{isRtl ? "الحالة" : "Status"}</th>
                 <th className="py-3 px-3 text-start">{isRtl ? "البيان" : "Description"}</th>
@@ -953,7 +1010,9 @@ export function TreasuryVouchersPage() {
                   <td colSpan={9} className="py-12 text-center text-muted-foreground">
                     <FileText className="size-8 mx-auto mb-2 opacity-40" />
                     <p className="font-semibold text-sm">
-                      {isRtl ? "لا توجد سندات مسجلة تطابق التصفية الحالية" : "No vouchers match current filter"}
+                      {isRtl
+                        ? "لا توجد سندات مسجلة تطابق التصفية الحالية"
+                        : "No vouchers match current filter"}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
                       {isRtl
@@ -967,7 +1026,13 @@ export function TreasuryVouchersPage() {
                   const vesselName =
                     v.cashbox?.name_ar ||
                     v.bank_account?.name_ar ||
-                    (v.vessel_type === "cashbox" ? (isRtl ? "صندوق رئيسي" : "Cashbox") : (isRtl ? "حساب بنكي" : "Bank"));
+                    (v.vessel_type === "cashbox"
+                      ? isRtl
+                        ? "صندوق رئيسي"
+                        : "Cashbox"
+                      : isRtl
+                        ? "حساب بنكي"
+                        : "Bank");
 
                   return (
                     <tr
@@ -985,9 +1050,7 @@ export function TreasuryVouchersPage() {
                       </td>
 
                       {/* الطرف المقابل */}
-                      <td className="py-3 px-3 font-semibold text-foreground">
-                        {v.party_name}
-                      </td>
+                      <td className="py-3 px-3 font-semibold text-foreground">{v.party_name}</td>
 
                       {/* الوعاء وطريقة الدفع */}
                       <td className="py-3 px-3">
@@ -1006,7 +1069,10 @@ export function TreasuryVouchersPage() {
                           <span className="font-mono text-[11px] text-muted-foreground">
                             {v.counter_account?.code || v.counter_account_code}
                           </span>
-                          <span className="truncate max-w-[140px]" title={v.counter_account?.name_ar}>
+                          <span
+                            className="truncate max-w-[140px]"
+                            title={v.counter_account?.name_ar}
+                          >
                             {v.counter_account?.name_ar || "—"}
                           </span>
                         </div>
@@ -1034,7 +1100,10 @@ export function TreasuryVouchersPage() {
                           </Badge>
                         )}
                         {v.status === "DRAFT" && (
-                          <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px] px-2 py-0.5">
+                          <Badge
+                            variant="outline"
+                            className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px] px-2 py-0.5"
+                          >
                             {isRtl ? "مسودة" : "DRAFT"}
                           </Badge>
                         )}
@@ -1046,7 +1115,10 @@ export function TreasuryVouchersPage() {
                       </td>
 
                       {/* البيان */}
-                      <td className="py-3 px-3 text-muted-foreground truncate max-w-[200px]" title={v.description}>
+                      <td
+                        className="py-3 px-3 text-muted-foreground truncate max-w-[200px]"
+                        title={v.description}
+                      >
                         {v.description}
                       </td>
 
@@ -1133,8 +1205,12 @@ export function TreasuryVouchersPage() {
               <FileText className="size-5 text-primary" />
               <span>
                 {viewingVoucher?.voucher_type === "RECEIPT"
-                  ? isRtl ? "تفاصيل سند القبض العام" : "Receipt Voucher Details"
-                  : isRtl ? "تفاصيل سند الصرف العام" : "Payment Voucher Details"}
+                  ? isRtl
+                    ? "تفاصيل سند القبض العام"
+                    : "Receipt Voucher Details"
+                  : isRtl
+                    ? "تفاصيل سند الصرف العام"
+                    : "Payment Voucher Details"}
               </span>
             </DialogTitle>
             <DialogDescription className="font-mono text-xs">
@@ -1146,23 +1222,33 @@ export function TreasuryVouchersPage() {
             <div className="space-y-4 py-2 text-xs">
               <div className="grid grid-cols-2 gap-3 bg-muted/40 p-3.5 rounded-xl border border-border/50">
                 <div>
-                  <span className="text-muted-foreground block">{isRtl ? "التاريخ:" : "Date:"}</span>
+                  <span className="text-muted-foreground block">
+                    {isRtl ? "التاريخ:" : "Date:"}
+                  </span>
                   <span className="font-semibold">{viewingVoucher.voucher_date}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block">{isRtl ? "الحالة:" : "Status:"}</span>
+                  <span className="text-muted-foreground block">
+                    {isRtl ? "الحالة:" : "Status:"}
+                  </span>
                   <span className="font-bold">{viewingVoucher.status}</span>
                 </div>
                 <div>
                   <span className="text-muted-foreground block">
                     {viewingVoucher.voucher_type === "RECEIPT"
-                      ? isRtl ? "المستلم منه:" : "Received From:"
-                      : isRtl ? "المدفوع له:" : "Paid To:"}
+                      ? isRtl
+                        ? "المستلم منه:"
+                        : "Received From:"
+                      : isRtl
+                        ? "المدفوع له:"
+                        : "Paid To:"}
                   </span>
                   <span className="font-semibold">{viewingVoucher.party_name}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block">{isRtl ? "المبلغ:" : "Amount:"}</span>
+                  <span className="text-muted-foreground block">
+                    {isRtl ? "المبلغ:" : "Amount:"}
+                  </span>
                   <span className="font-black text-sm text-primary font-mono">
                     {formatSystemNumber(viewingVoucher.amount)} {currencyCode}
                   </span>
@@ -1170,30 +1256,42 @@ export function TreasuryVouchersPage() {
               </div>
 
               <div>
-                <span className="text-muted-foreground block mb-1">{isRtl ? "البيان:" : "Memo:"}</span>
+                <span className="text-muted-foreground block mb-1">
+                  {isRtl ? "البيان:" : "Memo:"}
+                </span>
                 <div className="p-2.5 rounded-xl bg-card border border-border/60">
                   {viewingVoucher.description}
                 </div>
               </div>
 
               <div className="bg-muted/40 p-3 rounded-xl border border-border/50 space-y-1">
-                <span className="text-muted-foreground block">{isRtl ? "التفقيط المعتمد:" : "Amount in words:"}</span>
+                <span className="text-muted-foreground block">
+                  {isRtl ? "التفقيط المعتمد:" : "Amount in words:"}
+                </span>
                 <span className="font-semibold text-primary">{tafqit(viewingVoucher.amount)}</span>
               </div>
 
               {viewingVoucher.journal_entry_id && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300">
-                  <span className="font-bold block mb-0.5">{isRtl ? "القيد المحاسبي المرتبط:" : "Linked Journal Entry:"}</span>
-                  <span className="font-mono text-[11px] block">{viewingVoucher.journal_entry_id}</span>
+                  <span className="font-bold block mb-0.5">
+                    {isRtl ? "القيد المحاسبي المرتبط:" : "Linked Journal Entry:"}
+                  </span>
+                  <span className="font-mono text-[11px] block">
+                    {viewingVoucher.journal_entry_id}
+                  </span>
                   <span className="text-[11px] opacity-80 mt-0.5 block">
-                    {isRtl ? "تم ترحيل القيد متوازناً إلى دفتر الأستاذ العام." : "Balanced journal lines committed to ledger."}
+                    {isRtl
+                      ? "تم ترحيل القيد متوازناً إلى دفتر الأستاذ العام."
+                      : "Balanced journal lines committed to ledger."}
                   </span>
                 </div>
               )}
 
               {viewingVoucher.reversal_reason && (
                 <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive">
-                  <span className="font-bold block mb-0.5">{isRtl ? "سبب الإلغاء والعكس:" : "Reversal Reason:"}</span>
+                  <span className="font-bold block mb-0.5">
+                    {isRtl ? "سبب الإلغاء والعكس:" : "Reversal Reason:"}
+                  </span>
                   <span>{viewingVoucher.reversal_reason}</span>
                 </div>
               )}
@@ -1244,18 +1342,16 @@ export function TreasuryVouchersPage() {
                 rows={3}
                 value={reversalReason}
                 onChange={(e) => setReversalReason(e.target.value)}
-                placeholder={isRtl ? "اكتب سبب إلغاء هذا السند بدقة للتدقيق..." : "State reason for audit..."}
+                placeholder={
+                  isRtl ? "اكتب سبب إلغاء هذا السند بدقة للتدقيق..." : "State reason for audit..."
+                }
                 className="text-xs resize-none"
               />
             </div>
           </div>
 
           <DialogFooter className="gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setReversingVoucher(null)}
-            >
+            <Button variant="outline" size="sm" onClick={() => setReversingVoucher(null)}>
               {isRtl ? "تراجع" : "Cancel"}
             </Button>
             <Button
@@ -1267,8 +1363,12 @@ export function TreasuryVouchersPage() {
             >
               <RotateCcw className="size-4" />
               {reverseMutation.isPending
-                ? isRtl ? "جارٍ العكس..." : "Reversing..."
-                : isRtl ? "تأكيد العكس والإلغاء" : "Confirm Reversal"}
+                ? isRtl
+                  ? "جارٍ العكس..."
+                  : "Reversing..."
+                : isRtl
+                  ? "تأكيد العكس والإلغاء"
+                  : "Confirm Reversal"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1276,7 +1376,10 @@ export function TreasuryVouchersPage() {
 
       {/* ─── قالب الطباعة المخفي الذي يظهر فقط أثناء الطباعة (Printable Voucher Sheet) ─── */}
       {printingVoucher && (
-        <div id="printable-voucher" className="hidden print:block fixed inset-0 bg-white text-black p-8 z-[99999]">
+        <div
+          id="printable-voucher"
+          className="hidden print:block fixed inset-0 bg-white text-black p-8 z-[99999]"
+        >
           <div className="border-2 border-black p-6 rounded-lg max-w-3xl mx-auto space-y-6 text-sm">
             {/* ترويسة السند */}
             <div className="flex items-center justify-between border-b-2 border-black pb-4">
@@ -1287,9 +1390,18 @@ export function TreasuryVouchersPage() {
                 <p className="text-xs text-gray-600 mt-1">General Cash & Bank Voucher</p>
               </div>
               <div className="text-start font-mono text-xs space-y-1">
-                <div><span className="font-bold">رقم السند: </span>{printingVoucher.voucher_number}</div>
-                <div><span className="font-bold">التاريخ: </span>{printingVoucher.voucher_date}</div>
-                <div><span className="font-bold">الحالة: </span>{printingVoucher.status}</div>
+                <div>
+                  <span className="font-bold">رقم السند: </span>
+                  {printingVoucher.voucher_number}
+                </div>
+                <div>
+                  <span className="font-bold">التاريخ: </span>
+                  {printingVoucher.voucher_date}
+                </div>
+                <div>
+                  <span className="font-bold">الحالة: </span>
+                  {printingVoucher.status}
+                </div>
               </div>
             </div>
 
@@ -1297,7 +1409,9 @@ export function TreasuryVouchersPage() {
             <div className="grid grid-cols-2 gap-4 py-2 border-b border-gray-300">
               <div>
                 <span className="font-bold block text-gray-700">
-                  {printingVoucher.voucher_type === "RECEIPT" ? "استلمنا من الأخ / السادة:" : "صرفنا للأخ / السادة:"}
+                  {printingVoucher.voucher_type === "RECEIPT"
+                    ? "استلمنا من الأخ / السادة:"
+                    : "صرفنا للأخ / السادة:"}
                 </span>
                 <span className="text-base font-bold">{printingVoucher.party_name}</span>
               </div>
@@ -1319,7 +1433,11 @@ export function TreasuryVouchersPage() {
             <div className="grid grid-cols-3 gap-2 text-xs border-b border-gray-300 pb-3">
               <div>
                 <span className="font-bold block text-gray-600">الوعاء المالي:</span>
-                <span>{printingVoucher.cashbox?.name_ar || printingVoucher.bank_account?.name_ar || "الخزينة العامة"}</span>
+                <span>
+                  {printingVoucher.cashbox?.name_ar ||
+                    printingVoucher.bank_account?.name_ar ||
+                    "الخزينة العامة"}
+                </span>
               </div>
               <div>
                 <span className="font-bold block text-gray-600">طريقة الدفع:</span>
