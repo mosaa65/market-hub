@@ -9,6 +9,7 @@
  *  - create_journal_entry يبقى حتى المرحلة 9 (المحاسبة).
  */
 import type { PoolClient } from "pg";
+import { BusinessRuleError } from "@/server/shared/errors/domain-error";
 
 /** تقريب مطابق لدلالات round(numeric, d) في PostgreSQL (نصف للأعلى بعيدًا عن الصفر). */
 export function roundN(value: number, digits: number): number {
@@ -186,13 +187,30 @@ export async function companyCostingMethod(tx: PoolClient): Promise<string | nul
 }
 
 export async function productCostPrice(tx: PoolClient, productId: string): Promise<number | null> {
-  const { rows } = await tx.query<{ cost_price: string | null }>(
-    "SELECT cost_price FROM public.products WHERE id = $1::uuid",
+  /*
+   * التكلفة الذكية: المتوسط المرجح الفعلي من طبقات التكلفة (حركات الشراء الواقعية)
+   * أولًا؛ وإن لم توجد حركات بعد نرجع لسعر التكلفة التقديري في بطاقة الصنف.
+   * هذا يضمن أن كل لوحات التكلفة تعكس المتوسط المرجح المعتمد في الإعدادات
+   * (MOVING_AVERAGE) بدل السعر المبدئي/التقديري المهمل عند وجود حركات.
+   */
+  const { rows } = await tx.query<{ avg_cost: string | null; cost_price: string | null }>(
+    `SELECT CASE WHEN c.quantity > 0
+                 THEN round(c.total_value / c.quantity, 4)::text
+                 ELSE NULL END AS avg_cost,
+            p.cost_price::text AS cost_price
+       FROM public.products p
+       LEFT JOIN LATERAL (
+         SELECT sum(l.quantity) AS quantity, sum(l.total_value) AS total_value
+           FROM public.item_cost_layers l
+          WHERE l.product_id = p.id AND l.owner_type = 'COMPANY'
+       ) c ON true
+      WHERE p.id = $1::uuid`,
     [productId],
   );
-  return rows[0]?.cost_price !== undefined && rows[0]?.cost_price !== null
-    ? Number(rows[0].cost_price)
-    : null;
+  if (!rows[0]) return null;
+  const avg = rows[0].avg_cost !== null ? Number(rows[0].avg_cost) : null;
+  if (avg !== null) return avg;
+  return rows[0].cost_price !== null ? Number(rows[0].cost_price) : null;
 }
 
 export async function upsertCostLayer(
@@ -541,6 +559,8 @@ export interface OpeningLineInput {
   warehouseId?: string | null;
   customerId?: string | null;
   supplierId?: string | null;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
   description?: string | null;
   quantity?: number | null;
   unitCost?: number | null;
@@ -554,29 +574,63 @@ export async function insertOpeningBalanceLine(
   l: OpeningLineInput,
   side: "DEBIT" | "CREDIT",
 ): Promise<void> {
-  await tx.query(
-    `INSERT INTO public.opening_balance_lines
-       (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
-        customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code)
-     VALUES ($1::uuid, $2, $3::text, $4, $5::uuid, $6::uuid, $7::uuid,
-             $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14)`,
-    [
-      documentId,
-      l.section,
-      side,
-      l.refType ?? null,
-      l.refId ?? null,
-      l.productId ?? null,
-      l.warehouseId ?? null,
-      l.customerId ?? null,
-      l.supplierId ?? null,
-      (l.description ?? "").trim() ? l.description!.trim() : l.section,
-      l.quantity ?? null,
-      l.unitCost ?? null,
-      l.amount ?? null,
-      (l.ledgerAccountCode ?? "").trim() ? l.ledgerAccountCode!.trim() : null,
-    ],
-  );
+  const cashboxId = l.cashboxId ?? (l.section === "CASH" ? l.refId : null);
+  const bankAccountId = l.bankAccountId ?? (l.section === "BANK" ? l.refId : null);
+  const refType =
+    l.refType ?? (l.section === "CASH" ? "cashbox" : l.section === "BANK" ? "bank_account" : null);
+  const refId =
+    l.refId ?? (l.section === "CASH" ? cashboxId : l.section === "BANK" ? bankAccountId : null);
+
+  try {
+    await tx.query(
+      `INSERT INTO public.opening_balance_lines
+         (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
+          customer_id, supplier_id, description, quantity, unit_cost, amount, ledger_account_code,
+          cashbox_id, bank_account_id)
+       VALUES ($1::uuid, $2, $3::text, $4, $5::uuid, $6::uuid, $7::uuid,
+               $8::uuid, $9::uuid, $10, $11::numeric, $12::numeric, $13::numeric, $14,
+               $15::uuid, $16::uuid)`,
+      [
+        documentId,
+        l.section,
+        side,
+        refType ?? null,
+        refId ?? null,
+        l.productId ?? null,
+        l.warehouseId ?? null,
+        l.customerId ?? null,
+        l.supplierId ?? null,
+        (l.description ?? "").trim() ? l.description!.trim() : l.section,
+        l.quantity ?? null,
+        l.unitCost ?? null,
+        l.amount ?? null,
+        (l.ledgerAccountCode ?? "").trim() ? l.ledgerAccountCode!.trim() : null,
+        cashboxId ?? null,
+        bankAccountId ?? null,
+      ],
+    );
+  } catch (err) {
+    /*
+     * 42703 = undefined_column، 42P01 = undefined_table، 42883 = undefined_function.
+     *
+     * كانت هذه الأخطاء تصل للمستخدم بصيغة PostgreSQL الخام
+     * (column "cashbox_id" of relation "opening_balance_lines" does not exist)،
+     * فيُقرأ ذلك كخطأ في بيانات القيد بينما السبب الحقيقي أن مخطط القاعدة
+     * لم يستلم هجرةً أضافت العمود. الترجمة أدناه تنقل التشخيص إلى مكانه
+     * الصحيح وتعطي المشغّل إجراءً واضحًا بدل اسم عمود غامض.
+     */
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "42703" || code === "42P01" || code === "42883") {
+      const original = (err as Error).message;
+      throw new BusinessRuleError(
+        "مخطط قاعدة البيانات غير مكتمل: عمود أو كائن مطلوب لحفظ بند الرصيد الافتتاحي غير موجود. " +
+          "طبّق آخر التهجرات (migrations) على قاعدة البيانات ثم أعد المحاولة. " +
+          `(${original})`,
+        { code, hint: "apply_migrations" },
+      );
+    }
+    throw err;
+  }
 }
 
 export async function lockOpeningDocument(

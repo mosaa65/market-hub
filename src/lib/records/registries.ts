@@ -314,15 +314,24 @@ export const SETTLEMENTS_COLUMNS: ColumnRegistry = {
     { key: "warehouse", labelAr: "المستودع", labelEn: "Warehouse", defaultVisible: true },
     { key: "type", labelAr: "النوع", labelEn: "Type", defaultVisible: true },
     {
+      key: "document",
+      labelAr: "المستند والتاريخ",
+      labelEn: "Document & date",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
       key: "source",
       labelAr: "المستند المصدر",
       labelEn: "Source document",
       defaultVisible: false,
     },
     { key: "quantity", labelAr: "الكمية", labelEn: "Quantity", defaultVisible: true },
+    { key: "unit_cost", labelAr: "تكلفة الوحدة", labelEn: "Unit cost", defaultVisible: true },
+    { key: "total_cost", labelAr: "إجمالي التكلفة", labelEn: "Total cost", defaultVisible: true },
     { key: "reason", labelAr: "السبب", labelEn: "Reason", defaultVisible: true },
     { key: "user", labelAr: "المستخدم", labelEn: "User", defaultVisible: false },
-    { key: "date", labelAr: "التاريخ والوقت", labelEn: "Date & time", defaultVisible: true },
+    { key: "date", labelAr: "التاريخ والوقت", labelEn: "Date & time", defaultVisible: false },
     {
       key: "actions",
       labelAr: "الإجراءات",
@@ -467,7 +476,148 @@ export const OPENING_BALANCES_COLUMNS: ColumnRegistry = {
 };
 
 /** All registries by screen id. */
+export const TREASURY_REGISTERS_COLUMNS: ColumnRegistry = {
+  id: "treasury-registers",
+  columns: [
+    {
+      key: "occurredAt",
+      labelAr: "التاريخ والوقت",
+      labelEn: "Date & Time",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "reference",
+      labelAr: "رقم المرجع / السند",
+      labelEn: "Reference",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "kind",
+      labelAr: "نوع العملية",
+      labelEn: "Type",
+      defaultVisible: true,
+    },
+    {
+      key: "description",
+      labelAr: "البيان / الملاحظات",
+      labelEn: "Description",
+      defaultVisible: true,
+    },
+    {
+      key: "party",
+      labelAr: "الطرف المقابل",
+      labelEn: "Party",
+      defaultVisible: true,
+    },
+    {
+      key: "vessel",
+      labelAr: "وعاء التسوية",
+      labelEn: "Vessel",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "paymentMethod",
+      labelAr: "طريقة الدفع",
+      labelEn: "Payment Method",
+      defaultVisible: true,
+    },
+    {
+      key: "debit",
+      labelAr: "وارد (مدين)",
+      labelEn: "Inflow (Debit)",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "credit",
+      labelAr: "صادر (دائن)",
+      labelEn: "Outflow (Credit)",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "actions",
+      labelAr: "إجراءات",
+      labelEn: "Actions",
+      essential: true,
+      defaultVisible: true,
+    },
+  ],
+};
+
+export const TREASURY_VOUCHERS_COLUMNS: ColumnRegistry = {
+  id: "treasury-vouchers",
+  columns: [
+    {
+      key: "voucherNumber",
+      labelAr: "رقم السند",
+      labelEn: "Voucher #",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "voucherDate",
+      labelAr: "التاريخ",
+      labelEn: "Date",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "partyName",
+      labelAr: "الطرف المقابل",
+      labelEn: "Party",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "vessel",
+      labelAr: "الوعاء المالي",
+      labelEn: "Vessel",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "counterAccount",
+      labelAr: "الحساب المقابل",
+      labelEn: "Counter Account",
+      defaultVisible: true,
+    },
+    {
+      key: "amount",
+      labelAr: "المبلغ",
+      labelEn: "Amount",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "status",
+      labelAr: "الحالة",
+      labelEn: "Status",
+      essential: true,
+      defaultVisible: true,
+    },
+    {
+      key: "description",
+      labelAr: "البيان التوضيحي",
+      labelEn: "Description",
+      defaultVisible: true,
+    },
+    {
+      key: "actions",
+      labelAr: "إجراءات",
+      labelEn: "Actions",
+      essential: true,
+      defaultVisible: true,
+    },
+  ],
+};
+
 export const COLUMN_REGISTRIES: Record<string, ColumnRegistry> = {
+  "treasury-vouchers": TREASURY_VOUCHERS_COLUMNS,
+  "treasury-registers": TREASURY_REGISTERS_COLUMNS,
   products: PRODUCTS_COLUMNS,
   "custody-products": CUSTODY_PRODUCTS_COLUMNS,
   inventory: INVENTORY_COLUMNS,
