@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
-import { AmountInput } from "@/components/ui/amount-input";
 import {
   Dialog,
   DialogContent,
@@ -246,19 +245,26 @@ export function QuickProductionExpenseDialog({
 
         <div className="space-y-4 py-2">
           {/* المبلغ */}
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 space-y-1">
+          <div className="space-y-1.5">
             <label className="text-xs font-bold text-foreground">
               {ar ? "مبلغ المصروف *" : "Expense Amount *"}
             </label>
-            <AmountInput
-              ref={amountRef}
-              min={0}
-              value={parsedAmount.ok ? parsedAmount.value : null}
-              onValueChange={(val) => setAmountStr(val == null ? "" : String(val))}
-              placeholder="0.00"
-              wordsClassName="text-xs"
-              containerClassName="[&_input]:h-11 [&_input]:rounded-lg [&_input]:text-lg [&_input]:font-bold"
-            />
+            <div className="relative flex items-center">
+              <input
+                ref={amountRef}
+                type="number"
+                step="any"
+                min="0"
+                value={amountStr}
+                onChange={(e) => setAmountStr(e.target.value)}
+                placeholder="0.00"
+                className="h-11 w-full rounded-xl border border-input bg-background pe-12 ps-3 font-mono text-lg font-bold tabular-nums text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                dir="ltr"
+              />
+              <span className="pointer-events-none absolute end-3 select-none text-xs font-bold text-muted-foreground">
+                {ar ? "ريال" : "YER"}
+              </span>
+            </div>
           </div>
 
           {/* البند وقائمة الاختيار الحديثة مع البحث والأيقونات والحساب الرسمي */}

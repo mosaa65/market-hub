@@ -67,11 +67,11 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={isAr ? "لوحة المصروفات" : "Expense dashboard"}
+        title={isAr ? "سجل المصروفات" : "Expense register"}
         subtitle={
           isAr
-            ? "تابع المصروفات والاعتمادات والمدفوعات من مكان واحد."
-            : "Track expenses, approvals, and payments in one place."
+            ? "متابعة المصروفات والاعتمادات وحالات السداد."
+            : "Track expenses, approvals, and settlement states."
         }
         actions={
           <Button asChild>
@@ -142,7 +142,7 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
             to={expensePaths.archive as any}
             className="text-xs font-semibold text-primary hover:underline"
           >
-            {isAr ? "عرض الأرشيف والتقارير" : "Open archive & reports"}
+            {isAr ? "عرض أرشيف المصروفات" : "Open expense archive"}
             <ArrowUpRight className="ms-1 inline size-3.5" aria-hidden="true" />
           </Link>
         </div>
@@ -218,107 +218,35 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
   }));
   const [openEntryId, setOpenEntryId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
-  const [groupBy, setGroupBy] = useState<ExpenseReportGroupBy>("category");
   /* لا فورم منبثق هنا: الإنشاء والتعديل من واجهتيهما المستقلتين (/expenses/new وتفاصيل المصروف). */
   const lookups = useExpenseLookups();
   const summary = useExpenseSummary(filters.dateFrom, filters.dateTo, filters.warehouseId);
   const list = useExpenseList(filters);
-  const report = useExpenseReport(groupBy, filters.dateFrom, filters.dateTo);
   const realtime = useExpenseRealtime();
   const refresh = useCallback(() => {
     void summary.refetch();
     void list.refetch();
-    void report.refetch();
     realtime.refresh();
-  }, [summary, list, report, realtime]);
-
-  const labels: Record<ExpenseReportGroupBy, { ar: string; en: string }> = {
-    category: { ar: "التصنيف", en: "Category" },
-    month: { ar: "الشهر", en: "Month" },
-    warehouse: { ar: "المستودع", en: "Warehouse" },
-    cost_center: { ar: "مركز التكلفة", en: "Cost center" },
-    project: { ar: "المشروع", en: "Project" },
-    payee: { ar: "المستفيد", en: "Payee" },
-    status: { ar: "الحالة", en: "Status" },
-  };
+  }, [summary, list, realtime]);
   const pageTitle =
     mode === "approvals"
       ? isAr
-        ? "صندوق اعتماد المصروفات"
+        ? "اعتماد المصروفات"
         : "Expense approvals"
       : isAr
-        ? "أرشيف وتقارير المصروفات"
-        : "Expense archive & reports";
+        ? "أرشيف المصروفات"
+        : "Expense archive";
   const pageSubtitle =
     mode === "approvals"
       ? isAr
         ? "راجع المصروفات المرسلة، وافق أو ارفض مع تسجيل السبب."
         : "Review submitted expenses and approve or reject with a reason."
       : isAr
-        ? "ابحث في السجل، حلل الإنفاق، وراجع التسويات والقيود."
-        : "Search the register, analyze spending, and review settlements and postings.";
+        ? "ابحث في سجل وأرشيف المصروفات وتاريخ التسويات."
+        : "Search the register and archive of expenses and settlements.";
 
   return (
     <div className="space-y-5">
-      <PageHeader title={pageTitle} subtitle={pageSubtitle} />
-      {mode === "archive" ? (
-        <section className="rounded-2xl border border-border/70 bg-card/70 p-4">
-          <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="font-semibold text-foreground">
-                {isAr ? "ملخص تحليلي" : "Spending analysis"}
-              </h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {isAr
-                  ? "يتبع الفترة المحددة في مرشحات الأرشيف."
-                  : "Uses the period selected in the archive filters."}
-              </p>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              {isAr ? "التجميع" : "Group by"}
-              <select
-                value={groupBy}
-                onChange={(event) => setGroupBy(event.target.value as ExpenseReportGroupBy)}
-                className="h-9 rounded-lg border border-input bg-background px-2 text-foreground"
-              >
-                {(Object.keys(labels) as ExpenseReportGroupBy[]).map((key) => (
-                  <option key={key} value={key}>
-                    {isAr ? labels[key].ar : labels[key].en}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {report.data?.length ? (
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {report.data.slice(0, 9).map((row) => (
-                <div
-                  key={row.group_key}
-                  className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border/60 bg-surface/60 px-3 py-2.5"
-                >
-                  <span className="truncate text-xs font-medium">
-                    {isAr ? row.label_ar || row.label : row.label}
-                  </span>
-                  <span className="shrink-0 font-mono text-xs font-semibold tabular-nums">
-                    {Number(row.total_amount).toLocaleString(isAr ? "ar" : "en-US", {
-                      maximumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : report.isLoading ? (
-            <p className="py-5 text-center text-xs text-muted-foreground">
-              {isAr ? "جارٍ تحميل التقرير…" : "Loading report…"}
-            </p>
-          ) : (
-            <p className="py-5 text-center text-xs text-muted-foreground">
-              {isAr ? "لا توجد بيانات في الفترة المختارة." : "No data in the selected period."}
-            </p>
-          )}
-        </section>
-      ) : null}
-
       <ExpenseRegister
         title={pageTitle}
         subtitle={pageSubtitle}

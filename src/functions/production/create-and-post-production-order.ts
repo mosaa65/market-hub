@@ -19,11 +19,7 @@ const outputSchema = z.object({
   uom_id: z.string().uuid().nullable().optional(),
   allocation_value_per_base: z.number().min(0).nullable().optional(),
   batch_number: z.string().nullable().optional(),
-  expiry_date: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  expiry_date: dateInputSchema.nullable().optional(),
 });
 
 const expenseSchema = z.object({

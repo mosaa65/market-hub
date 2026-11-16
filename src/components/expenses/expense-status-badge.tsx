@@ -1,10 +1,8 @@
 /**
- * Expense status badge.
+ * Expense unified status badge.
  *
- * One component owns the status → colour mapping so a status can never be shown
- * as "green" on one screen and "amber" on another. The tone comes from
- * `EXPENSE_STATUS_META` (the same table that drives the filter chips), and the
- * label comes from the translation dictionary under a fixed key pattern.
+ * Provides a single, clear, unambiguous status badge for every row in the register,
+ * preventing duplicate/conflicting stacked badges (e.g. showing "معتمد" and "غير مسدد" together).
  */
 
 import { cn } from "@/lib/utils";
@@ -14,18 +12,110 @@ import { EXPENSE_STATUS_META } from "@/lib/expenses/query-keys";
 import type { ExpenseStatus } from "@/lib/expenses/types";
 import { Lock } from "lucide-react";
 
+export interface ExpenseStatusBadgeProps {
+  status: ExpenseStatus;
+  paid?: number;
+  total?: number;
+  className?: string;
+  showLock?: boolean;
+}
+
 export function ExpenseStatusBadge({
   status,
+  paid,
+  total,
   className,
   showLock = false,
-}: {
-  status: ExpenseStatus;
-  className?: string;
-  /** Render a padlock for financial states — mirrors the database immutability. */
-  showLock?: boolean;
-}) {
-  const { t } = useI18n();
+}: ExpenseStatusBadgeProps) {
+  const { lang } = useI18n();
+  const ar = lang === "ar";
+
+  // Single unified calculation if paid and total are provided
+  if (paid !== undefined && total !== undefined) {
+    const isSettled = total > 0 && paid >= total - 0.005;
+    const isPartial = paid > 0 && !isSettled;
+
+    if (isSettled) {
+      return (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium",
+            toneClasses.success.badge,
+            className,
+          )}
+          title={ar ? "مسدد بالكامل" : "Fully paid"}
+        >
+          {showLock && <Lock className="size-2.5" aria-hidden />}
+          {ar ? "مسدد" : "Paid"}
+        </span>
+      );
+    }
+
+    if (isPartial) {
+      return (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium",
+            toneClasses.warning.badge,
+            className,
+          )}
+          title={ar ? "مسدد جزئياً" : "Partially paid"}
+        >
+          {showLock && <Lock className="size-2.5" aria-hidden />}
+          {ar ? "مسدد جزئياً" : "Partial"}
+        </span>
+      );
+    }
+
+    if (status === "POSTED") {
+      return (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium",
+            toneClasses.info.badge,
+            className,
+          )}
+          title={ar ? "مرحّل بالدفاتر (مستحق السداد)" : "Posted payable"}
+        >
+          {showLock && <Lock className="size-2.5" aria-hidden />}
+          {ar ? "مرحّل" : "Posted"}
+        </span>
+      );
+    }
+  }
+
+  // Base workflow status
   const meta = EXPENSE_STATUS_META[status] ?? EXPENSE_STATUS_META.DRAFT;
+  const label =
+    status === "APPROVED"
+      ? ar
+        ? "معتمد"
+        : "Approved"
+      : status === "SUBMITTED"
+        ? ar
+          ? "بانتظار الاعتماد"
+          : "Pending"
+        : status === "DRAFT"
+          ? ar
+            ? "مسودة"
+            : "Draft"
+          : status === "REJECTED"
+            ? ar
+              ? "مرفوض"
+              : "Rejected"
+            : status === "CANCELLED"
+              ? ar
+                ? "ملغي"
+                : "Cancelled"
+              : status === "PAID"
+                ? ar
+                  ? "مسدد"
+                  : "Paid"
+                : status === "CLOSED"
+                  ? ar
+                    ? "مغلق"
+                    : "Closed"
+                  : status;
 
   return (
     <span
@@ -34,58 +124,23 @@ export function ExpenseStatusBadge({
         toneClasses[meta.tone].badge,
         className,
       )}
-      // The tone is colour; the label is the meaning. Announced explicitly so
-      // the status is not conveyed by colour alone.
-      title={t(meta.labelKey)}
+      title={label}
     >
       {showLock && meta.immutable ? <Lock className="size-2.5" aria-hidden /> : null}
-      {t(meta.labelKey)}
+      {label}
     </span>
   );
 }
 
 /**
- * Settlement badge — deliberately separate from the status badge.
- *
- * "Posted, unpaid" and "Posted, partially paid" are the same status from the
- * workflow's point of view but completely different from the cashier's, so the
- * register shows both rather than collapsing them into one ambiguous chip.
+ * Legacy payment badge placeholder.
+ * Retained for backwards compatibility if referenced, but renders null when unified badge is in place.
  */
-export function ExpensePaymentBadge({
-  paid,
-  total,
-  status,
-  className,
-}: {
+export function ExpensePaymentBadge(_props: {
   paid: number;
   total: number;
   status: ExpenseStatus;
   className?: string;
 }) {
-  const { t } = useI18n();
-
-  if (status === "DRAFT" || status === "SUBMITTED" || status === "REJECTED") return null;
-  if (status === "CANCELLED" || status === "REVERSED") return null;
-
-  const isSettled = total > 0 && paid >= total - 0.005;
-  const hasPart = paid > 0 && !isSettled;
-
-  const tone = isSettled ? "success" : hasPart ? "warning" : "danger";
-  const label = isSettled
-    ? t("expenses.payment.paid")
-    : hasPart
-      ? t("expenses.payment.partial")
-      : t("expenses.payment.unpaid");
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium",
-        toneClasses[tone].badge,
-        className,
-      )}
-    >
-      {label}
-    </span>
-  );
+  return null;
 }

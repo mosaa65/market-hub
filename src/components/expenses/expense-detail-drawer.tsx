@@ -162,6 +162,16 @@ export function ExpenseDetailDrawer({
                   <>
                     <Button
                       size="sm"
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                      disabled={!entry.can_post || mutations.isBusy}
+                      onClick={() => setPayOpen(true)}
+                    >
+                      <CircleDollarSign className="size-3.5" />
+                      {ar ? "سداد المصروف الآن" : "Pay Expense Now"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       disabled={!entry.can_post || mutations.isBusy}
                       onClick={() =>
                         void run(() =>
@@ -174,7 +184,7 @@ export function ExpenseDetailDrawer({
                       }
                     >
                       <Clock className="size-3.5" />
-                      {ar ? "ترحيل كمستحق" : "Post as payable"}
+                      {ar ? "ترحيل كمستحق (آجل)" : "Post as payable"}
                     </Button>
                   </>
                 ) : null}
@@ -275,11 +285,11 @@ export function ExpenseDetailDrawer({
                     <span className="font-mono text-2xl font-bold tracking-tight text-foreground">
                       {money(Number(entry.total_amount))}
                     </span>
-                    <ExpenseStatusBadge status={entry.status} showLock />
-                    <ExpensePaymentBadge
+                    <ExpenseStatusBadge
+                      status={entry.status}
                       paid={Number(entry.paid_amount)}
                       total={Number(entry.total_amount)}
-                      status={entry.status}
+                      showLock
                     />
                     {entry.source_kind === "LEGACY" ? (
                       <span className="rounded-full border border-border/70 bg-surface-2 px-2 py-0.5 text-[10px] text-muted-foreground">
@@ -524,8 +534,23 @@ export function ExpenseDetailDrawer({
             busy={mutations.isBusy}
             financialAccounts={lookups.data?.financial_accounts}
             onSubmit={async (values) => {
-              await run(() =>
-                mutations.pay.mutateAsync({
+              await run(() => {
+                if (entry.status === "APPROVED") {
+                  return mutations.post.mutateAsync({
+                    id: entry.id,
+                    version: entry.version,
+                    payNow: true,
+                    paymentDate: values.date,
+                    paymentMethod: values.settlement?.paymentMethodId || values.method,
+                    paymentMethodId: values.settlement?.paymentMethodId || values.method,
+                    cashboxId: values.settlement?.cashboxId || null,
+                    bankAccountId: values.settlement?.bankAccountId || null,
+                    accountId: values.settlement?.chartAccountId || values.accountId,
+                    accountLabel: values.label,
+                    referenceNo: values.settlement?.reference || null,
+                  });
+                }
+                return mutations.pay.mutateAsync({
                   id: entry.id,
                   amount: values.amount,
                   paymentDate: values.date,
@@ -542,8 +567,8 @@ export function ExpenseDetailDrawer({
                    * بعد خطأ شبكة تحمل نفس المفتاح فلا تُسجَّل دفعة مزدوجة.
                    */
                   idempotencyKey: `pay:${entry.id}:${payAttemptKey}`,
-                }),
-              );
+                });
+              });
               setPayOpen(false);
             }}
           />

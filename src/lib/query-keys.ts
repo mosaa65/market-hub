@@ -26,6 +26,8 @@ export const QUERY_KEYS = {
   dashboard: ["dashboard"] as const,
   analytics: (range?: string) => ["analytics", range] as const,
   settlements: ["settlements"] as const,
+  /** طبقات التكلفة الفعلية (المتوسط المرجح) — تُلغى مع المخزون عند كل حركة. */
+  costLayers: ["inventory", "cost-layers"] as const,
   invoices: ["invoices"] as const,
   sales: ["sales"] as const,
 };

@@ -100,11 +100,7 @@ const postSchema = z.object({
   payNow: z.boolean().optional(),
   paymentMethod: z.string().nullable().optional(),
   accountLabel: z.string().nullable().optional(),
-  paymentDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional(),
+  paymentDate: dateInputSchema.nullable().optional(),
   idempotencyKey: z.string().nullable().optional(),
   accountId: z.string().uuid().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),

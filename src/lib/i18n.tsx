@@ -2286,7 +2286,7 @@ const ar: Dict = {
   "catalog.confirm_delete": "حذف هذا العنصر؟",
 
   // المصروفات (وحدة إدارة المصروفات)
-  "nav.expenses": "المصروفات والاعتمادات",
+  "nav.expenses": "سجل المصروفات",
   "nav.opening_balances": "أرصدة الحسابات الافتتاحية",
   "expenses.title": "المصروفات",
   "expenses.subtitle": "السجل، الاعتماد، الترحيل والسداد",

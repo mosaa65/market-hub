@@ -1295,6 +1295,7 @@ export type Database = {
           created_at: string;
           created_by: string | null;
           id: string;
+          movement_kind: Database["public"]["Enums"]["stock_movement_kind"] | null;
           movement_type: Database["public"]["Enums"]["movement_type"];
           note: string | null;
           product_id: string;
@@ -1302,6 +1303,9 @@ export type Database = {
           reference: string | null;
           reference_id: string | null;
           reference_type: string | null;
+          source_id: string | null;
+          source_type: string | null;
+          total_cost: number | null;
           unit_cost: number | null;
           warehouse_id: string;
         };
@@ -1310,6 +1314,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           id?: string;
+          movement_kind?: Database["public"]["Enums"]["stock_movement_kind"] | null;
           movement_type: Database["public"]["Enums"]["movement_type"];
           note?: string | null;
           product_id: string;
@@ -1317,6 +1322,9 @@ export type Database = {
           reference?: string | null;
           reference_id?: string | null;
           reference_type?: string | null;
+          source_id?: string | null;
+          source_type?: string | null;
+          total_cost?: number | null;
           unit_cost?: number | null;
           warehouse_id: string;
         };
@@ -1325,6 +1333,7 @@ export type Database = {
           created_at?: string;
           created_by?: string | null;
           id?: string;
+          movement_kind?: Database["public"]["Enums"]["stock_movement_kind"] | null;
           movement_type?: Database["public"]["Enums"]["movement_type"];
           note?: string | null;
           product_id?: string;
@@ -1332,6 +1341,9 @@ export type Database = {
           reference?: string | null;
           reference_id?: string | null;
           reference_type?: string | null;
+          source_id?: string | null;
+          source_type?: string | null;
+          total_cost?: number | null;
           unit_cost?: number | null;
           warehouse_id?: string;
         };
@@ -2470,7 +2482,9 @@ export type Database = {
         | "return_out"
         | "opening"
         | "purchase_return"
-        | "sale_return";
+        | "sale_return"
+        | "production_in"
+        | "production_out";
       payment_method:
         "cash" | "card" | "bank_transfer" | "credit" | "mobile_money" | "split" | "cheque";
       payment_status: "unpaid" | "partial" | "paid" | "overpaid";

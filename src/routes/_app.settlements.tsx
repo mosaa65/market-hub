@@ -68,10 +68,14 @@ type SettlementRow = {
   warehouse_id: string;
   created_by: string | null;
   unit_cost: number | null;
+  total_cost: number | null;
   reference: string | null;
   reference_type: string | null;
+  source_id: string | null;
   products: { id: string; name: string; name_ar: string | null; sku: string | null } | null;
   warehouses: { id: string; name: string; name_ar: string | null; code: string | null } | null;
+  /** رقم المستند الحقيقي المرتبط بالحركة (فاتورة/سند) — يُحل بالتجميع بعد الجلب. */
+  resolvedDocumentNumber: string | null;
   profiles: { full_name: string | null } | null;
 };
 
@@ -275,9 +279,42 @@ function formatMovementReason(
     "stock adjustment": { ar: "تسوية مخزنية", en: "Stock adjustment" },
     "transfer in": { ar: "تحويل وارد", en: "Transfer in" },
     "transfer out": { ar: "تحويل صادر", en: "Transfer out" },
+    opening: { ar: "رصيد أول المدة", en: "Opening balance" },
+    "opening balance": { ar: "رصيد أول المدة", en: "Opening balance" },
+    "production output": { ar: "ناتج إنتاج", en: "Production output" },
+    "production issue": { ar: "صرف إنتاج", en: "Production issue" },
+    "production in": { ar: "ناتج إنتاج", en: "Production in" },
+    "production out": { ar: "صرف إنتاج", en: "Production out" },
+    "return in": { ar: "مرتجع وارد", en: "Return in" },
+    "return out": { ar: "مرتجع صادر", en: "Return out" },
+    "sales return": { ar: "مرتجع مبيعات", en: "Sales return" },
+    "direct stock in": { ar: "توريد مخزني مباشر", en: "Direct stock-in" },
+    "stock transfer": { ar: "تحويل مخزون", en: "Stock transfer" },
   };
   const entry = exact[value.toLowerCase()];
   if (entry) return isRtl ? entry.ar : entry.en;
+
+  /* أنماط شائعة من المحرك/الأنظمة المختلفة — تُترجم بادئتها فقط. */
+  const patterns: Array<{ re: RegExp; ar: string; en: string }> = [
+    { re: /^opening balance\b/i, ar: "رصيد افتتاحي", en: "Opening balance" },
+    { re: /^reverse (an )?opening/i, ar: "عكس قيد افتتاحي", en: "Reversed opening entry" },
+    { re: /^stock adjustment\b/i, ar: "تسوية مخزنية", en: "Stock adjustment" },
+    { re: /^adjustment\b/i, ar: "تسوية مخزنية", en: "Stock adjustment" },
+    { re: /^transfer\b/i, ar: "تحويل مخزون", en: "Stock transfer" },
+    { re: /^production\b/i, ar: "إنتاج", en: "Production" },
+    { re: /^damage\b/i, ar: "تالف / هالك", en: "Damaged" },
+    { re: /^waste\b/i, ar: "هالك / ضياع", en: "Wastage" },
+    { re: /^expiry\b/i, ar: "منتهي الصلاحية", en: "Expired" },
+    { re: /^inventory count\b/i, ar: "جرد فعلي", en: "Physical count" },
+    { re: /^stock count\b/i, ar: "جرد فعلي", en: "Stock count" },
+  ];
+  for (const pattern of patterns) {
+    const match = value.match(pattern.re);
+    if (match) {
+      const rest = value.slice(match[0].length);
+      return isRtl ? `${pattern.ar}${rest}` : `${pattern.en}${rest}`;
+    }
+  }
 
   const salesReturn = value.match(/^sales return(.*)$/i);
   if (salesReturn) return `${isRtl ? "مرتجع مبيعات" : "Sales return"}${salesReturn[1]}`;
@@ -333,13 +370,63 @@ function SettlementsPage() {
       const { data, error } = await supabase
         .from("stock_movements")
         .select(
-          "id, movement_type, quantity, note, created_at, product_id, warehouse_id, created_by, unit_cost, reference, reference_type, products(id,name,name_ar,sku), warehouses(id,name,name_ar,code)",
+          "id, movement_type, quantity, note, created_at, product_id, warehouse_id, created_by, unit_cost, total_cost, reference, reference_type, source_id, products(id,name,name_ar,sku), warehouses(id,name,name_ar,code)",
         )
         .order("created_at", { ascending: false })
         .limit(300);
       if (error) throw error;
 
       const rows = data ?? [];
+
+      /*
+       * الرقم المرجعي الحقيقي: الحقل reference في stock_movements يخزن
+       * "sourceType:sourceId" (uuid داخلي) من المحرك — نستبدله برقم المستند
+       * الفعلي (INV-… / PUR-… / سند) بمطابقة source_id مع المستندات المرتبطة.
+       */
+      const docNumberBySourceId = new Map<string, string>();
+      const byType = new Map<string, string[]>();
+      for (const row of rows) {
+        if (!row.source_id) continue;
+        const list = byType.get(row.reference_type ?? "") ?? [];
+        list.push(row.source_id);
+        byType.set(row.reference_type ?? "", list);
+      }
+      const tableByType: Record<string, string> = {
+        sales_invoice: "sales_invoices",
+        purchase: "purchase_invoices",
+        purchase_return: "purchase_returns",
+        stock_adjustment: "stock_adjustments",
+        stock_opening: "stock_adjustments",
+        stock_transfer: "stock_transfers",
+        production: "production_orders",
+      };
+      await Promise.all(
+        Object.entries(byType).map(([type, ids]) => {
+          const table = tableByType[type];
+          if (!table) return Promise.resolve();
+          const cols =
+            table === "purchase_returns"
+              ? "id, return_number, document_number"
+              : "id, invoice_number, number, document_number";
+          return (async () => {
+            for (let i = 0; i < ids.length; i += 200) {
+              const chunk = Array.from(new Set(ids.slice(i, i + 200)));
+              const { data: docs } = await (supabase.from(table) as any)
+                .select(cols)
+                .in("id", chunk);
+              for (const doc of docs ?? []) {
+                const num =
+                  doc.invoice_number ??
+                  doc.number ??
+                  doc.return_number ??
+                  doc.document_number ??
+                  null;
+                if (num) docNumberBySourceId.set(doc.id, String(num));
+              }
+            }
+          })();
+        }),
+      );
 
       // لا توجد علاقة مباشرة بين stock_movements و profiles،
       // لذا نجلب أسماء المستخدمين بطلب منفصل ونطابقها عبر created_by.
@@ -361,6 +448,8 @@ function SettlementsPage() {
 
       return rows.map((row) => ({
         ...row,
+        resolvedDocumentNumber:
+          (row.source_id ? docNumberBySourceId.get(row.source_id) : null) ?? null,
         profiles: row.created_by ? (profilesByUser[row.created_by] ?? null) : null,
       }));
     },
@@ -578,6 +667,7 @@ function SettlementsPage() {
 
   /* ---------------- classic table columns ---------------- */
   const columns = useMemo<DataTableColumn<SettlementRow>[]>(() => {
+    const canSeeCost = canManageSettlement;
     const cols: DataTableColumn<SettlementRow>[] = [
       {
         key: "product",
@@ -618,6 +708,24 @@ function SettlementsPage() {
         },
       },
       {
+        /* عمود موحد بأسلوب سجل فواتير المبيعات: التاريخ + الوقت + رقم المستند. */
+        key: "document",
+        header: isRtl ? "المستند والتاريخ" : "Document & date",
+        sortable: true,
+        width: "w-[220px]",
+        sortValue: (row) => new Date(row.created_at).getTime(),
+        cell: (row) => (
+          <div className="flex flex-col py-0.5">
+            <span className="font-mono text-xs font-semibold text-foreground">
+              {row.resolvedDocumentNumber ?? "—"}
+            </span>
+            <span className="text-[10px] text-muted-foreground">
+              {formatFormalDateTime(row.created_at, { isRtl }).full}
+            </span>
+          </div>
+        ),
+      },
+      {
         key: "source",
         header: isRtl ? "المستند المصدر" : "Source document",
         width: "w-[170px]",
@@ -632,12 +740,46 @@ function SettlementsPage() {
         header: isRtl ? "الكمية" : "Qty",
         sortable: true,
         align: "end",
-        width: "w-[120px]",
+        width: "w-[110px]",
         sortValue: (row) => Number(row.quantity),
         cell: (row) => (
           <span className="font-mono text-foreground">{formatQuantity(row.quantity)}</span>
         ),
       },
+      ...(canSeeCost
+        ? [
+            {
+              key: "unit_cost" as const,
+              header: isRtl ? "تكلفة الوحدة" : "Unit cost",
+              align: "end" as const,
+              width: "w-[130px]" as const,
+              cell: (row: SettlementRow) => (
+                <span className="font-mono text-xs text-muted-foreground">
+                  {row.unit_cost != null ? money(Number(row.unit_cost)) : "—"}
+                </span>
+              ),
+            },
+            {
+              key: "total_cost" as const,
+              header: isRtl ? "إجمالي التكلفة" : "Total cost",
+              align: "end" as const,
+              width: "w-[140px]" as const,
+              cell: (row: SettlementRow) => {
+                const total =
+                  row.total_cost != null
+                    ? Number(row.total_cost)
+                    : row.unit_cost != null
+                      ? Math.abs(Number(row.quantity) * Number(row.unit_cost))
+                      : null;
+                return (
+                  <span className="font-mono text-xs font-bold text-foreground">
+                    {total != null ? money(total) : "—"}
+                  </span>
+                );
+              },
+            },
+          ]
+        : []),
       {
         key: "reason",
         header: isRtl ? "السبب" : "Reason",
@@ -689,7 +831,16 @@ function SettlementsPage() {
       },
     ];
     return cols;
-  }, [isRtl, productLabel, warehouseLabel, movementLabel, reasonLabel, sourceLabel, user?.email]);
+  }, [
+    isRtl,
+    canManageSettlement,
+    productLabel,
+    warehouseLabel,
+    movementLabel,
+    reasonLabel,
+    sourceLabel,
+    user?.email,
+  ]);
 
   const visibleColumns = useMemo(
     () => columns.filter((column) => settlementColumns.visibility[column.key] !== false),
@@ -840,6 +991,7 @@ function SettlementsPage() {
         onSortChange={setSort}
         minWidth={1180}
         horizontalScroll={tableUsesHorizontalScroll}
+        onRowClick={(row) => setSelectedMovement(row)}
         renderCard={(row) => <SettlementCard {...rendererProps(row)} />}
         renderListRow={(row) => <SettlementListRow {...rendererProps(row)} />}
         empty={{
@@ -1015,7 +1167,7 @@ function SettlementsPage() {
                 <div className="flex items-center justify-between p-3">
                   <span className="text-muted-foreground">الرقم المرجعي / الفاتورة</span>
                   <span className="font-mono text-foreground font-medium">
-                    {selectedMovement.reference || "بدون رقم مرجعي"}
+                    {selectedMovement.resolvedDocumentNumber || "بدون مستند مرتبط"}
                   </span>
                 </div>
 
@@ -1046,10 +1198,12 @@ function SettlementsPage() {
               </div>
             </div>
 
-            {/* تذييل النافذة */}
+            {/* تذييل النافذة — رقم المستند الحقيقي بدل المعرّف الداخلي */}
             <div className="mt-6 pt-4 border-t border-border/60 flex items-center justify-between">
               <span className="text-[11px] text-muted-foreground font-mono">
-                رقم المعاملة: {selectedMovement.id.slice(0, 8)}...
+                {selectedMovement.resolvedDocumentNumber
+                  ? `المستند: ${selectedMovement.resolvedDocumentNumber}`
+                  : sourceLabel(selectedMovement.reference_type)}
               </span>
               <button
                 type="button"

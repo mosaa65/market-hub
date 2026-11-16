@@ -26,7 +26,7 @@ CREATE TEMP TABLE _prod_cat_merge (eng text, arb text, account_code text) ON COM
 INSERT INTO _prod_cat_merge VALUES
   ('Production direct labour',                        'أجور عمالة الإنتاج المباشرة', '5211'),
   ('Production energy and fuel',                      'طاقة ووقود الإنتاج',          '5311'),
-  ('Production packaging consumed',                   'تعبئة مستهلكة للإنتاج (غير مخزنية)', '5316'),
+  ('Production packaging consumed',                   'مواد تعبئة وتغليف', '5316'),
   ('Production facility rent allocation',             'حصة الإنتاج من إيجار المنشأة', '5313'),
   ('Production equipment maintenance allocation',     'حصة الإنتاج من صيانة المعدات', '5314');
 

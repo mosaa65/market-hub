@@ -1,26 +1,14 @@
 /**
  * Expense filter sheet.
  *
- * Built on the existing `VortexFilterSheet`, so the register's filters behave
- * exactly like the ones on Products, Sales and Debtors — same drawer on mobile,
- * same dialog on desktop, same Apply/Reset footer.
- *
- * Two design decisions worth stating:
- *
- *  1. **Filters are applied on Apply, not on every keystroke.** Each change
- *     would otherwise be a server round-trip against a paginated RPC; the sheet
- *     keeps a local draft and commits once.
- *
- *  2. **Search is NOT in here.** It lives in the toolbar and filters as you
- *     type (debounced), because hiding the search box behind a filter button is
- *     the single most common complaint about filtered registers.
+ * Clean, structured filters using standard dropdown selects and date pickers,
+ * avoiding chaotic multi-line button wraps.
  */
 
 import { useEffect, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { VortexFilterSheet, VortexFilterSection } from "@/components/vortex-ui";
 import { FieldInput } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import {
   EMPTY_EXPENSE_FILTERS,
   EXPENSE_STATUS_ORDER,
@@ -51,27 +39,12 @@ export function ExpenseFilterSheet({
   const ar = lang === "ar";
   const [draft, setDraft] = useState<ExpenseListFilters>(filters);
 
-  // Re-seed whenever the sheet opens so it always reflects what is currently
-  // applied, not what was left over from a previous visit.
   useEffect(() => {
     if (open) setDraft(filters);
   }, [open, filters]);
 
   const set = <K extends keyof ExpenseListFilters>(key: K, value: ExpenseListFilters[K]) =>
     setDraft((prev) => ({ ...prev, [key]: value }));
-
-  const toggleStatus = (status: ExpenseStatus) =>
-    setDraft((prev) => ({
-      ...prev,
-      status: prev.status.includes(status)
-        ? prev.status.filter((s) => s !== status)
-        : [...prev.status, status],
-    }));
-
-  const setPayment = (value: ExpensePaymentState) =>
-    // Clicking the active chip clears it, so a filter can be removed without
-    // hunting for the reset button.
-    setDraft((prev) => ({ ...prev, paymentState: prev.paymentState === value ? null : value }));
 
   const applyPreset = (preset: "today" | "month" | "quarter" | "year" | "all") => {
     const end = today();
@@ -96,145 +69,126 @@ export function ExpenseFilterSheet({
       onOpenChange={onOpenChange}
       activeCount={activeExpenseFilterCount(draft)}
       title={ar ? "تصفية المصروفات" : "Filter expenses"}
-      subtitle={ar ? "حاصر النتائج بدقة" : "Narrow the register precisely"}
-      applyLabel={ar ? "تطبيق" : "Apply"}
+      subtitle={ar ? "خيارات البحث والفرز المنظم" : "Structured filter options"}
+      applyLabel={ar ? "تطبيق الفلترة" : "Apply"}
       resetLabel={ar ? "إعادة ضبط" : "Reset"}
       onApply={() => onApply(draft)}
       onReset={() => {
-        // Search is preserved: a reset of the advanced filters should not also
-        // wipe what the operator typed in the search box.
         setDraft({ ...EMPTY_EXPENSE_FILTERS, search: filters.search });
         onApply({ ...EMPTY_EXPENSE_FILTERS, search: filters.search });
       }}
     >
+      {/* 1. تصنيف المصروف (قائمة منسدلة منظمة) */}
       <VortexFilterSection
-        title={t("expenses.filter.status")}
-        icon={<Layers className="size-3.5" />}
-        description={ar ? "يمكن اختيار أكثر من حالة" : "Multiple allowed"}
+        title={ar ? "تصنيف المصروف" : "Expense Category"}
+        icon={<Tag className="size-3.5" />}
+        description={ar ? "اختر تصنيف المصروف من الدليل" : "Select category"}
       >
-        <div className="flex flex-wrap gap-1.5">
-          {EXPENSE_STATUS_ORDER.map((status) => {
-            const active = draft.status.includes(status);
+        <select
+          value={draft.categoryId ?? ""}
+          onChange={(e) => set("categoryId", e.target.value || null)}
+          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <option value="">{ar ? "كل التصنيفات" : "All Categories"}</option>
+          {(lookups?.categories ?? []).map((cat) => {
+            const label = ar ? cat.name_ar || cat.name : cat.name;
+            const code = cat.code ? `${cat.code} · ` : "";
             return (
-              <button
-                key={status}
-                type="button"
-                onClick={() => toggleStatus(status)}
-                className={cn(
-                  "rounded-full border px-3 py-1 text-[11px] font-medium transition",
-                  active
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : cn("bg-surface text-muted-foreground hover:bg-surface-2", "border-border/70"),
-                )}
-              >
-                {t(EXPENSE_STATUS_META[status].labelKey)}
-              </button>
+              <option key={cat.id} value={cat.id}>
+                {code}
+                {label}
+              </option>
             );
           })}
-        </div>
+        </select>
       </VortexFilterSection>
 
+      {/* 2. حالة المصروف (قائمة منسدلة منظمة) */}
       <VortexFilterSection
-        title={t("expenses.filter.payment")}
-        icon={<CircleDollarSign className="size-3.5" />}
+        title={ar ? "حالة المستند" : "Expense Status"}
+        icon={<Layers className="size-3.5" />}
+        description={ar ? "مرحلة المصروف في دورة العمل" : "Workflow stage"}
       >
-        <div className="grid grid-cols-3 gap-2">
-          {(["unpaid", "partial", "paid"] as ExpensePaymentState[]).map((state) => (
-            <button
-              key={state}
-              type="button"
-              onClick={() => setPayment(state)}
-              className={cn(
-                "rounded-lg border px-2 py-2 text-[11px] font-medium transition",
-                draft.paymentState === state
-                  ? "border-primary/60 bg-primary/10 text-foreground"
-                  : "border-border bg-surface text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t(`expenses.payment.${state}`)}
-            </button>
+        <select
+          value={draft.status[0] ?? ""}
+          onChange={(e) => {
+            const val = e.target.value as ExpenseStatus;
+            set("status", val ? [val] : []);
+          }}
+          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <option value="">{ar ? "كل الحالات" : "All Statuses"}</option>
+          {EXPENSE_STATUS_ORDER.map((status) => (
+            <option key={status} value={status}>
+              {t(EXPENSE_STATUS_META[status].labelKey)}
+            </option>
           ))}
-        </div>
+        </select>
       </VortexFilterSection>
 
-      <VortexFilterSection title={t("common.date")} icon={<CalendarRange className="size-3.5" />}>
-        {" "}
-        <div className="mb-2 flex flex-wrap gap-1.5">
+      {/* 3. حالة السداد (قائمة منسدلة منظمة) */}
+      <VortexFilterSection
+        title={ar ? "حالة السداد والذمم" : "Settlement Status"}
+        icon={<CircleDollarSign className="size-3.5" />}
+        description={ar ? "موقف الصرف والمدفوعات" : "Payment status"}
+      >
+        <select
+          value={draft.paymentState ?? ""}
+          onChange={(e) => {
+            const val = e.target.value as ExpensePaymentState;
+            set("paymentState", val || null);
+          }}
+          className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+        >
+          <option value="">{ar ? "الكل (المسدد وغير المسدد)" : "All Payments"}</option>
+          <option value="unpaid">{ar ? "غير مسدد (مستحق بالكامل)" : "Unpaid (Fully Due)"}</option>
+          <option value="partial">{ar ? "مسدد جزئياً" : "Partially Paid"}</option>
+          <option value="paid">{ar ? "مسدد بالكامل" : "Fully Paid"}</option>
+        </select>
+      </VortexFilterSection>
+
+      {/* 4. الفترة والمدى الزمني */}
+      <VortexFilterSection
+        title={ar ? "فترة المصروف" : "Date Period"}
+        icon={<CalendarRange className="size-3.5" />}
+      >
+        <div className="mb-2.5 flex flex-wrap gap-1.5">
           {(["today", "month", "quarter", "year", "all_time"] as const).map((preset) => (
             <button
               key={preset}
               type="button"
               onClick={() => applyPreset(preset === "all_time" ? "all" : preset)}
-              className="rounded-full border border-border/70 bg-surface px-2.5 py-1 text-[11px] text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+              className="rounded-lg border border-border/70 bg-surface px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
             >
               {t(`expenses.filter.${preset}`)}
             </button>
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <FieldInput
-            type="date"
-            size="sm"
-            value={draft.dateFrom ?? ""}
-            onValueChange={(value) => set("dateFrom", value || null)}
-            aria-label={t("common.from")}
-          />
-          <FieldInput
-            type="date"
-            size="sm"
-            value={draft.dateTo ?? ""}
-            onValueChange={(value) => set("dateTo", value || null)}
-            aria-label={t("common.to")}
-          />
-        </div>
-      </VortexFilterSection>
-
-      <VortexFilterSection title={t("expenses.field.category")} icon={<Tag className="size-3.5" />}>
-        <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
-          <button
-            type="button"
-            onClick={() => set("categoryId", null)}
-            className={cn(
-              "rounded-full border px-3 py-1 text-[11px] transition",
-              !draft.categoryId
-                ? "border-primary bg-primary/10 text-foreground"
-                : "border-border/70 bg-surface text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t("common.all")}
-          </button>
-          {(() => {
-            const seen = new Set<string>();
-            return (lookups?.categories ?? []).filter((category) => {
-              const label = (ar ? category.name_ar || category.name : category.name || "")
-                .trim()
-                .toLowerCase();
-              const key = label || category.id;
-              if (seen.has(key) && draft.categoryId !== category.id) return false;
-              seen.add(key);
-              return true;
-            });
-          })().map((category) => (
-            <button
-              key={category.id}
-              type="button"
-              onClick={() => set("categoryId", category.id)}
-              className={cn(
-                "rounded-full border px-3 py-1 text-[11px] transition",
-                draft.categoryId === category.id
-                  ? "border-primary bg-primary/10 text-foreground"
-                  : "border-border/70 bg-surface text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {ar ? category.name_ar || category.name : category.name}
-            </button>
-          ))}
+          <div>
+            <label className="mb-1 block text-[10px] text-muted-foreground">
+              {ar ? "من تاريخ" : "From"}
+            </label>
+            <FieldInput
+              type="date"
+              size="sm"
+              value={draft.dateFrom ?? ""}
+              onValueChange={(value) => set("dateFrom", value || null)}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[10px] text-muted-foreground">
+              {ar ? "إلى تاريخ" : "To"}
+            </label>
+            <FieldInput
+              type="date"
+              size="sm"
+              value={draft.dateTo ?? ""}
+              onValueChange={(value) => set("dateTo", value || null)}
+            />
+          </div>
         </div>
       </VortexFilterSection>
     </VortexFilterSheet>
   );
 }
-
-/* الحالة والسداد والتاريخ والتصنيف فقط — الأبعاد (مركز تكلفة/مشروع/مورد/موظف)
- * أُزيلت من الفلترة عمداً: تسجيلها من الفورم يكفي، وتعقيدها في السجل
- * كان يجعل إيجاد مصروف عادي مهمة محاسبية. */

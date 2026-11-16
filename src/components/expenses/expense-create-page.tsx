@@ -1,13 +1,23 @@
+/**
+ * Expense Create Page — Standardized 2-Column Responsive Layout.
+ *
+ * Designed like the POS and Custody interfaces:
+ * - Right column: Core expense details (Simple financial amount, category picker, cost center, memo, date).
+ * - Left column: Payment method selector (DynamicPaymentSelector) and summary card with direct actions.
+ * - Removed redundant payee selector (no platform admin leakage).
+ * - Standardized inputs and typography matching the whole system.
+ */
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/format";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
-import { AmountInput } from "@/components/ui/amount-input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
@@ -20,23 +30,23 @@ import type {
   ExpenseFormHeader,
   ExpenseLineDraft,
   ExpenseLookupCategory,
-  ExpensePayeeType,
 } from "@/lib/expenses/types";
 import {
   ArrowRight,
   CheckCircle2,
   ChevronDown,
-  Clock,
+  CircleDollarSign,
   Coins,
+  FileCheck2,
+  FileText,
   Landmark,
+  Layers,
   Search,
-  Sparkles,
+  Send,
   Tag,
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
-
-type ExpenseOperationMode = "CASH_PAYMENT" | "ACCRUAL_INVOICE";
 
 let lineCounter = 0;
 const newLineKey = () => `line-${++lineCounter}-${Date.now().toString(36)}`;
@@ -90,17 +100,8 @@ function lineGross(line: ExpenseLineDraft): number | null {
   return roundMoney(qty.value * price.value);
 }
 
-function toNumberOrNull(value: string | number | null | undefined): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed.replace(/,/g, ""));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 const selectClass =
-  "h-11 w-full min-w-0 rounded-xl border border-input bg-surface px-3 text-sm font-semibold text-foreground transition focus:border-primary/60 focus:outline-none focus:ring-4 focus:ring-primary/10";
+  "h-10 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-xs font-semibold text-foreground transition focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20";
 
 export function ExpenseCreatePage({
   initialCostCenterId,
@@ -117,7 +118,6 @@ export function ExpenseCreatePage({
   const lookups = useExpenseLookups();
   const canDirectApproveAndPost = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
 
-  const [opMode, setOpMode] = useState<ExpenseOperationMode>("CASH_PAYMENT");
   const [header, setHeader] = useState<ExpenseFormHeader>(() => ({
     ...blankHeader(),
     cost_center_id: initialCostCenterId ?? "",
@@ -132,29 +132,16 @@ export function ExpenseCreatePage({
   });
   const [accountId, setAccountId] = useState("");
   const [accountLabel, setAccountLabel] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(Boolean(initialCostCenterId));
   const amountInputRef = useRef<HTMLInputElement>(null);
   const idempotencyKeyRef = useRef(createRequestKey());
-
-  const [ownerDraftOverride, setOwnerDraftOverride] = useState(false);
-  const [ownerDraftReason, setOwnerDraftReason] = useState("");
 
   useEffect(() => {
     const handle = setTimeout(() => amountInputRef.current?.focus(), 100);
     return () => clearTimeout(handle);
   }, []);
 
-  const storeEmployees = useMemo(() => {
-    return lookups.data?.employees ?? [];
-  }, [lookups.data?.employees]);
-
   const primaryLine = lines[0] ?? blankLine();
   const enteredAmount = lineGross(primaryLine) ?? 0;
-  const enteredTaxRate = parseAmount(primaryLine.tax_rate || "0");
-  const numAmount =
-    header.tax_mode === "EXCLUSIVE" && enteredTaxRate.ok
-      ? roundMoney(enteredAmount * (1 + enteredTaxRate.value / 100))
-      : enteredAmount;
 
   const availableCategories = useMemo(() => {
     const categories = (lookups.data?.categories ?? [])
@@ -188,9 +175,9 @@ export function ExpenseCreatePage({
     ? `${selectedCategory.account_code}${selectedCategory.account_name_ar ? ` · ${selectedCategory.account_name_ar}` : ""}`
     : null;
 
-  const selectedSupplier = useMemo(() => {
-    return lookups.data?.suppliers?.find((s) => s.id === header.supplier_id);
-  }, [lookups.data?.suppliers, header.supplier_id]);
+  const selectedCostCenter = useMemo(() => {
+    return lookups.data?.cost_centers?.find((cc) => cc.id === header.cost_center_id);
+  }, [lookups.data?.cost_centers, header.cost_center_id]);
 
   const setHeaderField = useCallback(
     <K extends keyof ExpenseFormHeader>(key: K, value: ExpenseFormHeader[K]) => {
@@ -246,65 +233,29 @@ export function ExpenseCreatePage({
       errors.expense_date = ar ? "تاريخ المصروف مطلوب" : "Expense date is required";
     }
 
-    if (numAmount <= 0) {
+    if (enteredAmount <= 0) {
       errors.amount = ar ? "يرجى إدخال مبلغ المصروف" : "Please enter the expense amount";
-    }
-    if (!enteredTaxRate.ok || enteredTaxRate.value > 100) {
-      errors.tax_rate = ar ? "أدخل نسبة ضريبة بين 0 و100" : "Enter a tax rate from 0 to 100";
-    }
-    if (header.tax_mode === "NONE" && enteredTaxRate.ok && enteredTaxRate.value > 0) {
-      errors.tax_rate = ar
-        ? "اختر معالجة ضريبية أو صفّر نسبة الضريبة"
-        : "Choose a tax treatment or clear the tax rate";
     }
 
     if (!primaryLine.category_id) {
-      errors.category = ar ? "يرجى اختيار بند/تصنيف المصروف" : "Please choose expense category";
+      errors.category = ar ? "يرجى اختيار تصنيف المصروف" : "Select an expense category";
     }
 
-    if (!header.description?.trim()) {
-      errors.description = ar ? "يرجى كتابة بيان أو وصف المصروف" : "Please enter a description";
+    if (!header.description.trim()) {
+      errors.description = ar ? "يرجى كتابة بيان مختصر للمصروف" : "A brief description is required";
     }
 
-    if (opMode === "ACCRUAL_INVOICE") {
-      if (!header.supplier_id) {
-        errors.supplier_id = ar
-          ? "المورد الدائن مطلوب في المصروف الآجل"
-          : "Creditor supplier is required";
-      }
-      if (!header.due_date) {
-        errors.due_date = ar ? "تاريخ الاستحقاق مطلوب للمصروف الآجل" : "Due date is required";
-      } else if (header.due_date < header.expense_date) {
-        errors.due_date = ar
-          ? "تاريخ الاستحقاق لا يسبق تاريخ الفاتورة"
-          : "Due date cannot precede expense date";
-      }
-    } else {
-      if (header.payee_type === "EMPLOYEE" && !header.employee_id) {
-        errors.employee_id = ar ? "اختر الموظف المستلم" : "Choose the employee";
-      }
-      if (header.payee_type === "SUPPLIER" && !header.supplier_id) {
-        errors.supplier_id = ar ? "اختر المورد" : "Choose the supplier";
-      }
-    }
-
-    return { errors, valid: Object.keys(errors).length === 0 };
-  }, [
-    header,
-    numAmount,
-    primaryLine.category_id,
-    enteredTaxRate.ok,
-    enteredTaxRate.ok ? enteredTaxRate.value : null,
-    opMode,
-    ar,
-  ]);
+    return {
+      valid: Object.keys(errors).length === 0,
+      errors,
+    };
+  }, [header.expense_date, header.description, enteredAmount, primaryLine.category_id, ar]);
 
   const buildLinePayload = (): ExpenseLineInput[] => {
     return lines
       .map((line) => {
         const qty = parseAmount(line.quantity || "1");
         const price = parseAmount(line.unit_price || "0");
-        const rate = parseAmount(line.tax_rate || "0");
         if (!qty.ok || !price.ok) return null;
         if (roundMoney(qty.value * price.value) <= 0) return null;
 
@@ -313,16 +264,16 @@ export function ExpenseCreatePage({
           category_id: line.category_id || primaryLine.category_id || null,
           quantity: qty.value,
           unit_price: price.value,
-          tax_rate: rate.ok ? rate.value : 0,
-          cost_center_id: line.cost_center_id || header.cost_center_id || null,
-          project_id: line.project_id || header.project_id || null,
+          tax_rate: 0,
+          cost_center_id: header.cost_center_id || null,
+          project_id: null,
           note: line.note || header.note || null,
         } as ExpenseLineInput;
       })
       .filter(Boolean) as ExpenseLineInput[];
   };
 
-  async function save(submit: boolean) {
+  async function handleSave(action: "direct" | "submit" | "draft") {
     if (!validation.valid) {
       const first = Object.values(validation.errors)[0];
       toast.error(first);
@@ -335,19 +286,10 @@ export function ExpenseCreatePage({
       return;
     }
 
-    const isCashPayment = opMode === "CASH_PAYMENT";
-    const canPostNow =
-      hasRole("owner") || hasRole("manager") || hasRole("accountant") || isPlatformSuperadmin;
-    const directDraftPost =
-      isCashPayment && submit && canPostNow && canDirectApproveAndPost && ownerDraftOverride;
-    const submitForApproval = submit && !directDraftPost;
-    const effectiveReason =
-      ownerDraftReason.trim() ||
-      (ar
-        ? "اعتماد وترحيل مباشر بتفويض الإدارة"
-        : "Direct approval and posting by authorized management");
+    const isDirectPost = action === "direct" && canDirectApproveAndPost;
+    const isSubmitForApproval = action === "submit";
 
-    if (isCashPayment && submit) {
+    if (isDirectPost) {
       const unmappedCategory = payloadLines.some((line) => {
         const category = lookups.data?.categories.find((item) => item.id === line.category_id);
         return !category?.account_id;
@@ -355,8 +297,8 @@ export function ExpenseCreatePage({
       if (unmappedCategory) {
         toast.error(
           ar
-            ? "اربط كل تصنيفات المصروف بحساب مصروف نشط قبل الترحيل. يمكنك حفظها كمسودة الآن."
-            : "Map each expense category to an active expense account before posting. You can save a draft meanwhile.",
+            ? "اربط تصنيف المصروف بحساب نشط في دليل الحسابات قبل الترحيل المباشر، أو أرسله للاعتماد."
+            : "Map category to an active account before posting directly.",
         );
         return;
       }
@@ -365,43 +307,35 @@ export function ExpenseCreatePage({
     const payload = {
       lines: payloadLines,
       expense_date: header.expense_date,
-      due_date: isCashPayment ? null : header.due_date || null,
-      supplier_invoice_number:
-        header.payee_type === "SUPPLIER" || !isCashPayment
-          ? header.supplier_invoice_number.trim() || null
-          : null,
-      entry_type: header.entry_type,
-      payee_type: isCashPayment ? header.payee_type : ("SUPPLIER" as ExpensePayeeType),
-      payee_name: isCashPayment ? header.payee_name || null : selectedSupplier?.name || null,
-      supplier_id: isCashPayment
-        ? header.payee_type === "SUPPLIER"
-          ? header.supplier_id || null
-          : null
-        : header.supplier_id || null,
-      employee_id:
-        isCashPayment && header.payee_type === "EMPLOYEE" ? header.employee_id || null : null,
+      due_date: null,
+      supplier_invoice_number: null,
+      entry_type: "DIRECT" as const,
+      payee_type: "NONE" as const,
+      payee_name: null,
+      supplier_id: null,
+      employee_id: null,
       warehouse_id: header.warehouse_id || null,
       cost_center_id: header.cost_center_id || null,
-      project_id: header.project_id || null,
+      project_id: null,
       description: header.description || null,
       note: header.note || null,
-      tax_mode: header.tax_mode,
-      tax_recoverable: header.tax_recoverable,
+      tax_mode: "NONE" as const,
+      tax_recoverable: false,
     };
 
     try {
       const created = await mutations.create.mutateAsync({
         ...payload,
-        submit: submitForApproval,
+        submit: isSubmitForApproval,
         idempotency_key: idempotencyKeyRef.current,
       });
 
-      if (directDraftPost && created?.id && created.status === "DRAFT") {
+      if (isDirectPost && created?.id && created.status === "DRAFT") {
         const approved = await mutations.decide.mutateAsync({
           id: created.id,
           approve: true,
           version: created.version,
-          reason: effectiveReason,
+          reason: ar ? "صرف واعتماد مباشر بصلاحية الإدارة" : "Direct approval by management",
         });
         await mutations.post.mutateAsync({
           id: created.id,
@@ -419,17 +353,17 @@ export function ExpenseCreatePage({
       }
 
       toast.success(
-        created?.status === "SUBMITTED"
+        isDirectPost
           ? ar
-            ? "تم تسجيل المصروف وإرساله للاعتماد بنجاح"
-            : "Expense submitted for approval"
-          : isCashPayment
+            ? "تم صرف وسداد المصروف بنجاح"
+            : "Expense disbursed and settled directly"
+          : isSubmitForApproval
             ? ar
-              ? "تم صرف وسداد المصروف بنجاح"
-              : "Expense disbursed successfully"
+              ? "تم حفظ المصروف وإرساله للاعتماد"
+              : "Expense submitted for approval"
             : ar
-              ? "تم تسجيل فاتورة المصروف الآجل بنجاح"
-              : "Expense bill recorded successfully",
+              ? "تم حفظ مسودة المصروف"
+              : "Expense draft saved",
       );
 
       void navigate({ to: "/expenses" as any });
@@ -438,608 +372,285 @@ export function ExpenseCreatePage({
     }
   }
 
-  const saving = mutations.isBusy;
+  const isBusy = mutations.isBusy;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 pb-16">
+    <div className="mx-auto max-w-6xl space-y-5 pb-16">
       <PageHeader
         title={ar ? "تسجيل مصروف جديد" : "Record New Expense"}
         subtitle={
           ar
-            ? "سجل سند صرف فوري من الخزينة/البنك، أو أثبت فاتورة مصروف آجل كالتزام."
-            : "Record cash disbursement or accrued supplier expense bill."
+            ? "تسجيل سند صرف نقدي أو بنكي لمصروفات التشغيل والخدمات."
+            : "Record operational expenses and cash disbursements."
         }
         actions={
-          <Link
-            to="/expenses"
-            search={{} as any}
-            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            <ArrowRight className="size-4 rtl:rotate-180" />
-            {ar ? "العودة للوحة المصروفات" : "Back to dashboard"}
-          </Link>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/expenses">
+              <ArrowRight className="me-1.5 size-4 rtl:rotate-180" />
+              {ar ? "العودة للسجل" : "Back to register"}
+            </Link>
+          </Button>
         }
       />
 
-      {/* ─── 1. اختيار نوع العملية (سند صرف فوري vs فاتورة آجلة) ─── */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setOpMode("CASH_PAYMENT")}
-          className={cn(
-            "relative flex items-start gap-3.5 rounded-2xl border-2 p-4 text-start transition-all",
-            opMode === "CASH_PAYMENT"
-              ? "border-primary bg-primary/[0.04] shadow-sm ring-1 ring-primary/20"
-              : "border-border/70 bg-card/70 hover:border-border hover:bg-muted/30",
-          )}
-        >
-          <span
-            className={cn(
-              "grid size-10 shrink-0 place-items-center rounded-xl",
-              opMode === "CASH_PAYMENT"
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground",
-            )}
-          >
-            <Wallet className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <span className="block text-sm font-bold text-foreground">
-              {ar ? "سند صرف فوري (نقدي / بنكي)" : "Immediate Cash Disbursement"}
-            </span>
-            <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-              {ar
-                ? "صرف مباشر من الخزينة أو الحساب البنكي وإثبات خروج النقدية فوراً."
-                : "Direct payment from cashbox or bank account."}
-            </span>
-          </div>
-          {opMode === "CASH_PAYMENT" && (
-            <CheckCircle2 className="absolute end-4 top-4 size-5 text-primary" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setOpMode("ACCRUAL_INVOICE")}
-          className={cn(
-            "relative flex items-start gap-3.5 rounded-2xl border-2 p-4 text-start transition-all",
-            opMode === "ACCRUAL_INVOICE"
-              ? "border-amber-500 bg-amber-500/[0.04] shadow-sm ring-1 ring-amber-500/20"
-              : "border-border/70 bg-card/70 hover:border-border hover:bg-muted/30",
-          )}
-        >
-          <span
-            className={cn(
-              "grid size-10 shrink-0 place-items-center rounded-xl",
-              opMode === "ACCRUAL_INVOICE"
-                ? "bg-amber-500 text-white"
-                : "bg-muted text-muted-foreground",
-            )}
-          >
-            <Clock className="size-5" />
-          </span>
-          <div className="min-w-0">
-            <span className="block text-sm font-bold text-foreground">
-              {ar ? "فاتورة مصروف آجل (استحقاق دائن)" : "Accrued Expense Bill"}
-            </span>
-            <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-              {ar
-                ? "إثبات التزام مستحق لمورد أو جهة، وسداده لاحقاً على دفعات."
-                : "Record an accrued payable to be settled later."}
-            </span>
-          </div>
-          {opMode === "ACCRUAL_INVOICE" && (
-            <CheckCircle2 className="absolute end-4 top-4 size-5 text-amber-500" />
-          )}
-        </button>
-      </div>
-
-      {/* ─── 2. البطاقة الأساسية: تفاصيل المصروف والمبلغ ─── */}
-      <div className="rounded-2xl border border-border/70 bg-card/80 p-5 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 border-b border-border/50 pb-3">
-          <Coins className="size-4 text-amber-500" />
-          <h3 className="text-sm font-bold text-foreground">
-            {ar ? "1. تفاصيل المصروف والمبلغ" : "1. Expense Details & Amount"}
-          </h3>
-        </div>
-
-        {/* حقل المبلغ البارز */}
-        <div className="rounded-2xl border border-primary/25 bg-primary/5 p-4 space-y-1.5">
-          <label className="text-xs font-bold text-foreground flex items-center justify-between">
-            <span>
-              {header.tax_mode === "EXCLUSIVE"
-                ? ar
-                  ? "المبلغ قبل الضريبة *"
-                  : "Amount before tax *"
-                : ar
-                  ? "مبلغ المصروف المطلوب صرفه *"
-                  : "Expense amount *"}
-            </span>
-            {validation.errors.amount && (
-              <span className="text-[11px] text-destructive font-semibold">
-                {validation.errors.amount}
-              </span>
-            )}
-          </label>
-          <div className="relative">
-            <AmountInput
-              ref={amountInputRef}
-              min={0}
-              value={toNumberOrNull(primaryLine.unit_price)}
-              onValueChange={(value) => updateAmount(value == null ? "" : String(value))}
-              placeholder="0.00"
-              aria-label={ar ? "مبلغ المصروف المطلوب صرفه" : "Expense amount"}
-              wordsClassName="text-xs"
-              containerClassName="[&_input]:h-14 [&_input]:rounded-xl [&_input]:px-4 [&_input]:text-2xl [&_input]:font-black"
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* تصنيف وبند المصروف — قائمة بحث أنيقة بدل القائمة المنسدلة */}
-          <CategoryPicker
-            categories={availableCategories}
-            value={primaryLine.category_id}
-            onSelect={updateCategory}
-            disabled={lookups.isLoading || Boolean(lookups.error)}
-            loading={lookups.isLoading}
-            error={Boolean(lookups.error)}
-            onRetry={lookups.refetch}
-            errorText={validation.errors.category}
-            selectedName={selectedCategoryName}
-            accountLabel={selectedAccountLabel}
-          />
-
-          {/* تاريخ المصروف */}
-          <div>
-            <label className="mb-1.5 block text-xs font-bold text-foreground">
-              {ar ? "تاريخ المصروف *" : "Expense Date *"}
-            </label>
-            <FieldInput
-              type="date"
-              value={header.expense_date}
-              onValueChange={(val) => setHeaderField("expense_date", val)}
-            />
-            {validation.errors.expense_date && (
-              <span className="mt-1 block text-[11px] font-semibold text-destructive">
-                {validation.errors.expense_date}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* البيان / الوصف */}
-        <div>
-          <label className="mb-1.5 block text-xs font-bold text-foreground">
-            {ar ? "البيان / الوصف *" : "Description / Memo *"}
-          </label>
-          <FieldInput
-            value={header.description}
-            onValueChange={updateDescription}
-            placeholder={
-              ar
-                ? "مثال: فاتورة كهرباء المطحنة، وقود ديزل للمولد، صيانة سير الآلات..."
-                : "e.g. Electricity bill, fuel for generator..."
-            }
-          />
-          {validation.errors.description && (
-            <span className="mt-1 block text-[11px] font-semibold text-destructive">
-              {validation.errors.description}
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* ─── 3. مصدر الصرف أو المستفيد (حسب العملية) ─── */}
-      {opMode === "CASH_PAYMENT" ? (
-        <div className="rounded-2xl border border-border/70 bg-card/80 p-5 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-border/50 pb-3">
-            <Wallet className="size-4 text-emerald-500" />
-            <h3 className="text-sm font-bold text-foreground">
-              {ar ? "2. مصدر الصرف والمستلم" : "2. Payment Source & Recipient"}
-            </h3>
-          </div>
-
-          <div className="space-y-2">
-            <label className="block text-xs font-bold text-muted-foreground">
-              {ar
-                ? "وسيلة الخصم والوعاء المالي (خزينة / بنك / محفظة):"
-                : "Payment Method & Financial Account:"}
-            </label>
-            <DynamicPaymentSelector
-              context="expenses"
-              value={paymentMethod}
-              onChange={setPaymentMethod}
-              settlement={settlement}
-              onSettlementChange={(s) => {
-                setSettlement(s);
-                if (s.chartAccountId) setAccountId(s.chartAccountId);
-              }}
-              includeCredit={false}
-            />
-          </div>
-
-          {/* المستلم / الجهة المستفيدة */}
-          <div className="space-y-2 pt-3 border-t border-border/50">
-            <label className="block text-xs font-bold text-foreground">
-              {ar ? "المستلم / الجهة المستفيدة (اختياري):" : "Payee (Optional):"}
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {(["NONE", "EMPLOYEE", "SUPPLIER", "OTHER"] as ExpensePayeeType[]).map((type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setHeaderField("payee_type", type)}
-                  className={cn(
-                    "rounded-xl border px-3 py-1.5 text-xs font-semibold transition",
-                    header.payee_type === type
-                      ? "border-primary bg-primary text-primary-foreground shadow-xs"
-                      : "border-border bg-surface text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {type === "NONE"
-                    ? ar
-                      ? "بدون تحديد"
-                      : "Unspecified"
-                    : type === "EMPLOYEE"
-                      ? ar
-                        ? "موظف / عامل"
-                        : "Employee"
-                      : type === "SUPPLIER"
-                        ? ar
-                          ? "مورد"
-                          : "Supplier"
-                        : ar
-                          ? "جهة أخرى"
-                          : "Other"}
-                </button>
-              ))}
+      {/* ─── تخطيط أفقي وعمودي منظم شاشتين (مثل نقطة البيع واستلام أمانة) ─── */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* ── العمود الأيمن: بيانات المصروف الأساسية (7 أعمدة) ── */}
+        <div className="space-y-4 lg:col-span-7">
+          <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 border-b border-border/50 pb-3">
+              <Coins className="size-4 text-primary" />
+              <h3 className="text-sm font-bold text-foreground">
+                {ar ? "تفاصيل المصروف والمبلغ" : "Expense Details"}
+              </h3>
             </div>
 
-            {header.payee_type === "EMPLOYEE" && (
-              <div className="pt-2">
+            {/* حقل المبلغ المالي القياسي */}
+            <div>
+              <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-foreground">
+                <span>{ar ? "مبلغ المصروف المطلوب صرفه *" : "Expense Amount *"}</span>
+                {validation.errors.amount && (
+                  <span className="text-[11px] font-semibold text-destructive">
+                    {validation.errors.amount}
+                  </span>
+                )}
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  ref={amountInputRef}
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={primaryLine.unit_price}
+                  onChange={(e) => updateAmount(e.target.value)}
+                  placeholder="0.00"
+                  className="h-12 w-full rounded-xl border border-input bg-background pe-12 ps-4 font-mono text-xl font-bold tabular-nums text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  dir="ltr"
+                />
+                <span className="pointer-events-none absolute end-3 select-none text-xs font-bold text-muted-foreground">
+                  {ar ? "ريال" : "YER"}
+                </span>
+              </div>
+            </div>
+
+            {/* تصنيف وبند المصروف من دليل الحسابات */}
+            <CategoryPicker
+              categories={availableCategories}
+              value={primaryLine.category_id}
+              onSelect={updateCategory}
+              disabled={lookups.isLoading || Boolean(lookups.error)}
+              loading={lookups.isLoading}
+              error={Boolean(lookups.error)}
+              onRetry={lookups.refetch}
+              errorText={validation.errors.category}
+              selectedName={selectedCategoryName}
+              accountLabel={selectedAccountLabel}
+            />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {/* مركز التكلفة */}
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-foreground">
+                  {ar ? "مركز التكلفة" : "Cost Center"}
+                </label>
                 <select
-                  value={header.employee_id}
-                  onChange={(e) => setHeaderField("employee_id", e.target.value)}
+                  value={header.cost_center_id}
+                  onChange={(e) => setHeaderField("cost_center_id", e.target.value)}
                   className={selectClass}
                 >
-                  <option value="">{ar ? "اختر الموظف / العامل…" : "Select employee…"}</option>
-                  {storeEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.name}
+                  <option value="">{ar ? "بدون مركز تكلفة (عام)" : "General (No center)"}</option>
+                  {(lookups.data?.cost_centers ?? []).map((cc) => (
+                    <option key={cc.id} value={cc.id}>
+                      {ar ? cc.name_ar || cc.name : cc.name}
                     </option>
                   ))}
                 </select>
-                {validation.errors.employee_id && (
-                  <span className="mt-1 block text-[11px] text-destructive">
-                    {validation.errors.employee_id}
+              </div>
+
+              {/* تاريخ المصروف */}
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-foreground">
+                  {ar ? "تاريخ المصروف *" : "Expense Date *"}
+                </label>
+                <FieldInput
+                  type="date"
+                  value={header.expense_date}
+                  onValueChange={(val) => setHeaderField("expense_date", val)}
+                />
+                {validation.errors.expense_date && (
+                  <span className="mt-1 block text-[11px] font-semibold text-destructive">
+                    {validation.errors.expense_date}
                   </span>
                 )}
               </div>
-            )}
-
-            {header.payee_type === "SUPPLIER" && (
-              <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                <div>
-                  <select
-                    value={header.supplier_id}
-                    onChange={(e) => setHeaderField("supplier_id", e.target.value)}
-                    className={selectClass}
-                  >
-                    <option value="">{ar ? "اختر المورد…" : "Select supplier…"}</option>
-                    {(lookups.data?.suppliers ?? []).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                  {validation.errors.supplier_id && (
-                    <span className="mt-1 block text-[11px] text-destructive">
-                      {validation.errors.supplier_id}
-                    </span>
-                  )}
-                </div>
-                <FieldInput
-                  value={header.supplier_invoice_number}
-                  onValueChange={(value) => setHeaderField("supplier_invoice_number", value)}
-                  placeholder={
-                    ar ? "رقم فاتورة المورد (اختياري)" : "Supplier invoice number (optional)"
-                  }
-                />
-              </div>
-            )}
-
-            {header.payee_type === "OTHER" && (
-              <div className="pt-2">
-                <FieldInput
-                  value={header.payee_name}
-                  onValueChange={(val) => setHeaderField("payee_name", val)}
-                  placeholder={ar ? "اسم الجهة المستلمة..." : "Recipient name..."}
-                />
-              </div>
-            )}
-          </div>
-
-          {canDirectApproveAndPost && (
-            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 space-y-2">
-              <label className="flex items-start gap-2.5 text-xs font-semibold text-foreground cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={ownerDraftOverride}
-                  onChange={(event) => setOwnerDraftOverride(event.target.checked)}
-                  className="mt-0.5 size-4 rounded border-border text-primary"
-                />
-                <div>
-                  <span className="font-bold">
-                    {ar
-                      ? "اعتماد وترحيل مباشر بصلاحية الإدارة"
-                      : "Direct approval and posting by management"}
-                  </span>
-                  <p className="mt-0.5 text-[11px] font-normal text-muted-foreground">
-                    {ar
-                      ? "يتم ترحيل القيد وخصم الرصيد فوراً مع توثيق ذلك في سجل التدقيق."
-                      : "Posts journal and deducts balance immediately with audit trail."}
-                  </p>
-                </div>
-              </label>
-              {ownerDraftOverride && (
-                <input
-                  type="text"
-                  value={ownerDraftReason}
-                  onChange={(event) => setOwnerDraftReason(event.target.value)}
-                  placeholder={
-                    ar ? "سبب أو ملاحظة الاعتماد المباشر (اختياري)" : "Approval note (optional)"
-                  }
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              )}
             </div>
-          )}
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-border/70 bg-card/80 p-5 shadow-xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-border/50 pb-3">
-            <Clock className="size-4 text-amber-500" />
-            <h3 className="text-sm font-bold text-foreground">
-              {ar ? "2. بيانات الالتزام الآجل والمورد الدائن" : "2. Creditor & Due Terms"}
-            </h3>
-          </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+            {/* البيان / الوصف */}
             <div>
               <label className="mb-1.5 block text-xs font-bold text-foreground">
-                {ar ? "المورد / الدائن المستحق له المبلغ *" : "Creditor Supplier *"}
-              </label>
-              <select
-                value={header.supplier_id}
-                onChange={(e) => setHeaderField("supplier_id", e.target.value)}
-                className={selectClass}
-              >
-                <option value="">{ar ? "اختر المورد الدائن…" : "Select creditor…"}</option>
-                {(lookups.data?.suppliers ?? []).map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              {validation.errors.supplier_id && (
-                <span className="mt-1 block text-[11px] font-semibold text-destructive">
-                  {validation.errors.supplier_id}
-                </span>
-              )}
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-xs font-bold text-foreground">
-                {ar ? "تاريخ الاستحقاق (تاريخ السداد المتوقع) *" : "Due Date *"}
+                {ar ? "البيان / الوصف *" : "Description / Memo *"}
               </label>
               <FieldInput
-                type="date"
-                value={header.due_date}
-                onValueChange={(val) => setHeaderField("due_date", val)}
-              />
-              {validation.errors.due_date && (
-                <span className="mt-1 block text-[11px] font-semibold text-destructive">
-                  {validation.errors.due_date}
-                </span>
-              )}
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-bold text-foreground">
-                {ar ? "رقم فاتورة المورد" : "Supplier invoice number"}
-              </label>
-              <FieldInput
-                value={header.supplier_invoice_number}
-                onValueChange={(value) => setHeaderField("supplier_invoice_number", value)}
+                value={header.description}
+                onValueChange={updateDescription}
                 placeholder={
-                  ar ? "أدخل رقم الفاتورة كما هو مطبوع" : "Enter the printed invoice number"
+                  ar
+                    ? "مثال: فاتورة كهرباء المطحنة، صيانة الآلات، مواد تغليف وتعبئة..."
+                    : "e.g. Electricity bill, maintenance, packaging..."
                 }
               />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ─── 4. خيارات محاسبية إضافية اختيارية ─── */}
-      <div className="rounded-2xl border border-border/70 bg-card/60 p-4">
-        <button
-          type="button"
-          onClick={() => setShowAdvanced((prev) => !prev)}
-          className="flex w-full items-center justify-between text-xs font-bold text-muted-foreground hover:text-foreground transition"
-        >
-          <span className="flex items-center gap-2">
-            <Landmark className="size-4 text-primary" />
-            {ar
-              ? "خيارات محاسبية إضافية (مركز التكلفة، المستودع، الضريبة، الملاحظات)"
-              : "Additional Accounting Dimensions"}
-          </span>
-          <ChevronDown
-            className={cn("size-4 transition-transform", showAdvanced && "rotate-180")}
-          />
-        </button>
-
-        {showAdvanced && (
-          <div className="mt-4 grid gap-4 border-t border-border/50 pt-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
-                {ar ? "مركز التكلفة" : "Cost Center"}
-              </label>
-              <select
-                value={header.cost_center_id}
-                onChange={(e) => setHeaderField("cost_center_id", e.target.value)}
-                className={selectClass}
-              >
-                <option value="">{ar ? "بدون مركز تكلفة (عام)" : "None (General)"}</option>
-                {(lookups.data?.cost_centers ?? []).map((cc) => (
-                  <option key={cc.id} value={cc.id}>
-                    {ar ? cc.name_ar || cc.name : cc.name}
-                  </option>
-                ))}
-              </select>
+              {validation.errors.description && (
+                <span className="mt-1 block text-[11px] font-semibold text-destructive">
+                  {validation.errors.description}
+                </span>
+              )}
             </div>
 
-            <div>
-              <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
-                {ar ? "المستودع / الفرع" : "Warehouse / Branch"}
-              </label>
-              <select
-                value={header.warehouse_id}
-                onChange={(e) => setHeaderField("warehouse_id", e.target.value)}
-                className={selectClass}
-              >
-                <option value="">{ar ? "اختر المستودع…" : "Select warehouse…"}</option>
-                {(lookups.data?.warehouses ?? []).map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {ar ? w.name_ar || w.name : w.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* معالجة الضريبة */}
-            <div className="sm:col-span-2 grid gap-3 sm:grid-cols-3 rounded-xl border border-border/50 bg-surface/50 p-3">
+            {/* خيارات اختيارية (المستودع وملاحظات إضافية) */}
+            <div className="grid gap-4 pt-2 border-t border-border/40 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-foreground">
-                  {ar ? "معالجة الضريبة" : "Tax treatment"}
+                <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
+                  {ar ? "المستودع / الفرع (اختياري)" : "Warehouse (Optional)"}
                 </label>
                 <select
-                  value={header.tax_mode}
-                  onChange={(event) => {
-                    const mode = event.target.value as ExpenseFormHeader["tax_mode"];
-                    setHeaderField("tax_mode", mode);
-                    if (mode === "NONE") {
-                      setHeaderField("tax_recoverable", false);
-                      setLines((current) =>
-                        current.map((line, idx) => (idx === 0 ? { ...line, tax_rate: "0" } : line)),
-                      );
-                    }
-                  }}
+                  value={header.warehouse_id}
+                  onChange={(e) => setHeaderField("warehouse_id", e.target.value)}
                   className={selectClass}
                 >
-                  <option value="NONE">{ar ? "بدون ضريبة" : "No tax"}</option>
-                  <option value="INCLUSIVE">{ar ? "السعر شامل الضريبة" : "Tax inclusive"}</option>
-                  <option value="EXCLUSIVE">
-                    {ar ? "تضاف الضريبة للسعر" : "Add tax to amount"}
-                  </option>
+                  <option value="">{ar ? "بدون تحديد مستودع" : "None"}</option>
+                  {(lookups.data?.warehouses ?? []).map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {ar ? w.name_ar || w.name : w.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-foreground">
-                  {ar ? "نسبة الضريبة %" : "Tax rate %"}
+                <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
+                  {ar ? "ملاحظة أو رقم إيصال المرفق" : "Receipt / Note (Optional)"}
                 </label>
                 <FieldInput
-                  type="decimal"
-                  value={primaryLine.tax_rate}
-                  onValueChange={(val) => {
-                    setLines((current) =>
-                      current.map((line, idx) => (idx === 0 ? { ...line, tax_rate: val } : line)),
-                    );
-                  }}
-                  disabled={header.tax_mode === "NONE"}
-                  placeholder="0"
+                  value={header.note}
+                  onValueChange={(val) => setHeaderField("note", val)}
+                  placeholder={ar ? "رقم الفاتورة الورقية أو الإيصال..." : "Receipt no..."}
                 />
               </div>
+            </div>
+          </div>
+        </div>
 
-              <label className="flex items-start gap-2 self-end rounded-lg border border-border/60 p-2.5 text-xs">
-                <input
-                  type="checkbox"
-                  checked={header.tax_recoverable}
-                  onChange={(event) => setHeaderField("tax_recoverable", event.target.checked)}
-                  disabled={header.tax_mode === "NONE"}
-                  className="mt-0.5 size-4 accent-primary"
-                />
-                <span>
-                  <span className="block font-semibold text-foreground">
-                    {ar ? "ضريبة مدخلات مستردة" : "Recoverable input tax"}
-                  </span>
-                </span>
-              </label>
+        {/* ── العمود الأيسر: مصدر الصرف والملخص والأزرار (5 أعمدة) ── */}
+        <div className="space-y-4 lg:col-span-5">
+          {/* بطاقة مصدر الدفع */}
+          <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 border-b border-border/50 pb-3">
+              <Wallet className="size-4 text-emerald-500" />
+              <h3 className="text-sm font-bold text-foreground">
+                {ar ? "طريقة الخصم والوعاء المالي" : "Payment Method & Source"}
+              </h3>
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
-                {ar ? "ملاحظات داخلية" : "Internal Notes"}
-              </label>
-              <textarea
-                value={header.note}
-                onChange={(e) => setHeaderField("note", e.target.value)}
-                rows={2}
-                className="w-full rounded-xl border border-input bg-surface px-3 py-2 text-xs text-foreground outline-none transition focus:border-primary/60"
-                placeholder={ar ? "ملاحظات إضافية للتوثيق الداخلي..." : "Internal notes..."}
+            <div className="space-y-2">
+              <DynamicPaymentSelector
+                context="expenses"
+                value={paymentMethod}
+                onChange={setPaymentMethod}
+                settlement={settlement}
+                onSettlementChange={(s) => {
+                  setSettlement(s);
+                  if (s.chartAccountId) setAccountId(s.chartAccountId);
+                }}
+                includeCredit={false}
               />
             </div>
           </div>
-        )}
-      </div>
 
-      {/* ─── 5. شريط الإجراءات السفلي الثابت ─── */}
-      <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border/80 bg-card/95 p-4 shadow-lg backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">{ar ? "إجمالي المبلغ:" : "Total:"}</span>
-          <span className="font-mono text-2xl font-black text-primary">{money(numAmount)}</span>
-        </div>
+          {/* بطاقة الملخص والأزرار */}
+          <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 border-b border-border/50 pb-3">
+              <FileCheck2 className="size-4 text-primary" />
+              <h3 className="text-sm font-bold text-foreground">
+                {ar ? "ملخص العملية والتأكيد" : "Summary & Action"}
+              </h3>
+            </div>
 
-        <div className="flex items-center gap-2">
-          <Link
-            to="/expenses"
-            search={{} as any}
-            className="inline-flex min-h-10 items-center rounded-xl px-4 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {ar ? "إلغاء" : "Cancel"}
-          </Link>
+            {/* إجمالي المبلغ البارز */}
+            <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-center">
+              <span className="block text-xs font-semibold text-muted-foreground">
+                {ar ? "إجمالي المبلغ المطلوب صرفه" : "Total Amount to Disburse"}
+              </span>
+              <span className="mt-1 block font-mono text-3xl font-black tabular-nums text-primary">
+                {toSystemDigits(money(enteredAmount))}
+              </span>
+            </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void save(false)}
-            loading={saving}
-            className="rounded-xl font-bold"
-          >
-            {ar ? "حفظ كمسودة" : "Save as Draft"}
-          </Button>
+            {/* أسطر ملخص تفصيلية */}
+            <div className="space-y-2 rounded-xl border border-border/50 bg-muted/20 p-3 text-xs">
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>{ar ? "التصنيف:" : "Category:"}</span>
+                <span className="font-semibold text-foreground truncate max-w-[180px]">
+                  {selectedCategoryName || "—"}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>{ar ? "مركز التكلفة:" : "Cost Center:"}</span>
+                <span className="font-semibold text-foreground">
+                  {selectedCostCenter ? (ar ? selectedCostCenter.name_ar || selectedCostCenter.name : selectedCostCenter.name) : (ar ? "عام" : "General")}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>{ar ? "طريقة الصرف:" : "Payment:"}</span>
+                <span className="font-semibold text-foreground">
+                  {settlement.paymentMethodId === "cash"
+                    ? ar ? "نقداً" : "Cash"
+                    : settlement.paymentMethodId === "bank"
+                      ? ar ? "تحويل بنكي" : "Bank Transfer"
+                      : settlement.paymentMethodId}
+                </span>
+              </div>
+            </div>
 
-          <Button
-            type="button"
-            onClick={() => void save(true)}
-            loading={saving}
-            disabled={!validation.valid || lookups.isLoading}
-            className="rounded-xl px-6 font-bold shadow-md shadow-primary/20"
-          >
-            <Sparkles className="size-4 me-1.5" />
-            {opMode === "CASH_PAYMENT"
-              ? ownerDraftOverride && canDirectApproveAndPost
-                ? ar
-                  ? "اعتماد وصرف مباشر"
-                  : "Approve & Disburse"
-                : ar
-                  ? "تسجيل وصرف السند"
-                  : "Record & Disburse"
-              : ar
-                ? "تسجيل فاتورة المصروف"
-                : "Record Expense Bill"}
-          </Button>
+            {/* أزرار الإجراءات */}
+            <div className="space-y-2.5 pt-2">
+              {canDirectApproveAndPost && (
+                <Button
+                  type="button"
+                  size="lg"
+                  disabled={isBusy}
+                  onClick={() => handleSave("direct")}
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11"
+                >
+                  <CircleDollarSign className="me-2 size-4" />
+                  {ar ? "اعتماد وصرف مباشر الآن" : "Direct Approve & Disburse"}
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                variant={canDirectApproveAndPost ? "outline" : "default"}
+                size="lg"
+                disabled={isBusy}
+                onClick={() => handleSave("submit")}
+                className="w-full font-bold h-11"
+              >
+                <Send className="me-2 size-4" />
+                {ar ? "إرسال للاعتماد" : "Submit for Approval"}
+              </Button>
+
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={isBusy}
+                onClick={() => handleSave("draft")}
+                className="w-full text-xs text-muted-foreground hover:text-foreground"
+              >
+                <FileText className="me-1.5 size-3.5" />
+                {ar ? "حفظ كمسودة للمراجعة لاحقاً" : "Save as Draft"}
+              </Button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1047,9 +658,8 @@ export function ExpenseCreatePage({
 }
 
 /**
- * CategoryPicker — قائمة اختيار بند المصروف بأسلوب قائمة العملاء:
- * بطاقة مختارة أنيقة تفتح لوحة بحث، وكل بند يعرض حساب الدفتر المرتبط به
- * (مقفل للقراءة — الربط يتم من إعدادات المصروفات فقط).
+ * CategoryPicker — قائمة اختيار بند المصروف بأسلوب قائمة مرتبة وبها بحث وأيقونات:
+ * تعرض حساب الدفتر المرتبط به مباشرة (مثل 5316 · مواد تعبئة وتغليف).
  */
 function CategoryPicker({
   categories,
@@ -1133,8 +743,8 @@ function CategoryPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={ar ? "ابحث باسم البند أو رمز الحساب…" : "Search by name or account…"}
-              className="h-8 w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
+              placeholder={ar ? "ابحث باسم البند أو رمز الحساب (مثال: تعبئة، 5316)…" : "Search item or account code…"}
+              className="h-8 w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
             />
             {value ? (
               <Button
@@ -1225,7 +835,7 @@ function CategoryPicker({
       {value && accountLabel ? (
         <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
           <Landmark className="size-3 text-primary" />
-          {ar ? `سيُرحّل محاسبياً إلى حساب: ${accountLabel}` : `Posts to ${accountLabel}`}
+          {ar ? `الحساب المحاسبي المرتبط: ${accountLabel}` : `Linked account: ${accountLabel}`}
         </span>
       ) : null}
       {value && !accountLabel ? (

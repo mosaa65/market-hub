@@ -91,9 +91,7 @@ UPDATE public.expense_categories
    SET production_cost_eligible = false
  WHERE name IN (
    'إيجارات', 'رواتب وأجور', 'كهرباء ومياه', 'مواصلات ونقل', 'مصروفات مكتبية',
-   'تسويق وإعلان', 'أتعاب مهنية', 'مصروفات أخرى',
-   'Rent', 'Salaries', 'Utilities', 'Transport', 'Maintenance', 'Packaging',
-   'Internet', 'Office', 'Marketing', 'Professional', 'Other'
+   'تسويق وإعلان', 'أتعاب مهنية', 'مصروفات أخرى'
  );
 
 DO $verify$

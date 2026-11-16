@@ -38,6 +38,7 @@ import type { ExpenseListRow, ExpenseSummary } from "@/lib/expenses/types";
 import {
   AlertTriangle,
   ArrowDownToLine,
+  CircleDollarSign,
   Filter,
   Plus,
   Receipt,
@@ -226,13 +227,17 @@ export function ExpenseRegister({
         case "F3":
           if (
             focusedRow &&
-            (focusedRow.status === "POSTED" || focusedRow.status === "PARTIALLY_PAID")
+            (focusedRow.status === "APPROVED" ||
+              focusedRow.status === "POSTED" ||
+              focusedRow.status === "PARTIALLY_PAID")
           ) {
             event.preventDefault();
             onPay(focusedRow);
           } else if (focusedRow) {
             toast.info(
-              ar ? "لا يمكن الدفع قبل الترحيل" : "A payment can only be recorded after posting",
+              ar
+                ? "المصروف بحاجة للاعتماد أولاً لتسجيل السداد"
+                : "Approval is required before recording payment",
             );
           }
           break;
@@ -305,16 +310,14 @@ export function ExpenseRegister({
       {
         key: "status",
         header: t("common.status"),
-        width: "w-[130px]",
+        width: "w-[120px]",
         cell: (row) => (
-          <div className="flex flex-col items-start gap-1">
-            <ExpenseStatusBadge status={row.status} showLock />
-            <ExpensePaymentBadge
-              paid={Number(row.paid_amount)}
-              total={Number(row.total_amount)}
-              status={row.status}
-            />
-          </div>
+          <ExpenseStatusBadge
+            status={row.status}
+            paid={Number(row.paid_amount)}
+            total={Number(row.total_amount)}
+            showLock
+          />
         ),
       },
       {
@@ -351,6 +354,33 @@ export function ExpenseRegister({
             {moneyCell(row.total_amount)}
           </span>
         ),
+      },
+      {
+        key: "actions",
+        header: "",
+        align: "end",
+        width: "w-[85px]",
+        cell: (row) => {
+          const canPay =
+            (row.status === "APPROVED" || row.status === "POSTED" || row.status === "PARTIALLY_PAID") &&
+            Number(row.remaining_amount) > 0;
+          return (
+            <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+              {canPay ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs font-medium text-emerald-600 hover:bg-emerald-50 hover:text-emerald-700 dark:text-emerald-400"
+                  onClick={() => onPay(row)}
+                  title={ar ? "سداد المصروف" : "Pay"}
+                >
+                  <CircleDollarSign className="me-1 size-3.5" />
+                  <span>{ar ? "سداد" : "Pay"}</span>
+                </Button>
+              ) : null}
+            </div>
+          );
+        },
       },
     ],
     [t, ar],
@@ -555,7 +585,12 @@ export function ExpenseRegister({
                   <span className="inline-flex max-w-[120px] items-center gap-1 truncate rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
                     {row.reference}
                   </span>
-                  <ExpenseStatusBadge status={row.status} showLock />
+                  <ExpenseStatusBadge
+                    status={row.status}
+                    paid={paid}
+                    total={total}
+                    showLock
+                  />
                 </div>
 
                 {/* العنوان: البيان */}
@@ -626,7 +661,11 @@ export function ExpenseRegister({
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                <ExpenseStatusBadge status={row.status} />
+                <ExpenseStatusBadge
+                  status={row.status}
+                  paid={Number(row.paid_amount)}
+                  total={Number(row.total_amount)}
+                />
                 <span className="font-mono text-[12px] font-semibold tabular-nums text-foreground">
                   {moneyCell(row.total_amount)}
                 </span>

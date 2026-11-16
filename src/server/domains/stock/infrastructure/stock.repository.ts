@@ -186,13 +186,30 @@ export async function companyCostingMethod(tx: PoolClient): Promise<string | nul
 }
 
 export async function productCostPrice(tx: PoolClient, productId: string): Promise<number | null> {
-  const { rows } = await tx.query<{ cost_price: string | null }>(
-    "SELECT cost_price FROM public.products WHERE id = $1::uuid",
+  /*
+   * التكلفة الذكية: المتوسط المرجح الفعلي من طبقات التكلفة (حركات الشراء الواقعية)
+   * أولًا؛ وإن لم توجد حركات بعد نرجع لسعر التكلفة التقديري في بطاقة الصنف.
+   * هذا يضمن أن كل لوحات التكلفة تعكس المتوسط المرجح المعتمد في الإعدادات
+   * (MOVING_AVERAGE) بدل السعر المبدئي/التقديري المهمل عند وجود حركات.
+   */
+  const { rows } = await tx.query<{ avg_cost: string | null; cost_price: string | null }>(
+    `SELECT CASE WHEN c.quantity > 0
+                 THEN round(c.total_value / c.quantity, 4)::text
+                 ELSE NULL END AS avg_cost,
+            p.cost_price::text AS cost_price
+       FROM public.products p
+       LEFT JOIN LATERAL (
+         SELECT sum(l.quantity) AS quantity, sum(l.total_value) AS total_value
+           FROM public.item_cost_layers l
+          WHERE l.product_id = p.id AND l.owner_type = 'COMPANY'
+       ) c ON true
+      WHERE p.id = $1::uuid`,
     [productId],
   );
-  return rows[0]?.cost_price !== undefined && rows[0]?.cost_price !== null
-    ? Number(rows[0].cost_price)
-    : null;
+  if (!rows[0]) return null;
+  const avg = rows[0].avg_cost !== null ? Number(rows[0].avg_cost) : null;
+  if (avg !== null) return avg;
+  return rows[0].cost_price !== null ? Number(rows[0].cost_price) : null;
 }
 
 export async function upsertCostLayer(
@@ -558,8 +575,10 @@ export async function insertOpeningBalanceLine(
 ): Promise<void> {
   const cashboxId = l.cashboxId ?? (l.section === "CASH" ? l.refId : null);
   const bankAccountId = l.bankAccountId ?? (l.section === "BANK" ? l.refId : null);
-  const refType = l.refType ?? (l.section === "CASH" ? "cashbox" : l.section === "BANK" ? "bank_account" : null);
-  const refId = l.refId ?? (l.section === "CASH" ? cashboxId : l.section === "BANK" ? bankAccountId : null);
+  const refType =
+    l.refType ?? (l.section === "CASH" ? "cashbox" : l.section === "BANK" ? "bank_account" : null);
+  const refId =
+    l.refId ?? (l.section === "CASH" ? cashboxId : l.section === "BANK" ? bankAccountId : null);
 
   await tx.query(
     `INSERT INTO public.opening_balance_lines
