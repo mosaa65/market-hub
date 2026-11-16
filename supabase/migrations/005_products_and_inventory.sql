@@ -652,13 +652,6 @@ ALTER TABLE ONLY public.inventory
     ADD CONSTRAINT inventory_pkey PRIMARY KEY (id);
 
 --
--- Name: inventory inventory_product_id_warehouse_id_key; Type: CONSTRAINT; Schema: public; Owner: supabase_admin
---
-
-ALTER TABLE ONLY public.inventory
-    ADD CONSTRAINT inventory_product_id_warehouse_id_key UNIQUE (product_id, warehouse_id);
-
---
 -- Name: idx_inventory_owner; Type: INDEX; Schema: public; Owner: supabase_admin
 --
 
@@ -687,12 +680,6 @@ CREATE UNIQUE INDEX inventory_product_warehouse_owner_key ON public.inventory US
 --
 
 CREATE POLICY inv_read_only_staff ON public.inventory FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
-
---
--- Name: inventory inv_view; Type: POLICY; Schema: public; Owner: supabase_admin
---
-
-CREATE POLICY inv_view ON public.inventory FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
 
 --
 -- Name: inventory; Type: ROW SECURITY; Schema: public; Owner: supabase_admin
