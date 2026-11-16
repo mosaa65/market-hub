@@ -873,13 +873,38 @@ export async function createSalesReturnInner(
     });
 
     if (effect === "STOCK_RECEIPT") {
+      let returnUnitCost: number | null = null;
+      const { rows: origCostRows } = await tx.query<{
+        unit_cost: string | null;
+        total_cost: string | null;
+        quantity: string;
+      }>(
+        `SELECT unit_cost, total_cost, quantity
+           FROM public.stock_movements
+          WHERE source_type = 'sales_invoice'
+            AND source_id = $1::uuid
+            AND product_id = $2::uuid
+            AND movement_kind = 'ISSUE'::public.stock_movement_kind
+          ORDER BY created_at DESC LIMIT 1`,
+        [input.invoiceId, r.productId],
+      );
+      if (origCostRows.length > 0) {
+        const origQty = Math.abs(Number(origCostRows[0].quantity));
+        const origTotal = Number(origCostRows[0].total_cost ?? 0);
+        if (origQty > 0 && origTotal > 0) {
+          returnUnitCost = roundN(origTotal / origQty, 4);
+        } else if (origCostRows[0].unit_cost != null) {
+          returnUnitCost = Number(origCostRows[0].unit_cost);
+        }
+      }
+
       await postStockDelta(tx, {
         productId: r.productId!,
         warehouseId: inv.warehouseId,
         ownerType: "COMPANY",
         ownerId: null,
         signedQty: baseQty,
-        unitCost: null,
+        unitCost: returnUnitCost,
         movementKind: "RECEIPT",
         sourceType: "sales_return",
         sourceId: returnId,
