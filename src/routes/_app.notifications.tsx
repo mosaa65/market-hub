@@ -24,7 +24,6 @@ import {
   Loader2,
 } from "lucide-react";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
-import { formatLuxuryDate } from "@/lib/format-preferences";
 import {
   checkBackupReminderStatus,
   triggerInstantLocalBackupDownload,

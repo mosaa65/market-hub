@@ -1,4 +1,4 @@
-﻿import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import {
@@ -31,6 +31,7 @@ import {
   Network,
 } from "lucide-react";
 import { toast } from "sonner";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -864,8 +865,8 @@ function DatabaseTab({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
             >
               <div>
                 <p className="font-mono text-xs">{b.name}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {b.sizeKb} KB — {new Date(b.modified).toLocaleString("ar")}
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  {b.sizeKb} KB — {formatFormalDateTime(b.modified).full}
                 </p>
               </div>
               <div className="flex gap-1">

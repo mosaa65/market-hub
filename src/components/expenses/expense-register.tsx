@@ -24,6 +24,8 @@ import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view"
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filter-bar";
 import { PageHeader } from "@/components/page-header";
+import { VortexDateBadge } from "@/components/vortex-ui";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { ExpenseSummaryCards } from "./expense-summary-cards";
 import { ExpenseFilterSheet } from "./expense-filter-sheet";
 import { ExpenseStatusBadge, ExpensePaymentBadge } from "./expense-status-badge";
@@ -271,7 +273,7 @@ export function ExpenseRegister({
             <span className="font-mono text-[12px] font-semibold text-foreground">
               {row.reference}
             </span>
-            <span className="font-mono text-[10px] text-muted-foreground">{row.expense_date}</span>
+            <VortexDateBadge date={row.expense_date} variant="subtle" size="sm" showTime={false} />
           </div>
         ),
       },
@@ -362,10 +364,15 @@ export function ExpenseRegister({
         width: "w-[85px]",
         cell: (row) => {
           const canPay =
-            (row.status === "APPROVED" || row.status === "POSTED" || row.status === "PARTIALLY_PAID") &&
+            (row.status === "APPROVED" ||
+              row.status === "POSTED" ||
+              row.status === "PARTIALLY_PAID") &&
             Number(row.remaining_amount) > 0;
           return (
-            <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+            <div
+              className="flex items-center justify-end gap-1"
+              onClick={(e) => e.stopPropagation()}
+            >
               {canPay ? (
                 <Button
                   size="sm"
@@ -585,12 +592,7 @@ export function ExpenseRegister({
                   <span className="inline-flex max-w-[120px] items-center gap-1 truncate rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-primary">
                     {row.reference}
                   </span>
-                  <ExpenseStatusBadge
-                    status={row.status}
-                    paid={paid}
-                    total={total}
-                    showLock
-                  />
+                  <ExpenseStatusBadge status={row.status} paid={paid} total={total} showLock />
                 </div>
 
                 {/* العنوان: البيان */}
@@ -614,7 +616,7 @@ export function ExpenseRegister({
                     </span>
                   )}
                   <span className="rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.2 font-mono">
-                    {row.expense_date}
+                    {formatFormalDate(row.expense_date, { isRtl: ar })}
                   </span>
                 </div>
 
@@ -657,7 +659,7 @@ export function ExpenseRegister({
                   {row.description || row.primary_category_ar || row.primary_category || "—"}
                 </span>
                 <span className="font-mono text-[11px] text-muted-foreground">
-                  {row.reference} · {row.expense_date}
+                  {row.reference} · {formatFormalDate(row.expense_date, { isRtl: ar })}
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-2">

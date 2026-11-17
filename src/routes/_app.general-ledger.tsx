@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
 import { printReport } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { Input } from "@/components/ui/input";
@@ -111,26 +112,10 @@ function sourceLabelForFilter(source: string | null, lang: string) {
   );
 }
 
-function formatLedgerDateTime(dateValue: string, timestamp: string) {
-  const date = new Date(`${dateValue}T12:00:00`);
-  const postedAt = new Date(timestamp);
+function formatLedgerDateTime(dateValue: string, timestamp: string, isRtl = true) {
   return {
-    date: Number.isNaN(date.getTime())
-      ? dateValue
-      : new Intl.DateTimeFormat("en-GB", {
-          timeZone: "Asia/Aden",
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }).format(date),
-    time: Number.isNaN(postedAt.getTime())
-      ? "—"
-      : new Intl.DateTimeFormat("en-GB", {
-          timeZone: "Asia/Aden",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        }).format(postedAt),
+    date: formatFormalDate(dateValue, { isRtl }),
+    time: formatFormalDateTime(timestamp, { showTime: true, isRtl }).time || "—",
   };
 }
 
@@ -728,12 +713,12 @@ function GeneralLedgerPage() {
                     <TableRow key={r.id} className="hover:bg-surface-2/60">
                       <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
                       <TableCell className="text-xs">
-                        <div className="font-medium">
-                          {formatLedgerDateTime(r.entry_date, r.occurred_at).date}
+                        <div className="font-mono font-medium">
+                          {formatLedgerDateTime(r.entry_date, r.occurred_at, lang === "ar").date}
                         </div>
                         <div className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
                           <Calendar className="size-3" />
-                          {formatLedgerDateTime(r.entry_date, r.occurred_at).time}
+                          {formatLedgerDateTime(r.entry_date, r.occurred_at, lang === "ar").time}
                         </div>
                       </TableCell>
                       <TableCell className="font-mono text-xs font-semibold text-primary">

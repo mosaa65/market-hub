@@ -31,7 +31,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { FieldInput, NumberInput, fieldSurfaceClass } from "@/components/ui/input";
 import { FormField } from "@/components/ui/form-field";
 import { FormActions, FormGrid, FormSection } from "@/components/ui/form-layout";
-import { VortexDrawerDialog } from "@/components/vortex-ui";
+import { VortexDateBadge, VortexDrawerDialog } from "@/components/vortex-ui";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import {
@@ -457,9 +458,7 @@ function TransfersPage() {
             <span className="font-mono text-xs font-semibold text-foreground">
               {r.transfer_number ?? "—"}
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {new Date(r.created_at).toLocaleDateString()}
-            </span>
+            <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
           </div>
         ),
       },
@@ -469,13 +468,9 @@ function TransfersPage() {
         key: "date",
         header: t("transfers.sort.date"),
         sortable: true,
-        width: "w-[130px]",
+        width: "w-[160px]",
         sortValue: (r) => new Date(r.created_at).getTime(),
-        cell: (r) => (
-          <span className="font-mono text-xs text-muted-foreground">
-            {new Date(r.created_at).toLocaleDateString()}
-          </span>
-        ),
+        cell: (r) => <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />,
       },
       {
         key: "route",
@@ -776,7 +771,7 @@ function TransfersPage() {
                           {qtyCell(totalQty(r))}
                         </p>
                         <p className="font-mono text-[10px] text-muted-foreground/70">
-                          {new Date(r.created_at).toLocaleDateString()}
+                          {formatFormalDate(r.created_at, { isRtl: lang === "ar" })}
                         </p>
                       </div>
                     </div>
@@ -861,8 +856,8 @@ function TransfersPage() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-3 border-t border-border/50 pt-2 ps-4 text-xs sm:gap-4 md:border-t-0 md:pt-0">
-                      <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-                        {new Date(r.created_at).toLocaleString()}
+                      <span className="hidden sm:inline-flex">
+                        <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
                       </span>
                       <div className="text-end">
                         <p className="font-mono text-base font-bold tracking-tight text-foreground">

@@ -25,6 +25,7 @@ import {
   Eye,
 } from "lucide-react";
 import { money } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
@@ -225,7 +226,7 @@ export function CustomerDetailSheet({
                       <Calendar className="size-3 text-muted-foreground" />
                       <span>
                         {isAr ? "منذ" : "Since"}{" "}
-                        <Ltr>{new Date(customer.created_at).toLocaleDateString()}</Ltr>
+                        <Ltr>{formatFormalDate(customer.created_at, { isRtl: isAr })}</Ltr>
                       </span>
                     </span>
                   )}
@@ -554,8 +555,8 @@ export function CustomerDetailSheet({
                             <p className="truncate text-xs font-bold text-foreground">
                               {item.label}
                             </p>
-                            <p className="text-[10px] text-muted-foreground">
-                              <Ltr>{new Date(item.date).toLocaleDateString()}</Ltr>
+                            <p className="font-mono text-[10px] text-muted-foreground">
+                              <Ltr>{formatFormalDate(item.date, { isRtl: isAr })}</Ltr>
                             </p>
                           </div>
                         </div>

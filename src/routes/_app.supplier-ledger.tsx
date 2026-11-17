@@ -7,6 +7,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
 import { supplierStatementFn } from "@/functions/reports/accounting-reads";
 import { money } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
+import { VortexDateBadge } from "@/components/vortex-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -627,20 +629,16 @@ function SupplierLedgerPage() {
               <TableBody>
                 {movements.map((m) => (
                   <TableRow key={m.id} className="hover:bg-muted/30">
-                    <TableCell className="font-mono text-xs">
-                      {new Date(m.occurred_at).toLocaleString("ar-SA", {
-                        year: "numeric",
-                        month: "2-digit",
-                        day: "2-digit",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                    <TableCell>
+                      <VortexDateBadge date={m.occurred_at} variant="subtle" size="sm" />
                     </TableCell>
                     <TableCell>{getEntryBadge(m.entry_type)}</TableCell>
                     <TableCell className="max-w-md truncate text-xs">{m.note || "—"}</TableCell>
                     <TableCell className="text-xs">
                       {m.due_date ? (
-                        <span className="font-mono text-muted-foreground">{m.due_date}</span>
+                        <span className="font-mono text-muted-foreground">
+                          {formatFormalDate(m.due_date, { isRtl: dir === "rtl" })}
+                        </span>
                       ) : (
                         "—"
                       )}

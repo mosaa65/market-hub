@@ -89,14 +89,25 @@ export function formatFormalDateTime(
   dateInput: string | Date | null | undefined,
   options?: { showTime?: boolean; forceStyle?: DigitStyle; isRtl?: boolean },
 ): { date: string; time: string; full: string } {
-  if (!dateInput) return { date: "—", time: "—", full: "—" };
-  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
-  if (isNaN(d.getTime())) return { date: "—", time: "—", full: "—" };
+  if (!dateInput) return { date: "—", time: "", full: "—" };
+
+  const rawText = typeof dateInput === "string" ? dateInput.trim() : "";
+  const dateOnlyMatch = rawText ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawText) : null;
+  const d = dateOnlyMatch
+    ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+    : typeof dateInput === "string"
+      ? new Date(dateInput)
+      : dateInput;
+
+  if (isNaN(d.getTime())) return { date: "—", time: "", full: "—" };
 
   const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
   const yyyy = d.getFullYear();
   const mm = pad(d.getMonth() + 1);
   const dd = pad(d.getDate());
+
+  const hasTime = !dateOnlyMatch;
+  const includeTime = options?.showTime !== false && hasTime;
 
   let hours = d.getHours();
   const minutes = pad(d.getMinutes());
@@ -108,12 +119,19 @@ export function formatFormalDateTime(
 
   const style = options?.forceStyle;
   const dateStr = `${yyyy}/${mm}/${dd}`;
-  const timeStr = `${hh}:${minutes} ${period}`;
-  const full = options?.showTime !== false ? `${dateStr}  ${timeStr}` : dateStr;
+  const timeStr = includeTime ? `${hh}:${minutes} ${period}` : "";
+  const full = includeTime ? `${dateStr}  ${timeStr}` : dateStr;
 
   return {
     date: toSystemDigits(dateStr, style),
-    time: toSystemDigits(timeStr, style),
+    time: timeStr ? toSystemDigits(timeStr, style) : "",
     full: toSystemDigits(full, style),
   };
+}
+
+export function formatFormalDate(
+  dateInput: string | Date | null | undefined,
+  options?: { forceStyle?: DigitStyle; isRtl?: boolean },
+): string {
+  return formatFormalDateTime(dateInput, { ...options, showTime: false }).date;
 }

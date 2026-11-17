@@ -7,6 +7,7 @@
  */
 
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "./types";
 
 function esc(s: unknown): string {
@@ -108,7 +109,7 @@ export function generateThermalSlipHtml(payload: ReportExportPayload): string {
     <div class="divider"></div>
     <div class="subtitle">${esc(definition.titleAr)}</div>
     <div class="meta">الفترة: ${esc(from)} إلى ${esc(to)}</div>
-    <div class="meta">تاريخ الطباعة: ${esc(new Date().toLocaleString("ar-SA"))}</div>
+    <div class="meta">تاريخ الطباعة: ${esc(formatFormalDateTime(new Date()).full)}</div>
   </div>
 
   <div class="double-divider"></div>

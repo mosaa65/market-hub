@@ -8,6 +8,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
 import { createPurchaseReturnFn } from "@/functions/purchasing/create-purchase-return";
 import { money } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
+import { VortexDateBadge } from "@/components/vortex-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -354,11 +356,7 @@ function PurchaseReturnsPage() {
         sortable: true,
         width: "w-[170px]",
         sortValue: (r) => new Date(r.created_at).getTime(),
-        cell: (r) => (
-          <span className="text-xs text-muted-foreground">
-            {new Date(r.created_at).toLocaleString()}
-          </span>
-        ),
+        cell: (r) => <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />,
       },
       {
         key: "supplier",
@@ -566,7 +564,7 @@ function PurchaseReturnCard({
       </div>
 
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-        <span className="font-mono">{new Date(r.created_at).toLocaleDateString()}</span>
+        <span className="font-mono">{formatFormalDate(r.created_at, { isRtl })}</span>
         {hasMultiWarehouse && <span className="truncate">{warehouseName}</span>}
       </div>
 
@@ -612,8 +610,8 @@ function PurchaseReturnListRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-4 border-t border-border/50 pt-2 ps-4 text-xs md:border-t-0 md:pt-0">
-        <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-          {new Date(r.created_at).toLocaleString()}
+        <span className="hidden sm:inline-flex">
+          <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
         </span>
         <div className="text-end">
           <p className="font-mono text-base font-bold tracking-tight text-foreground">

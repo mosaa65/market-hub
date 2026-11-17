@@ -5,6 +5,7 @@
  */
 
 import { money } from "@/lib/format";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
 import { kindLabel } from "./engine";
 import type {
@@ -59,22 +60,12 @@ export function stripArabicLetterMark(value: string): string {
 
 /** تاريخ للعرض */
 export function fmtDate(iso: string | null | undefined, lang: "ar" | "en" = "ar"): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString(lang === "ar" ? "ar-YE" : "en-GB", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
+  return formatFormalDateTime(iso, { showTime: false, isRtl: lang === "ar" }).date;
 }
 
 /** تاريخ ووقت */
 export function fmtDateTime(iso: string | null | undefined, lang: "ar" | "en" = "ar"): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString(lang === "ar" ? "ar-YE" : "en-GB");
+  return formatFormalDateTime(iso, { showTime: true, isRtl: lang === "ar" }).full;
 }
 
 /** يظهر المبلغ فقط إن كان > 0 — يمنع صفوف «0.00» المشوّشة */

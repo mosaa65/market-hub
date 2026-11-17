@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { adjustLoyaltyFn } from "@/functions/sales/adjust-loyalty";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { QuantityInput } from "@/components/ui/quantity-input";
@@ -208,8 +209,8 @@ function LoyaltyPage() {
                     >
                       <div>
                         <div className="font-medium">{cust?.name ?? "—"}</div>
-                        <div className="text-[10px] text-muted-foreground">
-                          {new Date(t.created_at).toLocaleString()}
+                        <div className="font-mono text-[10px] text-muted-foreground">
+                          {formatFormalDateTime(t.created_at, { isRtl: lang === "ar" }).full}
                         </div>
                       </div>
                       <Badge

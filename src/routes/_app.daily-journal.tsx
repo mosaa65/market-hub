@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import { printReport } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { Input } from "@/components/ui/input";
@@ -85,22 +86,8 @@ function summarizeAccounts(lines: JournalLine[], ar: boolean) {
     .join(ar ? "، " : ", ");
 }
 
-function formatDateTime(value: string | Date) {
-  const date = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(date.getTime())) return { date: "—", time: "—" };
-  const dateText = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Aden",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
-  const timeText = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Aden",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  }).format(date);
-  return { date: dateText, time: timeText };
+function formatDateTime(value: string | Date, isRtl = true) {
+  return formatFormalDateTime(value, { showTime: true, isRtl });
 }
 
 function DailyJournalPage() {
@@ -297,7 +284,7 @@ function DailyJournalPage() {
       ],
       rows: filteredRows.map(({ entry, debitLines, creditLines }) => ({
         entry_number: entry.entry_number,
-        time: `${formatDateTime(entry.created_at).date} ${formatDateTime(entry.created_at).time}`,
+        time: formatDateTime(entry.created_at, ar).full,
         source: sourceLabel(entry.source_type),
         debit: summarizeAccounts(debitLines, ar),
         credit: summarizeAccounts(creditLines, ar),
@@ -323,7 +310,7 @@ function DailyJournalPage() {
       ],
       rows: filteredRows.map(({ entry, debitLines, creditLines }) => ({
         entry_number: entry.entry_number,
-        date_time: `${formatDateTime(entry.created_at).date} ${formatDateTime(entry.created_at).time}`,
+        date_time: formatDateTime(entry.created_at, ar).full,
         source: sourceLabel(entry.source_type),
         debit: summarizeAccounts(debitLines, ar),
         credit: summarizeAccounts(creditLines, ar),
@@ -594,7 +581,7 @@ function DailyJournalPage() {
                   </TableRow>
                 ) : (
                   filteredRows.map(({ id, entry, debitLines, creditLines, amount }, index) => {
-                    const date = formatDateTime(entry.created_at);
+                    const date = formatDateTime(entry.created_at, ar);
                     return (
                       <TableRow key={id} className="group text-xs hover:bg-muted/30">
                         <TableCell className="font-mono text-muted-foreground">
@@ -736,7 +723,7 @@ function DailyJournalPage() {
             </DialogTitle>
             <DialogDescription>
               {selectedEntry?.entry_number} ·{" "}
-              {selectedEntry ? formatDateTime(selectedEntry.created_at).date : ""}
+              {selectedEntry ? formatDateTime(selectedEntry.created_at, ar).date : ""}
             </DialogDescription>
           </DialogHeader>
           {selectedEntry && (

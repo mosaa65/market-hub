@@ -22,6 +22,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import { useModules, SYSTEM_PLANS, SYSTEM_MODULES, PlatformPlanId } from "@/lib/modules";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
@@ -625,7 +626,7 @@ function PlatformAdminPage() {
                     auditLogs.map((log) => (
                       <tr key={log.id} className="hover:bg-surface-2/40 transition">
                         <td className="p-3 font-mono text-[11px] text-muted-foreground">
-                          {new Date(log.created_at).toLocaleString()}
+                          {formatFormalDateTime(log.created_at, { isRtl: isAr }).full}
                         </td>
                         <td className="p-3">
                           <Badge variant="outline" className="font-mono text-[10px] uppercase">

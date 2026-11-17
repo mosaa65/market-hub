@@ -1,4 +1,4 @@
-﻿﻿import { createFileRoute, useNavigate } from "@tanstack/react-router";
+﻿import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -30,7 +30,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
-import { toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
 import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
@@ -441,7 +441,7 @@ function CustomerProfilePage() {
               <Calendar className="size-3.5 text-muted-foreground" />
               <span>
                 {isAr ? "عميل منذ" : "Customer since"}{" "}
-                <Ltr>{new Date(customer.created_at).toLocaleDateString()}</Ltr>
+                <Ltr>{formatFormalDate(customer.created_at, { isRtl: isAr })}</Ltr>
               </span>
             </span>
           </div>
@@ -649,7 +649,7 @@ function CustomerProfilePage() {
           value={toSystemDigits(money(stats.avgInvoice))}
           hint={
             stats.lastActivity
-              ? `${isAr ? "آخر حركة" : "Last:"} ${new Date(stats.lastActivity).toLocaleDateString()}`
+              ? `${isAr ? "آخر حركة" : "Last:"} ${formatFormalDate(stats.lastActivity, { isRtl: isAr })}`
               : isAr
                 ? "لا حركات بعد"
                 : "No activity yet"
@@ -850,8 +850,8 @@ function CustomerProfilePage() {
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-foreground">{item.label}</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          <Ltr>{new Date(item.date).toLocaleDateString()}</Ltr>
+                        <p className="font-mono text-[11px] text-muted-foreground">
+                          <Ltr>{formatFormalDate(item.date, { isRtl: isAr })}</Ltr>
                         </p>
                       </div>
                     </div>

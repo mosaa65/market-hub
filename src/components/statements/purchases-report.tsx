@@ -11,6 +11,7 @@ import {
 } from "@/components/statements/report-filter-menu";
 import type { StatementFieldKey } from "@/lib/statements/types";
 import { money } from "@/lib/format";
+import { VortexDateBadge } from "@/components/vortex-ui";
 import {
   ReportOutputButtons,
   ReportRowDetails,
@@ -321,7 +322,7 @@ export function PurchasesReport({
                     )}
                     {visibleColumns.date && (
                       <td className="px-3 py-2 text-muted-foreground">
-                        {new Date(row.created_at).toLocaleDateString(ar ? "ar-YE" : "en-GB")}
+                        <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
                       </td>
                     )}
                     {visibleColumns.description && (

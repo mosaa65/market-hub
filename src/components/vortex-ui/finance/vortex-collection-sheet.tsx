@@ -19,7 +19,7 @@ import {
 import { VortexDrawerDialog } from "../form/vortex-drawer-dialog";
 import { VortexTransactionDetailContent } from "./vortex-transaction-detail-sheet";
 import { money } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { useFinancialPosting } from "@/hooks/use-financial-posting";
@@ -288,11 +288,7 @@ export function VortexCollectionSheet({
             collectionMode,
           });
 
-      const displayDate = new Date(`${paymentDate}T12:00:00`).toLocaleDateString("ar-YE", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      });
+      const displayDate = formatFormalDate(paymentDate);
 
       const newReceipt: CollectionReceipt = {
         receiptNumber: res?.receiptNumber || String(Date.now()).slice(-6),

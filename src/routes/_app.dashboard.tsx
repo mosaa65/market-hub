@@ -14,7 +14,7 @@ import {
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
-import { formatLuxuryDate, toSystemDigits } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payments/payment-methods";
@@ -212,14 +212,6 @@ function DashboardPage() {
   const greeting = getGreeting(currentHour, isAr);
   const roleMeta = getRoleMeta(isPlatformSuperadmin, isPlatformAdmin, hasRole, isAr);
 
-  // Elegant Date formatting
-  const formattedDate = now.toLocaleDateString(isAr ? "ar-YE" : "en-US", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-
   const { data } = useQuery({
     queryKey: ["dashboard-v2"],
     staleTime: 180_000, // 3 minutes cache for dashboard metrics
@@ -271,7 +263,7 @@ function DashboardPage() {
       for (let i = 13; i >= 0; i--) {
         const d = new Date(Date.now() - i * 86400_000);
         const key = d.toISOString().slice(0, 10);
-        const label = d.toLocaleDateString(lang === "ar" ? "ar" : "en", { weekday: "short" });
+        const label = formatFormalDate(d, { isRtl: lang === "ar" }).slice(5);
         const rows = salesRows.filter((r) => (r as any).created_at.slice(0, 10) === key);
         daily.push({
           day: label,
@@ -498,10 +490,7 @@ function DashboardPage() {
               : selectedDaySalesRows.length
             : selectedDaySalesRows.length;
 
-          const selectedLuxuryDate = formatLuxuryDate(selectedDate, {
-            showDayName: true,
-            showYear: true,
-          });
+          const selectedFormalDate = formatFormalDate(selectedDate, { isRtl: isAr });
 
           return (
             <>
@@ -886,10 +875,7 @@ function DashboardPage() {
                                       ? "text-foreground hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:scale-105"
                                       : "text-muted-foreground/35 hover:text-muted-foreground/60 text-[9px]"
                               }`}
-                              title={
-                                formatLuxuryDate(cell.date, { showDayName: true, showYear: true })
-                                  .full
-                              }
+                              title={formatFormalDate(cell.date, { isRtl: isAr })}
                             >
                               {cell.day}
                             </button>
@@ -902,9 +888,8 @@ function DashboardPage() {
                     <div className="flex items-center justify-between text-[10.5px] sm:text-[11.5px] pt-1 text-muted-foreground">
                       <div className="flex items-center gap-1.5 font-medium truncate">
                         <CalendarCheck className="size-3 text-amber-500 shrink-0" />
-                        <span className="font-bold text-foreground truncate">
-                          {selectedLuxuryDate.weekday}، {selectedLuxuryDate.day}{" "}
-                          {selectedLuxuryDate.month}
+                        <span className="font-mono font-bold text-foreground truncate">
+                          {selectedFormalDate}
                         </span>
                         {!isSelectedToday && (
                           <span className="inline-flex items-center rounded-md bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.2 text-[8px] font-bold text-amber-600 dark:text-amber-400">
@@ -1326,12 +1311,7 @@ function DashboardPage() {
                         <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5">
                           <span>{r.invoice_number}</span>
                           <span>•</span>
-                          <span>
-                            {new Date(r.created_at).toLocaleDateString(isAr ? "ar-YE" : "en-US", {
-                              month: "short",
-                              day: "numeric",
-                            })}
-                          </span>
+                          <span>{formatFormalDate(r.created_at, { isRtl: isAr })}</span>
                         </div>
                       </div>
                     </div>

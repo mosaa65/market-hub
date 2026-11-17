@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { RolePermissionsDialog } from "@/components/role-permissions-dialog";
 import { VortexMetricCard, VortexSearchInput, VortexDateBadge } from "@/components/vortex-ui";
-import { toSystemDigits, formatLuxuryDate } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { CountrySelector } from "@/components/country-selector";
 import { DEFAULT_COUNTRY, Country } from "@/lib/country-data";
@@ -905,7 +905,9 @@ function UsersPage() {
                               <span className="flex items-center gap-1 text-[11px]">
                                 <Calendar className="size-3 text-muted-foreground" />
                                 <span>{isAr ? "انضم:" : "Joined:"}</span>
-                                <span>{formatLuxuryDate(r.created_at).full}</span>
+                                <span className="font-mono">
+                                  {formatFormalDate(r.created_at, { isRtl: isAr })}
+                                </span>
                               </span>
                             </div>
 
@@ -1149,8 +1151,8 @@ function UsersPage() {
 
                   <div className="flex items-center justify-between text-xs pt-2 border-t border-border/40">
                     <span className="font-bold text-muted-foreground">تاريخ التسجيل</span>
-                    <span className="font-bold text-foreground">
-                      {formatLuxuryDate(selectedUser.created_at, { showDayName: true }).full}
+                    <span className="font-mono font-bold text-foreground">
+                      {formatFormalDate(selectedUser.created_at, { isRtl: isAr })}
                     </span>
                   </div>
                 </div>

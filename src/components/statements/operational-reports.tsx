@@ -14,6 +14,7 @@ import {
   type ReportFilterValues,
 } from "@/components/statements/report-filter-menu";
 import { money } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
 import {
   ReportOutputButtons,
   ReportRowDetails,
@@ -832,6 +833,6 @@ function Cell({
   );
 }
 function formatDate(value: unknown, ar: boolean) {
-  const date = new Date(String(value));
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString(ar ? "ar-YE" : "en-GB");
+  if (!value) return "—";
+  return formatFormalDate(String(value), { isRtl: ar });
 }

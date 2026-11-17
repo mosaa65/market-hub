@@ -1450,13 +1450,17 @@ export async function productionCostSources(session: ServerSession): Promise<unk
     }
     const { rows } = await tx.query(
       `SELECT l.id::text AS expense_line_id, e.id::text AS expense_entry_id, e.reference,
-              e.expense_date::text, coalesce(l.description, e.description, 'مصروف') AS description,
+              e.expense_date::text AS expense_date, coalesce(l.description, e.description, 'مصروف') AS description,
               coalesce(c.name_ar, c.name, 'مصروف') AS category_name,
               coalesce(l.cost_center_id, e.cost_center_id)::text AS cost_center_id,
-              a.code, a.code AS account_code, a.name AS account_name, a.name_ar AS account_name_ar,
-              l.net_amount::text,
+              a.code, a.code AS account_code, a.name_ar AS account_name, a.name_ar AS account_name_ar,
+              public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable)::text AS net_amount,
               coalesce(sum(pa.amount), 0)::text AS allocated_amount,
-              greatest(l.net_amount - coalesce(sum(pa.amount), 0), 0)::text AS available_amount
+              greatest(
+                public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable)
+                - coalesce(sum(pa.amount), 0),
+                0
+              )::text AS available_amount
          FROM public.expense_lines l
          JOIN public.expense_entries e ON e.id = l.entry_id
          JOIN public.expense_categories c
@@ -1465,10 +1469,12 @@ export async function productionCostSources(session: ServerSession): Promise<unk
            AND a.is_active AND a.is_postable
          LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
-          AND l.net_amount > 0
+          AND public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable) > 0
         GROUP BY l.id, e.id, e.reference, e.expense_date, l.description, e.description,
-                 c.name_ar, c.name, l.cost_center_id, e.cost_center_id, a.code, a.name, a.name_ar, l.net_amount
-       HAVING l.net_amount - coalesce(sum(pa.amount), 0) > 0
+                 c.name_ar, c.name, l.cost_center_id, e.cost_center_id, a.code, a.name_ar,
+                 l.net_amount, l.tax_amount, e.tax_recoverable
+       HAVING public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable)
+              - coalesce(sum(pa.amount), 0) > 0
         ORDER BY e.expense_date DESC, e.reference, l.line_no`,
     );
     return rows;
