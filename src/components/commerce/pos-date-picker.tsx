@@ -62,6 +62,8 @@ function localDateValue(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/* eslint-disable react-refresh/only-export-components -- normalizeTypedDate دالة تحويل نقية تُختبَر مستقلة عن المكوّن. */
+
 /** يحوّل أي ترتيب يوم/شهر/سنة مكتوب إلى YYYY-MM-DD، أو null إن كان غير مكتمل. */
 export function normalizeTypedDate(raw: string): string | null {
   const latin = raw
