@@ -682,6 +682,77 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: FINANCE,
     i18nKey: "nav.opening_balances",
   },
+  /*
+   * الشاشات الثلاث تظهر فرعيةً تحت «الأرصدة الافتتاحية» في القائمة الجانبية
+   * (sidebarParentId) بدل أن تُطيل القسم بعناصر لا تُفتح إلا بعد اختيار نوع القيد.
+   *
+   * شاشات إنشاء القيد الافتتاحي — ثلاث شاشات مستقلة بدل تبويبات داخل السجل،
+   * كل واحدة تُفتح بعد اختيار نوع القيد من نفس قائمة السجل. الترتيب هنا هو
+   * ترتيب ظهورها في القائمة الجانبية، ويتبع ترتيب الشرح في الميزانية العمومية:
+   * أطراف التداول ← النقدية وما يعادلها ← الالتزامات وحقوق الملكية.
+   */
+  {
+    id: "opening-balances-parties",
+    path: "/opening-balances/parties",
+    titleAr: "قيد الموردين والعملاء",
+    titleEn: "Suppliers & Customers Entry",
+    descriptionAr: "تسجيل أرصدة الموردين والعملاء الافتتاحية (مدين/دائن)",
+    descriptionEn: "Opening supplier and customer balances",
+    keywords: [
+      "قيد الموردين والعملاء",
+      "قيد افتتاحي",
+      "ذمم عملاء",
+      "ذمم موردين",
+      "opening receivables",
+      "opening payables",
+    ],
+    category: "opening_balances",
+    moduleId: "expenses",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.opening_parties",
+    sidebarParentId: "opening-balances",
+  },
+  {
+    id: "opening-balances-treasury",
+    path: "/opening-balances/treasury",
+    titleAr: "قيد الصندوق والبنوك والمحافظ",
+    titleEn: "Cash, Banks & Wallets Entry",
+    descriptionAr: "تسجيل أرصدة الصناديق والبنوك والمحافظ الإلكترونية",
+    descriptionEn: "Opening cash, bank and wallet balances",
+    keywords: [
+      "قيد الصندوق",
+      "قيد البنوك",
+      "قيد المحافظ",
+      "نقدية افتتاحية",
+      "opening cash",
+      "opening bank",
+    ],
+    category: "opening_balances",
+    moduleId: "expenses",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.opening_treasury",
+    sidebarParentId: "opening-balances",
+  },
+  {
+    id: "opening-balances-equity",
+    path: "/opening-balances/equity",
+    titleAr: "قيد الالتزامات الأخرى ورأس المال",
+    titleEn: "Liabilities & Capital Entry",
+    descriptionAr: "تسجيل الالتزامات والقروض والأصول الثابتة ورأس المال",
+    descriptionEn: "Opening liabilities, fixed assets and capital",
+    keywords: [
+      "قيد الالتزامات",
+      "قيد رأس المال",
+      "أصول ثابتة افتتاحية",
+      "opening liabilities",
+      "opening capital",
+    ],
+    category: "opening_balances",
+    moduleId: "expenses",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.opening_equity",
+    sidebarParentId: "opening-balances",
+  },
   {
     id: "expenses",
     path: "/expenses",
@@ -1394,7 +1465,10 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     titleEn: "Registers & Statements",
     descriptionAr: "بطاقات الصناديق والبنوك وسجل الحركات المالي وكشوف الأوعية",
     descriptionEn: "Cashbox, bank & wallet registers and movement log",
-    keywords: withSynonyms(["خزينة", "صناديق", "كشف", "سجل", "بنك", "محفظة"], SEARCH_SYNONYMS.statement),
+    keywords: withSynonyms(
+      ["خزينة", "صناديق", "كشف", "سجل", "بنك", "محفظة"],
+      SEARCH_SYNONYMS.statement,
+    ),
     category: "treasury",
     moduleId: "payments",
     requiredRoles: FINANCE,
@@ -1407,7 +1481,10 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     titleEn: "General Receipt & Payment Vouchers",
     descriptionAr: "إصدار وإدارة واعتماد سندات القبض والصرف وترحيلها محاسبياً",
     descriptionEn: "Issue, manage and post general receipt and payment vouchers",
-    keywords: withSynonyms(["سند", "قبض", "صرف", "سندات", "توريد", "خزينة"], SEARCH_SYNONYMS.statement),
+    keywords: withSynonyms(
+      ["سند", "قبض", "صرف", "سندات", "توريد", "خزينة"],
+      SEARCH_SYNONYMS.statement,
+    ),
     category: "treasury",
     moduleId: "payments",
     requiredRoles: FINANCE,
@@ -1485,10 +1562,7 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
  * لا تظهر في القائمة الجانبية (روابط فرعية داخل صفحات أو أقسام إعدادات
  * تُفتح من داخل صفحة الإعدادات نفسها).
  */
-export const SIDEBAR_HIDDEN_IDS = new Set<string>([
-  "returns",
-  "milling",
-]);
+export const SIDEBAR_HIDDEN_IDS = new Set<string>(["returns", "milling"]);
 
 /** قسم في القائمة الجانبية مُشتق من السجل المركزي. */
 export interface SidebarSection {
