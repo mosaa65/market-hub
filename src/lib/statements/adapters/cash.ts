@@ -26,7 +26,8 @@ export type TreasuryStatementTarget =
   | { kind: "all"; id: typeof CASH_ENTITY_ID }
   | { kind: "unassigned"; id: `${typeof CASH_ENTITY_ID}:unassigned` }
   | { kind: "cashbox"; id: string }
-  | { kind: "account"; id: string };
+  | { kind: "account"; id: string }
+  | { kind: "group"; id: "bank" | "wallet" };
 
 export function treasuryEntityId(kind: "cashbox" | "account", id: string): string {
   return `${CASH_ACCOUNT_PREFIX}${kind}:${id}`;
@@ -37,8 +38,12 @@ export function parseTreasuryEntityId(entityId: string): TreasuryStatementTarget
   if (entityId === `${CASH_ENTITY_ID}:unassigned`) {
     return { kind: "unassigned", id: `${CASH_ENTITY_ID}:unassigned` };
   }
-  const match = /^treasury:(cashbox|account):([^:]+)$/.exec(entityId);
+  const match = /^treasury:(cashbox|account|group):([^:]+)$/.exec(entityId);
   if (!match) return { kind: "all", id: CASH_ENTITY_ID };
+  if (match[1] === "group" && (match[2] === "bank" || match[2] === "wallet")) {
+    return { kind: "group", id: match[2] };
+  }
+  if (match[1] === "group") return { kind: "all", id: CASH_ENTITY_ID };
   return { kind: match[1] as "cashbox" | "account", id: match[2] };
 }
 
@@ -743,6 +748,16 @@ export async function loadCashStatement(
     }
     if (target.kind === "all") return true;
     if (target.kind === "unassigned") return !settlementId;
+    if (target.kind === "group") {
+      const accountId = settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}account:`)
+        ? settlementId.slice(`${CASH_ACCOUNT_PREFIX}account:`.length)
+        : "";
+      const selectedKind = ((bankAccountsRes.data ?? []) as Array<{
+        id: string;
+        kind: string;
+      }>).find((account) => account.id === accountId)?.kind;
+      return target.id === "wallet" ? selectedKind === "WALLET" : selectedKind === "BANK";
+    }
     return settlementId === treasuryEntityId(target.kind, target.id);
   });
   const selectedCashbox =
@@ -772,14 +787,26 @@ export async function loadCashStatement(
           }>
         ).find((item) => item.id === target.id)
       : null;
+  const selectedGroupName =
+    target.kind === "group"
+      ? target.id === "wallet"
+        ? lang === "ar"
+          ? "حساب المحافظ"
+          : "Wallet accounts"
+        : lang === "ar"
+          ? "حساب البنوك"
+          : "Bank accounts"
+      : null;
   const selectedName =
-    selectedCashbox?.name_ar ?? selectedBankAccount?.name_ar ?? selectedAccount?.name_ar;
+    selectedCashbox?.name_ar ?? selectedBankAccount?.name_ar ?? selectedAccount?.name_ar ?? selectedGroupName;
   const selectedKind = selectedBankAccount?.kind;
   const entityName = selectedName
     ? `${selectedName}${
         selectedKind === "WALLET" ? (lang === "ar" ? " — محفظة إلكترونية" : " — Wallet") : ""
       }`
-    : lang === "ar"
+    : target.kind === "group"
+      ? selectedGroupName!
+      : lang === "ar"
       ? "حركات غير محدد وعاؤها"
       : "Movements without a resolved settlement account";
 

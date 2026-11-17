@@ -13,7 +13,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { buildStatement } from "@/lib/statements/engine";
 import { loadStatementSource } from "@/lib/statements/adapters";
-import { loadStatementCompany } from "@/lib/statements/company";
+import { loadStatementCompany, STATEMENT_COMPANY } from "@/lib/statements/company";
 import { resolveStatementLayout, defaultTemplateFor } from "@/lib/statements/templates";
 import { getStatementSettings, useStatementSettings } from "@/lib/statements/settings";
 import type {
@@ -137,12 +137,17 @@ export function useStatement(options: UseStatementOptions): UseStatementReturn {
   return {
     result,
     layout,
-    company: companyQuery.data ?? null,
+    company: companyQuery.data ?? STATEMENT_COMPANY,
     hasSourceData: sourceQuery.data?.hasSourceData ?? false,
     derived: sourceQuery.data?.derived ?? false,
     breakdown: sourceQuery.data?.breakdown,
-    isLoading: sourceQuery.isLoading || companyQuery.isLoading,
-    isError: sourceQuery.isError || companyQuery.isError,
+    // Company details are only needed for printing. Do not keep the ledger
+    // table in a loading state while the optional company-settings request is
+    // slow or unavailable.
+    isLoading: sourceQuery.isLoading,
+    // Company settings only affect print metadata; a failed optional request
+    // must not turn a successfully loaded statement into an error screen.
+    isError: sourceQuery.isError,
     error: (sourceQuery.error as Error | null) ?? null,
     refetch: () => {
       void sourceQuery.refetch();

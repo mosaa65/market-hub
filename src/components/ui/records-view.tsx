@@ -59,6 +59,8 @@ export interface RecordsViewProps<T> {
 
   /** Selected presentation. */
   viewMode: RecordsViewMode;
+  /** Optional toolbar rendered inside the shared sticky table shell. */
+  toolbar?: React.ReactNode;
 
   /* ---- Table mode ---- */
   columns?: DataTableColumn<T>[];
@@ -116,6 +118,7 @@ export function RecordsView<T>({
   rows,
   getRowId,
   viewMode,
+  toolbar,
   columns,
   sort = null,
   onSortChange,
@@ -143,11 +146,11 @@ export function RecordsView<T>({
 }: RecordsViewProps<T>) {
   const isEmpty = !loading && !error && rows.length === 0;
 
-  if (error) {
+  if (error && viewMode !== "table") {
     return <QueryErrorState error={error} onRetry={onRetry} className={className} />;
   }
 
-  if (isEmpty) {
+  if (isEmpty && viewMode !== "table") {
     return (
       <SharedRecordsEmpty
         title={empty?.title ?? "—"}
@@ -226,10 +229,11 @@ export function RecordsView<T>({
         columns={columns ?? []}
         rows={rows}
         rowKey={getRowId}
+        toolbar={toolbar}
         loading={loading}
         initialLoading={loading}
         refreshing={refreshing}
-        error={null}
+        error={error instanceof Error ? error : error ? new Error(String(error)) : null}
         onRetry={onRetry}
         sort={sort}
         onSortChange={onSortChange}
