@@ -75,7 +75,7 @@ import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsView } from "@/components/ui/records-view";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
-import type { DataTableColumn } from "@/components/ui/data-table";
+import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
 import type { ColumnDefinition } from "@/lib/records/column-registry";
 import { DocumentShareDialog } from "@/components/communication";
 import { statementToContext } from "@/lib/communication";
@@ -1121,10 +1121,7 @@ export function StatementPage() {
         <RecordsSortPanel
           open={sortOpen}
           onClose={() => setSortOpen(false)}
-          options={statementSortOptions.map((option) => ({
-            ...option,
-            label: ar ? option.label : option.value === "date-desc" ? "Date: Newest" : option.value === "date-asc" ? "Date: Oldest" : option.value === "debit-desc" ? "Debit: Highest" : option.value === "credit-desc" ? "Credit: Highest" : "Balance: Highest",
-          }))}
+          options={STATEMENT_SORT_OPTIONS}
           value={sortValue}
           onSubmit={(value) => {
             setSortValue(value);
