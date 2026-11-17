@@ -13,7 +13,7 @@
  *  2. الموازنة برأس المال (حـ/ 3111) إلزامية في الخادم عند الحفظ، فلا يوجد زر
  *     «موازنة آلياً» ولا ملاحظة توضيحية تُقرأ كل مرة.
  */
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {
@@ -73,8 +73,26 @@ import { OpeningKindDropdown } from "@/components/opening-balances/entry-type-pi
 import { OPENING_KIND_ENTRIES } from "@/lib/opening-balances/screens";
 
 export const Route = createFileRoute("/_app/opening-balances")({
-  component: OpeningBalancesPage,
+  component: OpeningBalancesRoute,
 });
+
+/**
+ * جذر قسم الأرصدة الافتتاحية.
+ *
+ * بعد إضافة المسارات الفرعية (parties / treasury / equity) صار TanStack Router
+ * يعامل هذا الملف كـ **layout**، ويلزمه إخراج `<Outlet />` وإلا لا تُرسم
+ * الشاشة الفرعية إطلاقاً — وهذا هو سبب بقاء المستخدم في السجل عند الضغط على
+ * «قيد جديد»: المسار يتغير ويُرسم السجل نفسه بدل الشاشة المطلوبة.
+ *
+ * عند /opening-balances بالضبط نعرض السجل، وأي مسار فرعي يُترك للـ Outlet.
+ */
+function OpeningBalancesRoute() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isRoot = pathname.replace(/\/$/, "") === "/opening-balances";
+  return (
+    <ModuleGuard moduleId="expenses">{isRoot ? <OpeningBalancesPage /> : <Outlet />}</ModuleGuard>
+  );
+}
 
 /** أقسام السجل (قيم فلترة بنود المستند). */
 type OpeningKindFilter =
@@ -370,9 +388,14 @@ export function OpeningBalancesPage() {
 
   /* -------------------------- الانتقال إلى الإنشاء -------------------------- */
 
+  /*
+   * المسارات الفرعية متاحة فعلياً في شجرة المسارات، لكن نوع `to` في `navigate`
+   * مُقيّد بنوع هذا الملف وحده. نمرر المسار كما هو بدل تحويله إلى مسار السجل
+   * (الذي كان يجعل الضغط يبقى في السجل ولا يفتح شاشة الإنشاء).
+   */
   const startNewEntry = () => {
     const target = OPENING_KIND_ENTRIES.find((entry) => entry.id === newEntryKind);
-    void navigate({ to: (target?.path ?? "/opening-balances/parties") as "/opening-balances" });
+    void navigate({ to: target?.path ?? "/opening-balances/parties" } as never);
   };
 
   /** تعديل مسودة: يفتح شاشة القيد التي تنتمي إليها أقسام المستند. */
@@ -380,9 +403,9 @@ export function OpeningBalancesPage() {
     const row = unifiedRows.find((item) => item.id === document.id);
     const screen = row ? rowEntryScreen(row) : "PARTIES";
     void navigate({
-      to: `/opening-balances/${screen.toLowerCase()}` as "/opening-balances/parties",
-      search: { edit: document.id } as never,
-    });
+      to: `/opening-balances/${screen.toLowerCase()}`,
+      search: { edit: document.id },
+    } as never);
   };
 
   const handlePrintOpeningVoucher = () => {
@@ -612,401 +635,390 @@ export function OpeningBalancesPage() {
 
   /* --------------------------------- العرض --------------------------------- */
 
+  // الحارس (ModuleGuard) في الـ layout الأعلى، فلا يُكرَّر هنا.
   return (
-    <ModuleGuard moduleId="expenses">
-      <div className="w-full space-y-3" dir="rtl">
-        {/* شريط العنوان + اختيار نوع القيد لفتح شاشة الإنشاء */}
-        <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-          <div>
-            <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
-              سجل الأرصدة الافتتاحية
-            </h1>
-            <p className="text-[11px] font-medium text-muted-foreground">
-              كل القيود الافتتاحية وتفاصيلها — الإنشاء من شاشات القيد الثلاث
-            </p>
-          </div>
+    <div className="w-full space-y-3" dir="rtl">
+      {/* شريط العنوان + اختيار نوع القيد لفتح شاشة الإنشاء */}
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+        <div>
+          <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
+            سجل الأرصدة الافتتاحية
+          </h1>
+          <p className="text-[11px] font-medium text-muted-foreground">
+            كل القيود الافتتاحية وتفاصيلها — الإنشاء من شاشات القيد الثلاث
+          </p>
+        </div>
 
-          <div className="flex w-full items-end gap-2 sm:w-auto">
-            <div className="min-w-0 flex-1 sm:w-64">
-              <span className="mb-1 block text-[10px] font-bold text-muted-foreground">
-                نوع القيد المطلوب إنشاؤه
-              </span>
-              <OpeningKindDropdown
-                size="lg"
-                label="نوع القيد الجديد"
-                options={OPENING_KIND_ENTRIES.filter((entry) => entry.id !== "all")}
-                value={newEntryKind}
-                onChange={setNewEntryKind}
-              />
+        <div className="flex w-full items-end gap-2 sm:w-auto">
+          <div className="min-w-0 flex-1 sm:w-64">
+            <span className="mb-1 block text-[10px] font-bold text-muted-foreground">
+              نوع القيد المطلوب إنشاؤه
+            </span>
+            <OpeningKindDropdown
+              size="lg"
+              label="نوع القيد الجديد"
+              options={OPENING_KIND_ENTRIES.filter((entry) => entry.id !== "all")}
+              value={newEntryKind}
+              onChange={setNewEntryKind}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={startNewEntry}
+            className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
+          >
+            <Check className="size-4" />
+            <span>قيد جديد</span>
+          </button>
+        </div>
+      </div>
+
+      <QueryErrorGuard
+        error={documents.error ?? customers.error ?? suppliers.error ?? accounts.error}
+      />
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
+      {notice && !error && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          <Check className="size-4" />
+          <p>{notice}</p>
+        </div>
+      )}
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <VortexMetricCard
+          title="إجمالي الأصول المدينة"
+          value={yer(kpiData.totalDebits)}
+          type="currency"
+          currency={false}
+          icon={<TrendingUp className="size-4 text-emerald-500" />}
+        />
+        <VortexMetricCard
+          title="إجمالي الالتزامات الدائنة"
+          value={yer(kpiData.totalCredits)}
+          type="currency"
+          currency={false}
+          icon={<TrendingDown className="size-4 text-rose-500" />}
+        />
+        <VortexMetricCard
+          title="القيود المرحَّلة نهائياً"
+          value={kpiData.postedCount}
+          type="count"
+          currency={false}
+          tone="success"
+          icon={<FileCheck className="size-4" />}
+        />
+        <VortexMetricCard
+          title="مسودات قيد غير مرحلة"
+          value={kpiData.draftCount}
+          type="count"
+          currency={false}
+          tone={kpiData.draftCount > 0 ? "warning" : "neutral"}
+          icon={<BookOpen className="size-4" />}
+        />
+      </div>
+
+      <RecordsToolbar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
+        resultCount={sortedRows.length}
+        filterLabel="فلترة"
+        activeFilterCount={activeFilterCount}
+        onFilterOpen={() => setFiltersOpen(true)}
+        onClearFilters={() => setFilters({})}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        onSortOpen={() => setSortOpen(true)}
+        sortActive={Boolean(sort?.key)}
+        sortLabel="ترتيب"
+        columns={openingColumns.available}
+        columnVisibility={openingColumns.visibility}
+        onToggleColumn={openingColumns.toggle}
+        onResetColumns={openingColumns.reset}
+      >
+        <QuickFilterBar
+          value={statusFilter}
+          onChange={(id) => setStatusFilter(id as typeof statusFilter)}
+          ariaLabel="فلترة أرصدة الافتتاح السريعة"
+          items={[
+            { id: "all", label: "الكل", count: openingCounts.total, tone: "primary" },
+            { id: "POSTED", label: "المرحَّلة", count: openingCounts.posted, tone: "success" },
+            { id: "DRAFT", label: "المسودات", count: openingCounts.draft, tone: "warning" },
+            { id: "REVERSED", label: "المعكوسة", count: openingCounts.reversed, tone: "danger" },
+          ]}
+        />
+      </RecordsToolbar>
+
+      <RecordsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        definitions={openingFilterDefinitions}
+        values={filters}
+        onSubmit={(next) => {
+          setFilters(next);
+          setFiltersOpen(false);
+        }}
+      />
+
+      <RecordsView
+        rows={sortedRows}
+        getRowId={(row) => row.key}
+        viewMode={viewMode}
+        loading={documents.isLoading}
+        columns={documentColumns}
+        sort={sort}
+        onSortChange={setSort}
+        onRowClick={(row) => setSelectedKey(row.key)}
+        renderCard={(row) => (
+          <div
+            key={row.key}
+            onClick={() => setSelectedKey(row.key)}
+            className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-all ${
+              row.key === selectedKey
+                ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
+                : "border-border/80 bg-surface/80 hover:border-primary/40 hover:bg-surface"
+            }`}
+          >
+            <div className="flex items-start justify-between border-b border-border/50 pb-2.5">
+              <div className="min-w-0">
+                <span className="font-mono text-sm font-bold text-foreground">
+                  {row.document_number}
+                </span>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  تاريخ السريان: {row.effective_date}
+                </p>
+              </div>
+              <Pill
+                tone={
+                  row.status === "POSTED" ? "emerald" : row.status === "REVERSED" ? "rose" : "amber"
+                }
+              >
+                {row.status === "POSTED" ? "مرحَّل" : row.status === "REVERSED" ? "معكوس" : "مسودة"}
+              </Pill>
             </div>
+
+            <div className="py-2">
+              <Pill tone="sky">
+                {OPENING_KIND_ENTRIES.find((entry) => entry.id === rowEntryScreen(row))?.label ??
+                  "قيد محاسبي"}
+              </Pill>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 py-2 text-xs">
+              <div className="min-w-0">
+                <span className="block text-[11px] text-muted-foreground">المدين (الأصول)</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {yer(row.total_debits)}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[11px] text-muted-foreground">الدائن (الخصوم)</span>
+                <span className="font-mono font-bold text-foreground">
+                  {yer(row.total_credits)}
+                </span>
+              </div>
+            </div>
+
+            {row.notes && (
+              <p className="truncate border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
+                {row.notes}
+              </p>
+            )}
+
+            <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-2">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {row.is_balanced ? "✓ قيد متوازن" : "⚠ غير متوازن"}
+              </span>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedKey(row.key);
+                }}
+                className="text-xs font-bold text-primary hover:underline"
+              >
+                عرض البنود ←
+              </button>
+            </div>
+          </div>
+        )}
+        empty={{
+          title: "لا توجد قيود افتتاحية مسجلة",
+          description:
+            "اختر نوع القيد من الأعلى ثم اضغط «قيد جديد» لتسجيل أول رصيد افتتاحي للمنشأة.",
+          icon: <BookOpen className="size-6 text-primary" />,
+        }}
+      />
+
+      {selected && (
+        <OpeningDetailsSheet
+          title={`تفاصيل المستند ${selected.document_number}`}
+          subtitle="الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام"
+          icon={<Layers className="size-5" />}
+          onClose={() => setSelectedKey(null)}
+          extraHeaderActions={
             <button
               type="button"
-              onClick={startNewEntry}
-              className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
+              onClick={handlePrintOpeningVoucher}
+              disabled={!lines.data?.length}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted disabled:opacity-40"
+              title="طباعة سند القيد الافتتاحي"
             >
-              <Check className="size-4" />
-              <span>قيد جديد</span>
+              <Printer className="size-3.5 text-primary" />
+              <span>طباعة السند</span>
             </button>
-          </div>
-        </div>
-
-        <QueryErrorGuard
-          error={documents.error ?? customers.error ?? suppliers.error ?? accounts.error}
-        />
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-            <p>{error}</p>
-          </div>
-        )}
-        {notice && !error && (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-            <Check className="size-4" />
-            <p>{notice}</p>
-          </div>
-        )}
-
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <VortexMetricCard
-            title="إجمالي الأصول المدينة"
-            value={yer(kpiData.totalDebits)}
-            type="currency"
-            currency={false}
-            icon={<TrendingUp className="size-4 text-emerald-500" />}
-          />
-          <VortexMetricCard
-            title="إجمالي الالتزامات الدائنة"
-            value={yer(kpiData.totalCredits)}
-            type="currency"
-            currency={false}
-            icon={<TrendingDown className="size-4 text-rose-500" />}
-          />
-          <VortexMetricCard
-            title="القيود المرحَّلة نهائياً"
-            value={kpiData.postedCount}
-            type="count"
-            currency={false}
-            tone="success"
-            icon={<FileCheck className="size-4" />}
-          />
-          <VortexMetricCard
-            title="مسودات قيد غير مرحلة"
-            value={kpiData.draftCount}
-            type="count"
-            currency={false}
-            tone={kpiData.draftCount > 0 ? "warning" : "neutral"}
-            icon={<BookOpen className="size-4" />}
-          />
-        </div>
-
-        <RecordsToolbar
-          searchValue={searchQuery}
-          onSearchChange={setSearchQuery}
-          searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
-          resultCount={sortedRows.length}
-          filterLabel="فلترة"
-          activeFilterCount={activeFilterCount}
-          onFilterOpen={() => setFiltersOpen(true)}
-          onClearFilters={() => setFilters({})}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          onSortOpen={() => setSortOpen(true)}
-          sortActive={Boolean(sort?.key)}
-          sortLabel="ترتيب"
-          columns={openingColumns.available}
-          columnVisibility={openingColumns.visibility}
-          onToggleColumn={openingColumns.toggle}
-          onResetColumns={openingColumns.reset}
-        >
-          <QuickFilterBar
-            value={statusFilter}
-            onChange={(id) => setStatusFilter(id as typeof statusFilter)}
-            ariaLabel="فلترة أرصدة الافتتاح السريعة"
-            items={[
-              { id: "all", label: "الكل", count: openingCounts.total, tone: "primary" },
-              { id: "POSTED", label: "المرحَّلة", count: openingCounts.posted, tone: "success" },
-              { id: "DRAFT", label: "المسودات", count: openingCounts.draft, tone: "warning" },
-              { id: "REVERSED", label: "المعكوسة", count: openingCounts.reversed, tone: "danger" },
-            ]}
-          />
-        </RecordsToolbar>
-
-        <RecordsFilterPanel
-          open={filtersOpen}
-          onClose={() => setFiltersOpen(false)}
-          definitions={openingFilterDefinitions}
-          values={filters}
-          onSubmit={(next) => {
-            setFilters(next);
-            setFiltersOpen(false);
-          }}
-        />
-
-        <RecordsView
-          rows={sortedRows}
-          getRowId={(row) => row.key}
-          viewMode={viewMode}
-          loading={documents.isLoading}
-          columns={documentColumns}
-          sort={sort}
-          onSortChange={setSort}
-          onRowClick={(row) => setSelectedKey(row.key)}
-          renderCard={(row) => (
-            <div
-              key={row.key}
-              onClick={() => setSelectedKey(row.key)}
-              className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-all ${
-                row.key === selectedKey
-                  ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
-                  : "border-border/80 bg-surface/80 hover:border-primary/40 hover:bg-surface"
-              }`}
-            >
-              <div className="flex items-start justify-between border-b border-border/50 pb-2.5">
-                <div className="min-w-0">
-                  <span className="font-mono text-sm font-bold text-foreground">
-                    {row.document_number}
-                  </span>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    تاريخ السريان: {row.effective_date}
-                  </p>
-                </div>
-                <Pill
-                  tone={
-                    row.status === "POSTED"
-                      ? "emerald"
-                      : row.status === "REVERSED"
-                        ? "rose"
-                        : "amber"
-                  }
-                >
-                  {row.status === "POSTED"
-                    ? "مرحَّل"
-                    : row.status === "REVERSED"
-                      ? "معكوس"
-                      : "مسودة"}
-                </Pill>
-              </div>
-
-              <div className="py-2">
-                <Pill tone="sky">
-                  {OPENING_KIND_ENTRIES.find((entry) => entry.id === rowEntryScreen(row))?.label ??
-                    "قيد محاسبي"}
-                </Pill>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 py-2 text-xs">
-                <div className="min-w-0">
-                  <span className="block text-[11px] text-muted-foreground">المدين (الأصول)</span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {yer(row.total_debits)}
-                  </span>
-                </div>
-                <div className="min-w-0">
-                  <span className="block text-[11px] text-muted-foreground">الدائن (الخصوم)</span>
-                  <span className="font-mono font-bold text-foreground">
-                    {yer(row.total_credits)}
-                  </span>
-                </div>
-              </div>
-
-              {row.notes && (
-                <p className="truncate border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
-                  {row.notes}
-                </p>
-              )}
-
-              <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-2">
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  {row.is_balanced ? "✓ قيد متوازن" : "⚠ غير متوازن"}
-                </span>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setSelectedKey(row.key);
-                  }}
-                  className="text-xs font-bold text-primary hover:underline"
-                >
-                  عرض البنود ←
-                </button>
-              </div>
-            </div>
-          )}
-          empty={{
-            title: "لا توجد قيود افتتاحية مسجلة",
-            description:
-              "اختر نوع القيد من الأعلى ثم اضغط «قيد جديد» لتسجيل أول رصيد افتتاحي للمنشأة.",
-            icon: <BookOpen className="size-6 text-primary" />,
-          }}
-        />
-
-        {selected && (
-          <OpeningDetailsSheet
-            title={`تفاصيل المستند ${selected.document_number}`}
-            subtitle="الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام"
-            icon={<Layers className="size-5" />}
-            onClose={() => setSelectedKey(null)}
-            extraHeaderActions={
+          }
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handlePrintOpeningVoucher}
                 disabled={!lines.data?.length}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted disabled:opacity-40"
-                title="طباعة سند القيد الافتتاحي"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-4 py-2 text-xs font-bold text-foreground transition hover:bg-muted disabled:opacity-40"
               >
                 <Printer className="size-3.5 text-primary" />
-                <span>طباعة السند</span>
+                <span>طباعة سند القيد (PDF)</span>
               </button>
-            }
-            footer={
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+
+              {/* الترحيل للمسودة فقط — يختفي كلياً بعد الترحيل. */}
+              {selected.status === "DRAFT" && (
                 <button
                   type="button"
-                  onClick={handlePrintOpeningVoucher}
-                  disabled={!lines.data?.length}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-4 py-2 text-xs font-bold text-foreground transition hover:bg-muted disabled:opacity-40"
+                  onClick={() => post.mutate(selected.id)}
+                  disabled={!selected.is_balanced || post.isPending}
+                  className="cursor-pointer rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <Printer className="size-3.5 text-primary" />
-                  <span>طباعة سند القيد (PDF)</span>
+                  ترحيل المستند الآن
                 </button>
-
-                {/* الترحيل للمسودة فقط — يختفي كلياً بعد الترحيل. */}
-                {selected.status === "DRAFT" && (
-                  <button
-                    type="button"
-                    onClick={() => post.mutate(selected.id)}
-                    disabled={!selected.is_balanced || post.isPending}
-                    className="cursor-pointer rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    ترحيل المستند الآن
-                  </button>
-                )}
-              </div>
-            }
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <SheetStat
-                label="إجمالي المدين (الأصول)"
-                value={yer(selected.total_debits)}
-                tone="emerald"
-              />
-              <SheetStat label="إجمالي الدائن (الخصوم)" value={yer(selected.total_credits)} />
-              <SheetStat label="تاريخ السريان" value={selected.effective_date} />
-              <SheetStat
-                label="الحالة"
-                value={
-                  selected.status === "POSTED"
-                    ? "مرحَّل نهائياً"
-                    : selected.status === "REVERSED"
-                      ? "معكوس"
-                      : "مسودة غير مرحلة"
-                }
-              />
+              )}
             </div>
+          }
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <SheetStat
+              label="إجمالي المدين (الأصول)"
+              value={yer(selected.total_debits)}
+              tone="emerald"
+            />
+            <SheetStat label="إجمالي الدائن (الخصوم)" value={yer(selected.total_credits)} />
+            <SheetStat label="تاريخ السريان" value={selected.effective_date} />
+            <SheetStat
+              label="الحالة"
+              value={
+                selected.status === "POSTED"
+                  ? "مرحَّل نهائياً"
+                  : selected.status === "REVERSED"
+                    ? "معكوس"
+                    : "مسودة غير مرحلة"
+              }
+            />
+          </div>
 
-            {selected.notes && (
-              <p className="mt-3 rounded-2xl border border-border/70 bg-surface/60 p-3 text-xs text-muted-foreground">
-                {selected.notes}
-              </p>
-            )}
+          {selected.notes && (
+            <p className="mt-3 rounded-2xl border border-border/70 bg-surface/60 p-3 text-xs text-muted-foreground">
+              {selected.notes}
+            </p>
+          )}
 
-            <h4 className="mb-2 mt-5 text-xs font-bold text-muted-foreground">بنود القيد</h4>
-            {lines.isLoading ? (
-              <p className="p-6 text-center text-xs text-muted-foreground">
-                جارٍ تحميل تفاصيل البنود…
-              </p>
-            ) : !lines.data?.length ? (
-              <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
-            ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border/70">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                      <th className="p-3 text-start font-semibold">القسم والطرف</th>
-                      <th className="p-3 text-start font-semibold">طرف القيد</th>
-                      <th className="p-3 text-start font-semibold">الحساب</th>
-                      <th className="p-3 text-start font-semibold">البيان</th>
-                      <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {lines.data.map((line) => {
-                      const isDebit = line.side === "DEBIT";
-                      const customer = customers.data?.find((x) => x.id === line.customer_id);
-                      const supplier = suppliers.data?.find((x) => x.id === line.supplier_id);
-                      const cashbox = cashboxes.data?.find(
-                        (x) => x.id === line.cashbox_id || x.id === line.ref_id,
-                      );
-                      const bank = bankAccounts.data?.find(
-                        (x) => x.id === line.bank_account_id || x.id === line.ref_id,
-                      );
-                      const account = accounts.data?.find(
-                        (x) => x.code === line.ledger_account_code,
-                      );
-                      const entity = customer
-                        ? `عميل: ${customer.name}`
-                        : supplier
-                          ? `مورد: ${supplier.name}`
-                          : cashbox
-                            ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
-                            : bank
-                              ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
-                              : null;
+          <h4 className="mb-2 mt-5 text-xs font-bold text-muted-foreground">بنود القيد</h4>
+          {lines.isLoading ? (
+            <p className="p-6 text-center text-xs text-muted-foreground">
+              جارٍ تحميل تفاصيل البنود…
+            </p>
+          ) : !lines.data?.length ? (
+            <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border/70">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
+                    <th className="p-3 text-start font-semibold">القسم والطرف</th>
+                    <th className="p-3 text-start font-semibold">طرف القيد</th>
+                    <th className="p-3 text-start font-semibold">الحساب</th>
+                    <th className="p-3 text-start font-semibold">البيان</th>
+                    <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {lines.data.map((line) => {
+                    const isDebit = line.side === "DEBIT";
+                    const customer = customers.data?.find((x) => x.id === line.customer_id);
+                    const supplier = suppliers.data?.find((x) => x.id === line.supplier_id);
+                    const cashbox = cashboxes.data?.find(
+                      (x) => x.id === line.cashbox_id || x.id === line.ref_id,
+                    );
+                    const bank = bankAccounts.data?.find(
+                      (x) => x.id === line.bank_account_id || x.id === line.ref_id,
+                    );
+                    const account = accounts.data?.find((x) => x.code === line.ledger_account_code);
+                    const entity = customer
+                      ? `عميل: ${customer.name}`
+                      : supplier
+                        ? `مورد: ${supplier.name}`
+                        : cashbox
+                          ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
+                          : bank
+                            ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
+                            : null;
 
-                      return (
-                        <tr key={line.id} className="transition hover:bg-muted/30">
-                          <td className="p-3">
-                            <span className="block font-semibold text-foreground">
-                              {OPENING_SECTIONS.find((sec) => sec.value === line.section)?.label ??
-                                line.section}
+                    return (
+                      <tr key={line.id} className="transition hover:bg-muted/30">
+                        <td className="p-3">
+                          <span className="block font-semibold text-foreground">
+                            {OPENING_SECTIONS.find((sec) => sec.value === line.section)?.label ??
+                              line.section}
+                          </span>
+                          {entity && (
+                            <span className="mt-0.5 block text-[11px] font-medium text-primary/90">
+                              {entity}
                             </span>
-                            {entity && (
-                              <span className="mt-0.5 block text-[11px] font-medium text-primary/90">
-                                {entity}
-                              </span>
-                            )}
-                          </td>
-                          <td className="p-3">
-                            <Pill tone={isDebit ? "emerald" : "rose"}>
-                              {isDebit ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
-                            </Pill>
-                          </td>
-                          <td className="p-3 font-mono text-muted-foreground">
-                            <div>{line.ledger_account_code || "—"}</div>
-                            {account && (
-                              <div className="max-w-[130px] truncate font-sans text-[10px] text-muted-foreground">
-                                {account.name_ar}
-                              </div>
-                            )}
-                          </td>
-                          <td className="p-3 font-medium text-foreground">{line.description}</td>
-                          <td className="p-3 text-end font-mono font-bold text-foreground">
-                            {yer(line.amount)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </OpeningDetailsSheet>
-        )}
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <Pill tone={isDebit ? "emerald" : "rose"}>
+                            {isDebit ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
+                          </Pill>
+                        </td>
+                        <td className="p-3 font-mono text-muted-foreground">
+                          <div>{line.ledger_account_code || "—"}</div>
+                          {account && (
+                            <div className="max-w-[130px] truncate font-sans text-[10px] text-muted-foreground">
+                              {account.name_ar}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-3 font-medium text-foreground">{line.description}</td>
+                        <td className="p-3 text-end font-mono font-bold text-foreground">
+                          {yer(line.amount)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </OpeningDetailsSheet>
+      )}
 
-        <RecordsSortPanel
-          open={sortOpen}
-          onClose={() => setSortOpen(false)}
-          options={sortOptions}
-          value={sort?.key ?? ""}
-          onSubmit={(value) => {
-            setSort(value ? { key: value, direction: "asc" } : null);
-            setSortOpen(false);
-          }}
-          title="ترتيب السجل"
-        />
-      </div>
-    </ModuleGuard>
+      <RecordsSortPanel
+        open={sortOpen}
+        onClose={() => setSortOpen(false)}
+        options={sortOptions}
+        value={sort?.key ?? ""}
+        onSubmit={(value) => {
+          setSort(value ? { key: value, direction: "asc" } : null);
+          setSortOpen(false);
+        }}
+        title="ترتيب السجل"
+      />
+    </div>
   );
 }
 
