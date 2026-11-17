@@ -188,7 +188,7 @@ export function StatementPage() {
   const [tableSearch, setTableSearch] = useState("");
   const [sortField, setSortField] = useState<"date" | "debit" | "credit" | "balance">("date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
   const [sortValue, setSortValue] = useState("date-desc");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [quickFilter, setQuickFilter] = useState("all");
@@ -738,7 +738,7 @@ export function StatementPage() {
 
           <div className="flex items-center gap-2">
             {/* قائمة الفرز المنسدلة */}
-            <Popover open={sortMenuOpen} onOpenChange={setSortMenuOpen}>
+            <Popover open={sortOpen} onOpenChange={setSortOpen}>
               <PopoverTrigger asChild>
                 <Button
                   variant={sortField !== "date" || sortDirection !== "desc" ? "default" : "outline"}
@@ -762,7 +762,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("date");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -780,7 +780,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("date");
                       setSortDirection("asc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -798,7 +798,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("debit");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -816,7 +816,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("credit");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -834,7 +834,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("balance");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
