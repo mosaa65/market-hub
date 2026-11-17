@@ -633,6 +633,50 @@ export async function insertOpeningBalanceLine(
   }
 }
 
+/** حساب رأس المال الافتتاحي الموازن — الثابت المحاسبي للحساب 3111. */
+export const OPENING_CAPITAL_ACCOUNT_CODE = "3111";
+
+/**
+ * يوازن قيداً افتتاحياً مقابل رأس المال (حـ/ 3111) ويضمن التوازن قبل أي قراءة.
+ *
+ * التوازن بالرأس المال ليس خياراً في المشغّل ولا إجراءً اختيارياً في الواجهة: أي
+ * مستند مرسَل — من هذه الشاشة أو من أي مسار آخر — يُعاد احتساب سطوره هنا، ويُضاف
+ * سطر رأس المال في الطرف الناقص إن اختلف المدين والدائن. ولهذا السبب كان انتظار
+ * زر «موازنة آلياً» في الواجهة خطراً محاسبياً: تٌحفظ مستندات غير متوازنة إن نسيها.
+ *
+ * القيمة تُحسب بسطور القيد لا بالقيم المرسلة من الواجهة، فالكشف يحمي من سباق
+ * التعديل ومن أي تلاعب في الطلب. مع ملاحظة أن أي سطر رأس مال موجود مسبقاً
+ * (يدوي أو آلي) يدخل في المجموع ويُعاد ضبطه بالفرق فقط، فلا يتكرر.
+ */
+export async function balanceOpeningDocumentToCapital(
+  tx: PoolClient,
+  documentId: string,
+): Promise<{ debit: number; credit: number; capitalAdjustment: number }> {
+  const { rows } = await tx.query<{ debit: string; credit: string }>(
+    `SELECT COALESCE(sum(amount) FILTER (WHERE side = 'DEBIT'), 0)::text AS debit,
+            COALESCE(sum(amount) FILTER (WHERE side = 'CREDIT'), 0)::text AS credit
+       FROM public.opening_balance_lines WHERE document_id = $1::uuid`,
+    [documentId],
+  );
+  let debit = Number(rows[0]?.debit ?? 0);
+  let credit = Number(rows[0]?.credit ?? 0);
+  const diff = roundN(debit - credit, 2);
+  if (diff === 0) return { debit: roundN(debit, 2), credit: roundN(credit, 2), capitalAdjustment: 0 };
+
+  const side: "CREDIT" | "DEBIT" = diff > 0 ? "CREDIT" : "DEBIT";
+  const amount = Math.abs(diff);
+  await tx.query(
+    `INSERT INTO public.opening_balance_lines
+       (document_id, section, side, description, amount, ledger_account_code)
+     VALUES ($1::uuid, 'CAPITAL', $2::text,
+             'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $3::numeric, $4)`,
+    [documentId, side, amount, OPENING_CAPITAL_ACCOUNT_CODE],
+  );
+  if (side === "CREDIT") credit = roundN(credit + amount, 2);
+  else debit = roundN(debit + amount, 2);
+  return { debit, credit, capitalAdjustment: roundN(amount, 2) };
+}
+
 export async function lockOpeningDocument(
   tx: PoolClient,
   documentId: string,

@@ -19,6 +19,7 @@ import {
   reverseJournalEntryInner,
 } from "@/server/domains/accounting/application/accounting.usecases";
 import {
+  balanceOpeningDocumentToCapital,
   deleteOpeningLines,
   fixAdjustmentMovementReason,
   insertAudit,
@@ -324,6 +325,8 @@ export async function createOpeningBalance(
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, documentId, l, side);
     }
+    // موازنة إلزامية برأس المال: لا يحفظ النظام قيداً افتتاحياً غير متوازن.
+    await balanceOpeningDocumentToCapital(tx, documentId);
     return { documentId };
   });
 }
@@ -368,6 +371,8 @@ export async function updateOpeningBalance(
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, input.documentId, l, side);
     }
+    // نفس الموازنة الإلزامية بعد أي تعديل على المسودة.
+    await balanceOpeningDocumentToCapital(tx, input.documentId);
     return { documentId: input.documentId };
   });
 }
@@ -443,43 +448,20 @@ export async function postOpeningBalanceInner(
     throw new BusinessRuleError(`Document ${doc.documentNumber} is already ${doc.status}`);
   }
 
-  const { rows: sums } = await tx.query<{
-    debit: string;
-    credit: string;
-    capital: string;
-  }>(
-    `SELECT coalesce(sum(amount) FILTER (WHERE side = 'DEBIT'), 0)::text AS debit,
-            coalesce(sum(amount) FILTER (WHERE side = 'CREDIT'), 0)::text AS credit,
-            coalesce(sum(amount) FILTER (WHERE section = 'CAPITAL'), 0)::text AS capital
+  /*
+   * الموازنة برأس المال تُطبَّق عند الحفظ (create/update) إلزامياً، لكن نُعيدها هنا
+   * أيضاً لأن المسودات المحفوظة قبل هذا التغيير (أو القيود الواردة من مسارات قديمة)
+   * قد تصل غير متوازنة. نفس الدالة تعيد الضبط بالفرق فقط، فلا يتكرر سطر رأس المال.
+   */
+  const balance = await balanceOpeningDocumentToCapital(tx, documentId);
+  const debit = balance.debit;
+  const credit = balance.credit;
+  const { rows: capRows } = await tx.query<{ capital: string }>(
+    `SELECT coalesce(sum(amount) FILTER (WHERE section = 'CAPITAL'), 0)::text AS capital
        FROM public.opening_balance_lines WHERE document_id = $1::uuid`,
     [documentId],
   );
-  let debit = Number(sums[0].debit);
-  let credit = Number(sums[0].credit);
-  let capital = Number(sums[0].capital);
-  if (roundN(debit, 2) !== roundN(credit, 2)) {
-    const diff = roundN(debit - credit, 2);
-    if (diff > 0) {
-      await tx.query(
-        `INSERT INTO public.opening_balance_lines
-           (document_id, section, side, description, amount, ledger_account_code)
-         VALUES ($1::uuid, 'CAPITAL', 'CREDIT', 'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $2::numeric, '3111')`,
-        [documentId, diff],
-      );
-      credit = roundN(credit + diff, 2);
-      capital = roundN(capital + diff, 2);
-    } else if (diff < 0) {
-      const absDiff = Math.abs(diff);
-      await tx.query(
-        `INSERT INTO public.opening_balance_lines
-           (document_id, section, side, description, amount, ledger_account_code)
-         VALUES ($1::uuid, 'CAPITAL', 'DEBIT', 'رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)', $2::numeric, '3111')`,
-        [documentId, absDiff],
-      );
-      debit = roundN(debit + absDiff, 2);
-      capital = roundN(capital - absDiff, 2);
-    }
-  }
+  const capital = Number(capRows[0]?.capital ?? 0);
 
   const { rows: lines } = await tx.query<Record<string, unknown>>(
     "SELECT * FROM public.opening_balance_lines WHERE document_id = $1::uuid ORDER BY id",
