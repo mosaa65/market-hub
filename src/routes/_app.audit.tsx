@@ -46,7 +46,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import { toSystemDigits, formatLuxuryDate } from "@/lib/format-preferences";
+import { formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { isPaymentMethodValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
@@ -587,7 +587,7 @@ function getRelativeTime(
 }
 
 function AuditPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { hasRole } = useAuth();
   const allowed = hasRole("owner") || hasRole("manager");
   const actionText = useCallback((action: string) => actionLabel(getActionMeta(action), t), [t]);
@@ -1312,10 +1312,8 @@ function AuditPage() {
                     <span className="text-[11px] font-bold text-muted-foreground block mb-1">
                       {t("audit.detail.timestamp")}
                     </span>
-                    <span className="text-xs font-bold text-foreground">
-                      {formatLuxuryDate(selectedLog.created_at, { showDayName: true }).full}
-                      {" - "}
-                      {new Date(selectedLog.created_at).toLocaleTimeString("ar-YE")}
+                    <span className="font-mono text-xs font-bold text-foreground">
+                      {formatFormalDateTime(selectedLog.created_at, { isRtl: lang === "ar" }).full}
                     </span>
                   </div>
                 </div>

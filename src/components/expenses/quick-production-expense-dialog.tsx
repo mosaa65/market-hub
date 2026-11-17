@@ -13,9 +13,11 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { MillingField, MillingInput } from "@/components/milling/milling-ui";
+import { AmountInput } from "@/components/commerce/amount-input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useExpenseLookups, useExpenseMutations } from "@/hooks/use-expenses";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { expenseKeys, parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
 import { Factory, Sparkles, Tag, Search, CheckCircle2, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -26,7 +28,7 @@ interface QuickProductionExpenseDialogProps {
   costCenterId: string;
   costCenterName?: string;
   warehouseId?: string;
-  onExpenseAdded?: (expenseLineId?: string, amount?: number) => void;
+  onExpenseAdded?: (expenseEntryId?: string, amount?: number) => void | Promise<void>;
 }
 
 export function QuickProductionExpenseDialog({
@@ -40,9 +42,11 @@ export function QuickProductionExpenseDialog({
   const { lang } = useI18n();
   const ar = lang === "ar";
   const { hasRole, isPlatformSuperadmin } = useAuth();
+  const canDirectApproveAndPost = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
   const queryClient = useQueryClient();
   const lookups = useExpenseLookups();
   const mutations = useExpenseMutations();
+  const { currencySymbol } = useCompanyCurrency();
 
   const [amountStr, setAmountStr] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -159,7 +163,7 @@ export function QuickProductionExpenseDialog({
         warehouse_id: warehouseId || null,
         cost_center_id: costCenterId,
         description: description.trim(),
-        submit: false,
+        submit: !canDirectApproveAndPost,
         tax_mode: "NONE",
         tax_recoverable: false,
         idempotency_key: reqKey,
@@ -176,7 +180,19 @@ export function QuickProductionExpenseDialog({
         ],
       });
 
-      if (!created?.id) throw new Error("تعذر إنشاء المصروف");
+      if (!created?.id) throw new Error(ar ? "تعذر إنشاء المصروف" : "Failed to create expense");
+
+      if (!canDirectApproveAndPost) {
+        await queryClient.invalidateQueries({ queryKey: expenseKeys.all });
+        toast.info(
+          ar
+            ? "تم تسجيل المصروف وإرساله للاعتماد؛ سيظهر في مصادر الإنتاج بمجرد اعتماده وترحيله."
+            : "Expense recorded and submitted for approval; it will appear once approved and posted.",
+        );
+        resetForm();
+        onOpenChange(false);
+        return;
+      }
 
       // 2. اعتماد وترحيل وسداد فوري للمصروف التشغيلي
       const approved = await mutations.decide.mutateAsync({
@@ -206,15 +222,16 @@ export function QuickProductionExpenseDialog({
       await queryClient.invalidateQueries({ queryKey: ["company-production"] });
       await queryClient.invalidateQueries({ queryKey: expenseKeys.all });
 
+      await onExpenseAdded?.(created.id, lineAmount);
+
       toast.success(
         ar
-          ? "تم تسجيل وصرف المصروف وإضافته لمركز التكلفة بنجاح"
-          : "Expense recorded and assigned to production center successfully",
+          ? "تم تسجيل وصرف المصروف وإضافته للتشغيلة بنجاح"
+          : "Expense recorded and added to the production run",
       );
 
       resetForm();
       onOpenChange(false);
-      onExpenseAdded?.(undefined, lineAmount);
     } catch (err: any) {
       toast.error(err?.message || (ar ? "تعذر تسجيل المصروف" : "Failed to record expense"));
     } finally {
@@ -246,23 +263,25 @@ export function QuickProductionExpenseDialog({
         <div className="space-y-4 py-2">
           {/* المبلغ */}
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-foreground">
+            <label
+              htmlFor="quick-prod-expense-amount"
+              className="text-xs font-bold text-foreground"
+            >
               {ar ? "مبلغ المصروف *" : "Expense Amount *"}
             </label>
             <div className="relative flex items-center">
-              <input
+              <AmountInput
                 ref={amountRef}
-                type="number"
-                step="any"
-                min="0"
+                id="quick-prod-expense-amount"
+                label={ar ? "مبلغ المصروف" : "Expense Amount"}
                 value={amountStr}
-                onChange={(e) => setAmountStr(e.target.value)}
+                onValueChange={setAmountStr}
                 placeholder="0.00"
-                className="h-11 w-full rounded-xl border border-input bg-background pe-12 ps-3 font-mono text-lg font-bold tabular-nums text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                 dir="ltr"
+                className="h-11 w-full rounded-xl border border-input bg-background pe-12 ps-3 text-lg font-bold text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
               />
               <span className="pointer-events-none absolute end-3 select-none text-xs font-bold text-muted-foreground">
-                {ar ? "ريال" : "YER"}
+                {currencySymbol || (ar ? "ر.ي" : "YER")}
               </span>
             </div>
           </div>

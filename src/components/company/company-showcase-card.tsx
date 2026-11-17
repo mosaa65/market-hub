@@ -19,6 +19,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { formatFormalDate } from "@/lib/format-preferences";
 
 export interface CompanyProfileData {
   id?: number | string;
@@ -438,7 +439,7 @@ export function CompanyShowcaseCard({
                   ? "معاينة الترويسة الموحدة على فواتير المبيعات وسندات القبض والصرف"
                   : "Universal Header for Sales, Purchases & Vouchers"}
               </span>
-              <span className="font-mono">{new Date().toLocaleDateString("en-GB")}</span>
+              <span className="font-mono">{formatFormalDate(new Date(), { isRtl: isAr })}</span>
             </div>
           </div>
         </div>

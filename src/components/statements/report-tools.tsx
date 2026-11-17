@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { statementPrintStyles } from "@/lib/statements/print-styles";
 import { getCompanyCurrencySymbol } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
 import {
   STATEMENT_COMPANY,
   loadStatementCompany,
@@ -100,7 +101,7 @@ export async function printLuxuryReport(options: LuxuryReportOptions): Promise<v
 
   const lang = ar ? "ar" : "en";
   const now = new Date();
-  const issueDate = now.toLocaleDateString(ar ? "ar-YE" : "en-GB");
+  const issueDate = formatFormalDate(now, { isRtl: ar });
 
   const normalizedHeaders: LuxuryReportHeader[] = headers.map((h) =>
     typeof h === "string" ? { label: h, align: "center" } : h,

@@ -8,6 +8,16 @@ import { ModuleGuard } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
 import { MillingPanel } from "@/components/milling/milling-ui";
 import { ProductionCostDetailDrawer } from "@/components/production/production-cost-detail-drawer";
+import { VortexDateBadge } from "@/components/vortex-ui";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import {
   loadProductionOrderHistory,
   reverseProductionOrder,
@@ -33,6 +43,8 @@ export function ProductionOrderHistoryPage() {
   const [search, setSearch] = useState("");
   /** التشغيلة المعروض تفاصيل تكلفتها (نافذة مستقلة عن عكس الأمر). */
   const [costOrder, setCostOrder] = useState<ProductionOrderSummary | null>(null);
+  const [reverseOrderTarget, setReverseOrderTarget] = useState<ProductionOrderSummary | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
   const query = useQuery({
     queryKey: ["company-production-order-history"],
     queryFn: loadProductionOrderHistory,
@@ -42,6 +54,8 @@ export function ProductionOrderHistoryPage() {
       reverseProductionOrder(input.orderId, input.reason),
     onSuccess: async (_id, input) => {
       toast.success(`تم عكس تشغيلة الإنتاج: ${input.reason}`);
+      setReverseOrderTarget(null);
+      setReverseReason("");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["company-production-order-history"] }),
         queryClient.invalidateQueries({ queryKey: ["company-production"] }),
@@ -171,7 +185,14 @@ export function ProductionOrderHistoryPage() {
                   {visibleOrders.map((order: ProductionOrderSummary) => (
                     <tr key={order.id} className="border-b border-border/50 hover:bg-muted/20">
                       <td className="p-3 font-mono font-bold">{order.order_number}</td>
-                      <td className="p-3">{order.production_date}</td>
+                      <td className="p-3">
+                        <VortexDateBadge
+                          date={order.production_date}
+                          variant="subtle"
+                          size="sm"
+                          showTime={false}
+                        />
+                      </td>
                       <td className="p-3">{centersById.get(order.cost_center_id) ?? "—"}</td>
                       <td className="p-3" title={order.reversal_reason ?? undefined}>
                         <span
@@ -210,12 +231,8 @@ export function ProductionOrderHistoryPage() {
                               title="عكس التشغيلة قبل الحركات اللاحقة"
                               aria-label={`عكس تشغيلة الإنتاج ${order.order_number}`}
                               onClick={() => {
-                                const reason = window.prompt(
-                                  `سبب عكس تشغيلة الإنتاج ${order.order_number}`,
-                                );
-                                if (reason?.trim()) {
-                                  reversal.mutate({ orderId: order.id, reason: reason.trim() });
-                                }
+                                setReverseReason("");
+                                setReverseOrderTarget(order);
                               }}
                               className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-amber-500/10 hover:text-amber-700 disabled:opacity-50"
                             >
@@ -243,6 +260,69 @@ export function ProductionOrderHistoryPage() {
             if (!open) setCostOrder(null);
           }}
         />
+
+        <Dialog
+          open={Boolean(reverseOrderTarget)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setReverseOrderTarget(null);
+              setReverseReason("");
+            }
+          }}
+        >
+          <DialogContent className="max-w-md rounded-2xl">
+            <DialogHeader>
+              <DialogTitle>عكس تشغيلة الإنتاج</DialogTitle>
+              <DialogDescription>
+                {reverseOrderTarget
+                  ? `سيتم إنشاء قيود عكسية ورد المواد للتشغيلة ${reverseOrderTarget.order_number} إذا لم توجد حركات لاحقة.`
+                  : ""}
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!reverseOrderTarget || !reverseReason.trim()) return;
+                reversal.mutate({
+                  orderId: reverseOrderTarget.id,
+                  reason: reverseReason.trim(),
+                });
+              }}
+              className="space-y-4"
+            >
+              <label className="block space-y-1.5">
+                <span className="text-xs font-semibold text-foreground">سبب العكس</span>
+                <input
+                  value={reverseReason}
+                  onChange={(event) => setReverseReason(event.target.value)}
+                  placeholder="أدخل سبب عكس التشغيلة..."
+                  required
+                  autoFocus
+                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/20"
+                />
+              </label>
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setReverseOrderTarget(null);
+                    setReverseReason("");
+                  }}
+                >
+                  إلغاء
+                </Button>
+                <Button
+                  type="submit"
+                  variant="destructive"
+                  disabled={reversal.isPending || !reverseReason.trim()}
+                >
+                  {reversal.isPending ? "جارٍ العكس…" : "تأكيد العكس"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       </div>
     </ModuleGuard>
   );

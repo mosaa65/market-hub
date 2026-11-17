@@ -11,6 +11,7 @@ import {
 } from "@/components/statements/report-tools";
 import { loadDebtsOverview, type DebtRow } from "@/lib/statements/debts";
 import { money } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
 
 export interface DebtsReportProps {
   ar: boolean;
@@ -175,7 +176,7 @@ export function DebtsReport({ ar, onBack }: DebtsReportProps) {
                       : "—";
                   if (col.key === "date")
                     return row.lastMovementAt
-                      ? new Date(row.lastMovementAt).toLocaleDateString(ar ? "ar-YE" : "en-GB")
+                      ? formatFormalDate(row.lastMovementAt, { isRtl: ar })
                       : "—";
                   if (col.key === "reference")
                     return row.hasGap
@@ -226,7 +227,7 @@ export function DebtsReport({ ar, onBack }: DebtsReportProps) {
                       : "—";
                   if (col.key === "date")
                     return row.lastMovementAt
-                      ? new Date(row.lastMovementAt).toLocaleDateString(ar ? "ar-YE" : "en-GB")
+                      ? formatFormalDate(row.lastMovementAt, { isRtl: ar })
                       : "—";
                   if (col.key === "reference")
                     return row.hasGap
@@ -373,9 +374,8 @@ function DebtRowView({
       <>
         {cell(
           "date",
-          row.lastMovementAt
-            ? new Date(row.lastMovementAt).toLocaleDateString(ar ? "ar-YE" : "en-GB")
-            : "—",
+          row.lastMovementAt ? formatFormalDate(row.lastMovementAt, { isRtl: ar }) : "—",
+          "font-mono",
         )}
       </>
       <>

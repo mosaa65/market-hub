@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { printFinancialStatement } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
@@ -182,8 +183,8 @@ function BalanceSheetPage() {
           : "Assets, Liabilities, and Owner's Equity",
       periodLabel:
         lang === "ar"
-          ? `بتاريخ: ${new Date().toLocaleDateString("ar-YE")}`
-          : `As of ${new Date().toLocaleDateString()}`,
+          ? `بتاريخ: ${formatFormalDate(new Date(), { isRtl: true })}`
+          : `As of ${formatFormalDate(new Date(), { isRtl: false })}`,
       currency: getCompanyCurrencySymbol(),
       twoColumn: true,
       columnTitles: [

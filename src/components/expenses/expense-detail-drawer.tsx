@@ -22,6 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { money, moneyCell } from "@/lib/format";
+import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
@@ -297,11 +298,13 @@ export function ExpenseDetailDrawer({
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-1.5 text-[11px] text-muted-foreground">
-                    {entry.expense_date}
-                    {entry.due_date ? ` · ${ar ? "يستحق" : "due"} ${entry.due_date}` : ""}
+                  <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
+                    {formatFormalDate(entry.expense_date, { isRtl: ar })}
+                    {entry.due_date
+                      ? ` · ${ar ? "يستحق" : "due"} ${formatFormalDate(entry.due_date, { isRtl: ar })}`
+                      : ""}
                     {entry.posting_date
-                      ? ` · ${ar ? "مُرحّل" : "posted"} ${entry.posting_date}`
+                      ? ` · ${ar ? "مُرحّل" : "posted"} ${formatFormalDate(entry.posting_date, { isRtl: ar })}`
                       : ""}
                   </p>
                 </div>
@@ -349,8 +352,8 @@ export function ExpenseDetailDrawer({
                 <p className="mt-3 flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
                   <AlertTriangle className="size-3.5" />
                   {ar
-                    ? `متأخر عن تاريخ الاستحقاق (${entry.due_date})`
-                    : `Overdue since ${entry.due_date}`}
+                    ? `متأخر عن تاريخ الاستحقاق (${formatFormalDate(entry.due_date, { isRtl: ar })})`
+                    : `Overdue since ${formatFormalDate(entry.due_date, { isRtl: ar })}`}
                 </p>
               ) : null}
 
@@ -765,7 +768,9 @@ function PaymentsTab({
                 ) : null}
               </div>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                {payment.payment_date}
+                <span className="font-mono">
+                  {formatFormalDate(payment.payment_date, { isRtl: ar })}
+                </span>
                 {payment.account_label ? ` · ${payment.account_label}` : ""}
                 {payment.created_by_name ? ` · ${payment.created_by_name}` : ""}
                 {payment.note ? ` · ${payment.note}` : ""}
@@ -829,8 +834,8 @@ function TimelineTab({ detail }: { detail: ExpenseDetail }) {
                 </span>
               ) : null}
             </div>
-            <span className="block text-[11px] text-muted-foreground">
-              {new Date(item.created_at).toLocaleString(ar ? "ar" : "en-GB")}
+            <span className="block font-mono text-[11px] text-muted-foreground">
+              {formatFormalDateTime(item.created_at, { isRtl: ar }).full}
               {item.actor_name ? ` · ${item.actor_name}` : ""}
             </span>
             {item.reason ? (

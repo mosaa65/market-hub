@@ -7,6 +7,7 @@ import {
   type ProductionOrderCostDetail,
   type ProductionOrderSummary,
 } from "@/lib/production/production-orders";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
 /**
@@ -167,7 +168,7 @@ export function ProductionCostDetailDrawer({
                   <Table
                     head={["المرجع", "التصنيف", "الحساب", "المبلغ", "أساس التوزيع"]}
                     rows={detail.cost_sources.map((s) => [
-                      `${s.reference ?? "—"} · ${s.expense_date}`,
+                      `${s.reference ?? "—"} · ${formatFormalDate(s.expense_date)}`,
                       s.category ?? "—",
                       s.expense_account_code,
                       money(s.amount),
@@ -187,7 +188,7 @@ export function ProductionCostDetailDrawer({
                   <Table
                     head={["المرجع", "التصنيف", "الصافي", "الضريبة", "السبب"]}
                     rows={detail.excluded_expenses.map((e) => [
-                      `${e.reference ?? "—"} · ${e.expense_date}`,
+                      `${e.reference ?? "—"} · ${formatFormalDate(e.expense_date)}`,
                       e.category ?? "—",
                       money(e.net_amount),
                       e.tax_recoverable
@@ -295,7 +296,7 @@ export function ProductionCostDetailDrawer({
                     head={["رقم القيد", "التاريخ", "النوع", "الحالة", "البيان"]}
                     rows={detail.journals.map((j) => [
                       j.entry_number,
-                      j.entry_date,
+                      formatFormalDate(j.entry_date),
                       j.source_type === "production_completion"
                         ? "إقفال الإنتاج"
                         : j.source_type === "production_material_issue"

@@ -52,6 +52,7 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsView } from "@/components/ui/records-view";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
 import { VortexMetricCard } from "@/components/vortex-ui";
+import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
 import { RecordsSkeleton } from "@/components/ui/records-states";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { DocumentShareDialog } from "@/components/communication/document-share-dialog";
@@ -520,14 +521,8 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       sortable: true,
       sortValue: (r) => r.last_movement_at ?? "",
       cell: (r) => (
-        <span className="text-[11px] text-muted-foreground">
-          {r.last_movement_at
-            ? new Date(r.last_movement_at).toLocaleDateString("en-GB", {
-                year: "numeric",
-                month: "short",
-                day: "2-digit",
-              })
-            : "—"}
+        <span className="font-mono text-[11px] text-muted-foreground">
+          {formatFormalDate(r.last_movement_at)}
         </span>
       ),
     },
@@ -2186,14 +2181,8 @@ function CustomerCustodyHistoryModal({
                     <td className="px-3 py-2.5 text-muted-foreground text-[11px]">
                       {l.notes || "—"}
                     </td>
-                    <td className="px-3 py-2.5 text-end text-muted-foreground text-[11px] tabular-nums">
-                      {new Date(l.created_at).toLocaleString("en-GB", {
-                        year: "numeric",
-                        month: "short",
-                        day: "2-digit",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
+                    <td className="px-3 py-2.5 text-end font-mono text-muted-foreground text-[11px] tabular-nums">
+                      {formatFormalDateTime(l.created_at).full}
                     </td>
                   </tr>
                 ))}

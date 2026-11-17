@@ -9,6 +9,7 @@
  */
 
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import type { ReportExportPayload } from "./types";
 import type { ReportColumnDefinition } from "../types";
 
@@ -385,7 +386,7 @@ export function generateReportPrintHtml(
       <div class="report-title-box">
         <h2>${esc(definition.titleAr)}</h2>
         <div class="period">الفترة: ${esc(appliedFilters.startDate || "البداية")} إلى ${esc(appliedFilters.endDate || "الآن")}</div>
-        <div style="font-size:8px;color:#94a3b8;margin-top:2px;">تاريخ الطباعة: ${esc(new Date().toLocaleString("ar-SA"))}</div>
+        <div style="font-size:8px;color:#94a3b8;margin-top:2px;">تاريخ الطباعة: ${esc(formatFormalDateTime(new Date()).full)}</div>
       </div>
     </div>
 

@@ -32,7 +32,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { VortexDateBadge } from "@/components/vortex-ui";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
 import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
@@ -323,13 +323,9 @@ export function MillingRecordDetailsSheet({
                 <div className="font-black text-base text-foreground truncate">
                   {record.warehouse_name || (isRtl ? "المستودع الرئيسي" : "Main Warehouse")}
                 </div>
-                <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <div className="mt-1 flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
                   <Calendar className="size-3 text-muted-foreground/70" />
-                  <span>
-                    {new Date(record.created_at).toLocaleDateString(isRtl ? "ar-EG" : "en-US", {
-                      dateStyle: "long",
-                    })}
-                  </span>
+                  <span>{formatFormalDateTime(record.created_at, { isRtl }).full}</span>
                 </div>
                 <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-between text-xs">
                   <span className="text-muted-foreground">

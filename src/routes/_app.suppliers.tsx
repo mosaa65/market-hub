@@ -30,7 +30,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 import { supplierMessage } from "@/lib/whatsapp-templates";
@@ -946,10 +946,8 @@ function SuppliersPage() {
                 {selectedSupplier.created_at && (
                   <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
                     <CalendarDays className="size-3.5" />
-                    <span>
-                      {new Date(selectedSupplier.created_at).toLocaleDateString(
-                        isRtl ? "ar-YE" : "en-GB",
-                      )}
+                    <span className="font-mono">
+                      {formatFormalDate(selectedSupplier.created_at, { isRtl })}
                     </span>
                   </div>
                 )}
@@ -1019,8 +1017,8 @@ function SuppliersPage() {
                               <p className="truncate text-xs font-semibold text-foreground">
                                 {entry.label}
                               </p>
-                              <p className="mt-0.5 text-[10px] text-muted-foreground">
-                                {new Date(entry.date).toLocaleDateString(isRtl ? "ar-YE" : "en-GB")}
+                              <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                                {formatFormalDate(entry.date, { isRtl })}
                               </p>
                             </div>
                           </div>

@@ -737,21 +737,32 @@ export function CompanyProductionPage() {
         <MillingPanel>
           <MillingSectionTitle
             title="تكاليف التحويل المؤهلة"
-            subtitle="خصص الجزء الإنتاجي من بند مصروف مُرحّل، بالقيمة الصافية دون ضريبة المدخلات، مع توثيق أساس التوزيع."
+            subtitle="خصص الجزء الإنتاجي من بند مصروف مُرحّل، بالقيمة المستحقة للتشغيل، مع توثيق أساس التوزيع."
             action={
-              <button
-                type="button"
-                disabled={!expenseSources.length || !data?.canAllocateExpenses}
-                onClick={() =>
-                  setExpenses((current) => [
-                    ...current,
-                    { expenseLineId: "", amount: "", basis: "", note: "" },
-                  ])
-                }
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-50"
-              >
-                <Plus className="h-4 w-4" /> تخصيص مصروف
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {costCenterId && data?.canAllocateExpenses && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickExpenseOpen(true)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 transition"
+                  >
+                    <Plus className="h-4 w-4" /> مصروف جديد للمركز
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!expenseSources.length || !data?.canAllocateExpenses}
+                  onClick={() =>
+                    setExpenses((current) => [
+                      ...current,
+                      { expenseLineId: "", amount: "", basis: "", note: "" },
+                    ])
+                  }
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" /> تخصيص مصروف
+                </button>
+              </div>
             }
           />
           <div className="space-y-3 p-4">
@@ -821,9 +832,11 @@ export function CompanyProductionPage() {
                       <option value="">اختر بنداً مرحّلاً</option>
                       {expenseSources.map((item) => {
                         const accCode = item.account_code || item.code;
-                        const accName = item.account_name_ar || item.account_name || item.category_name;
+                        const accName =
+                          item.account_name_ar || item.account_name || item.category_name;
                         const alreadyPicked = expenses.some(
-                          (other, otherIdx) => otherIdx !== index && other.expenseLineId === item.expense_line_id,
+                          (other, otherIdx) =>
+                            otherIdx !== index && other.expenseLineId === item.expense_line_id,
                         );
                         return (
                           <option
@@ -831,7 +844,8 @@ export function CompanyProductionPage() {
                             value={item.expense_line_id}
                             disabled={alreadyPicked}
                           >
-                            {accCode ? `${accCode} · ` : ""}{accName} ({item.reference}) · متاح{" "}
+                            {accCode ? `${accCode} · ` : ""}
+                            {accName} ({item.reference}) · متاح{" "}
                             {fmtNum(Number(item.available_amount))}
                             {alreadyPicked ? " (مخصص بسطر آخر)" : ""}
                           </option>
@@ -840,7 +854,7 @@ export function CompanyProductionPage() {
                     </MillingSelect>
                     {source && (
                       <span className="mt-1 block text-[11px] text-muted-foreground">
-                        {`${(source.account_code || source.code) ? `${source.account_code || source.code} · ` : ""}${source.account_name_ar || source.account_name || source.category_name} · ${source.description} · صافي البند ${fmtNum(Number(source.net_amount))} · المتاح ${fmtNum(Number(source.available_amount))}`}
+                        {`${source.account_code || source.code ? `${source.account_code || source.code} · ` : ""}${source.account_name_ar || source.account_name || source.category_name} · ${source.description} · صافي البند ${fmtNum(Number(source.net_amount))} · المتاح ${fmtNum(Number(source.available_amount))}`}
                         {Number(source.allocated_amount) > 0
                           ? ` · محمّل سابقاً ${fmtNum(Number(source.allocated_amount))}`
                           : ""}
@@ -1093,8 +1107,30 @@ export function CompanyProductionPage() {
           costCenterId={costCenterId}
           costCenterName={selectedCostCenterLabel}
           warehouseId={warehouseId}
-          onExpenseAdded={async () => {
-            await query.refetch();
+          onExpenseAdded={async (createdEntryId, amount) => {
+            const res = await query.refetch();
+            const freshSources = (res.data?.expenseSources ?? []).filter(
+              (s) => s.cost_center_id === costCenterId && Number(s.available_amount) > 0,
+            );
+            const matched = createdEntryId
+              ? freshSources.find((s) => s.expense_entry_id === createdEntryId)
+              : undefined;
+            if (matched) {
+              setExpenses((current) => {
+                if (current.some((item) => item.expenseLineId === matched.expense_line_id)) {
+                  return current;
+                }
+                return [
+                  ...current,
+                  {
+                    expenseLineId: matched.expense_line_id,
+                    amount: String(amount ?? matched.available_amount),
+                    basis: "تكلفة تحويل مباشرة للتشغيلة",
+                    note: "",
+                  },
+                ];
+              });
+            }
           }}
         />
       </div>

@@ -42,7 +42,8 @@ import {
   quantityIncrementDecimals,
 } from "@/lib/invoice-returnable-quantities";
 import { IconButton } from "@/components/ui/icon-button";
-import { VortexMetricCard } from "@/components/vortex-ui";
+import { VortexDateBadge, VortexMetricCard } from "@/components/vortex-ui";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
@@ -331,11 +332,7 @@ function SalesReturnsPage() {
         sortable: true,
         width: "w-[170px]",
         sortValue: (r) => new Date(r.created_at).getTime(),
-        cell: (r) => (
-          <span className="text-xs text-muted-foreground">
-            {new Date(r.created_at).toLocaleString()}
-          </span>
-        ),
+        cell: (r) => <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />,
       },
       {
         key: "customer",
@@ -635,7 +632,7 @@ function SalesReturnCard({
       </div>
 
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-        <span className="font-mono">{new Date(r.created_at).toLocaleDateString()}</span>
+        <span className="font-mono">{formatFormalDate(r.created_at, { isRtl })}</span>
         {hasMultiWarehouse && <span className="truncate">{warehouseName}</span>}
       </div>
 
@@ -699,8 +696,8 @@ function SalesReturnListRow({
       </div>
 
       <div className="flex shrink-0 items-center gap-4 border-t border-border/50 pt-2 ps-4 text-xs md:border-t-0 md:pt-0">
-        <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
-          {new Date(r.created_at).toLocaleString()}
+        <span className="hidden sm:inline-flex">
+          <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
         </span>
         <div className="text-end">
           <p className="font-mono text-base font-bold tracking-tight text-foreground">

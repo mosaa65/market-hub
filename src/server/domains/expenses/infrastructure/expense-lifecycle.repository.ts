@@ -56,12 +56,35 @@ export interface ExpenseEntryRow {
 
 type RawEntry = Record<string, unknown>;
 
+function toIsoDate(value: unknown): string {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, "0");
+    const d = String(value.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(value ?? "").trim();
+  const iso = /^(\d{4}-\d{2}-\d{2})/.exec(s);
+  if (iso) return iso[1];
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, "0");
+    const d = String(parsed.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return s.slice(0, 10);
+}
+
 export async function lockExpenseEntry(
   tx: PoolClient,
   entryId: string,
 ): Promise<ExpenseEntryRow | null> {
   const { rows } = await tx.query<RawEntry>(
-    `SELECT * FROM public.expense_entries WHERE id = $1::uuid FOR UPDATE`,
+    `SELECT e.*, e.expense_date::text AS expense_date_text, e.due_date::text AS due_date_text
+       FROM public.expense_entries e
+      WHERE e.id = $1::uuid
+      FOR UPDATE`,
     [entryId],
   );
   return mapEntry(rows[0]);
@@ -69,6 +92,8 @@ export async function lockExpenseEntry(
 
 function mapEntry(r: RawEntry | undefined): ExpenseEntryRow | null {
   if (!r) return null;
+  const rawExpenseDate = r.expense_date_text ?? r.expense_date;
+  const rawDueDate = r.due_date_text ?? r.due_date;
   return {
     id: String(r.id),
     reference: String(r.reference),
@@ -82,8 +107,8 @@ function mapEntry(r: RawEntry | undefined): ExpenseEntryRow | null {
     warehouseId: (r.warehouse_id as string | null) ?? null,
     costCenterId: (r.cost_center_id as string | null) ?? null,
     projectId: (r.project_id as string | null) ?? null,
-    expenseDate: String(r.expense_date).slice(0, 10),
-    dueDate: r.due_date ? String(r.due_date).slice(0, 10) : null,
+    expenseDate: toIsoDate(rawExpenseDate),
+    dueDate: rawDueDate ? toIsoDate(rawDueDate) : null,
     description: (r.description as string | null) ?? null,
     note: (r.note as string | null) ?? null,
     taxMode: String(r.tax_mode),

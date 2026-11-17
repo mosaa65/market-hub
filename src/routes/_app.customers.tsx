@@ -43,7 +43,7 @@ import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
-import { toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
+import { formatFormalDate, toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
 import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { statementKeys } from "@/hooks/use-statement";
 import { StatementIntegrityBadge } from "@/components/statements/statement-integrity-badge";
@@ -1804,8 +1804,8 @@ function CustomersPage() {
                               <p className="truncate text-xs font-bold text-foreground">
                                 {item.label}
                               </p>
-                              <p className="text-[10px] text-muted-foreground">
-                                <Ltr>{new Date(item.date).toLocaleDateString()}</Ltr>
+                              <p className="font-mono text-[10px] text-muted-foreground">
+                                <Ltr>{formatFormalDate(item.date, { isRtl: lang === "ar" })}</Ltr>
                               </p>
                             </div>
                           </div>

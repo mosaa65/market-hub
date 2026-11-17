@@ -4,6 +4,7 @@ import { CalendarDays, ChevronDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
 interface PosDatePickerProps {
@@ -21,26 +22,12 @@ function parseDate(value: string): Date | undefined {
 }
 
 function formatDate(value: string, lang: string): string {
-  const date = parseDate(value);
-  return date
-    ? new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(date)
-    : value;
+  const formatted = formatFormalDate(value, { isRtl: lang.startsWith("ar") });
+  return formatted === "—" ? value : formatted;
 }
 
 function formatLongDate(value: string, lang: string): string {
-  const date = parseDate(value);
-  return date
-    ? new Intl.DateTimeFormat(lang === "ar" ? "ar" : "en", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }).format(date)
-    : value;
+  return formatDate(value, lang);
 }
 
 function localDateValue(date: Date): string {

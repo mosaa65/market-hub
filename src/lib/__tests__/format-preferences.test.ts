@@ -40,6 +40,16 @@ check(
   /[٠-٩]/.test(formatFormalDateTime("2026-11-04T13:05:00Z", { isRtl: true }).full),
   false,
 );
+check(
+  "Date-only string renders YYYY/MM/DD with no time component",
+  formatFormalDateTime("2026-11-17", { isRtl: true }).full,
+  "2026/11/17",
+);
+check(
+  "Date-only string omits time field",
+  formatFormalDateTime("2026-11-17", { isRtl: true }).time,
+  "",
+);
 
 setDigitPreference("arabic");
 check("Arabic digits are applied only by the preference", toSystemDigits("1,234.5"), "١,٢٣٤.٥");

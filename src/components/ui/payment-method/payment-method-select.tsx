@@ -207,35 +207,45 @@ export function PaymentMethodSelect({
     (method: ResolvedPaymentMethod | null) => {
       if (!method) return null;
       const configured = method.defaultAccount;
+      const isCurrentSelected = method.id === selected?.id;
 
       if (method.ledgerKind === "CASH") {
-        const box =
-          activeCashboxes.find((c) => c.id === settlement?.cashboxId) ??
-          (configured ? activeCashboxes.find((c) => c.account_id === configured.id) : undefined) ??
-          defaultCashbox ??
-          null;
+        const byConfigured = configured
+          ? activeCashboxes.find((c) => c.account_id === configured.id)
+          : undefined;
+        const bySettlement =
+          isCurrentSelected && settlement?.cashboxId
+            ? activeCashboxes.find((c) => c.id === settlement.cashboxId)
+            : undefined;
+        const box = byConfigured ?? bySettlement ?? defaultCashbox ?? null;
         if (box) return { id: box.id, name: box.name_ar, kind: "CASH" as const };
         return configured
           ? { id: configured.id, name: configured.nameAr, kind: "CASH" as const }
           : null;
       }
       if (method.ledgerKind === "BANK" || method.ledgerKind === "CARD") {
-        const bank =
-          banks.find((b) => b.id === settlement?.bankAccountId) ??
-          (configured ? banks.find((b) => b.account_id === configured.id) : undefined) ??
-          defaultBank ??
-          null;
+        const byConfigured = configured
+          ? banks.find((b) => b.account_id === configured.id)
+          : undefined;
+        const bySettlement =
+          isCurrentSelected && settlement?.bankAccountId
+            ? banks.find((b) => b.id === settlement.bankAccountId)
+            : undefined;
+        const bank = byConfigured ?? bySettlement ?? defaultBank ?? null;
         if (bank) return { id: bank.id, name: bank.name_ar, kind: "BANK" as const };
         return configured
           ? { id: configured.id, name: configured.nameAr, kind: "BANK" as const }
           : null;
       }
       if (method.ledgerKind === "WALLET") {
-        const wallet =
-          wallets.find((w) => w.id === settlement?.bankAccountId) ??
-          (configured ? wallets.find((w) => w.account_id === configured.id) : undefined) ??
-          defaultWallet ??
-          null;
+        const byConfigured = configured
+          ? wallets.find((w) => w.account_id === configured.id)
+          : undefined;
+        const bySettlement =
+          isCurrentSelected && settlement?.bankAccountId
+            ? wallets.find((w) => w.id === settlement.bankAccountId)
+            : undefined;
+        const wallet = byConfigured ?? bySettlement ?? defaultWallet ?? null;
         if (wallet) return { id: wallet.id, name: wallet.name_ar, kind: "WALLET" as const };
         return configured
           ? { id: configured.id, name: configured.nameAr, kind: "WALLET" as const }
@@ -243,7 +253,16 @@ export function PaymentMethodSelect({
       }
       return null;
     },
-    [activeCashboxes, defaultCashbox, banks, defaultBank, wallets, defaultWallet, settlement],
+    [
+      activeCashboxes,
+      defaultCashbox,
+      banks,
+      defaultBank,
+      wallets,
+      defaultWallet,
+      settlement,
+      selected?.id,
+    ],
   );
 
   const selectedAccount = accountFor(selected);
@@ -266,9 +285,7 @@ export function PaymentMethodSelect({
       selected?.ledgerKind === "CARD" ||
       selected?.ledgerKind === "WALLET") &&
     !selectedAccount;
-  // التحذير جزء من التفصيل: كان يظهر تحت حقل لا يُعرض، فلا يراه أحد ويُكتشف
-  // النقص عند أول تحصيل يفشل.
-  const needsDetail = !isCredit && (Boolean(selectedAccount) || needsReference || accountMissing);
+  const needsDetail = !isCredit && (needsReference || accountMissing);
   const showSearch = options.length > 5;
 
   const filtered = React.useMemo(() => {
@@ -295,30 +312,51 @@ export function PaymentMethodSelect({
   const splitOptionIndex = filtered.length;
   const optionCount = filtered.length + (onChooseSplit ? 1 : 0);
 
-  /** اختيار طريقة: يضبط الحساب الافتراضي فورًا كما كانت الشاشات تفعل. */
+  /** اختيار طريقة: يضبط الحساب الافتراضي المرتبط بالطريقة فورًا. */
   const choose = React.useCallback(
     (method: ResolvedPaymentMethod) => {
       onChange(method);
       if (onSettlementChange && settlement) {
+        const configured = method.defaultAccount;
         const cashbox =
           method.ledgerKind === "CASH"
-            ? (activeCashboxes.find((c) => c.id === settlement.cashboxId) ?? defaultCashbox)
+            ? ((configured
+                ? activeCashboxes.find((c) => c.account_id === configured.id)
+                : undefined) ??
+              defaultCashbox ??
+              null)
             : null;
         const bankOrWallet =
           method.ledgerKind === "WALLET"
-            ? (wallets.find((w) => w.id === settlement.bankAccountId) ?? defaultWallet)
+            ? ((configured ? wallets.find((w) => w.account_id === configured.id) : undefined) ??
+              defaultWallet ??
+              null)
             : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
-              ? (banks.find((b) => b.id === settlement.bankAccountId) ?? defaultBank)
+              ? ((configured ? banks.find((b) => b.account_id === configured.id) : undefined) ??
+                defaultBank ??
+                null)
               : null;
+        const chartAccountId =
+          cashbox?.account_id ??
+          bankOrWallet?.account_id ??
+          (method.ledgerKind === "CREDIT" ? null : (configured?.id ?? null));
         onSettlementChange({
           ...settlement,
           method: method.legacyValue,
           paymentMethodId: method.id,
           cashboxId: cashbox?.id ?? null,
-          cashboxName: cashbox?.name_ar ?? null,
+          cashboxName:
+            cashbox?.name_ar ??
+            (method.ledgerKind === "CASH" ? (configured?.nameAr ?? null) : null),
           bankAccountId: bankOrWallet?.id ?? null,
-          bankAccountName: bankOrWallet?.name_ar ?? null,
-          chartAccountId: cashbox?.account_id ?? bankOrWallet?.account_id ?? null,
+          bankAccountName:
+            bankOrWallet?.name_ar ??
+            (method.ledgerKind === "BANK" ||
+            method.ledgerKind === "CARD" ||
+            method.ledgerKind === "WALLET"
+              ? (configured?.nameAr ?? null)
+              : null),
+          chartAccountId,
           reference: settlement.reference ?? "",
           cheque:
             method.legacyValue === "cheque"
@@ -728,7 +766,7 @@ export function PaymentMethodSelect({
         </div>
       </AnchoredPanel>
 
-      {/* ── صف التسوية: يظهر فقط إن كانت الطريقة تحتاج تفصيلًا ── */}
+      {/* ── صف التسوية: يظهر فقط إن كانت الطريقة تتطلب مرجعًا أو تفتقد ربط الحساب ── */}
       {showSettlement &&
         selected &&
         !isCredit &&
@@ -736,82 +774,6 @@ export function PaymentMethodSelect({
         onSettlementChange &&
         settlement && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1.5", settlementClassName)}>
-            {selected.ledgerKind === "CASH" && activeCashboxes.length > 0 && (
-              <select
-                {...(navProps ?? {})}
-                data-form-nav
-                value={settlement.cashboxId ?? ""}
-                onChange={(e) => {
-                  const box = activeCashboxes.find((c) => c.id === e.target.value);
-                  onSettlementChange({
-                    ...settlement,
-                    cashboxId: box?.id ?? null,
-                    cashboxName: box?.name_ar ?? null,
-                    chartAccountId: box?.account_id ?? null,
-                  });
-                }}
-                aria-label={t("receivingCashbox")}
-                className="h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-surface px-1.5 text-[11px] text-foreground outline-none focus:border-primary/60"
-              >
-                {activeCashboxes.map((box) => (
-                  <option key={box.id} value={box.id}>
-                    {box.name_ar}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {(selected.ledgerKind === "BANK" || selected.ledgerKind === "CARD") &&
-              banks.length > 0 && (
-                <select
-                  {...(navProps ?? {})}
-                  data-form-nav
-                  value={settlement.bankAccountId ?? ""}
-                  onChange={(e) => {
-                    const bank = banks.find((b) => b.id === e.target.value);
-                    onSettlementChange({
-                      ...settlement,
-                      bankAccountId: bank?.id ?? null,
-                      bankAccountName: bank?.name_ar ?? null,
-                      chartAccountId: bank?.account_id ?? null,
-                    });
-                  }}
-                  aria-label={t("depositBank")}
-                  className="h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-surface px-1.5 text-[11px] text-foreground outline-none focus:border-primary/60"
-                >
-                  {banks.map((bank) => (
-                    <option key={bank.id} value={bank.id}>
-                      {bank.name_ar}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-            {selected.ledgerKind === "WALLET" && wallets.length > 0 && (
-              <select
-                {...(navProps ?? {})}
-                data-form-nav
-                value={settlement.bankAccountId ?? ""}
-                onChange={(e) => {
-                  const wallet = wallets.find((w) => w.id === e.target.value);
-                  onSettlementChange({
-                    ...settlement,
-                    bankAccountId: wallet?.id ?? null,
-                    bankAccountName: wallet?.name_ar ?? null,
-                    chartAccountId: wallet?.account_id ?? null,
-                  });
-                }}
-                aria-label={t("receivingWallet")}
-                className="h-7 min-w-0 flex-1 rounded-md border border-border/70 bg-surface px-1.5 text-[11px] text-foreground outline-none focus:border-primary/60"
-              >
-                {wallets.map((wallet) => (
-                  <option key={wallet.id} value={wallet.id}>
-                    {wallet.name_ar}
-                  </option>
-                ))}
-              </select>
-            )}
-
             {/*
               حقل المرجع.
 
