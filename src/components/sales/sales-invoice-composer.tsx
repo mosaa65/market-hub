@@ -1035,13 +1035,6 @@ export function SalesInvoiceComposer() {
           open={successModalOpen}
           onClose={() => setSuccessModalOpen(false)}
           title={isRtl ? "تم إصدار الفاتورة بنجاح" : "Invoice Issued Successfully"}
-          subtitle={
-            lastInvoice
-              ? isRtl
-                ? `فاتورة مبيعات ${lastInvoice.number}`
-                : `Sales Invoice ${lastInvoice.number}`
-              : undefined
-          }
           amount={lastInvoice?.total}
           referenceNumber={lastInvoice?.number}
           customer={

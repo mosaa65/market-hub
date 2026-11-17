@@ -1095,11 +1095,6 @@ function SupplierPaymentVouchersPage() {
           open={Boolean(successVoucher)}
           onClose={() => setSuccessVoucher(null)}
           title={isAr ? "تم إصدار سند الصرف بنجاح" : "Payment Voucher Issued"}
-          subtitle={
-            isAr
-              ? `تم صرف المبلغ وقيد السند رقم #${successVoucher.voucherNumber}`
-              : `Payment voucher #${successVoucher.voucherNumber} recorded`
-          }
           amount={successVoucher.amount}
           currency={currencySymbol}
           referenceNumber={successVoucher.voucherNumber}

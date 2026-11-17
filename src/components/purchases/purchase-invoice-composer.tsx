@@ -875,13 +875,6 @@ export function PurchaseInvoiceComposer() {
           open={successModalOpen}
           onClose={() => setSuccessModalOpen(false)}
           title={isRtl ? "تم تسجيل فاتورة المشتريات بنجاح" : "Purchase Invoice Recorded"}
-          subtitle={
-            lastInvoice
-              ? isRtl
-                ? `فاتورة مشتريات #${lastInvoice.number}`
-                : `Purchase Invoice #${lastInvoice.number}`
-              : undefined
-          }
           amount={lastInvoice?.total}
           referenceNumber={lastInvoice?.number}
           customer={

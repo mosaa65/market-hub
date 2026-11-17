@@ -4064,13 +4064,6 @@ function POSPage() {
         onClose={() => setSaleSuccess(null)}
         operationId={saleSuccess?.id}
         title={lang === "ar" ? "تمت عملية البيع بنجاح" : "Sale Completed Successfully"}
-        subtitle={
-          saleSuccess
-            ? lang === "ar"
-              ? `تم إصدار الفاتورة رقم ${saleSuccess.number} بنجاح`
-              : `Invoice ${saleSuccess.number} issued successfully`
-            : undefined
-        }
         amount={saleSuccess?.total}
         currency={saleSuccess?.currency}
         referenceNumber={saleSuccess?.number}
