@@ -20,30 +20,26 @@ import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { AmountInput } from "@/components/commerce/amount-input";
+import { POS_FIELD_EMPHASIS_CLASS } from "@/components/commerce/pos-labeled-field";
+import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import {
   useExpenseLookups,
   useExpenseMutations,
   type ExpenseLineInput,
 } from "@/hooks/use-expenses";
 import { parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
-import type {
-  ExpenseFormHeader,
-  ExpenseLineDraft,
-  ExpenseLookupCategory,
-} from "@/lib/expenses/types";
+import type { ExpenseFormHeader, ExpenseLineDraft } from "@/lib/expenses/types";
 import {
   ArrowRight,
-  CheckCircle2,
-  ChevronDown,
   CircleDollarSign,
   Coins,
   FileCheck2,
   FileText,
   Landmark,
-  Layers,
-  Search,
   Send,
-  Tag,
+  Tags,
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -116,6 +112,7 @@ export function ExpenseCreatePage({
   const { hasRole, isPlatformSuperadmin } = useAuth();
   const mutations = useExpenseMutations();
   const lookups = useExpenseLookups();
+  const { currencySymbol } = useCompanyCurrency();
   const canDirectApproveAndPost = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
 
   const [header, setHeader] = useState<ExpenseFormHeader>(() => ({
@@ -405,47 +402,87 @@ export function ExpenseCreatePage({
               </h3>
             </div>
 
-            {/* حقل المبلغ المالي القياسي */}
-            <div>
-              <label className="mb-1.5 flex items-center justify-between text-xs font-bold text-foreground">
-                <span>{ar ? "مبلغ المصروف المطلوب صرفه *" : "Expense Amount *"}</span>
-                {validation.errors.amount && (
-                  <span className="text-[11px] font-semibold text-destructive">
-                    {validation.errors.amount}
+            {/* تصنيف المصروف ومبلغ المصروف في نفس الصف بتصميم نقطة البيع */}
+            <div className="grid items-start gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold text-foreground">
+                  <span className="flex items-center gap-1.5">
+                    <Tags className="size-3.5 text-primary/80" />
+                    {ar ? "بند / تصنيف المصروف *" : "Expense Category *"}
                   </span>
-                )}
-              </label>
-              <div className="relative flex items-center">
-                <input
-                  ref={amountInputRef}
-                  type="number"
-                  step="any"
-                  min="0"
-                  value={primaryLine.unit_price}
-                  onChange={(e) => updateAmount(e.target.value)}
-                  placeholder="0.00"
-                  className="h-12 w-full rounded-xl border border-input bg-background pe-12 ps-4 font-mono text-xl font-bold tabular-nums text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                  dir="ltr"
+                  {validation.errors.category ? (
+                    <span className="text-[11px] font-semibold text-destructive">
+                      {validation.errors.category}
+                    </span>
+                  ) : null}
+                </label>
+                <ExpenseCategoryPicker
+                  categories={availableCategories}
+                  value={primaryLine.category_id}
+                  onChange={updateCategory}
+                  lang={lang}
+                  label={ar ? "بند / تصنيف المصروف" : "Expense Category"}
+                  emptyLabel={ar ? "اختر تصنيف المصروف..." : "Select expense category..."}
+                  loading={lookups.isLoading}
+                  error={Boolean(lookups.error)}
+                  onRetry={() => {
+                    void lookups.refetch();
+                  }}
+                  invalid={Boolean(validation.errors.category)}
                 />
-                <span className="pointer-events-none absolute end-3 select-none text-xs font-bold text-muted-foreground">
-                  {ar ? "ريال" : "YER"}
-                </span>
+                {primaryLine.category_id && selectedAccountLabel ? (
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <Landmark className="size-3 shrink-0 text-primary" />
+                    <span className="truncate">
+                      {ar
+                        ? `الحساب المحاسبي: ${selectedAccountLabel}`
+                        : `Linked account: ${selectedAccountLabel}`}
+                    </span>
+                  </span>
+                ) : null}
+                {primaryLine.category_id && !selectedAccountLabel ? (
+                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400">
+                    {ar
+                      ? "هذا البند غير مربوط بحساب مصروف نشط"
+                      : "No active expense account mapped"}
+                  </span>
+                ) : null}
+              </div>
+
+              <div>
+                <label
+                  htmlFor="expense-amount"
+                  className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold text-foreground"
+                >
+                  <span className="flex items-center gap-1.5 text-primary">
+                    <Wallet className="size-3.5" />
+                    {ar
+                      ? `مبلغ المصروف (${currencySymbol}) *`
+                      : `Expense Amount (${currencySymbol}) *`}
+                  </span>
+                  {validation.errors.amount ? (
+                    <span className="text-[11px] font-semibold text-destructive">
+                      {validation.errors.amount}
+                    </span>
+                  ) : null}
+                </label>
+                <AmountInput
+                  ref={amountInputRef}
+                  id="expense-amount"
+                  label={ar ? "مبلغ المصروف" : "Expense Amount"}
+                  dir={ar ? "rtl" : "ltr"}
+                  value={primaryLine.unit_price}
+                  onValueChange={updateAmount}
+                  invalid={Boolean(validation.errors.amount)}
+                  data-form-nav
+                  placeholder="0"
+                  className={cn(
+                    POS_FIELD_EMPHASIS_CLASS,
+                    "h-10 w-full rounded-2xl px-3.5 text-sm font-bold",
+                  )}
+                />
               </div>
             </div>
-
-            {/* تصنيف وبند المصروف من دليل الحسابات */}
-            <CategoryPicker
-              categories={availableCategories}
-              value={primaryLine.category_id}
-              onSelect={updateCategory}
-              disabled={lookups.isLoading || Boolean(lookups.error)}
-              loading={lookups.isLoading}
-              error={Boolean(lookups.error)}
-              onRetry={lookups.refetch}
-              errorText={validation.errors.category}
-              selectedName={selectedCategoryName}
-              accountLabel={selectedAccountLabel}
-            />
 
             <div className="grid gap-4 sm:grid-cols-2">
               {/* مركز التكلفة */}
@@ -596,16 +633,26 @@ export function ExpenseCreatePage({
               <div className="flex justify-between items-center text-muted-foreground">
                 <span>{ar ? "مركز التكلفة:" : "Cost Center:"}</span>
                 <span className="font-semibold text-foreground">
-                  {selectedCostCenter ? (ar ? selectedCostCenter.name_ar || selectedCostCenter.name : selectedCostCenter.name) : (ar ? "عام" : "General")}
+                  {selectedCostCenter
+                    ? ar
+                      ? selectedCostCenter.name_ar || selectedCostCenter.name
+                      : selectedCostCenter.name
+                    : ar
+                      ? "عام"
+                      : "General"}
                 </span>
               </div>
               <div className="flex justify-between items-center text-muted-foreground">
                 <span>{ar ? "طريقة الصرف:" : "Payment:"}</span>
                 <span className="font-semibold text-foreground">
                   {settlement.paymentMethodId === "cash"
-                    ? ar ? "نقداً" : "Cash"
+                    ? ar
+                      ? "نقداً"
+                      : "Cash"
                     : settlement.paymentMethodId === "bank"
-                      ? ar ? "تحويل بنكي" : "Bank Transfer"
+                      ? ar
+                        ? "تحويل بنكي"
+                        : "Bank Transfer"
                       : settlement.paymentMethodId}
                 </span>
               </div>
@@ -653,196 +700,6 @@ export function ExpenseCreatePage({
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-/**
- * CategoryPicker — قائمة اختيار بند المصروف بأسلوب قائمة مرتبة وبها بحث وأيقونات:
- * تعرض حساب الدفتر المرتبط به مباشرة (مثل 5316 · مواد تعبئة وتغليف).
- */
-function CategoryPicker({
-  categories,
-  value,
-  onSelect,
-  disabled,
-  loading,
-  error,
-  onRetry,
-  errorText,
-  selectedName,
-  accountLabel,
-}: {
-  categories: ExpenseLookupCategory[];
-  value: string;
-  onSelect: (id: string) => void;
-  disabled?: boolean;
-  loading?: boolean;
-  error?: boolean;
-  onRetry?: () => void;
-  errorText?: string;
-  selectedName?: string;
-  accountLabel?: string | null;
-}) {
-  const { lang } = useI18n();
-  const ar = lang === "ar";
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase();
-    if (!q) return categories;
-    return categories.filter((cat) => {
-      const name = (ar ? cat.name_ar || cat.name : cat.name || "").toLocaleLowerCase();
-      const code = (cat.account_code ?? "").toLocaleLowerCase();
-      return name.includes(q) || code.includes(q);
-    });
-  }, [categories, query, ar]);
-
-  return (
-    <div>
-      <label className="mb-1.5 block text-xs font-bold text-foreground">
-        {ar ? "بند / تصنيف المصروف *" : "Expense Category / Item *"}
-      </label>
-
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
-        className={cn(selectClass, "flex items-center justify-between text-start")}
-      >
-        <span className={cn("truncate", !value && "font-normal text-muted-foreground")}>
-          {loading
-            ? ar
-              ? "جارٍ تحميل البنود…"
-              : "Loading items…"
-            : error
-              ? ar
-                ? "تعذر تحميل التصنيفات"
-                : "Categories unavailable"
-              : value
-                ? selectedName
-                : ar
-                  ? "اختر بند المصروف…"
-                  : "Choose an expense item…"}
-        </span>
-        <ChevronDown
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180",
-          )}
-        />
-      </button>
-
-      {open && !disabled && (
-        <div className="mt-2 rounded-2xl border border-border/70 bg-card/95 shadow-md">
-          <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2">
-            <Search className="size-4 shrink-0 text-muted-foreground" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={ar ? "ابحث باسم البند أو رمز الحساب (مثال: تعبئة، 5316)…" : "Search item or account code…"}
-              className="h-8 w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
-            />
-            {value ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  onSelect("");
-                  setQuery("");
-                }}
-                className="h-7 shrink-0 rounded-lg px-2 text-[11px]"
-              >
-                {ar ? "مسح" : "Clear"}
-              </Button>
-            ) : null}
-          </div>
-          <div className="max-h-64 overflow-y-auto p-1.5">
-            {error ? (
-              <div className="flex items-center justify-between gap-2 px-3 py-3 text-xs text-destructive">
-                <span>{ar ? "تعذر تحميل البنود." : "Could not load items."}</span>
-                {onRetry ? (
-                  <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-                    {ar ? "إعادة المحاولة" : "Retry"}
-                  </Button>
-                ) : null}
-              </div>
-            ) : loading ? (
-              <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                {ar ? "جارٍ التحميل…" : "Loading…"}
-              </p>
-            ) : filtered.length === 0 ? (
-              <p className="px-3 py-4 text-center text-xs text-muted-foreground">
-                {ar ? "لا توجد بنود مطابقة." : "No matching items."}
-              </p>
-            ) : (
-              filtered.map((cat) => {
-                const name = ar ? cat.name_ar || cat.name : cat.name;
-                const active = cat.id === value;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      onSelect(cat.id);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-start transition",
-                      active ? "bg-primary/10 ring-1 ring-primary/25" : "hover:bg-muted/60",
-                    )}
-                  >
-                    <span className="flex min-w-0 items-center gap-2.5">
-                      <span
-                        className={cn(
-                          "grid size-8 shrink-0 place-items-center rounded-lg",
-                          active
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-muted text-muted-foreground",
-                        )}
-                      >
-                        <Tag className="size-3.5" />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-xs font-bold text-foreground">
-                          {name}
-                        </span>
-                        <span className="block truncate text-[10px] text-muted-foreground">
-                          {cat.account_code
-                            ? `${cat.account_code}${cat.account_name_ar ? ` · ${cat.account_name_ar}` : ""}`
-                            : ar
-                              ? "غير مربوط بحساب — يلزم ربطه من الإعدادات"
-                              : "No account mapped — link it in setup"}
-                        </span>
-                      </span>
-                    </span>
-                    {active ? <CheckCircle2 className="size-4 shrink-0 text-primary" /> : null}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
-
-      {errorText ? (
-        <span className="mt-1 block text-[11px] font-semibold text-destructive">{errorText}</span>
-      ) : null}
-      {value && accountLabel ? (
-        <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-          <Landmark className="size-3 text-primary" />
-          {ar ? `الحساب المحاسبي المرتبط: ${accountLabel}` : `Linked account: ${accountLabel}`}
-        </span>
-      ) : null}
-      {value && !accountLabel ? (
-        <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400">
-          {ar ? "⚠️ هذا البند غير مربوط بحساب مصروف نشط" : "No expense account is mapped"}
-        </span>
-      ) : null}
     </div>
   );
 }

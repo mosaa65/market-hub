@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useEffect, useRef, useState, type ReactNode } from "react";
 import { getDigitPreference, toSystemDigits, type DigitStyle } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 
@@ -70,27 +70,36 @@ function caretAfterDigits(value: string, digitCount: number, afterDecimal: boole
   return value.length;
 }
 
-export function AmountInput({
-  value,
-  onValueChange,
-  label,
-  placeholder,
-  className,
-  disabled = false,
-  invalid = false,
-  min = 0,
-  decimals = 2,
-  showLabel = false,
-  dir = "auto",
-  icon,
-  id,
-  "data-form-nav": formNav = false,
-}: AmountInputProps) {
+export const AmountInput = forwardRef<HTMLInputElement, AmountInputProps>(function AmountInput(
+  {
+    value,
+    onValueChange,
+    label,
+    placeholder,
+    className,
+    disabled = false,
+    invalid = false,
+    min = 0,
+    decimals = 2,
+    showLabel = false,
+    dir = "auto",
+    icon,
+    id,
+    "data-form-nav": formNav = false,
+  },
+  forwardedRef,
+) {
   const [digitStyle, setDigitStyle] = useState<DigitStyle>("latin");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => formatAmount(value, getDigitPreference(), decimals));
   const dirty = useRef(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const setRefs = (node: HTMLInputElement | null) => {
+    inputRef.current = node;
+    if (typeof forwardedRef === "function") forwardedRef(node);
+    else if (forwardedRef) forwardedRef.current = node;
+  };
 
   useEffect(() => {
     const syncPreference = () => setDigitStyle(getDigitPreference());
@@ -128,7 +137,7 @@ export function AmountInput({
 
   const input = (
     <input
-      ref={inputRef}
+      ref={setRefs}
       id={id}
       type="text"
       inputMode="decimal"
@@ -207,4 +216,4 @@ export function AmountInput({
       {input}
     </label>
   );
-}
+});
