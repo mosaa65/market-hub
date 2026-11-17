@@ -716,7 +716,7 @@ export function StatementPage() {
         </div>
 
         {/* شريط الأدوات الموحد: البحث + الفرز + الفلاتر + الأعمدة */}
-        <div className="hidden flex-wrap items-center justify-between gap-2.5">
+        {false && <div className="hidden flex-wrap items-center justify-between gap-2.5">
           <div className="flex-1 min-w-[220px] max-w-md">
             <SearchInput
               value={tableSearch}
@@ -879,7 +879,7 @@ export function StatementPage() {
               title={ar ? "إظهار أعمدة الكشف" : "Visible columns"}
             />
           </div>
-        </div>
+        </div>}
 
         {result?.integrity.hasGap && (
           <StatementIntegrityBadge
@@ -898,7 +898,7 @@ export function StatementPage() {
         )}
 
         {/* ═══ الجدول الموحد لكشف الحساب ═══ */}
-        <div className="hidden panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
+        {false && <div className="hidden panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
           <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/60">
             <div className="flex items-center gap-2">
               <SourceBadge derived={derived} hasSourceData={hasSourceData} />
@@ -1105,7 +1105,7 @@ export function StatementPage() {
               </span>
             </div>
           )}
-        </div>
+        </div>}
 
         <RecordsFilterPanel
           open={filtersOpen}
