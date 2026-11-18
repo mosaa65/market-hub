@@ -118,10 +118,20 @@ function AnalyticsPage() {
     staleTime: 60_000,
     queryFn: async () => {
       const since = new Date(Date.now() - days * 86400_000).toISOString();
-      const [sales, items, products, inv, expenses, purchases] = await Promise.all([
+      const [
+        sales,
+        items,
+        products,
+        inv,
+        expenses,
+        purchases,
+        cogsMovements,
+        productionAllocations,
+      ] = await Promise.all([
         supabase
           .from("sales_invoices")
           .select("id,total,paid,payment_method,status,created_at,customer_id")
+          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"])
           .gte("created_at", since)
           .order("created_at", { ascending: false })
           .limit(1500),
@@ -145,7 +155,7 @@ function AnalyticsPage() {
         (supabase as any)
           .from("expense_entries")
           .select(
-            "id,total_amount,expense_date,created_at,expense_lines(gross_amount,category_id,expense_categories(name,name_ar))",
+            "id,total_amount,expense_date,created_at,expense_lines(id,net_amount,gross_amount,category_id,expense_categories(name,name_ar))",
           )
           .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"])
           .gte("expense_date", since.slice(0, 10))
@@ -155,6 +165,17 @@ function AnalyticsPage() {
           .select("total,created_at")
           .gte("created_at", since)
           .limit(1000),
+        (supabase as any)
+          .from("stock_movements")
+          .select("total_cost,source_id,created_at")
+          .eq("source_type", "sales_invoice")
+          .eq("movement_type", "sale")
+          .gte("created_at", since)
+          .limit(5000),
+        (supabase as any)
+          .from("production_order_cost_allocations")
+          .select("expense_line_id,amount")
+          .limit(5000),
       ]);
       return {
         sales: sales.data ?? [],
@@ -163,6 +184,8 @@ function AnalyticsPage() {
         inv: inv.data ?? [],
         expenses: (expenses.data ?? []) as any[],
         purchases: purchases.data ?? [],
+        cogsMovements: cogsMovements.data ?? [],
+        productionAllocations: productionAllocations.data ?? [],
       };
     },
   });
@@ -172,6 +195,37 @@ function AnalyticsPage() {
     const sales = data.sales as any[];
     const items = data.items as any[];
     const prodMap = new Map((data.products as any[]).map((p) => [p.id, p]));
+    const allocatedByExpenseLine = new Map<string, number>();
+    for (const allocation of data.productionAllocations as any[]) {
+      allocatedByExpenseLine.set(
+        allocation.expense_line_id,
+        (allocatedByExpenseLine.get(allocation.expense_line_id) ?? 0) +
+          Number(allocation.amount ?? 0),
+      );
+    }
+    const remainingExpense = (entry: any) => {
+      const lines = entry.expense_lines ?? [];
+      if (!lines.length) return Number(entry.total_amount ?? 0);
+      return lines.reduce(
+        (sum: number, line: any) =>
+          sum +
+          Math.max(
+            0,
+            Number(line.net_amount ?? line.gross_amount ?? 0) -
+              (allocatedByExpenseLine.get(line.id) ?? 0),
+          ),
+        0,
+      );
+    };
+    const cogsByInvoice = new Map<string, number>();
+    for (const movement of data.cogsMovements as any[]) {
+      const invoiceId = movement.source_id as string | null;
+      if (!invoiceId) continue;
+      cogsByInvoice.set(
+        invoiceId,
+        (cogsByInvoice.get(invoiceId) ?? 0) + Number(movement.total_cost ?? 0),
+      );
+    }
 
     // Daily buckets
     const daily: Record<
@@ -187,18 +241,12 @@ function AnalyticsPage() {
       if (!daily[key]) return;
       daily[key].revenue += Number(s.total);
       daily[key].orders += 1;
-    });
-    items.forEach((it: any) => {
-      const key = it.sales_invoices?.created_at ? localDayKey(it.sales_invoices.created_at) : null;
-      if (!key || !daily[key]) return;
-      const p = prodMap.get(it.product_id) as any;
-      const cost = p ? Number(p.cost_price ?? 0) : 0;
-      daily[key].profit += Number(it.total) - cost * Number(it.quantity);
+      daily[key].profit += Number(s.total) - (cogsByInvoice.get(s.id) ?? 0);
     });
     data.expenses.forEach((e: any) => {
       const key = localDayKey(e.expense_date || e.created_at);
       if (!daily[key]) return;
-      daily[key].expenses += Number(e.total_amount || 0);
+      daily[key].expenses += remainingExpense(e);
     });
     data.purchases.forEach((p: any) => {
       const key = localDayKey(p.created_at);
@@ -340,7 +388,7 @@ function AnalyticsPage() {
     const totalRev = sales.reduce((a, s) => a + Number(s.total), 0);
     const totalProfit = dailyArr.reduce((a, d) => a + d.profit, 0);
     const totalExp = data.expenses.reduce(
-      (a: number, e: any) => a + Number(e.total_amount || 0),
+      (sum: number, entry: any) => sum + remainingExpense(entry),
       0,
     );
     const avgOrder = sales.length ? totalRev / sales.length : 0;
@@ -354,11 +402,15 @@ function AnalyticsPage() {
         lines.forEach((l: any) => {
           const cat = l.expense_categories;
           const label = isAr ? cat?.name_ar || cat?.name || "—" : cat?.name || "—";
-          expAgg.set(label, (expAgg.get(label) ?? 0) + Number(l.gross_amount || 0));
+          const unallocated = Math.max(
+            0,
+            Number(l.net_amount ?? l.gross_amount ?? 0) - (allocatedByExpenseLine.get(l.id) ?? 0),
+          );
+          if (unallocated > 0) expAgg.set(label, (expAgg.get(label) ?? 0) + unallocated);
         });
       } else {
         const label = isAr ? "مصروفات عامة" : "General";
-        expAgg.set(label, (expAgg.get(label) ?? 0) + Number(e.total_amount || 0));
+        expAgg.set(label, (expAgg.get(label) ?? 0) + remainingExpense(e));
       }
     });
     const expByCat = Array.from(expAgg.entries())
