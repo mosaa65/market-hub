@@ -64,6 +64,13 @@ export async function listExpenses(
   tx: PoolClient,
   a: ExpenseListArgs,
 ): Promise<Record<string, unknown>[]> {
+  /*
+   * العدّ الكلي فصل عن الصفوف: كان `count(*) OVER ()` يعمل مع كل صفحة،
+   * فيجبر المخطط على تجميع كل الصفوف المطابقة قبل القص. الآن يُحسب مرة
+   * واحدة فقط عند الصفحة الأولى (لا مؤشر)، ويُلحق بالصف الأول؛ الصفحات
+   * التالية تعيد null والعميل يقرأ العدد من كاش الصفحة الأولى.
+   */
+  const withCount = a.cursorDate === null;
   const { rows } = await tx.query(
     `WITH all_matching AS (
       SELECT
@@ -71,8 +78,7 @@ export async function listExpenses(
         e.supplier_id, e.employee_id, e.warehouse_id, e.cost_center_id, e.project_id,
         e.expense_date, e.due_date, e.posting_date, e.description, e.note,
         e.total_amount, e.paid_amount, e.remaining_amount, e.line_count,
-        e.version, e.created_by, e.created_at, e.approved_at, e.posted_at,
-        count(*) OVER () AS full_count
+        e.version, e.created_by, e.created_at, e.approved_at, e.posted_at
       FROM public.expense_entries e
       WHERE
         ($1::text IS NULL OR btrim($1::text) = '' OR
@@ -133,7 +139,7 @@ export async function listExpenses(
       cat.name AS primary_category, cat.name_ar AS primary_category_ar,
       c.version, c.created_by::text AS created_by, pr2.full_name AS created_by_name,
       c.created_at, c.approved_at, c.posted_at,
-      COALESCE(c.full_count, 0)::text AS total_count,
+      fc.total::text AS total_count,
       c.expense_date::text AS next_cursor_date,
       c.id::text AS next_cursor_id
     FROM paged c
@@ -151,6 +157,10 @@ export async function listExpenses(
       LIMIT 1
     ) prim ON true
     LEFT JOIN public.expense_categories cat ON cat.id = prim.category_id
+    LEFT JOIN LATERAL (
+      SELECT CASE WHEN $18::boolean THEN count(*) END AS total
+      FROM all_matching m2
+    ) fc ON true
     ORDER BY c.expense_date DESC, c.id DESC`,
     [
       a.search,
@@ -170,6 +180,7 @@ export async function listExpenses(
       a.limit,
       a.cursorDate,
       a.cursorId,
+      withCount,
     ],
   );
   return rows as Record<string, unknown>[];
@@ -508,12 +519,17 @@ export async function expenseLookups(tx: PoolClient, includeArchived: boolean): 
         SELECT jsonb_agg(jsonb_build_object(
                  'id', c.id, 'name', c.name, 'name_ar', c.name_ar,
                  'is_active', c.is_active, 'sort_order', c.sort_order,
-                 'usage_count', (SELECT count(*) FROM public.expense_lines l WHERE l.category_id = c.id),
+                 'usage_count', coalesce(u.cnt, 0),
                  'production_cost_eligible', c.production_cost_eligible,
                  'account_id', c.account_id, 'account_code', a.code, 'account_name', a.name_ar, 'account_name_ar', a.name_ar
                ) ORDER BY c.sort_order, c.name)
         FROM public.expense_categories c
         LEFT JOIN public.accounts a ON a.id = c.account_id
+        LEFT JOIN LATERAL (
+          SELECT count(*) AS cnt
+            FROM public.expense_lines l
+           WHERE l.category_id = c.id
+        ) u ON true
         WHERE $1 OR c.is_active
       ), '[]'::jsonb),
       'warehouses', COALESCE((
