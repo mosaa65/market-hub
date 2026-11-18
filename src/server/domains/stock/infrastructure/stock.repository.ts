@@ -772,3 +772,96 @@ export async function lockCostingSettings(tx: PoolClient): Promise<string | null
   if (rows.length === 0) return null; // الصف مفقود — المستدعي يرمي رسالة الأصل
   return rows[0].costing_method;
 }
+
+
+/**
+ * تعديل قيمة طبقة التكلفة (رسملة تكاليف مشتريات إضافية Landed Costs دون تعديل كمية المخزون).
+ */
+export async function applyCostValueAdjustment(
+  tx: PoolClient,
+  a: {
+    productId: string;
+    warehouseId: string;
+    ownerType: string;
+    ownerId: string | null;
+    addedValue: number;
+    sourceType: string;
+    sourceId: string;
+    note: string;
+    actorId: string | null;
+  },
+): Promise<{ val0: number; val1: number; qty: number; newUnitCost: number }> {
+  if (a.addedValue === 0) {
+    const before = await lockCostLayer(tx, a);
+    return {
+      val0: before.value,
+      val1: before.value,
+      qty: before.qty,
+      newUnitCost: before.qty > 0 ? roundN(before.value / before.qty, 4) : 0,
+    };
+  }
+
+  const method =
+    a.ownerType === "COMPANY"
+      ? ((await companyCostingMethod(tx)) ?? "MOVING_AVERAGE")
+      : "MOVING_AVERAGE";
+
+  const before = await lockCostLayer(tx, a);
+  const qty0 = before.qty;
+  const val0 = before.value;
+  const val1 = roundN(val0 + a.addedValue, 2);
+  const newUnitCost = qty0 > 0 ? roundN(val1 / qty0, 4) : 0;
+
+  await upsertCostLayer(tx, a, {
+    qty1: qty0,
+    val1,
+    method,
+    lastUnitCost: newUnitCost,
+  });
+
+  await tx.query(
+    `INSERT INTO public.item_cost_transactions
+       (product_id, warehouse_id, owner_type, owner_id, direction, quantity, unit_cost, value,
+        method, quantity_before, value_before, quantity_after, value_after, source_type, source_id, note)
+     VALUES ($1::uuid, $2::uuid, $3::public.owner_type, $4::uuid, 'REVALUE', 0, $5::numeric, $6::numeric,
+             $7::public.costing_method, $8::numeric, $9::numeric, $10::numeric, $11::numeric, $12, $13::uuid, $14)`,
+    [
+      a.productId,
+      a.warehouseId,
+      a.ownerType,
+      a.ownerId,
+      String(newUnitCost),
+      String(a.addedValue),
+      method,
+      String(qty0),
+      String(val0),
+      String(qty0),
+      String(val1),
+      a.sourceType,
+      a.sourceId,
+      a.note,
+    ],
+  );
+
+  await tx.query(
+    `INSERT INTO public.costing_audit_log
+       (created_by, product_id, warehouse_id, method, direction, quantity,
+        incoming_cost, valuation_cost, quantity_after, value_after, source_type, source_id)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::public.costing_method, 'REVALUE', 0,
+             $5::numeric, $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid)`,
+    [
+      a.actorId,
+      a.productId,
+      a.warehouseId,
+      method,
+      String(newUnitCost),
+      String(newUnitCost),
+      String(qty0),
+      String(val1),
+      a.sourceType,
+      a.sourceId,
+    ],
+  );
+
+  return { val0, val1, qty: qty0, newUnitCost };
+}
