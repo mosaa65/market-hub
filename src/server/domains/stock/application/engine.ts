@@ -235,3 +235,33 @@ export async function postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise
     }
   }
 }
+
+
+/**
+ * رسملة تكلفة إضافية (Landed Cost) على صنف ومستودع معين دون تعديل الكمية
+ */
+export async function applyLandedCostRevaluation(
+  tx: PoolClient,
+  a: {
+    productId: string;
+    warehouseId: string;
+    addedValue: number;
+    sourceType: string;
+    sourceId: string;
+    note: string;
+    actorId: string | null;
+  },
+): Promise<{ val0: number; val1: number; qty: number; newUnitCost: number }> {
+  const { applyCostValueAdjustment } = await import("../infrastructure/stock.repository");
+  return applyCostValueAdjustment(tx, {
+    productId: a.productId,
+    warehouseId: a.warehouseId,
+    ownerType: "COMPANY",
+    ownerId: null,
+    addedValue: a.addedValue,
+    sourceType: a.sourceType,
+    sourceId: a.sourceId,
+    note: a.note,
+    actorId: a.actorId,
+  });
+}
