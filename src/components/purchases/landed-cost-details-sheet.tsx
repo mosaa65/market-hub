@@ -141,7 +141,7 @@ export function LandedCostDetailsSheet({
     <VortexDrawerDialog
       open={open}
       onOpenChange={onOpenChange}
-      size="2xl"
+      size="xl"
       eyebrow={isRtl ? "تفاصيل مستند التكاليف" : "Landed Cost Details"}
       icon={<Truck className="size-5 text-primary" />}
       title={

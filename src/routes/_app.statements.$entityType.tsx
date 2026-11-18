@@ -417,6 +417,14 @@ export function StatementPage() {
 
     return rows;
   }, [rawRows, tableSearch, sortField, sortDirection, partyType, lang, quickFilter]);
+  const toggleSort = (field: "date" | "debit" | "credit" | "balance") => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+    } else {
+      setSortField(field);
+      setSortDirection("desc");
+    }
+  };
 
   const filterDefinitions = [
     { key: "date", label: ar ? "التاريخ" : "Date", type: "date-range" as const },
