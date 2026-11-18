@@ -74,6 +74,7 @@ import { PartyPicker } from "@/components/commerce/party-picker";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsView } from "@/components/ui/records-view";
+import { RecordsSkeleton } from "@/components/ui/records-states";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
 import type { ColumnDefinition } from "@/lib/records/column-registry";
@@ -265,16 +266,25 @@ export function StatementPage() {
         ];
         setPartyList(treasuryOptions);
         const preferred = searchParams.entityId ?? savedPreferences.entityId;
-        setPartyId(
-          preferred && treasuryOptions.some((option) => option.id === preferred)
-            ? preferred
-            : treasuryOptions[0].id,
-        );
+        // كما في فروع العملاء والموردين: نحفظ اختيار المستخدم الحالي إن كان سليماً.
+        setPartyId((current) => {
+          if (current && treasuryOptions.some((option) => option.id === current)) return current;
+          if (preferred && treasuryOptions.some((option) => option.id === preferred))
+            return preferred;
+          return treasuryOptions[0].id;
+        });
         return;
       }
 
       setLoadingParties(true);
-      setPartyId("");
+      /*
+       * لا نصفّر `partyId` هنا.
+       *
+       * كان `setPartyId("")` يُنفَّذ في كل مرة يعاد فيها تشغيل الأثر، فيمسح
+       * الاختيار الذي اختاره المستخدم للتو ويُعيد اختيار «أول طرف» تلقائياً —
+       * فيبدو المكوّن كأنه يرجف ولا يحفظ الاختيار. الاختيار يُثبَّت مرة واحدة
+       * عند التحميل فقط، أو يبقى كما هو إن كان لا يزال موجوداً في القائمة.
+       */
       setDetailEntry(null);
       const table = partyType === "customer" ? "customers" : "suppliers";
       try {
@@ -294,8 +304,13 @@ export function StatementPage() {
           partyType === "customer"
             ? (searchParams.customerId ?? searchParams.entityId)
             : searchParams.entityId;
-        if (deepLink && list.some((p) => p.id === deepLink)) setPartyId(deepLink);
-        else if (list.length > 0) setPartyId(list[0].id);
+
+        // نحترم اختيار المستخدم الحالي إن كان لا يزال موجوداً في القائمة.
+        setPartyId((current) => {
+          if (current && list.some((p) => p.id === current)) return current;
+          if (deepLink && list.some((p) => p.id === deepLink)) return deepLink;
+          return list[0]?.id ?? "";
+        });
       } catch (cause) {
         if (!cancelled) {
           setPartyList([]);
@@ -583,6 +598,25 @@ export function StatementPage() {
     setSortValue(`${field}-${next.direction}`);
   }
 
+  const selectedAccountOptions = useMemo<PartyOption[]>(
+    () =>
+      partyList.map((party) => ({
+        id: party.id,
+        name: party.name,
+        phone: party.phone,
+        balance: party.balance,
+      })),
+    [partyList],
+  );
+
+  const selectedAccountLabel = ar
+    ? partyType === "customer"
+      ? "العميل"
+      : partyType === "supplier"
+        ? "المورد"
+        : "الحساب"
+    : partyType;
+
   return (
     <>
       <PageHeader
@@ -642,32 +676,37 @@ export function StatementPage() {
       />
 
       <div className="space-y-4">
-        {/* بطاقة اختيار الحساب النظيفة والمرتبة بقوائم منسدلة */}
-        <div className="panel-elevated p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* بطاقة اختيار الحساب — عناصر مرنة تمتد في المساحة الفارغة وتصغر على الشاشات الصغيرة */}
+        <div className="panel-elevated flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-1">
             {/* قائمة منسدلة لاختيار الطرف */}
-            {(partyType !== "cash" || partyList.length > 0) && (
+            {partyType !== "cash" || partyList.length > 0 ? (
               partyType === "customer" || partyType === "supplier" ? (
                 <PartyPicker
                   kind={partyType}
-                  options={partyList.map((party) => ({
-                    id: party.id,
-                    name: party.name,
-                    phone: party.phone,
-                    balance: party.balance,
-                  }))}
+                  options={selectedAccountOptions}
                   value={partyId}
                   onChange={setPartyId}
                   lang={lang}
-                  label={ar ? (partyType === "customer" ? "العميل" : "المورد") : partyType}
-                  emptyLabel={ar ? (partyType === "customer" ? "اختر العميل بالاسم أو الهاتف" : "اختر المورد بالاسم أو الهاتف") : `Select ${partyType}`}
-                  className="h-9 w-56 rounded-xl text-xs"
+                  label={selectedAccountLabel}
+                  emptyLabel={
+                    ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`
+                  }
+                  className="h-10 min-w-0 flex-1 sm:min-w-[13rem] sm:max-w-md lg:max-w-lg"
                 />
               ) : (
-                <Select value={partyId} onValueChange={setPartyId}>
-                  <SelectTrigger className="h-9 w-56 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm">
-                    <SelectValue placeholder={loadingParties ? t("common.loading") : ar ? "اختر الحساب" : "Select account"} />
-                  </SelectTrigger>
+              <Select value={partyId} onValueChange={setPartyId}>
+                <SelectTrigger className="h-10 w-full min-w-0 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm sm:w-[15rem] lg:w-[18rem]">
+                  <SelectValue
+                    placeholder={
+                      loadingParties
+                        ? t("common.loading")
+                        : ar
+                          ? "اختر الحساب"
+                          : "Select account"
+                    }
+                  />
+                </SelectTrigger>
                   <SelectContent className="max-h-[300px]">
                     {partyList.map((party) => (
                       <SelectItem key={party.id} value={party.id}>{party.name}</SelectItem>
@@ -675,7 +714,7 @@ export function StatementPage() {
                   </SelectContent>
                 </Select>
               )
-            )}
+            ) : null}
           </div>
 
           {/* المجاميع المالية المدمجة */}
@@ -1133,6 +1172,16 @@ export function StatementPage() {
           }}
           title={ar ? "ترتيب الحركات" : "Sort movements"}
         />
+        {isLoading ? (
+          /*
+           * نفس أنميشن التحميل المستخدم في شاشتي المنتجات وحركة المخزون.
+           * `RecordsSkeleton` يرسم رأس جدول وأعمدة واقعية بتأثير اشتعال
+           * `shimmer`، فيرى المشغّل شكل الكشف قبل وصول البيانات.
+           */
+          <div className="panel-elevated -mx-1 overflow-clip rounded-2xl border border-border/70 sm:mx-0">
+            <RecordsSkeleton mode="table" />
+          </div>
+        ) : (
         <RecordsView
           rows={statementRows}
           getRowId={(row) => row.id}
@@ -1140,7 +1189,7 @@ export function StatementPage() {
           columns={recordColumns}
           sort={controlledSort}
           onSortChange={setSortFromTable}
-          loading={isLoading}
+          loading={false}
           error={isError ? error : null}
           onRetry={() => void refetch()}
           minWidth={720}
@@ -1183,6 +1232,7 @@ export function StatementPage() {
             </RecordsToolbar>
           }
         />
+        )}
       </div>
 
       {/* تفاصيل القيد المنبثقة */}
