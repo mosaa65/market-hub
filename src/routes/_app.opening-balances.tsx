@@ -36,6 +36,7 @@ import {
   Building2,
   Scale,
   Coins,
+  Plus,
 } from "lucide-react";
 
 import { printReport } from "@/lib/pdf";
@@ -69,7 +70,6 @@ import { useColumnVisibility } from "@/hooks/use-column-visibility";
 import { OPENING_BALANCES_COLUMNS } from "@/lib/records/registries";
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { MillingEmpty, Pill, QueryErrorGuard } from "@/components/milling/milling-ui";
-import { OpeningKindDropdown } from "@/components/opening-balances/entry-type-picker";
 import { OPENING_KIND_ENTRIES } from "@/lib/opening-balances/screens";
 
 export const Route = createFileRoute("/_app/opening-balances")({
@@ -185,8 +185,6 @@ export function OpeningBalancesPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<FilterValues>({});
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  /** نوع القيد المطلوب إنشاؤه من زر «قيد جديد». */
-  const [newEntryKind, setNewEntryKind] = useState("PARTIES");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
@@ -388,22 +386,10 @@ export function OpeningBalancesPage() {
 
   /* -------------------------- الانتقال إلى الإنشاء -------------------------- */
 
-  /*
-   * المسارات الفرعية متاحة فعلياً في شجرة المسارات، لكن نوع `to` في `navigate`
-   * مُقيّد بنوع هذا الملف وحده. نمرر المسار كما هو بدل تحويله إلى مسار السجل
-   * (الذي كان يجعل الضغط يبقى في السجل ولا يفتح شاشة الإنشاء).
-   */
-  const startNewEntry = () => {
-    const target = OPENING_KIND_ENTRIES.find((entry) => entry.id === newEntryKind);
-    void navigate({ to: target?.path ?? "/opening-balances/parties" } as never);
-  };
-
-  /** تعديل مسودة: يفتح شاشة القيد التي تنتمي إليها أقسام المستند. */
+  /** تعديل مسودة: يفتح شاشة القيد الافتتاحي الموحدة. */
   const handleEditDraft = (document: OpeningSummary) => {
-    const row = unifiedRows.find((item) => item.id === document.id);
-    const screen = row ? rowEntryScreen(row) : "PARTIES";
     void navigate({
-      to: `/opening-balances/${screen.toLowerCase()}`,
+      to: "/opening-balances/create",
       search: { edit: document.id },
     } as never);
   };
@@ -638,39 +624,25 @@ export function OpeningBalancesPage() {
   // الحارس (ModuleGuard) في الـ layout الأعلى، فلا يُكرَّر هنا.
   return (
     <div className="w-full space-y-3" dir="rtl">
-      {/* شريط العنوان + اختيار نوع القيد لفتح شاشة الإنشاء */}
+      {/* شريط العنوان + زر إنشاء قيد جديد */}
       <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
         <div>
           <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
             سجل الأرصدة الافتتاحية
           </h1>
           <p className="text-[11px] font-medium text-muted-foreground">
-            كل القيود الافتتاحية وتفاصيلها — الإنشاء من شاشات القيد الثلاث
+            كل القيود المحاسبية الافتتاحية وتفاصيلها وحالة ترحيلها
           </p>
         </div>
 
-        <div className="flex w-full items-end gap-2 sm:w-auto">
-          <div className="min-w-0 flex-1 sm:w-64">
-            <span className="mb-1 block text-[10px] font-bold text-muted-foreground">
-              نوع القيد المطلوب إنشاؤه
-            </span>
-            <OpeningKindDropdown
-              size="lg"
-              label="نوع القيد الجديد"
-              options={OPENING_KIND_ENTRIES.filter((entry) => entry.id !== "all")}
-              value={newEntryKind}
-              onChange={setNewEntryKind}
-            />
-          </div>
-          <button
-            type="button"
-            onClick={startNewEntry}
-            className="inline-flex h-12 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
-          >
-            <Check className="size-4" />
-            <span>قيد جديد</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void navigate({ to: "/opening-balances/create" } as never)}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
+        >
+          <Plus className="size-4" />
+          <span>إنشاء قيد افتتاحي جديد</span>
+        </button>
       </div>
 
       <QueryErrorGuard

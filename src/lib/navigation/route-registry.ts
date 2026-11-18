@@ -670,26 +670,33 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
 
   // ── Finance ─────────────────────────────────────────────────────
   {
+    id: "opening-balances-create",
+    path: "/opening-balances/create",
+    titleAr: "إنشاء القيود الافتتاحية",
+    titleEn: "Create Opening Entry",
+    descriptionAr: "إنشاء وموازنة القيد الافتتاحي واعتماده في الأستاذ العام",
+    descriptionEn: "Create, balance and post opening journal entry",
+    keywords: ["إنشاء", "قيد افتتاحي", "رصيد افتتاحي", "opening entry", "create opening"],
+    category: "opening_balances",
+    moduleId: "expenses",
+    requiredRoles: FINANCE,
+    i18nKey: "nav.opening_balances_create",
+  },
+  {
     id: "opening-balances",
     path: "/opening-balances",
-    titleAr: "أرصدة الحسابات الافتتاحية",
-    titleEn: "Opening Balances",
-    descriptionAr: "إدخال الأرصدة الافتتاحية للحسابات",
-    descriptionEn: "Enter opening account balances",
-    keywords: ["افتتاحي", "أرصدة", "opening", "balances"],
+    titleAr: "سجل الأرصدة الافتتاحية",
+    titleEn: "Opening Balances Register",
+    descriptionAr: "سجل القيود المحاسبية الافتتاحية وتفاصيلها",
+    descriptionEn: "Register of opening accounting entries and details",
+    keywords: ["افتتاحي", "أرصدة", "سجل", "opening", "balances", "register"],
     category: "opening_balances",
     moduleId: "expenses",
     requiredRoles: FINANCE,
     i18nKey: "nav.opening_balances",
   },
   /*
-   * الشاشات الثلاث تظهر فرعيةً تحت «الأرصدة الافتتاحية» في القائمة الجانبية
-   * (sidebarParentId) بدل أن تُطيل القسم بعناصر لا تُفتح إلا بعد اختيار نوع القيد.
-   *
-   * شاشات إنشاء القيد الافتتاحي — ثلاث شاشات مستقلة بدل تبويبات داخل السجل،
-   * كل واحدة تُفتح بعد اختيار نوع القيد من نفس قائمة السجل. الترتيب هنا هو
-   * ترتيب ظهورها في القائمة الجانبية، ويتبع ترتيب الشرح في الميزانية العمومية:
-   * أطراف التداول ← النقدية وما يعادلها ← الالتزامات وحقوق الملكية.
+   * الشاشات السابقة أُدمجت وأُحيلت لشاشة إنشاء القيود الموحدة
    */
   {
     id: "opening-balances-parties",
@@ -711,6 +718,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: FINANCE,
     i18nKey: "nav.opening_parties",
     sidebarParentId: "opening-balances",
+    visibleInSearch: false,
   },
   {
     id: "opening-balances-treasury",
@@ -732,6 +740,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: FINANCE,
     i18nKey: "nav.opening_treasury",
     sidebarParentId: "opening-balances",
+    visibleInSearch: false,
   },
   {
     id: "opening-balances-equity",
@@ -752,6 +761,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: FINANCE,
     i18nKey: "nav.opening_equity",
     sidebarParentId: "opening-balances",
+    visibleInSearch: false,
   },
   {
     id: "expenses",

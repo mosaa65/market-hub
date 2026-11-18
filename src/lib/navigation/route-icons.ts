@@ -93,6 +93,7 @@ const ICONS: Record<string, LucideIcon> = {
   suppliers: Building2,
   "purchase-returns": RotateCcw,
   "opening-balances": Scale,
+  "opening-balances-create": FilePlus2,
   // شاشات إنشاء القيد: نفس أيقونات أنواع القيد المستخدمة داخل السجل.
   "opening-balances-parties": Users,
   "opening-balances-treasury": Landmark,

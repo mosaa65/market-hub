@@ -83,6 +83,7 @@ import { Route as AppMillingPerformanceRouteImport } from './routes/_app.milling
 import { Route as AppMillingProductionOrdersRouteImport } from './routes/_app.milling.production-orders'
 import { Route as AppMillingProductsRouteImport } from './routes/_app.milling.products'
 import { Route as AppMillingRecordsRouteImport } from './routes/_app.milling.records'
+import { Route as AppOpeningBalancesCreateRouteImport } from './routes/_app.opening-balances.create'
 import { Route as AppOpeningBalancesEquityRouteImport } from './routes/_app.opening-balances.equity'
 import { Route as AppOpeningBalancesPartiesRouteImport } from './routes/_app.opening-balances.parties'
 import { Route as AppOpeningBalancesTreasuryRouteImport } from './routes/_app.opening-balances.treasury'
@@ -470,6 +471,12 @@ const AppMillingRecordsRoute = AppMillingRecordsRouteImport.update({
   path: '/records',
   getParentRoute: () => AppMillingRoute,
 } as any)
+const AppOpeningBalancesCreateRoute =
+  AppOpeningBalancesCreateRouteImport.update({
+    id: '/create',
+    path: '/create',
+    getParentRoute: () => AppOpeningBalancesRoute,
+  } as any)
 const AppOpeningBalancesEquityRoute =
   AppOpeningBalancesEquityRouteImport.update({
     id: '/equity',
@@ -614,6 +621,7 @@ export interface FileRoutesByFullPath {
   '/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/milling/products': typeof AppMillingProductsRoute
   '/milling/records': typeof AppMillingRecordsRoute
+  '/opening-balances/create': typeof AppOpeningBalancesCreateRoute
   '/opening-balances/equity': typeof AppOpeningBalancesEquityRoute
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
@@ -702,6 +710,7 @@ export interface FileRoutesByTo {
   '/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/milling/products': typeof AppMillingProductsRoute
   '/milling/records': typeof AppMillingRecordsRoute
+  '/opening-balances/create': typeof AppOpeningBalancesCreateRoute
   '/opening-balances/equity': typeof AppOpeningBalancesEquityRoute
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
@@ -792,6 +801,7 @@ export interface FileRoutesById {
   '/_app/milling/production-orders': typeof AppMillingProductionOrdersRoute
   '/_app/milling/products': typeof AppMillingProductsRoute
   '/_app/milling/records': typeof AppMillingRecordsRoute
+  '/_app/opening-balances/create': typeof AppOpeningBalancesCreateRoute
   '/_app/opening-balances/equity': typeof AppOpeningBalancesEquityRoute
   '/_app/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/_app/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
@@ -882,6 +892,7 @@ export interface FileRouteTypes {
     | '/milling/production-orders'
     | '/milling/products'
     | '/milling/records'
+    | '/opening-balances/create'
     | '/opening-balances/equity'
     | '/opening-balances/parties'
     | '/opening-balances/treasury'
@@ -970,6 +981,7 @@ export interface FileRouteTypes {
     | '/milling/production-orders'
     | '/milling/products'
     | '/milling/records'
+    | '/opening-balances/create'
     | '/opening-balances/equity'
     | '/opening-balances/parties'
     | '/opening-balances/treasury'
@@ -1059,6 +1071,7 @@ export interface FileRouteTypes {
     | '/_app/milling/production-orders'
     | '/_app/milling/products'
     | '/_app/milling/records'
+    | '/_app/opening-balances/create'
     | '/_app/opening-balances/equity'
     | '/_app/opening-balances/parties'
     | '/_app/opening-balances/treasury'
@@ -1600,6 +1613,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMillingRecordsRouteImport
       parentRoute: typeof AppMillingRoute
     }
+    '/_app/opening-balances/create': {
+      id: '/_app/opening-balances/create'
+      path: '/create'
+      fullPath: '/opening-balances/create'
+      preLoaderRoute: typeof AppOpeningBalancesCreateRouteImport
+      parentRoute: typeof AppOpeningBalancesRoute
+    }
     '/_app/opening-balances/equity': {
       id: '/_app/opening-balances/equity'
       path: '/equity'
@@ -1761,12 +1781,14 @@ const AppMillingRouteWithChildren = AppMillingRoute._addFileChildren(
 )
 
 interface AppOpeningBalancesRouteChildren {
+  AppOpeningBalancesCreateRoute: typeof AppOpeningBalancesCreateRoute
   AppOpeningBalancesEquityRoute: typeof AppOpeningBalancesEquityRoute
   AppOpeningBalancesPartiesRoute: typeof AppOpeningBalancesPartiesRoute
   AppOpeningBalancesTreasuryRoute: typeof AppOpeningBalancesTreasuryRoute
 }
 
 const AppOpeningBalancesRouteChildren: AppOpeningBalancesRouteChildren = {
+  AppOpeningBalancesCreateRoute: AppOpeningBalancesCreateRoute,
   AppOpeningBalancesEquityRoute: AppOpeningBalancesEquityRoute,
   AppOpeningBalancesPartiesRoute: AppOpeningBalancesPartiesRoute,
   AppOpeningBalancesTreasuryRoute: AppOpeningBalancesTreasuryRoute,

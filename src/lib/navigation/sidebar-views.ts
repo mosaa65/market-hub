@@ -142,13 +142,9 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     titleEn: "Customers & Collections",
     styleCategory: "sales",
     matches: (entry) =>
-      [
-        "customers",
-        "debts",
-        "payments",
-        "statement-customers",
-        "reports-customers",
-      ].includes(entry.id),
+      ["customers", "debts", "payments", "statement-customers", "reports-customers"].includes(
+        entry.id,
+      ),
   },
   {
     key: "inventory",
@@ -202,6 +198,7 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
   sales: ["pos", "sales", "sales-returns", "loyalty", "reports-sales"],
   procurement: ["purchase-pos", "purchases", "purchase-returns", "reports-purchases"],
   vouchers: ["payments", "payment-vouchers"],
+  opening_balances: ["opening-balances-create", "opening-balances"],
 };
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {
