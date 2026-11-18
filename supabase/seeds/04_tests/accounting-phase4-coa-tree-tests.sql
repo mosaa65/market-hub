@@ -53,10 +53,10 @@ BEGIN
   -- 4. التحقق من ربط الحسابات التنفيذية بآباء شرعيين
   SELECT count(*) INTO v_linked_leaves
   FROM public.accounts
-  WHERE code IN ('1101', '1211', '1311', '1411', '1511', '2111', '2311', '3111', '4111', '5111')
+  WHERE code IN ('1101', '1111', '1131', '1211', '1311', '1411', '1511', '2111', '2311', '3111', '4111', '5111')
     AND parent_id IS NOT NULL;
 
-  IF v_linked_leaves < 10 THEN
+  IF v_linked_leaves < 12 THEN
     RAISE EXCEPTION 'عدد الحسابات التنفيذية المرتبطة بآباء أقل من المتوقع: %', v_linked_leaves;
   END IF;
   RAISE NOTICE '4. تم التحقق من ربط الحسابات التنفيذية بالأكواد التجميعية الأبوية: بنجاح';

@@ -1,9 +1,10 @@
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
+import { usePostableAssetAccounts } from "@/hooks/use-chart-accounts";
 import {
   payTaxSettlementFn,
   settleTaxPeriodFn,
@@ -102,6 +103,19 @@ function TaxDeclarationsPage() {
   const [settleDate, setSettleDate] = useState(new Date().toISOString().slice(0, 10));
 
   // حوار السداد
+  const { data: postableAssetAccounts = [] } = usePostableAssetAccounts();
+  const treasuryAccounts = useMemo(() => {
+    const filtered = postableAssetAccounts.filter(
+      (a) => a.code.startsWith("110") || a.code.startsWith("111") || a.code.startsWith("113"),
+    );
+    if (filtered.length > 0) return filtered;
+    return [
+      { id: "1101", code: "1101", name_ar: "الصندوق الرئيسي", account_type: "ASSET" },
+      { id: "1111", code: "1111", name_ar: "الحساب البنكي الرئيسي", account_type: "ASSET" },
+      { id: "1131", code: "1131", name_ar: "المحفظة الإلكترونية الرئيسية", account_type: "ASSET" },
+    ];
+  }, [postableAssetAccounts]);
+
   const [payOpen, setPayOpen] = useState(false);
   const [payingSettlement, setPayingSettlement] = useState<TaxSettlement | null>(null);
   const [payAccount, setPayAccount] = useState("1101");
@@ -466,8 +480,11 @@ function TaxDeclarationsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="1101">1101 — النقدية بالصندوق</SelectItem>
-                  <SelectItem value="1111">1111 — الحساب البنكي</SelectItem>
+                  {treasuryAccounts.map((acc) => (
+                    <SelectItem key={acc.code} value={acc.code}>
+                      {acc.code} — {acc.name_ar}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

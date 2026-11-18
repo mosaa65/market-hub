@@ -263,35 +263,6 @@ function SupplierLedgerPage() {
   const totalDebits = useMemo(() => movements.reduce((acc, m) => acc + m.debit, 0), [movements]);
   const totalCredits = useMemo(() => movements.reduce((acc, m) => acc + m.credit, 0), [movements]);
 
-  const handleMethodChange = (m: string) => {
-    setPayMethod(m);
-    if (m === "CASH") {
-      const box =
-        (selectedCashboxId ? activeCashboxes.find((c) => c.id === selectedCashboxId) : null) ||
-        defaultCashbox ||
-        activeCashboxes[0];
-      setSelectedCashboxId(box?.id || "");
-      setSelectedBankAccountId("");
-      setPayAccount(box?.account?.code || "1101");
-    } else if (m === "WALLET") {
-      const w =
-        (selectedBankAccountId ? wallets.find((b) => b.id === selectedBankAccountId) : null) ||
-        defaultWallet ||
-        wallets[0];
-      setSelectedBankAccountId(w?.id || "");
-      setSelectedCashboxId("");
-      setPayAccount(w?.account?.code || "1131");
-    } else {
-      const b =
-        (selectedBankAccountId ? banks.find((bk) => bk.id === selectedBankAccountId) : null) ||
-        defaultBank ||
-        banks[0];
-      setSelectedBankAccountId(b?.id || "");
-      setSelectedCashboxId("");
-      setPayAccount(b?.account?.code || "1111");
-    }
-  };
-
   // 4. Submit Payment
   const handleRecordPayment = async () => {
     const amt = parseFloat(payAmount);
@@ -306,63 +277,40 @@ function SupplierLedgerPage() {
     setSubmittingPayment(true);
     setActionMessage(null);
     try {
-      let data: any = null;
-      let error: any = null;
-
-      const resolvedCashbox =
-        settlement.cashboxId || selectedCashboxId || defaultCashbox?.id || null;
-      const resolvedBank =
-        settlement.bankAccountId || selectedBankAccountId || defaultBank?.id || null;
       const resolvedMethod = toLegacyPaymentValue(settlement.method || payMethod).toUpperCase();
-      const resolvedAccount = settlement.chartAccountId || payAccount || "1101";
+      const isCash = resolvedMethod === "CASH";
+      const isWallet = resolvedMethod === "MOBILE_MONEY";
+      const resolvedCashbox = isCash
+        ? settlement.cashboxId || selectedCashboxId || defaultCashbox?.id || null
+        : null;
+      const resolvedBank = !isCash
+        ? settlement.bankAccountId ||
+          selectedBankAccountId ||
+          (isWallet ? defaultWallet?.id : defaultBank?.id) ||
+          null
+        : null;
+      const selectedVesselCode = isCash
+        ? activeCashboxes.find((c) => c.id === resolvedCashbox)?.account?.code
+        : (isWallet ? wallets : banks).find((b) => b.id === resolvedBank)?.account?.code;
+      const isUuid = (v?: string | null) =>
+        !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+      const resolvedAccount =
+        selectedVesselCode ||
+        (!isUuid(payAccount) ? payAccount : null) ||
+        (isWallet ? "1131" : isCash ? "1101" : "1111");
 
-      try {
-        const res = await recordSupplierPaymentFn({
-          data: {
-            supplierId: selectedSupplierId,
-            amount: amt,
-            paymentMethod: resolvedMethod,
-            accountCode: resolvedAccount,
-            paymentDate: payDate || new Date().toISOString().slice(0, 10),
-            notes: payNotes || null,
-            cashboxId: resolvedMethod === "CASH" ? resolvedCashbox : null,
-            bankAccountId: resolvedMethod !== "CASH" ? resolvedBank : null,
-          },
-        });
-        data = res;
-        error = null;
-      } catch (primaryError) {
-        console.warn("record_supplier_payment primary path failed:", primaryError);
-        const res = await recordSupplierPaymentFn({
-          data: {
-            supplierId: selectedSupplierId,
-            amount: amt,
-            paymentMethod: resolvedMethod,
-            accountCode: resolvedAccount,
-            paymentDate: payDate || new Date().toISOString().slice(0, 10),
-            notes: payNotes || null,
-          },
-        });
-        data = res;
-        error = null;
-      }
-
-      if (error) throw error;
-
-      if (data?.paymentId) {
-        try {
-          await (supabase as any)
-            .from("supplier_payments")
-            .update({
-              cashbox_id: resolvedMethod === "CASH" ? resolvedCashbox : null,
-              bank_account_id: resolvedMethod !== "CASH" ? resolvedBank : null,
-              payment_method_id: settlement.paymentMethodId || settlement.method || null,
-            })
-            .eq("id", data.paymentId);
-        } catch {
-          // ignore if columns not in remote schema yet
-        }
-      }
+      const data = await recordSupplierPaymentFn({
+        data: {
+          supplierId: selectedSupplierId,
+          amount: amt,
+          paymentMethod: resolvedMethod,
+          accountCode: resolvedAccount,
+          paymentDate: payDate || new Date().toISOString().slice(0, 10),
+          notes: payNotes || null,
+          cashboxId: resolvedCashbox,
+          bankAccountId: resolvedBank,
+        },
+      });
 
       const voucherNo = data?.voucherNumber || "";
       setActionMessage({
@@ -737,8 +685,8 @@ function SupplierLedgerPage() {
               تسجيل سند صرف مورد جديد
             </DialogTitle>
             <DialogDescription>
-              ترحيل قيد محاسبي مزدوج (Dr 2111 ذمم الموردين / Cr 1101 الصندوق أو 1111 البنك)، وتحديث
-              رصيد المورد ودفتره ذرياً.
+              ترحيل قيد محاسبي مزدوج (Dr 2111 ذمم الموردين / Cr 1101 الصندوق أو 1111 البنك أو 1131
+              المحفظة)، وتحديث رصيد المورد ودفتره ذرياً.
             </DialogDescription>
           </DialogHeader>
 
@@ -791,12 +739,24 @@ function SupplierLedgerPage() {
                 settlement={settlement}
                 onSettlementChange={(next) => {
                   setSettlement(next);
-                  setPayMethod(toLegacyPaymentValue(next.method).toUpperCase());
+                  const legacyUpper = toLegacyPaymentValue(next.method).toUpperCase();
+                  setPayMethod(legacyUpper);
                   setSelectedCashboxId(next.cashboxId || "");
                   setSelectedBankAccountId(next.bankAccountId || "");
-                  if (next.chartAccountId) {
-                    setPayAccount(next.chartAccountId);
-                  }
+                  const nextVesselCode =
+                    legacyUpper === "CASH"
+                      ? activeCashboxes.find((c) => c.id === next.cashboxId)?.account?.code
+                      : (legacyUpper === "MOBILE_MONEY" ? wallets : banks).find(
+                          (b) => b.id === next.bankAccountId,
+                        )?.account?.code;
+                  setPayAccount(
+                    nextVesselCode ||
+                      (legacyUpper === "MOBILE_MONEY"
+                        ? "1131"
+                        : legacyUpper === "CASH"
+                          ? "1101"
+                          : "1111"),
+                  );
                 }}
                 includeCredit={false}
               />

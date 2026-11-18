@@ -266,6 +266,23 @@ export async function payTaxSettlementInner(
     throw new BusinessRuleError(`لا يوجد التزام ضريبي واجب السداد (الصافي ${net})`);
   }
 
+  const paymentAccountCode = (args.paymentAccount ?? "1101").trim() || "1101";
+  const { rows: acctRows } = await tx.query<{ code: string }>(
+    `SELECT code
+       FROM public.accounts
+      WHERE code = $1
+        AND account_type::text = 'ASSET'
+        AND is_active = true
+        AND is_postable = true
+      LIMIT 1`,
+    [paymentAccountCode],
+  );
+  if (!acctRows[0]) {
+    throw new BusinessRuleError(
+      `حساب السداد الضريبي (${paymentAccountCode}) غير موجود أو غير نشط أو غير قابل للترحيل`,
+    );
+  }
+
   const memo = `سداد ضريبة القيمة المضافة لهيئة الضرائب عن الفترة ${settle.period_number}`;
   const entryId = await createJournalEntryInner(tx, session, {
     memo,
@@ -280,7 +297,7 @@ export async function payTaxSettlementInner(
         memo: `سداد الالتزام الضريبي — ${settle.period_number}`,
       },
       {
-        account_code: args.paymentAccount ?? "1101",
+        account_code: paymentAccountCode,
         credit: net,
         memo: "دفع الضريبة المستحقة",
       },
