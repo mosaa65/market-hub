@@ -210,6 +210,10 @@ CREATE FUNCTION public.sync_purchase_invoice_item_batch() RETURNS trigger
 DECLARE
   v_warehouse_id uuid;
   v_tracking public.item_tracking;
+  v_neg_batch_id uuid;
+  v_neg_qty numeric;
+  v_settle_qty numeric := 0;
+  v_batch_qty numeric;
 BEGIN
   IF NEW.product_id IS NULL OR NEW.stock_effect IS DISTINCT FROM 'STOCK_RECEIPT' THEN
     RETURN NEW;
@@ -232,12 +236,34 @@ BEGIN
   FROM public.purchase_invoices pi
   WHERE pi.id = NEW.invoice_id;
 
+  -- فحص ما إذا كانت هناك دفعة عجز سالبة سابقة ناتجة عن بيع بالسالب
+  SELECT pb.id, pb.quantity INTO v_neg_batch_id, v_neg_qty
+    FROM public.product_batches pb
+   WHERE pb.product_id = NEW.product_id
+     AND pb.warehouse_id = v_warehouse_id
+     AND pb.is_negative_balance = true
+     AND pb.quantity < 0
+   FOR UPDATE;
+
+  IF FOUND THEN
+    v_settle_qty := least(abs(v_neg_qty), NEW.quantity);
+    IF v_settle_qty > 0 THEN
+      UPDATE public.product_batches
+         SET quantity = round(quantity + v_settle_qty, 3),
+             updated_at = now()
+       WHERE id = v_neg_batch_id;
+    END IF;
+  END IF;
+
+  -- الكمية المتبقية لتسجيلها في الدفعة المستلمة بعد تغطية العجز السابق
+  v_batch_qty := round(NEW.quantity - v_settle_qty, 3);
+
   INSERT INTO public.product_batches (
     product_id, warehouse_id, batch_number, expiry_date, quantity, unit_cost, created_by
   )
   VALUES (
     NEW.product_id, v_warehouse_id, btrim(NEW.batch_number), NEW.expiry_date,
-    NEW.quantity, NEW.unit_cost, auth.uid()
+    v_batch_qty, NEW.unit_cost, auth.uid()
   )
   ON CONFLICT (product_id, warehouse_id, batch_number) DO UPDATE
   SET quantity = round(public.product_batches.quantity + EXCLUDED.quantity, 3),

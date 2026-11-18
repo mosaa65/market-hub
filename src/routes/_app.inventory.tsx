@@ -68,7 +68,7 @@ const INVENTORY_PAGE_SIZE = 50;
  * Stock state derived purely from data already present on the row.
  * No schema change is involved — this is a client-side classification.
  */
-type StockState = "out" | "low" | "near" | "healthy" | "untracked";
+type StockState = "negative" | "out" | "low" | "near" | "healthy" | "untracked";
 
 /**
  * A stock row as this page needs it.
@@ -347,7 +347,7 @@ function InventoryPage() {
       const { data, error: valueError } = await (supabase.from("products") as any)
         .select("id, cost_price")
         .eq("is_active", true)
-        .limit(3000);
+        .limit(20000);
       if (valueError) throw valueError;
       return (data ?? []) as ValueRow[];
     },
@@ -418,6 +418,7 @@ function InventoryPage() {
   const stateFor = (r: Row): StockState => {
     const min = Number(r.min_stock) || 0;
     const qty = qtyFor(r);
+    if (qty < 0) return "negative";
     if (min <= 0) return qty <= 0 ? "out" : "untracked";
     if (qty <= 0) return "out";
     if (qty <= min) return "low";
@@ -426,15 +427,19 @@ function InventoryPage() {
   };
 
   const stateLabel = (s: StockState) =>
-    s === "out"
+    s === "negative"
       ? lang === "ar"
-        ? "نفد"
-        : t("inventory.status.out")
-      : s === "low"
-        ? t("inventory.status.low")
-        : s === "near"
-          ? t("inventory.status.near")
-          : t("inventory.status.healthy");
+        ? "رصيد سالب"
+        : "Negative"
+      : s === "out"
+        ? lang === "ar"
+          ? "نفد"
+          : t("inventory.status.out")
+        : s === "low"
+          ? t("inventory.status.low")
+          : s === "near"
+            ? t("inventory.status.near")
+            : t("inventory.status.healthy");
 
   /** Decomposes a quantity into higher packing units if available (e.g. 5 كرتون و 3 حبة). */
   const decomposedFor = (r: Row, qty: number) => {
@@ -453,15 +458,17 @@ function InventoryPage() {
   };
 
   const barClass = (s: StockState) =>
-    s === "out"
-      ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.45)]"
-      : s === "low"
-        ? "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
-        : s === "near"
-          ? "bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.4)]"
-          : s === "healthy"
-            ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
-            : "bg-muted-foreground/30";
+    s === "negative"
+      ? "bg-rose-700 shadow-[0_0_8px_rgba(190,18,60,0.55)]"
+      : s === "out"
+        ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.45)]"
+        : s === "low"
+          ? "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+          : s === "near"
+            ? "bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.4)]"
+            : s === "healthy"
+              ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
+              : "bg-muted-foreground/30";
 
   /* ---------------- search (fuzzy, Arabic-normalised) ---------------- */
   const searchIndex = useMemo(
@@ -589,7 +596,11 @@ function InventoryPage() {
   /* ---------------- classic table columns ---------------- */
   const columns = useMemo<DataTableColumn<Row>[]>(() => {
     const statusTone = (s: StockState) =>
-      s === "out" ? "danger" : s === "low" ? "warning" : s === "near" ? "warning" : "success";
+      s === "negative" || s === "out"
+        ? "danger"
+        : s === "low" || s === "near"
+          ? "warning"
+          : "success";
     return [
       {
         key: "name",

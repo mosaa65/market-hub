@@ -352,9 +352,12 @@ export const OPENING_BALANCES_COLUMNS: ColumnRegistry = {
   id: "opening-balances",
   columns: [
     {
+      // تاريخ السريان يُعرض تحت الرقم في الخلية نفسها، فيبقى جزءًا من العمود
+      // ولا يُعلن عمودًا مستقلًا في قائمة الأعمدة (لا يوجد عمود بهذا المفتاح).
       key: "document_number",
-      labelAr: "رقم المستند",
+      labelAr: "رقم السند",
       labelEn: "Document number",
+      keywords: ["تاريخ السريان", "effective date"],
       essential: true,
       defaultVisible: true,
     },
@@ -362,14 +365,6 @@ export const OPENING_BALANCES_COLUMNS: ColumnRegistry = {
       key: "kind",
       labelAr: "نوع القيد",
       labelEn: "Entry type",
-      defaultVisible: true,
-      groupAr: "التصنيف",
-      groupEn: "Classification",
-    },
-    {
-      key: "effective_date",
-      labelAr: "تاريخ السريان",
-      labelEn: "Effective date",
       defaultVisible: true,
       groupAr: "التصنيف",
       groupEn: "Classification",

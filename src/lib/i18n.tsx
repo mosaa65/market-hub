@@ -1085,7 +1085,11 @@ const en: Dict = {
 
   // Expenses (ERP expense management module)
   "nav.expenses": "Expenses",
-  "nav.opening_balances": "Opening Balances",
+  "nav.opening_balances": "Opening Balances Register",
+  "nav.opening_balances_create": "Create Opening Entry",
+  "nav.opening_parties": "Suppliers & Customers Entry",
+  "nav.opening_treasury": "Cash, Banks & Wallets Entry",
+  "nav.opening_equity": "Liabilities & Capital Entry",
   "expenses.title": "Expenses",
   "expenses.subtitle": "Register, approvals, posting and settlement",
   "expenses.new": "New expense",
@@ -2287,7 +2291,11 @@ const ar: Dict = {
 
   // المصروفات (وحدة إدارة المصروفات)
   "nav.expenses": "سجل المصروفات",
-  "nav.opening_balances": "أرصدة الحسابات الافتتاحية",
+  "nav.opening_balances": "سجل الأرصدة الافتتاحية",
+  "nav.opening_balances_create": "إنشاء القيود الافتتاحية",
+  "nav.opening_parties": "قيد الموردين والعملاء",
+  "nav.opening_treasury": "قيد الصندوق والبنوك والمحافظ",
+  "nav.opening_equity": "قيد الالتزامات الأخرى ورأس المال",
   "expenses.title": "المصروفات",
   "expenses.subtitle": "السجل، الاعتماد، الترحيل والسداد",
   "expenses.new": "مصروف جديد",

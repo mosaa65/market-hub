@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
-import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import type { RecordsViewMode } from "@/components/ui/records-view";
 import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +21,6 @@ import {
   Check,
   Phone,
   Building2,
-  SlidersHorizontal,
   Wallet,
   Scale,
   PackageCheck,
@@ -39,22 +37,23 @@ import { useModules } from "@/lib/modules";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
-import {
-  VortexMetricCard,
-  VortexSearchInput,
-  VortexDateBadge,
-  VortexFilterSheet,
-  VortexFilterSection,
-  VortexCollectionSheet,
-} from "@/components/vortex-ui";
+import { VortexMetricCard, VortexDateBadge, VortexCollectionSheet } from "@/components/vortex-ui";
 import { toast } from "sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { RecordsView } from "@/components/ui/records-view";
+import { RecordsToolbar } from "@/components/ui/records-toolbar";
+import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import {
+  applyFilters,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
 import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
-import { AmountInput } from "@/components/ui/amount-input";
 import {
   MillingRecordDetailsSheet,
   type UnifiedMillingRecord,
@@ -94,7 +93,7 @@ export function MillingRecordsPage() {
   const { customerId: searchCustomerId, type: searchType } = useSearch({
     from: "/_app/milling/records",
   });
-  const { t, lang } = useI18n();
+  const { lang } = useI18n();
   const { isModuleEnabled } = useModules();
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const qc = useQueryClient();
@@ -109,15 +108,20 @@ export function MillingRecordsPage() {
     searchType === "intake" ? "intake" : searchType === "delivery" ? "delivery" : "all",
   );
   const [viewMode, setViewMode] = usePersistedViewMode("milling-records", "cards");
-  const [sort, setSort] = useState<DataTableSort | null>(null);
+  /**
+   * فرز اللوحة الموحّدة `RecordsSortPanel`.
+   *
+   * `DataTableSort` يحمل مفتاح الحقل واتجاهه، لكن اللوحة المشتركة تعرض خيارًا
+   * واحدًا (الحقل) وتغلق عند «تطبيق». لذلك يُختزل الاختيار هنا إلى مفتاح واحد
+   * يُطبّق عليه اتجاهامتناسب مع طبيعة الحقل: الأرقام والتواريخ تنازليًا افتراضًا،
+   * والأسماء تصاعديًا.
+   */
+  const [sortKey, setSortKey] = useState<string>("");
 
-  // Filter Sheet State
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [filterWarehouse, setFilterWarehouse] = useState<string>("all");
-  const [filterDatePreset, setFilterDatePreset] = useState<string>("all");
-  const [filterPaymentMethod, setFilterPaymentMethod] = useState<string>("all");
-  const [minAmount, setMinAmount] = useState<number | null>(null);
-  const [maxAmount, setMaxAmount] = useState<number | null>(null);
+  // لوحة الفلترة المتقدمة الموحدة (RecordsFilterPanel)
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [filters, setFilters] = useState<FilterValues>({});
 
   // Details Sheet State
   const [selectedRecord, setSelectedRecord] = useState<UnifiedMillingRecord | null>(null);
@@ -450,26 +454,91 @@ export function MillingRecordsPage() {
     return Array.from(map.entries());
   }, [records]);
 
-  // Filtered & Sorted Rows
-  const filteredRows = useMemo(() => {
-    return records.filter((r) => {
-      // 1. Status Tab Filter
-      if (statusTab === "intake") {
-        if (r.record_type !== "INTAKE" && r.record_type !== "INTAKE_DELIVERY") return false;
-      } else if (statusTab === "delivery") {
-        if (r.record_type !== "DELIVERY" && r.record_type !== "INTAKE_DELIVERY") return false;
-      } else if (statusTab === "unpaid") {
-        if (r.remaining <= 0) return false;
-      } else if (statusTab === "paid") {
-        if (r.total <= 0 || r.remaining > 0) return false;
-      }
+  /**
+   * فلترة نوع السند داخل شريط السندات السريع — لم تكن مقصورة على السندات
+   * فحسب، بل كانت تعتمد على نتيجة الخصم المالي، وهو تعريفان مختلفان في شريط واحد.
+   */
+  const rowMatchesStatusTab = (r: UnifiedMillingRecord, tab: StatusTab) => {
+    if (tab === "intake") return r.record_type === "INTAKE" || r.record_type === "INTAKE_DELIVERY";
+    if (tab === "delivery")
+      return r.record_type === "DELIVERY" || r.record_type === "INTAKE_DELIVERY";
+    if (tab === "unpaid") return r.remaining > 0;
+    if (tab === "paid") return r.total > 0 && r.remaining <= 0;
+    return true;
+  };
 
-      // 2. Customer ID Filter
+  /** القيم النصية لتعريفات الفلترة المتقدمة — نفس عقد `applyFilters`. */
+  const recordKindOf = (r: UnifiedMillingRecord) =>
+    r.record_type === "INTAKE_DELIVERY" ? "intake_delivery" : r.record_type.toLowerCase();
+  const recordPaymentStateOf = (r: UnifiedMillingRecord) => {
+    if (r.total <= 0) return "no_invoice";
+    return r.remaining > 0 ? "unpaid" : "paid";
+  };
+
+  const millingFilterDefinitions: FilterDefinition[] = useMemo(() => {
+    const definitions: FilterDefinition[] = [
+      {
+        key: "kind",
+        label: isRtl ? "نوع السند" : "Voucher type",
+        type: "select",
+        options: [
+          { value: "intake", label: isRtl ? "استلام حبوب" : "Intake" },
+          { value: "delivery", label: isRtl ? "تسليم نواتج" : "Delivery" },
+          { value: "intake_delivery", label: isRtl ? "استلام وتسليم" : "Intake & delivery" },
+        ],
+      },
+      {
+        key: "payment_state",
+        label: isRtl ? "حالة السداد" : "Payment state",
+        type: "select",
+        options: [
+          { value: "paid", label: isRtl ? "مسدد بالكامل" : "Fully paid" },
+          { value: "unpaid", label: isRtl ? "بانتظار التحصيل" : "Pending" },
+          { value: "no_invoice", label: isRtl ? "بدون فاتورة أجور" : "No fee invoice" },
+        ],
+      },
+    ];
+
+    if (availableWarehouses.length) {
+      definitions.push({
+        key: "warehouse",
+        label: isRtl ? "المستودع" : "Warehouse",
+        type: "select",
+        options: availableWarehouses.map(([id, name]) => ({ value: id, label: name })),
+      });
+    }
+
+    definitions.push({
+      key: "date",
+      label: isRtl ? "تاريخ السند" : "Voucher date",
+      type: "date-range",
+    });
+
+    return definitions;
+  }, [isRtl, availableWarehouses]);
+
+  const millingSortOptions: SortOption[] = useMemo(
+    () => [
+      { value: "", label: isRtl ? "الافتراضي (الأحدث)" : "Default (newest)" },
+      { value: "created_at", label: isRtl ? "تاريخ السند" : "Voucher date" },
+      { value: "document_number", label: isRtl ? "رقم السند" : "Voucher #" },
+      { value: "customer", label: isRtl ? "اسم العميل" : "Customer" },
+      { value: "total", label: isRtl ? "قيمة الأجور" : "Fee amount" },
+      { value: "remaining", label: isRtl ? "المتبقي" : "Balance due" },
+    ],
+    [isRtl],
+  );
+
+  // Filtered Rows
+  const filteredRows = useMemo(() => {
+    const base = records.filter((r) => {
+      if (statusTab !== "all" && !rowMatchesStatusTab(r, statusTab)) return false;
+      // 1. Customer ID Filter
       if (searchCustomerId && r.customer_id !== searchCustomerId) {
         return false;
       }
 
-      // 3. Search query
+      // 2. Search query
       if (search.trim()) {
         const q = search.toLowerCase().trim();
         const docNum = r.document_number.toLowerCase();
@@ -491,51 +560,66 @@ export function MillingRecordsPage() {
         }
       }
 
-      // 4. Warehouse filter
-      if (filterWarehouse !== "all" && r.warehouse_id !== filterWarehouse) {
-        return false;
-      }
-
-      // 5. Payment method filter
-      if (filterPaymentMethod !== "all" && r.payment_method !== filterPaymentMethod) {
-        return false;
-      }
-
-      // 6. Min/Max amount
-      if (minAmount != null && r.total < minAmount) return false;
-      if (maxAmount != null && r.total > maxAmount) return false;
-
-      // 7. Date presets
-      if (filterDatePreset !== "all") {
-        const recDate = new Date(r.created_at);
-        const now = new Date();
-        if (filterDatePreset === "today") {
-          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-          if (recDate < startOfToday) return false;
-        } else if (filterDatePreset === "week") {
-          const weekAgo = new Date();
-          weekAgo.setDate(now.getDate() - 7);
-          if (recDate < weekAgo) return false;
-        } else if (filterDatePreset === "month") {
-          const monthAgo = new Date();
-          monthAgo.setDate(now.getDate() - 30);
-          if (recDate < monthAgo) return false;
-        }
-      }
-
       return true;
     });
-  }, [
-    records,
-    statusTab,
-    searchCustomerId,
-    search,
-    filterWarehouse,
-    filterPaymentMethod,
-    minAmount,
-    maxAmount,
-    filterDatePreset,
-  ]);
+
+    /*
+     * الفلترة المتقدمة تُطبّق عبر `applyFilters` المشتركة وليس بحقول حالة
+     * منفصلة في هذه الشاشة. السقف المالي (الأدنى/الأقصى) أُزيل لصالح نطاق
+     * التاريخ: عدد قليل من المرشحات أولى من جدار حقول لا يقرأه المشغّل، وقيمة
+     * الأجور ظاهرة ومحصورة في عمودها.
+     */
+    return applyFilters(
+      base,
+      filters,
+      {
+        kind: (r) => recordKindOf(r),
+        payment_state: (r) => recordPaymentStateOf(r),
+        warehouse: (r) => r.warehouse_id,
+      },
+      { dateAccessors: { date: (r) => r.created_at } },
+    );
+  }, [records, statusTab, searchCustomerId, search, filters]);
+
+  // Sorted Rows (لوحة الترتيب الموحّدة)
+  const sortedRows = useMemo(() => {
+    if (!sortKey) return filteredRows;
+
+    const numeric = sortKey === "total" || sortKey === "remaining";
+    const direction = numeric || sortKey === "created_at" ? -1 : 1;
+    const valueOf = (r: UnifiedMillingRecord): string | number => {
+      switch (sortKey) {
+        case "created_at":
+          return new Date(r.created_at).getTime();
+        case "customer":
+          return r.customer_name;
+        case "total":
+          return r.total;
+        case "remaining":
+          return r.remaining;
+        case "document_number":
+        default:
+          return r.document_number;
+      }
+    };
+
+    return [...filteredRows].sort((a, b) => {
+      const av = valueOf(a);
+      const bv = valueOf(b);
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * direction;
+      return String(av).localeCompare(String(bv), isRtl ? "ar" : "en") * direction;
+    });
+  }, [filteredRows, sortKey, isRtl]);
+
+  const activeFilterCount = useMemo(
+    () =>
+      Object.values(filters).filter((value) => {
+        if (value == null) return false;
+        if (typeof value === "string") return value !== "";
+        return Boolean(value.from || value.to);
+      }).length,
+    [filters],
+  );
 
   // Copy document number helper
   const copyDocNumber = (docNum: string, id: string) => {
@@ -785,36 +869,37 @@ export function MillingRecordsPage() {
   const tableColumns: DataTableColumn<UnifiedMillingRecord>[] = useMemo(() => {
     return [
       {
+        /*
+         * عمود «رقم السند» يحمل الآن تاريخ السند تحت الرقم، فلم يعد للتاريخ
+         * عمود مستقل يشغل مساحةً في جدول عريض أصلاً. الترتيب يبقى على الرقم،
+         * لكن الصف يُقرأ كوحدة واحدة: متى صدر السند وبأي رقم.
+         */
         key: "document_number",
         header: isRtl ? "رقم السند" : "Doc #",
         sortable: true,
-        width: "w-[150px]",
+        width: "w-[170px]",
         cell: (r) => (
-          <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
-            <span className="truncate">{r.document_number}</span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                copyDocNumber(r.document_number, r.id);
-              }}
-              className="text-muted-foreground/60 transition hover:text-foreground"
-            >
-              {copiedDocId === r.id ? (
-                <Check className="size-3 text-emerald-500" />
-              ) : (
-                <Copy className="size-3" />
-              )}
-            </button>
+          <div className="flex min-w-0 flex-col gap-1 py-0.5">
+            <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
+              <span className="truncate">{r.document_number}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  copyDocNumber(r.document_number, r.id);
+                }}
+                className="shrink-0 text-muted-foreground/60 transition hover:text-foreground"
+              >
+                {copiedDocId === r.id ? (
+                  <Check className="size-3 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+              </button>
+            </div>
+            <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
           </div>
         ),
-      },
-      {
-        key: "created_at",
-        header: isRtl ? "التاريخ" : "Date",
-        sortable: true,
-        width: "w-[130px]",
-        cell: (r) => <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />,
       },
       {
         key: "customer",
@@ -1103,101 +1188,35 @@ export function MillingRecordsPage() {
         />
       </div>
 
-      {/* Tabs & Controls Bar */}
-      <div className="flex flex-col gap-4">
-        {/* Quick Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-border/60 pb-3">
-          {[
-            { id: "all" as const, label: isRtl ? "الكل" : "All", count: metrics.totalCount },
-            {
-              id: "intake" as const,
-              label: isRtl ? "سندات الاستلام" : "Intakes",
-              count: metrics.intakeCount,
-            },
-            {
-              id: "delivery" as const,
-              label: isRtl ? "سندات التسليم" : "Deliveries",
-              count: metrics.deliveryCount,
-            },
-            {
-              id: "unpaid" as const,
-              label: isRtl ? "بانتظار التحصيل (آجل)" : "Pending Due",
-              count: metrics.unpaidCount,
-            },
-            {
-              id: "paid" as const,
-              label: isRtl ? "مسدد بالكامل" : "Paid",
-              count: metrics.paidCount,
-            },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setStatusTab(tab.id)}
-              className={cn(
-                "inline-flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-bold transition",
-                statusTab === tab.id
-                  ? "bg-primary text-primary-foreground shadow-2xs"
-                  : "bg-surface-1 text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={cn(
-                  "rounded-full px-1.5 py-0.2 text-[10px] font-mono",
-                  statusTab === tab.id
-                    ? "bg-primary-foreground/20 text-primary-foreground"
-                    : "bg-muted text-muted-foreground",
-                )}
-              >
-                {tab.count}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* Toolbar: Search, Filters, View Modes, Refresh */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-[280px] flex-1 items-center gap-2 sm:max-w-md">
-            <VortexSearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder={
-                isRtl
-                  ? "بحث برقم السند / العميل / الهاتف / الصنف…"
-                  : "Search doc #, customer, phone, item…"
-              }
-              className="w-full"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 ms-auto">
-            <button
-              type="button"
-              onClick={() => setFilterOpen(true)}
-              className={cn(
-                "inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-bold transition hover:bg-muted",
-                (filterWarehouse !== "all" ||
-                  filterDatePreset !== "all" ||
-                  filterPaymentMethod !== "all" ||
-                  minAmount != null ||
-                  maxAmount != null) &&
-                  "border-primary text-primary bg-primary/5",
-              )}
-            >
-              <SlidersHorizontal className="size-3.5" />
-              <span>{isRtl ? "تصفية متقدمة" : "Filter"}</span>
-            </button>
-
-            <RecordsViewToggle
-              value={viewMode}
-              onChange={(mode) => setViewMode(mode as RecordsViewMode)}
-            />
-
+      {/*
+        شريط الأدوات الموحّد + الفلترة السريعة الموحّدة بنفس ترتيب شاشة المنتجات:
+        بحث → فلترة → ترتيب → تبديل العرض → تحديث، ثم شرائح الفلترة السريعة تحته.
+      */}
+      <div className="pt-2 sm:pt-3.5">
+        <RecordsToolbar
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder={
+            isRtl
+              ? "بحث برقم السند / العميل / الهاتف / الصنف…"
+              : "Search doc #, customer, phone, item…"
+          }
+          resultCount={sortedRows.length}
+          searchLoading={isRefetching && !isLoading}
+          filterLabel={isRtl ? "فلترة" : "Filter"}
+          activeFilterCount={activeFilterCount}
+          onFilterOpen={() => setFiltersOpen(true)}
+          onClearFilters={() => setFilters({})}
+          sortActive={Boolean(sortKey)}
+          sortLabel={isRtl ? "ترتيب" : "Sort"}
+          onSortOpen={() => setSortOpen(true)}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          end={
             <button
               type="button"
               onClick={() => void refetch()}
-              className="grid size-9 place-items-center rounded-xl border border-border bg-card text-muted-foreground transition hover:bg-muted hover:text-foreground"
+              className="inline-flex h-9 items-center justify-center rounded-full border border-border/70 bg-surface/55 px-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
               title={isRtl ? "تحديث" : "Refresh"}
             >
               <RefreshCw
@@ -1207,15 +1226,74 @@ export function MillingRecordsPage() {
                 )}
               />
             </button>
-          </div>
-        </div>
+          }
+        >
+          <QuickFilterBar
+            value={statusTab}
+            onChange={(id) => setStatusTab(id as StatusTab)}
+            ariaLabel={isRtl ? "فلترة سندات المطحنة السريعة" : "Milling voucher quick filters"}
+            items={[
+              {
+                id: "all",
+                label: isRtl ? "الكل" : "All",
+                count: metrics.totalCount,
+                tone: "primary",
+              },
+              {
+                id: "intake",
+                label: isRtl ? "سندات الاستلام" : "Intakes",
+                count: metrics.intakeCount,
+                tone: "warning",
+              },
+              {
+                id: "delivery",
+                label: isRtl ? "سندات التسليم" : "Deliveries",
+                count: metrics.deliveryCount,
+                tone: "success",
+              },
+              {
+                id: "unpaid",
+                label: isRtl ? "بانتظار التحصيل (آجل)" : "Pending Due",
+                count: metrics.unpaidCount,
+                tone: "danger",
+              },
+              {
+                id: "paid",
+                label: isRtl ? "مسدد بالكامل" : "Paid",
+                count: metrics.paidCount,
+                tone: "info",
+              },
+            ]}
+          />
+        </RecordsToolbar>
+
+        <RecordsFilterPanel
+          open={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          definitions={millingFilterDefinitions}
+          values={filters}
+          onSubmit={(next) => {
+            setFilters(next);
+            setFiltersOpen(false);
+          }}
+        />
+        <RecordsSortPanel
+          open={sortOpen}
+          onClose={() => setSortOpen(false)}
+          options={millingSortOptions}
+          value={sortKey}
+          onSubmit={(value) => {
+            setSortKey(value);
+            setSortOpen(false);
+          }}
+        />
       </div>
 
       {/* Main Records List / Table / Cards */}
       <RecordsView<UnifiedMillingRecord>
         viewMode={viewMode}
         cardsGridClassName="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4"
-        rows={filteredRows}
+        rows={sortedRows}
         loading={isLoading}
         columns={tableColumns}
         getRowId={(r) => r.id}
@@ -1525,76 +1603,6 @@ export function MillingRecordsPage() {
           );
         }}
       />
-
-      {/* Advanced Filter Sheet */}
-      <VortexFilterSheet
-        open={filterOpen}
-        onOpenChange={setFilterOpen}
-        onReset={() => {
-          setFilterWarehouse("all");
-          setFilterDatePreset("all");
-          setFilterPaymentMethod("all");
-          setMinAmount(null);
-          setMaxAmount(null);
-        }}
-      >
-        <VortexFilterSection title={isRtl ? "المستودع وموقع الخدمة" : "Warehouse"}>
-          <select
-            value={filterWarehouse}
-            onChange={(e) => setFilterWarehouse(e.target.value)}
-            className="w-full rounded-xl border border-border bg-background p-2.5 text-xs font-bold"
-          >
-            <option value="all">{isRtl ? "جميع المستودعات" : "All Warehouses"}</option>
-            {availableWarehouses.map(([id, name]) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </VortexFilterSection>
-
-        <VortexFilterSection title={isRtl ? "الفترة الزمنية" : "Date Period"}>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {[
-              { id: "all", label: isRtl ? "الكل" : "All Time" },
-              { id: "today", label: isRtl ? "اليوم" : "Today" },
-              { id: "week", label: isRtl ? "آخر 7 أيام" : "Last 7 Days" },
-              { id: "month", label: isRtl ? "آخر 30 يوماً" : "Last 30 Days" },
-            ].map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => setFilterDatePreset(d.id)}
-                className={cn(
-                  "rounded-xl border p-2 font-bold transition",
-                  filterDatePreset === d.id
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-card text-muted-foreground hover:bg-muted",
-                )}
-              >
-                {d.label}
-              </button>
-            ))}
-          </div>
-        </VortexFilterSection>
-
-        <VortexFilterSection title={isRtl ? "مبلغ الأجور (ريال)" : "Fee Amount Range"}>
-          <div className="grid grid-cols-2 gap-2">
-            <AmountInput
-              value={minAmount}
-              onValueChange={(val) => setMinAmount(val)}
-              placeholder={isRtl ? "الحد الأدنى" : "Min"}
-              className="w-full text-xs font-mono"
-            />
-            <AmountInput
-              value={maxAmount}
-              onValueChange={(val) => setMaxAmount(val)}
-              placeholder={isRtl ? "الحد الأقصى" : "Max"}
-              className="w-full text-xs font-mono"
-            />
-          </div>
-        </VortexFilterSection>
-      </VortexFilterSheet>
 
       {/* Luxury Details Slide-over Sheet */}
       <MillingRecordDetailsSheet

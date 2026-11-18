@@ -110,6 +110,14 @@ export async function applyCostMovement(
     txCost = outCost ?? 0;
   }
 
+  // إذا وصل الرصيد إلى الصفر، يتم تصفير القيمة الإجمالية فوراً لمنع بقاء أي قيمة وهمية (Residual Flush)
+  // وإذا تحول الرصيد من سالب إلى موجب بعد توريد جديد، فإن الرصيد المتبقي يُقيّم بتكلفة التوريد الفعلية الجديدة
+  if (qty1 === 0) {
+    val1 = 0;
+  } else if (qty0 < 0 && qty1 > 0) {
+    val1 = roundN(qty1 * (incomingCost ?? 0), 2);
+  }
+
   await upsertCostLayer(tx, a, {
     qty1,
     val1,

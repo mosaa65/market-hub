@@ -1,146 +1,200 @@
 ﻿/**
- * /opening-balances — إدارة وترحيل الأرصدة الافتتاحية للمنشأة.
+ * /opening-balances — سجل الأرصدة الافتتاحية (الشاشة الأولى).
  *
- * تصميم مطور وهوية بصرية موحدة طبقا للمواصفات:
- * 1. تقسيم الشاشة إلى تبويبين:
- * 2. الموازنة التلقائية مع رأس المال (حـ/ 3111) مع إظهار ملاحظة توضيحية.
- * 3. دعم الدائن والمدين للعملاء والموردين (للتعامل مع الدفعات المقدمة).
- * 4. ربط الصناديق والبنوك المسجلة في النظام.
- * 5. تفاصيل كاملة وغنية باللغة العربية الخالصة دون مصطلحات إنجليزية.
+ * هذه الشاشة **سجل فقط**: القيود المحاسبية الافتتاحية بكل بنودها وتفاصيلها.
+ * إنشاء القيد انتقل إلى ثلاث شاشات مستقلة تُفتح من نفس مكوّن اختيار نوع القيد:
+ *   - /opening-balances/parties   → قيد الموردين والعملاء
+ *   - /opening-balances/treasury  → قيد الصندوق والبنوك والمحافظ
+ *   - /opening-balances/equity    → قيد الالتزامات الأخرى ورأس المال
+ *
+ * قواعد ثابتة هنا:
+ *  1. زر «ترحيل» يظهر للمسودة المتوازنة فقط، ويختفي نهائياً بمجرد الترحيل —
+ *     المرحَّل لا يُرحَّل مرتين، والخادم يرفض الترحيل المكرر أيضاً.
+ *  2. الموازنة برأس المال (حـ/ 3111) إلزامية في الخادم عند الحفظ، فلا يوجد زر
+ *     «موازنة آلياً» ولا ملاحظة توضيحية تُقرأ كل مرة.
  */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState, useEffect } from "react";
+import { useMemo, useState } from "react";
 import {
   BookOpen,
-  CheckCircle2,
-  Scale,
-  TriangleAlert,
-  Undo2,
-  Trash2,
-  Plus,
   Pencil,
-  Sparkles,
-  Layers,
-  Landmark,
-  Building2,
-  Wallet,
-  Coins,
-  ShieldCheck,
-  FileCheck,
-  ArrowRight,
-  RotateCcw,
+  Undo2,
   Eye,
   Check,
   AlertCircle,
   TrendingUp,
   TrendingDown,
-  HelpCircle,
+  FileCheck,
+  Printer,
   X,
-  ArrowDownUp,
-  Filter as FilterIcon,
+  Layers,
   Users,
   Truck,
-  ChevronDown,
-  Printer,
+  Wallet,
+  Landmark,
+  Building2,
+  Scale,
+  Coins,
+  Plus,
 } from "lucide-react";
 
 import { printReport } from "@/lib/pdf";
 import { ModuleGuard } from "@/lib/modules";
 import {
   OPENING_SECTIONS,
-  createOpeningDocument,
-  updateOpeningDocument,
   fetchOpeningDocuments,
   fetchOpeningLines,
-  fetchStockableItems,
   fetchCustomers,
   fetchSuppliers,
-  fetchWarehouses,
   fetchAccounts,
   fetchCashboxes,
   fetchBankAccounts,
   postOpeningDocument,
   reverseOpeningDocument,
   yer,
-  type OpeningLineDraft,
-  type OpeningSection,
   type OpeningSummary,
-  type StockableItem,
-  type CustomerParty,
-  type SupplierParty,
-  type CashboxItem,
-  type BankAccountItem,
 } from "@/lib/opening-balances";
-import { PageHeader } from "@/components/page-header";
-import { Card } from "@/components/ui/card";
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { RecordsSortPanel } from "@/components/ui/records-panels";
-import { type SortOption } from "@/components/ui/table-toolbar";
+import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import {
+  applyFilters,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { useColumnVisibility } from "@/hooks/use-column-visibility";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { OPENING_BALANCES_COLUMNS } from "@/lib/records/registries";
-import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import { AmountInput } from "@/components/ui/amount-input";
 import { VortexMetricCard } from "@/components/vortex-ui";
-import { MillingEmpty, Mono, Pill, QueryErrorGuard } from "@/components/milling/milling-ui";
-import { cn } from "@/lib/utils";
+import { MillingEmpty, Pill, QueryErrorGuard } from "@/components/milling/milling-ui";
+import { OPENING_KIND_ENTRIES } from "@/lib/opening-balances/screens";
 
 export const Route = createFileRoute("/_app/opening-balances")({
-  component: OpeningBalancesPage,
+  component: OpeningBalancesRoute,
 });
+
+/**
+ * جذر قسم الأرصدة الافتتاحية.
+ *
+ * بعد إضافة المسارات الفرعية (parties / treasury / equity) صار TanStack Router
+ * يعامل هذا الملف كـ **layout**، ويلزمه إخراج `<Outlet />` وإلا لا تُرسم
+ * الشاشة الفرعية إطلاقاً — وهذا هو سبب بقاء المستخدم في السجل عند الضغط على
+ * «قيد جديد»: المسار يتغير ويُرسم السجل نفسه بدل الشاشة المطلوبة.
+ *
+ * عند /opening-balances بالضبط نعرض السجل، وأي مسار فرعي يُترك للـ Outlet.
+ */
+function OpeningBalancesRoute() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isRoot = pathname.replace(/\/$/, "") === "/opening-balances";
+  return (
+    <ModuleGuard moduleId="expenses">{isRoot ? <OpeningBalancesPage /> : <Outlet />}</ModuleGuard>
+  );
+}
+
+/** أقسام السجل (قيم فلترة بنود المستند). */
+type OpeningKindFilter =
+  "all" | "RECEIVABLE" | "PAYABLE" | "CASH" | "BANK" | "ASSET" | "LIABILITY" | "CAPITAL";
+
+const KIND_FILTERS: { id: OpeningKindFilter; label: string; icon: React.ReactNode }[] = [
+  { id: "all", label: "كل القيود", icon: <Layers className="size-3.5" /> },
+  { id: "RECEIVABLE", label: "قيود العملاء", icon: <Users className="size-3.5" /> },
+  { id: "PAYABLE", label: "قيود الموردين", icon: <Truck className="size-3.5" /> },
+  { id: "CASH", label: "قيود الصندوق", icon: <Wallet className="size-3.5" /> },
+  { id: "BANK", label: "قيود البنوك والمحافظ", icon: <Landmark className="size-3.5" /> },
+  { id: "ASSET", label: "قيود الأصول الثابتة", icon: <Building2 className="size-3.5" /> },
+  { id: "LIABILITY", label: "قيود الالتزامات", icon: <Scale className="size-3.5" /> },
+  { id: "CAPITAL", label: "قيود رأس المال", icon: <Coins className="size-3.5" /> },
+];
+
+interface OpeningLogRow {
+  key: string;
+  id: string;
+  kind: "ACCOUNTING";
+  document_number: string;
+  effective_date: string;
+  status: "DRAFT" | "POSTED" | "REVERSED";
+  notes: string | null;
+  total_debits: number;
+  total_credits: number;
+  receivable_amount: number;
+  payable_amount: number;
+  cash_amount: number;
+  bank_amount: number;
+  asset_amount: number;
+  liability_amount: number;
+  capital_amount: number;
+  is_balanced: boolean;
+  capital_required_now: number;
+  opening?: OpeningSummary;
+}
+
+function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
+  if (kind === "all") return true;
+  switch (kind) {
+    case "RECEIVABLE":
+      return row.receivable_amount > 0;
+    case "PAYABLE":
+      return row.payable_amount > 0;
+    case "CASH":
+      return row.cash_amount > 0;
+    case "BANK":
+      return row.bank_amount > 0;
+    case "ASSET":
+      return row.asset_amount > 0;
+    case "LIABILITY":
+      return row.liability_amount > 0;
+    case "CAPITAL":
+      return row.capital_amount > 0;
+    default:
+      return true;
+  }
+}
+
+/** الشاشة التي تنتمي إليها أقسام المستند — لاختيار شاشة التعديل المناسبة. */
+function rowEntryScreen(row: OpeningLogRow): string {
+  if (row.receivable_amount > 0 || row.payable_amount > 0) return "PARTIES";
+  if (row.cash_amount > 0 || row.bank_amount > 0) return "TREASURY";
+  return "EQUITY";
+}
+
+const SECTION_AMOUNT_COLUMNS: { key: string; header: string }[] = [
+  { key: "receivable_amount", header: "ذمم العملاء" },
+  { key: "payable_amount", header: "ذمم الموردين" },
+  { key: "cash_amount", header: "النقدية بالصندوق" },
+  { key: "bank_amount", header: "الأرصدة البنكية" },
+  { key: "asset_amount", header: "الأصول الثابتة" },
+  { key: "liability_amount", header: "التزامات أخرى" },
+  { key: "capital_amount", header: "رأس المال" },
+];
 
 export function OpeningBalancesPage() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
 
-  // Navigation tab: 'records' | 'compose'
-  const [activeTab, setActiveTab] = useState<"records" | "compose">("records");
-
-  // Records View states
+  /* ------------------------------ حالة السجل ------------------------------ */
   const [viewMode, setViewMode] = useState<RecordsViewMode>("table");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "DRAFT" | "POSTED" | "REVERSED">("all");
-  /** فلتر نوع القيد: كل القيود / عملاء / موردين / صندوق / بنك / أصول / التزامات / رأس مال. */
   const [kindFilter, setKindFilter] = useState<OpeningKindFilter>("all");
+  void setKindFilter;
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
-  /** المفتاح المختار في السجل الموحد: "ob:<id>" للقيود المحاسبية. */
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState<FilterValues>({});
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
-
-  // Composer Form states
-  const [draft, setDraft] = useState<OpeningLineDraft[]>([]);
-  const [editingDocumentId, setEditingDocumentId] = useState<string | null>(null);
-  const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
-  const [documentNotes, setDocumentNotes] = useState("");
-
-  // Line Input states
-  const [section, setSection] = useState<OpeningSection>("RECEIVABLE");
-  const [side, setSide] = useState<"DEBIT" | "CREDIT">("DEBIT");
-  const [amount, setAmount] = useState("");
-  const [refId, setRefId] = useState("");
-  const [cashboxId, setCashboxId] = useState("");
-  const [bankAccountId, setBankAccountId] = useState("");
-  const [selectedAccountCode, setSelectedAccountCode] = useState("");
-  const [assetName, setAssetName] = useState("");
-  const [accumulatedDepreciation, setAccumulatedDepreciation] = useState("");
-
-  // Notice & Error
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
 
-  // Queries
   const documents = useQuery({
     queryKey: ["opening", "documents"],
     queryFn: fetchOpeningDocuments,
   });
-  const items = useQuery({ queryKey: ["opening", "items"], queryFn: fetchStockableItems });
   const customers = useQuery({ queryKey: ["opening", "customers"], queryFn: fetchCustomers });
   const suppliers = useQuery({ queryKey: ["opening", "suppliers"], queryFn: fetchSuppliers });
-  const warehouses = useQuery({ queryKey: ["opening", "warehouses"], queryFn: fetchWarehouses });
   const accounts = useQuery({ queryKey: ["opening", "accounts"], queryFn: fetchAccounts });
   const cashboxes = useQuery({ queryKey: ["opening", "cashboxes"], queryFn: fetchCashboxes });
   const bankAccounts = useQuery({
@@ -149,67 +203,15 @@ export function OpeningBalancesPage() {
   });
 
   const selectedOpeningId = selectedKey?.startsWith("ob:") ? selectedKey.slice(3) : null;
-
   const lines = useQuery({
     queryKey: ["opening", "lines", selectedOpeningId],
     queryFn: () => fetchOpeningLines(selectedOpeningId!),
     enabled: Boolean(selectedOpeningId),
   });
-
   const selected = documents.data?.find((d) => d.id === selectedOpeningId) ?? null;
-  const meta = OPENING_SECTIONS.find((s) => s.value === section)!;
 
-  // Selected item object for legacy stock-line badges
-  const selectedItem = useMemo(() => {
-    return items.data?.find((i) => i.id === refId);
-  }, [items.data, refId]);
+  /* ------------------------------- الإجراءات ------------------------------- */
 
-  // Pre-fill default cashbox
-  useEffect(() => {
-    if (!cashboxId && cashboxes.data?.length) {
-      const def = cashboxes.data.find((c) => c.is_default) ?? cashboxes.data[0];
-      setCashboxId(def.id);
-    }
-  }, [cashboxes.data, cashboxId]);
-
-  // Pre-fill default bank account
-  useEffect(() => {
-    if (!bankAccountId && bankAccounts.data?.length) {
-      const def = bankAccounts.data.find((b) => b.is_default) ?? bankAccounts.data[0];
-      setBankAccountId(def.id);
-    }
-  }, [bankAccounts.data, bankAccountId]);
-
-  // When section changes, set natural side default
-  useEffect(() => {
-    if (section === "PAYABLE" || section === "LIABILITY" || section === "CAPITAL") {
-      setSide("CREDIT");
-    } else {
-      setSide("DEBIT");
-    }
-  }, [section]);
-
-  // Draft Totals & Balance Calculation
-  const draftTotals = useMemo(() => {
-    let debit = 0;
-    let credit = 0;
-    for (const l of draft) {
-      const isDebit =
-        l.side === "DEBIT" ||
-        (!l.side && ["RECEIVABLE", "CASH", "BANK", "ASSET"].includes(l.section));
-      if (isDebit) {
-        debit += Number(l.amount) || 0;
-      } else {
-        credit += Number(l.amount) || 0;
-      }
-    }
-    const diff = roundNum(debit - credit);
-    return { debit, credit, diff };
-  }, [draft]);
-
-  // إجماليات المسودة تُحسب في draftTotals أعلاه.
-
-  // Mutations
   const runMutation = <TData, TVars>(
     fn: (v: TVars) => Promise<TData>,
     okMessage: string,
@@ -228,72 +230,10 @@ export function OpeningBalancesPage() {
     },
   });
 
-  const save = useMutation(
-    runMutation<string, { postImmediate?: boolean }>(
-      async ({ postImmediate }) => {
-        if (draft.length === 0) {
-          throw new Error("يرجى إضافة بند واحد على الأقل إلى القيد الافتتاحي");
-        }
-
-        // Automatic Capital balancing if difference exists and user wants to save
-        const finalLines = [...draft];
-        if (draftTotals.diff > 0) {
-          finalLines.push({
-            section: "CAPITAL",
-            side: "CREDIT",
-            description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
-            amount: draftTotals.diff,
-            ledger_account_code: "3111",
-          });
-        } else if (draftTotals.diff < 0) {
-          finalLines.push({
-            section: "CAPITAL",
-            side: "DEBIT",
-            description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
-            amount: Math.abs(draftTotals.diff),
-            ledger_account_code: "3111",
-          });
-        }
-
-        let docId: string;
-        if (editingDocumentId) {
-          docId = await updateOpeningDocument({
-            documentId: editingDocumentId,
-            effectiveDate,
-            lines: finalLines,
-            notes: documentNotes || null,
-          });
-        } else {
-          docId = await createOpeningDocument({
-            effectiveDate,
-            lines: finalLines,
-            notes: documentNotes || null,
-          });
-        }
-
-        if (postImmediate) {
-          await postOpeningDocument(docId);
-        }
-
-        return docId;
-      },
-      editingDocumentId ? "تم حفظ تعديلات القيد الافتتاحي بنجاح" : "تم حفظ القيد الافتتاحي بنجاح",
-      () => {
-        setDraft([]);
-        setEditingDocumentId(null);
-        setAmount("");
-        setRefId("");
-        setSelectedAccountCode("");
-        setSelectedKey(null);
-        setActiveTab("records");
-      },
-    ),
-  );
-
   const post = useMutation(
     runMutation<void, string>(
       async (id) => postOpeningDocument(id),
-      "تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ والمخازن",
+      "تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ",
     ),
   );
 
@@ -304,157 +244,192 @@ export function OpeningBalancesPage() {
     ),
   );
 
-  // Add line to draft
-  const addLine = () => {
-    const val = Number(amount);
-    if (!val || val <= 0) {
-      setError("المبلغ يجب أن يكون أكبر من صفر");
-      return;
-    }
-    if (section === "RECEIVABLE" && !refId) {
-      setError("بند ذمم العملاء يتطلب اختيار العميل");
-      return;
-    }
-    if (section === "PAYABLE" && !refId) {
-      setError("بند ذمم الموردين يتطلب اختيار المورد");
-      return;
-    }
+  /* -------------------------------- البيانات ------------------------------- */
 
-    let desc = meta.label;
-    if (section === "RECEIVABLE") {
-      const c = customers.data?.find((x) => x.id === refId);
-      desc =
-        side === "DEBIT"
-          ? `رصيد مدين مستحق على العميل: ${c?.name ?? ""}`
-          : `دفعة مقدمة / رصيد دائن للعميل: ${c?.name ?? ""}`;
-    } else if (section === "PAYABLE") {
-      const s = suppliers.data?.find((x) => x.id === refId);
-      desc =
-        side === "CREDIT"
-          ? `رصيد دائن مستحق للمورد: ${s?.name ?? ""}`
-          : `دفعة مقدمة / رصيد مدين للمورد: ${s?.name ?? ""}`;
-    } else if (section === "CASH") {
-      const cb = cashboxes.data?.find((c) => c.id === cashboxId);
-      desc = `نقدية بالصندوق: ${cb ? cb.name_ar : "الصندوق الرئيسي"} (حـ/ 1101)`;
-    } else if (section === "BANK") {
-      const ba = bankAccounts.data?.find((b) => b.id === bankAccountId);
-      desc = `رصيد بنك / محفظة: ${ba ? `${ba.bank_name} — ${ba.name_ar}` : "الحساب البنكي"} (حـ/ 1111)`;
-    } else if (section === "ASSET") {
-      const acct = accounts.data?.find((a) => a.code === selectedAccountCode);
-      const acctLabel = acct ? `${acct.name_ar} (${acct.code})` : "حـ/ 1411";
-      desc = assetName.trim()
-        ? `أصل ثابت: ${assetName.trim()} (${acctLabel})`
-        : `أصول ثابتة: ${acctLabel}`;
-    } else if (section === "LIABILITY") {
-      const acct = accounts.data?.find((a) => a.code === selectedAccountCode);
-      desc = `التزامات وقروض: ${acct ? `${acct.name_ar} (${acct.code})` : "حـ/ 2111"}`;
-    } else if (section === "CAPITAL") {
-      desc = "رأس المال الافتتاحي للمنشأة (حـ/ 3111)";
-    }
+  const unifiedRows = useMemo<OpeningLogRow[]>(
+    () =>
+      (documents.data ?? []).map((doc) => ({
+        key: `ob:${doc.id}`,
+        id: doc.id,
+        kind: "ACCOUNTING",
+        document_number: doc.document_number,
+        effective_date: doc.effective_date,
+        status: doc.status,
+        notes: doc.notes,
+        total_debits: Number(doc.total_debits || 0),
+        total_credits: Number(doc.total_credits || 0),
+        receivable_amount: Number(doc.receivable_amount || 0),
+        payable_amount: Number(doc.payable_amount || 0),
+        cash_amount: Number(doc.cash_amount || 0),
+        bank_amount: Number(doc.bank_amount || 0),
+        asset_amount: Number(doc.asset_amount || 0),
+        liability_amount: Number(doc.liability_amount || 0),
+        capital_amount: Number(doc.capital_amount || 0),
+        is_balanced: Boolean(doc.is_balanced),
+        capital_required_now: Number(doc.capital_required_now || 0),
+        opening: doc,
+      })),
+    [documents.data],
+  );
 
-    const newItems: OpeningLineDraft[] = [
+  /** عدّادات شرائح الحالة السريعة — على المجموعة الكاملة لا على المفلترة. */
+  const openingCounts = useMemo(
+    () => ({
+      total: unifiedRows.length,
+      posted: unifiedRows.filter((row) => row.status === "POSTED").length,
+      draft: unifiedRows.filter((row) => row.status === "DRAFT").length,
+      reversed: unifiedRows.filter((row) => row.status === "REVERSED").length,
+    }),
+    [unifiedRows],
+  );
+
+  const openingFilterDefinitions: FilterDefinition[] = useMemo(
+    () => [
       {
-        section,
-        side,
-        description: desc,
-        amount: val,
-        quantity: null,
-        unit_cost: null,
-        product_id: null,
-        warehouse_id: null,
-        customer_id: section === "RECEIVABLE" ? refId : null,
-        supplier_id: section === "PAYABLE" ? refId : null,
-        cashbox_id: section === "CASH" ? cashboxId : null,
-        bank_account_id: section === "BANK" ? bankAccountId : null,
-        ref_type: section === "CASH" ? "cashbox" : section === "BANK" ? "bank_account" : null,
-        ref_id: section === "CASH" ? cashboxId : section === "BANK" ? bankAccountId : null,
-        ledger_account_code: selectedAccountCode || meta.defaultAccountCode,
-        update_cost_price: false,
+        key: "kind",
+        label: "نوع القيد",
+        type: "select",
+        options: KIND_FILTERS.filter((filter) => filter.id !== "all").map((filter) => ({
+          value: filter.id,
+          label: filter.label,
+        })),
       },
-    ];
+      { key: "effective_date", label: "تاريخ السريان", type: "date-range" },
+    ],
+    [],
+  );
 
-    if (section === "ASSET" && Number(accumulatedDepreciation) > 0) {
-      newItems.push({
-        section: "ASSET",
-        side: "CREDIT",
-        description: `مجمع إهلاك سابق للأصل: ${assetName.trim() || desc} (حـ/ 1491)`,
-        amount: Number(accumulatedDepreciation),
-        ledger_account_code: "1491",
-      });
+  const activeFilterCount = useMemo(
+    () =>
+      Object.values(filters).filter((value) => {
+        if (value == null) return false;
+        if (typeof value === "string") return value !== "";
+        return Boolean(value.from || value.to);
+      }).length,
+    [filters],
+  );
+
+  const filteredRows = useMemo(() => {
+    let list = unifiedRows;
+    if (statusFilter !== "all") list = list.filter((row) => row.status === statusFilter);
+    if (kindFilter !== "all") list = list.filter((row) => rowMatchesKind(row, kindFilter));
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      list = list.filter(
+        (row) =>
+          row.document_number.toLowerCase().includes(q) ||
+          row.effective_date.includes(q) ||
+          (row.notes && row.notes.toLowerCase().includes(q)),
+      );
     }
-
-    setDraft((d) => [...d, ...newItems]);
-
-    setError(null);
-    setAmount("");
-    setRefId("");
-    setSelectedAccountCode("");
-    setAssetName("");
-    setAccumulatedDepreciation("");
-  };
-
-  // Instant one-click auto-balance to capital
-  const handleAutoBalanceCapital = () => {
-    if (draftTotals.diff === 0) return;
-    const isCredit = draftTotals.diff > 0;
-    const balanceAmount = Math.abs(draftTotals.diff);
-
-    setDraft((d) => [
-      ...d,
+    return applyFilters(
+      list,
+      filters,
       {
-        section: "CAPITAL",
-        side: isCredit ? "CREDIT" : "DEBIT",
-        description: "رأس المال الافتتاحي الموازن للقيد (حـ/ 3111)",
-        amount: balanceAmount,
-        ledger_account_code: "3111",
+        kind: (row) => {
+          const first = KIND_FILTERS.find(
+            (filter) => filter.id !== "all" && rowMatchesKind(row, filter.id),
+          );
+          return first?.id ?? "";
+        },
       },
-    ]);
-    setNotice("تمت موازنة القيد الافتتاحي برأس المال بنجاح");
+      { dateAccessors: { effective_date: (row) => row.effective_date } },
+    );
+  }, [unifiedRows, statusFilter, kindFilter, searchQuery, filters]);
+
+  const sortedRows = useMemo(() => {
+    if (!sort?.key) return filteredRows;
+    const dir = sort.direction === "desc" ? -1 : 1;
+    const valueOf = (row: OpeningLogRow): string | number => {
+      switch (sort.key) {
+        case "document_number":
+          return row.document_number;
+        case "effective_date":
+          return row.effective_date;
+        case "status":
+          return row.status;
+        case "notes":
+          return row.notes ?? "";
+        default:
+          return Number((row as unknown as Record<string, unknown>)[sort.key] ?? 0);
+      }
+    };
+    return [...filteredRows].sort((a, b) => {
+      const av = valueOf(a);
+      const bv = valueOf(b);
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
+      return String(av).localeCompare(String(bv), "ar") * dir;
+    });
+  }, [filteredRows, sort]);
+
+  const sortOptions: SortOption[] = useMemo(
+    () => [
+      { value: "", label: "الافتراضي (الأحدث أولاً)" },
+      { value: "document_number", label: "رقم المستند" },
+      { value: "effective_date", label: "تاريخ السريان" },
+      { value: "status", label: "الحالة" },
+      { value: "total_debits", label: "إجمالي المدين" },
+      { value: "total_credits", label: "إجمالي الدائن" },
+    ],
+    [],
+  );
+
+  const kpiData = useMemo(() => {
+    const list = documents.data ?? [];
+    return {
+      totalDebits: list.reduce((acc, doc) => acc + Number(doc.total_debits || 0), 0),
+      totalCredits: list.reduce((acc, doc) => acc + Number(doc.total_credits || 0), 0),
+      postedCount: list.filter((doc) => doc.status === "POSTED").length,
+      draftCount: list.filter((doc) => doc.status === "DRAFT").length,
+    };
+  }, [documents.data]);
+
+  /* -------------------------- الانتقال إلى الإنشاء -------------------------- */
+
+  /** تعديل مسودة: يفتح شاشة القيد الافتتاحي الموحدة. */
+  const handleEditDraft = (document: OpeningSummary) => {
+    void navigate({
+      to: "/opening-balances/create",
+      search: { edit: document.id },
+    } as never);
   };
 
   const handlePrintOpeningVoucher = () => {
     if (!selected) return;
-    const lineRows = (lines.data ?? []).map((l) => {
-      const isDebit = l.side === "DEBIT";
-      const p = items.data?.find((x: any) => x.id === l.product_id);
-      const w = warehouses.data?.find((x) => x.id === l.warehouse_id);
-      const c = customers.data?.find((x) => x.id === l.customer_id);
-      const s = suppliers.data?.find((x) => x.id === l.supplier_id);
-      const cb = cashboxes.data?.find((x) => x.id === l.cashbox_id || x.id === l.ref_id);
-      const ba = bankAccounts.data?.find((x) => x.id === l.bank_account_id || x.id === l.ref_id);
-      const acct = accounts.data?.find((x) => x.code === l.ledger_account_code);
+    const lineRows = (lines.data ?? []).map((line) => {
+      const isDebit = line.side === "DEBIT";
+      const customer = customers.data?.find((x) => x.id === line.customer_id);
+      const supplier = suppliers.data?.find((x) => x.id === line.supplier_id);
+      const cashbox = cashboxes.data?.find((x) => x.id === line.cashbox_id || x.id === line.ref_id);
+      const bank = bankAccounts.data?.find(
+        (x) => x.id === line.bank_account_id || x.id === line.ref_id,
+      );
+      const account = accounts.data?.find((x) => x.code === line.ledger_account_code);
 
-      const entityBadge = p
-        ? `صنف: ${p.name_ar || p.name}${w ? ` (${w.name_ar || w.name})` : ""}`
-        : c
-          ? `عميل: ${c.name}`
-          : s
-            ? `مورد: ${s.name}`
-            : cb
-              ? `صندوق: ${cb.name_ar} (${cb.code})`
-              : ba
-                ? `${ba.kind === "WALLET" ? "محفظة" : "بنك"}: ${ba.bank_name} — ${ba.name_ar}`
-                : "—";
-
-      const qtyInfo =
-        Number(l.quantity) > 0
-          ? ` (الكمية: ${l.quantity} × التكلفة: ${yer(Number(l.unit_cost) || 0)})`
-          : "";
+      const entity = customer
+        ? `عميل: ${customer.name}`
+        : supplier
+          ? `مورد: ${supplier.name}`
+          : cashbox
+            ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
+            : bank
+              ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
+              : "—";
 
       return {
-        section: OPENING_SECTIONS.find((sec) => sec.value === l.section)?.label ?? l.section,
+        section: OPENING_SECTIONS.find((sec) => sec.value === line.section)?.label ?? line.section,
         side: isDebit ? "مدين" : "دائن",
-        account: `${l.ledger_account_code || "—"}${acct ? ` — ${acct.name_ar}` : ""}`,
-        party: entityBadge,
-        desc: `${l.description || ""}${qtyInfo}`,
-        debit: isDebit ? yer(Number(l.amount)) : "—",
-        credit: !isDebit ? yer(Number(l.amount)) : "—",
+        account: `${line.ledger_account_code || "—"}${account ? ` — ${account.name_ar}` : ""}`,
+        party: entity,
+        desc: line.description || "",
+        debit: isDebit ? yer(Number(line.amount)) : "—",
+        credit: !isDebit ? yer(Number(line.amount)) : "—",
       };
     });
 
     printReport({
       title: "سند قيد افتتاحي للمنشأة",
-      subtitle: `مستند رقم: ${selected.document_number} ${selected.notes ? `— ${selected.notes}` : ""}`,
+      subtitle: `مستند رقم: ${selected.document_number}${selected.notes ? ` — ${selected.notes}` : ""}`,
       date: `تاريخ السريان: ${selected.effective_date}`,
       currency: "ر.ي",
       summaryCards: [
@@ -479,7 +454,7 @@ export function OpeningBalancesPage() {
         { key: "section", header: "القسم المحاسبي" },
         { key: "side", header: "الطرف" },
         { key: "account", header: "رقم واسم الحساب" },
-        { key: "party", header: "الطرف / المستودع" },
+        { key: "party", header: "الطرف" },
         { key: "desc", header: "البيان والشرح" },
         { key: "debit", header: "المدين (ر.ي)", align: "right" },
         { key: "credit", header: "الدائن (ر.ي)", align: "right" },
@@ -488,164 +463,30 @@ export function OpeningBalancesPage() {
     });
   };
 
-  const removeDraftLine = (index: number) => {
-    setDraft((d) => d.filter((_, i) => i !== index));
-  };
+  /* ------------------------------ أعمدة الجدول ------------------------------ */
 
-  // Load draft document into composer tab
-  const handleEditDraft = async (document: OpeningSummary) => {
-    try {
-      setError(null);
-      const savedLines = await fetchOpeningLines(document.id);
-      setDraft(
-        savedLines.map((line) => ({
-          section: line.section,
-          side: line.side,
-          description: line.description,
-          amount: Number(line.amount),
-          product_id: line.product_id,
-          warehouse_id: line.warehouse_id,
-          customer_id: line.customer_id,
-          supplier_id: line.supplier_id,
-          cashbox_id: line.cashbox_id,
-          bank_account_id: line.bank_account_id,
-          ref_type: line.ref_type,
-          ref_id: line.ref_id,
-          quantity: line.quantity,
-          unit_cost: line.unit_cost,
-          ledger_account_code: line.ledger_account_code,
-        })),
-      );
-      setEffectiveDate(document.effective_date);
-      setDocumentNotes(document.notes || "");
-      setEditingDocumentId(document.id);
-      setActiveTab("compose");
-      setNotice(`جاري تعديل مسودة ${document.document_number}`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذّر تحميل المسودة للتعديل");
-    }
-  };
-
-  /* ─── السجل الموحد: القيود المحاسبية الافتتاحية ─── */
-  const unifiedRows = useMemo<OpeningLogRow[]>(() => {
-    const accounting: OpeningLogRow[] = (documents.data ?? []).map((doc) => ({
-      key: `ob:${doc.id}`,
-      id: doc.id,
-      kind: "ACCOUNTING",
-      document_number: doc.document_number,
-      effective_date: doc.effective_date,
-      status: doc.status,
-      notes: doc.notes,
-      total_debits: Number(doc.total_debits || 0),
-      total_credits: Number(doc.total_credits || 0),
-      receivable_amount: Number(doc.receivable_amount || 0),
-      payable_amount: Number(doc.payable_amount || 0),
-      cash_amount: Number(doc.cash_amount || 0),
-      bank_amount: Number(doc.bank_amount || 0),
-      asset_amount: Number(doc.asset_amount || 0),
-      liability_amount: Number(doc.liability_amount || 0),
-      capital_amount: Number(doc.capital_amount || 0),
-      is_balanced: Boolean(doc.is_balanced),
-      capital_required_now: Number(doc.capital_required_now || 0),
-      opening: doc,
-    }));
-
-    return accounting;
-  }, [documents.data]);
-
-  // Filtered rows for Records View (status + entry type + search)
-  const filteredRows = useMemo(() => {
-    let list = unifiedRows;
-    if (statusFilter !== "all") {
-      list = list.filter((d) => d.status === statusFilter);
-    }
-    if (kindFilter !== "all") {
-      list = list.filter((d) => rowMatchesKind(d, kindFilter));
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      list = list.filter(
-        (d) =>
-          d.document_number.toLowerCase().includes(q) ||
-          d.effective_date.includes(q) ||
-          (d.notes && d.notes.toLowerCase().includes(q)),
-      );
-    }
-    return list;
-  }, [unifiedRows, statusFilter, kindFilter, searchQuery]);
-
-  // Sorted rows (sort panel + table header sort share the same state)
-  const sortedRows = useMemo(() => {
-    if (!sort?.key) return filteredRows;
-    const dir = sort.direction === "desc" ? -1 : 1;
-    const valueOf = (row: OpeningLogRow): string | number => {
-      switch (sort.key) {
-        case "document_number":
-          return row.document_number;
-        case "kind":
-          return row.kind;
-        case "effective_date":
-          return row.effective_date;
-        case "status":
-          return row.status;
-        case "notes":
-          return row.notes ?? "";
-        default:
-          return Number((row as unknown as Record<string, unknown>)[sort.key] ?? 0);
-      }
-    };
-    return [...filteredRows].sort((a, b) => {
-      const av = valueOf(a);
-      const bv = valueOf(b);
-      if (typeof av === "number" && typeof bv === "number") return (av - bv) * dir;
-      return String(av).localeCompare(String(bv), "ar") * dir;
-    });
-  }, [filteredRows, sort]);
-
-  const sortOptions: SortOption[] = useMemo(
-    () => [
-      { value: "", label: "الافتراضي (الأحدث أولاً)" },
-      { value: "document_number", label: "رقم المستند" },
-      { value: "effective_date", label: "تاريخ السريان" },
-      { value: "kind", label: "نوع القيد" },
-      { value: "status", label: "الحالة" },
-      { value: "total_debits", label: "إجمالي المدين" },
-      { value: "total_credits", label: "إجمالي الدائن" },
-    ],
-    [],
-  );
-
-  // Total KPIs
-  const kpiData = useMemo(() => {
-    const list = documents.data ?? [];
-    const totalDebits = list.reduce((acc, d) => acc + Number(d.total_debits || 0), 0);
-    const totalCredits = list.reduce((acc, d) => acc + Number(d.total_credits || 0), 0);
-    const postedCount = list.filter((d) => d.status === "POSTED").length;
-    const draftCount = list.filter((d) => d.status === "DRAFT").length;
-    return { totalDebits, totalCredits, postedCount, draftCount };
-  }, [documents.data]);
-
-  // Unified Columns Definition — القيود المحاسبية الافتتاحية
   const allColumns: DataTableColumn<OpeningLogRow>[] = [
     {
       key: "document_number",
-      header: "رقم المستند",
+      header: "رقم السند",
       sortable: true,
       cell: (row) => (
-        <span className="font-mono font-bold text-foreground text-xs">{row.document_number}</span>
+        <div className="flex flex-col gap-0.5 py-0.5">
+          <span className="font-mono text-xs font-bold text-foreground">{row.document_number}</span>
+          <span className="font-mono text-[10px] text-muted-foreground">{row.effective_date}</span>
+        </div>
       ),
     },
     {
       key: "kind",
       header: "نوع القيد",
       sortable: true,
-      cell: (row) => <KindPill kind={row.kind} />,
-    },
-    {
-      key: "effective_date",
-      header: "تاريخ السريان",
-      sortable: true,
-      cell: (row) => <span className="text-muted-foreground text-xs">{row.effective_date}</span>,
+      cell: (row) => (
+        <Pill tone="sky">
+          {OPENING_KIND_ENTRIES.find((entry) => entry.id === rowEntryScreen(row))?.label ??
+            "قيد محاسبي"}
+        </Pill>
+      ),
     },
     {
       key: "status",
@@ -669,7 +510,7 @@ export function OpeningBalancesPage() {
       align: "end",
       sortable: true,
       cell: (row) => (
-        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs">
+        <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
           {yer(row.total_debits)}
         </span>
       ),
@@ -680,7 +521,7 @@ export function OpeningBalancesPage() {
       align: "end",
       sortable: true,
       cell: (row) => (
-        <span className="font-mono font-bold text-foreground text-xs">
+        <span className="font-mono text-xs font-bold text-foreground">
           {yer(row.total_credits)}
         </span>
       ),
@@ -713,35 +554,39 @@ export function OpeningBalancesPage() {
       cell: (row) => (
         <div
           className="flex items-center justify-center gap-1.5"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(event) => event.stopPropagation()}
         >
           <button
             type="button"
             onClick={() => setSelectedKey(row.key)}
-            className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
             title="عرض التفاصيل"
           >
-            <Eye className="h-3.5 w-3.5" />
+            <Eye className="size-3.5" />
             <span className="hidden sm:inline">تفاصيل</span>
           </button>
 
+          {/*
+           * التعديل والترحيل للمسودة فقط. بعد الترحيل يختفي زر الترحيل نهائياً
+           * (لا يتحول إلى زر معطّل) — المستند المرحَّل لا يُرحَّل ثانياً.
+           */}
           {row.opening && row.status === "DRAFT" && (
             <>
               <button
                 type="button"
-                onClick={() => void handleEditDraft(row.opening!)}
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-foreground transition hover:bg-muted cursor-pointer"
+                onClick={() => handleEditDraft(row.opening!)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-1 text-xs font-semibold text-foreground transition hover:bg-muted"
                 title="تعديل المسودة"
               >
-                <Pencil className="h-3 w-3" />
+                <Pencil className="size-3" />
                 <span>تعديل</span>
               </button>
               <button
                 type="button"
                 onClick={() => post.mutate(row.id)}
                 disabled={!row.is_balanced || post.isPending}
-                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
-                title={row.is_balanced ? "ترحيل إلى الأستاذ والمخازن" : "القيد غير متوازن بعد"}
+                className="cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30"
+                title={row.is_balanced ? "ترحيل إلى الأستاذ" : "القيد غير متوازن بعد"}
               >
                 ترحيل
               </button>
@@ -756,10 +601,10 @@ export function OpeningBalancesPage() {
                 if (!reason?.trim()) return;
                 reverse.mutate({ id: row.id, reason: reason.trim() });
               }}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-700 dark:text-rose-300 transition hover:bg-rose-500/20 cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20 dark:text-rose-300"
               title="عكس القيد الافتتاحي"
             >
-              <Undo2 className="h-3 w-3" />
+              <Undo2 className="size-3" />
               <span>عكس</span>
             </button>
           )}
@@ -768,1235 +613,389 @@ export function OpeningBalancesPage() {
     },
   ];
 
-  // الأعمدة الظاهرة حسب اختيار المستخدم (مكون اختيار الأعمدة)
   const documentColumns = useMemo(
     () => allColumns.filter((column) => openingColumns.visibility[column.key] !== false),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [openingColumns.visibility],
   );
 
-  // Options for PartyPicker (Customers & Suppliers)
-  const customerOptions: PartyOption[] = useMemo(() => {
-    return (customers.data ?? [])
-      .filter((c) => !c.is_system) // Guard: exclude system cash customer from credit opening balances
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        phone: c.phone,
-        balance: c.balance,
-        is_system: c.is_system,
-      }));
-  }, [customers.data]);
+  /* --------------------------------- العرض --------------------------------- */
 
-  const supplierOptions: PartyOption[] = useMemo(() => {
-    return (suppliers.data ?? [])
-      .filter((s) => !s.is_system) // المورد النقدي تجميعي ولا يحمل رصيداً افتتاحياً.
-      .map((s) => ({
-        id: s.id,
-        name: s.name,
-        phone: s.phone,
-        balance: s.balance,
-        is_system: s.is_system,
-      }));
-  }, [suppliers.data]);
-
-  // Filter Chart of Accounts
-  const relevantAccounts = useMemo(() => {
-    if (!accounts.data) return [];
-    if (section === "BANK") {
-      return accounts.data.filter(
-        (a) => a.code.startsWith("111") || a.code.startsWith("112") || a.code.startsWith("113"),
-      );
-    }
-    if (section === "ASSET") {
-      return accounts.data.filter((a) => a.code.startsWith("14"));
-    }
-    if (section === "LIABILITY") {
-      return accounts.data.filter((a) => a.code.startsWith("21") || a.code.startsWith("22"));
-    }
-    return [];
-  }, [accounts.data, section]);
-
+  // الحارس (ModuleGuard) في الـ layout الأعلى، فلا يُكرَّر هنا.
   return (
-    <ModuleGuard moduleId="expenses">
-      <div className="w-full space-y-3 px-2 sm:px-5 py-1.5 sm:py-3" dir="rtl">
-        {/* شريط العنوان المرفوع لأعلى بدون هوامش وبدون نص الشرح المحذوف */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
-          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground">
-            الأرصدة الافتتاحية للمنشأة
+    <div className="w-full space-y-3" dir="rtl">
+      {/* شريط العنوان + زر إنشاء قيد جديد */}
+      <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+        <div>
+          <h1 className="text-xl font-black tracking-tight text-foreground sm:text-2xl">
+            سجل الأرصدة الافتتاحية
           </h1>
-
-          {activeTab === "records" && (
-            <button
-              type="button"
-              onClick={() => {
-                setDraft([]);
-                setEditingDocumentId(null);
-                setActiveTab("compose");
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:opacity-95 transition cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>قيد افتتاحي جديد</span>
-            </button>
-          )}
+          <p className="text-[11px] font-medium text-muted-foreground">
+            كل القيود المحاسبية الافتتاحية وتفاصيلها وحالة ترحيلها
+          </p>
         </div>
 
-        {/* Global Errors / Notices */}
-        <QueryErrorGuard
-          error={
-            documents.error ?? items.error ?? customers.error ?? suppliers.error ?? warehouses.error
-          }
+        <button
+          type="button"
+          onClick={() => void navigate({ to: "/opening-balances/create" } as never)}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-95"
+        >
+          <Plus className="size-4" />
+          <span>إنشاء قيد افتتاحي جديد</span>
+        </button>
+      </div>
+
+      <QueryErrorGuard
+        error={documents.error ?? customers.error ?? suppliers.error ?? accounts.error}
+      />
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" />
+          <p>{error}</p>
+        </div>
+      )}
+      {notice && !error && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+          <Check className="size-4" />
+          <p>{notice}</p>
+        </div>
+      )}
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <VortexMetricCard
+          title="إجمالي الأصول المدينة"
+          value={yer(kpiData.totalDebits)}
+          type="currency"
+          currency={false}
+          icon={<TrendingUp className="size-4 text-emerald-500" />}
         />
+        <VortexMetricCard
+          title="إجمالي الالتزامات الدائنة"
+          value={yer(kpiData.totalCredits)}
+          type="currency"
+          currency={false}
+          icon={<TrendingDown className="size-4 text-rose-500" />}
+        />
+        <VortexMetricCard
+          title="القيود المرحَّلة نهائياً"
+          value={kpiData.postedCount}
+          type="count"
+          currency={false}
+          tone="success"
+          icon={<FileCheck className="size-4" />}
+        />
+        <VortexMetricCard
+          title="مسودات قيد غير مرحلة"
+          value={kpiData.draftCount}
+          type="count"
+          currency={false}
+          tone={kpiData.draftCount > 0 ? "warning" : "neutral"}
+          icon={<BookOpen className="size-4" />}
+        />
+      </div>
 
-        {error && (
-          <div className="flex items-start gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs font-bold text-rose-700 dark:text-rose-300 animate-in fade-in">
-            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
-            <p>{error}</p>
-          </div>
-        )}
+      <RecordsToolbar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
+        resultCount={sortedRows.length}
+        filterLabel="فلترة"
+        activeFilterCount={activeFilterCount}
+        onFilterOpen={() => setFiltersOpen(true)}
+        onClearFilters={() => setFilters({})}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+        onSortOpen={() => setSortOpen(true)}
+        sortActive={Boolean(sort?.key)}
+        sortLabel="ترتيب"
+        columns={openingColumns.available}
+        columnVisibility={openingColumns.visibility}
+        onToggleColumn={openingColumns.toggle}
+        onResetColumns={openingColumns.reset}
+      >
+        <QuickFilterBar
+          value={statusFilter}
+          onChange={(id) => setStatusFilter(id as typeof statusFilter)}
+          ariaLabel="فلترة أرصدة الافتتاح السريعة"
+          items={[
+            { id: "all", label: "الكل", count: openingCounts.total, tone: "primary" },
+            { id: "POSTED", label: "المرحَّلة", count: openingCounts.posted, tone: "success" },
+            { id: "DRAFT", label: "المسودات", count: openingCounts.draft, tone: "warning" },
+            { id: "REVERSED", label: "المعكوسة", count: openingCounts.reversed, tone: "danger" },
+          ]}
+        />
+      </RecordsToolbar>
 
-        {notice && !error && (
-          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 animate-in fade-in">
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-            <p>{notice}</p>
-          </div>
-        )}
+      <RecordsFilterPanel
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        definitions={openingFilterDefinitions}
+        values={filters}
+        onSubmit={(next) => {
+          setFilters(next);
+          setFiltersOpen(false);
+        }}
+      />
 
-        {/* ─── Top Tabs Switcher (سجل القيود / إعداد قيد جديد) ─── */}
-        <div className="flex items-center gap-2 border-b border-border/60 pb-2.5 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab("records")}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer shrink-0 ${
-              activeTab === "records"
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
+      <RecordsView
+        rows={sortedRows}
+        getRowId={(row) => row.key}
+        viewMode={viewMode}
+        loading={documents.isLoading}
+        columns={documentColumns}
+        sort={sort}
+        onSortChange={setSort}
+        onRowClick={(row) => setSelectedKey(row.key)}
+        renderCard={(row) => (
+          <div
+            key={row.key}
+            onClick={() => setSelectedKey(row.key)}
+            className={`group relative flex cursor-pointer flex-col justify-between rounded-2xl border p-3.5 transition-all ${
+              row.key === selectedKey
+                ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
+                : "border-border/80 bg-surface/80 hover:border-primary/40 hover:bg-surface"
             }`}
           >
-            <Scale className="h-4 w-4" />
-            <span>سجل القيود والمستندات</span>
-            <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px]">
-              {documents.data?.length ?? 0}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab("compose")}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer shrink-0 ${
-              activeTab === "compose"
-                ? "bg-primary text-primary-foreground shadow-md shadow-primary/20"
-                : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
-            }`}
-          >
-            <Plus className="h-4 w-4" />
-            <span>{editingDocumentId ? "تعديل مسودة القيد" : "إعداد وإضافة قيد افتتاحي"}</span>
-            {draft.length > 0 && (
-              <span className="rounded-full bg-amber-500 text-white px-2 py-0.5 text-[10px] font-mono">
-                {draft.length}
-              </span>
-            )}
-          </button>
-        </div>
-
-        {/* ═══════════════════════════════════════════════════════════════════ */}
-        {/* التبويب الأول: سجل القيود والمستندات (Records View & Audit)          */}
-        {/* ═══════════════════════════════════════════════════════════════════ */}
-        {activeTab === "records" && (
-          <div className="space-y-5 animate-in fade-in duration-150">
-            {/* بطاقات الملخص والمؤشرات العلوية */}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <VortexMetricCard
-                title="إجمالي الأصول المدينة"
-                value={yer(kpiData.totalDebits)}
-                type="currency"
-                currency={false}
-                icon={<TrendingUp className="size-4 text-emerald-500" />}
-              />
-              <VortexMetricCard
-                title="إجمالي الالتزامات الدائنة"
-                value={yer(kpiData.totalCredits)}
-                type="currency"
-                currency={false}
-                icon={<TrendingDown className="size-4 text-rose-500" />}
-              />
-              <VortexMetricCard
-                title="القيود المرحَّلة نهائياً"
-                value={kpiData.postedCount}
-                type="count"
-                currency={false}
-                tone="success"
-                icon={<FileCheck className="size-4" />}
-              />
-              <VortexMetricCard
-                title="مسودات قيد غير مرحلة"
-                value={kpiData.draftCount}
-                type="count"
-                currency={false}
-                tone={kpiData.draftCount > 0 ? "warning" : "neutral"}
-                icon={<BookOpen className="size-4" />}
-              />
+            <div className="flex items-start justify-between border-b border-border/50 pb-2.5">
+              <div className="min-w-0">
+                <span className="font-mono text-sm font-bold text-foreground">
+                  {row.document_number}
+                </span>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  تاريخ السريان: {row.effective_date}
+                </p>
+              </div>
+              <Pill
+                tone={
+                  row.status === "POSTED" ? "emerald" : row.status === "REVERSED" ? "rose" : "amber"
+                }
+              >
+                {row.status === "POSTED" ? "مرحَّل" : row.status === "REVERSED" ? "معكوس" : "مسودة"}
+              </Pill>
             </div>
 
-            {/* شريط الأدوات الموحد: بحث وتصفية وتبديل عرض */}
-            <RecordsToolbar
-              searchValue={searchQuery}
-              onSearchChange={setSearchQuery}
-              searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
-              compactSearch
-              resultCount={sortedRows.length}
-              viewMode={viewMode}
-              onViewModeChange={setViewMode}
-              onSortOpen={() => setSortOpen(true)}
-              sortActive={Boolean(sort?.key)}
-              sortLabel="ترتيب"
-              columns={openingColumns.available}
-              columnVisibility={openingColumns.visibility}
-              onToggleColumn={openingColumns.toggle}
-              onResetColumns={openingColumns.reset}
+            <div className="py-2">
+              <Pill tone="sky">
+                {OPENING_KIND_ENTRIES.find((entry) => entry.id === rowEntryScreen(row))?.label ??
+                  "قيد محاسبي"}
+              </Pill>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 py-2 text-xs">
+              <div className="min-w-0">
+                <span className="block text-[11px] text-muted-foreground">المدين (الأصول)</span>
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  {yer(row.total_debits)}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[11px] text-muted-foreground">الدائن (الخصوم)</span>
+                <span className="font-mono font-bold text-foreground">
+                  {yer(row.total_credits)}
+                </span>
+              </div>
+            </div>
+
+            {row.notes && (
+              <p className="truncate border-t border-border/40 pt-2 text-[11px] text-muted-foreground">
+                {row.notes}
+              </p>
+            )}
+
+            <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-2">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {row.is_balanced ? "✓ قيد متوازن" : "⚠ غير متوازن"}
+              </span>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedKey(row.key);
+                }}
+                className="text-xs font-bold text-primary hover:underline"
+              >
+                عرض البنود ←
+              </button>
+            </div>
+          </div>
+        )}
+        empty={{
+          title: "لا توجد قيود افتتاحية مسجلة",
+          description:
+            "اختر نوع القيد من الأعلى ثم اضغط «قيد جديد» لتسجيل أول رصيد افتتاحي للمنشأة.",
+          icon: <BookOpen className="size-6 text-primary" />,
+        }}
+      />
+
+      {selected && (
+        <OpeningDetailsSheet
+          title={`تفاصيل المستند ${selected.document_number}`}
+          subtitle="الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام"
+          icon={<Layers className="size-5" />}
+          onClose={() => setSelectedKey(null)}
+          extraHeaderActions={
+            <button
+              type="button"
+              onClick={handlePrintOpeningVoucher}
+              disabled={!lines.data?.length}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted disabled:opacity-40"
+              title="طباعة سند القيد الافتتاحي"
             >
-              {/* فلتر نوع القيد (قائمة منسدلة) + فلاتر الحالة السريعة */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <OpeningKindDropdown value={kindFilter} onChange={setKindFilter} />
-                <span className="mx-1 h-4 w-px bg-border" aria-hidden />
-                {[
-                  { id: "all", label: "كافة الحالات" },
-                  { id: "POSTED", label: "المرحَّلة فقط" },
-                  { id: "DRAFT", label: "المسودات فقط" },
-                  { id: "REVERSED", label: "المعكوسة" },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setStatusFilter(f.id as any)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
-                      statusFilter === f.id
-                        ? "bg-primary text-primary-foreground shadow-xs"
-                        : "bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground"
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </RecordsToolbar>
-
-            {/* السجل الموحد (RecordsView) */}
-            <RecordsView
-              rows={sortedRows}
-              getRowId={(row) => row.key}
-              viewMode={viewMode}
-              loading={documents.isLoading}
-              columns={documentColumns}
-              sort={sort}
-              onSortChange={setSort}
-              onRowClick={(row) => setSelectedKey(row.key)}
-              renderCard={(row) => (
-                <div
-                  key={row.key}
-                  onClick={() => setSelectedKey(row.key)}
-                  className={`group relative flex flex-col justify-between rounded-2xl border p-4 transition-all cursor-pointer ${
-                    row.key === selectedKey
-                      ? "border-primary bg-primary/5 shadow-md shadow-primary/10"
-                      : "border-border/80 bg-surface/80 hover:border-primary/40 hover:bg-surface"
-                  }`}
-                >
-                  <div className="flex items-start justify-between border-b border-border/50 pb-3">
-                    <div>
-                      <span className="font-mono text-sm font-bold text-foreground">
-                        {row.document_number}
-                      </span>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
-                        تاريخ السريان: {row.effective_date}
-                      </p>
-                    </div>
-                    <Pill
-                      tone={
-                        row.status === "POSTED"
-                          ? "emerald"
-                          : row.status === "REVERSED"
-                            ? "rose"
-                            : "amber"
-                      }
-                    >
-                      {row.status === "POSTED"
-                        ? "مرحَّل"
-                        : row.status === "REVERSED"
-                          ? "معكوس"
-                          : "مسودة"}
-                    </Pill>
-                  </div>
-
-                  <div className="py-2">
-                    <KindPill kind={row.kind} />
-                  </div>
-
-                  <div className="space-y-2 py-3 text-xs">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <span className="text-muted-foreground block text-[11px]">
-                          المدين (الأصول):
-                        </span>
-                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                          {yer(row.total_debits)}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-muted-foreground block text-[11px]">
-                          الدائن (الخصوم):
-                        </span>
-                        <span className="font-mono font-bold text-foreground">
-                          {yer(row.total_credits)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* ملخص تفصيلي غني باللغة العربية لبنود القيد */}
-                    <div className="flex flex-wrap gap-1 pt-1.5 border-t border-border/40">
-                      {row.receivable_amount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                          👥 عملاء: {yer(row.receivable_amount)}
-                        </span>
-                      )}
-                      {row.payable_amount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
-                          🏢 موردون: {yer(row.payable_amount)}
-                        </span>
-                      )}
-                      {(row.cash_amount > 0 || row.bank_amount > 0) && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                          💵 نقدية وبنوك: {yer(row.cash_amount + row.bank_amount)}
-                        </span>
-                      )}
-                      {row.asset_amount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-700 dark:text-purple-300">
-                          🏛️ أصول: {yer(row.asset_amount)}
-                        </span>
-                      )}
-                      {row.capital_amount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                          ⚖️ رأس المال: {yer(row.capital_amount)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {row.notes && (
-                    <p className="text-[11px] text-muted-foreground truncate border-t border-border/40 pt-2">
-                      {row.notes}
-                    </p>
-                  )}
-
-                  <div className="mt-2 flex items-center justify-between pt-2 border-t border-border/50">
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                      {row.is_balanced ? "✓ قيد متوازن" : "⚠️ غير متوازن"}
-                    </span>
-                    <button
-                      type="button"
-                      className="text-xs font-bold text-primary hover:underline"
-                    >
-                      عرض البنود ←
-                    </button>
-                  </div>
-                </div>
-              )}
-              empty={{
-                title: "لا توجد قيود افتتاحية مسجلة",
-                description:
-                  "انقر على زر «قيد افتتاحي جديد» بالأعلى لتسجيل أول قيد محاسبي للمنشأة.",
-                icon: <BookOpen className="size-6 text-primary" />,
-              }}
-            />
-          </div>
-        )}
-
-        {/* ═══════════════════════════════════════════════════════════════════ */}
-        {/* التبويب الثاني: إعداد وإضافة رصيد افتتاحي (Composer & Entry)         */}
-        {/* ═══════════════════════════════════════════════════════════════════ */}
-        {activeTab === "compose" && (
-          <div className="space-y-5 animate-in fade-in duration-150">
-            <Card className="overflow-hidden border-primary/20 shadow-lg">
-              {/* رأس النموذج وملاحظات المسودة */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 p-4 sm:p-5 bg-surface-2/40">
-                <div className="flex items-center gap-3">
-                  <div className="grid size-11 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-xs">
-                    <BookOpen className="size-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-foreground">
-                      {editingDocumentId ? "تعديل مسودة القيد الافتتاحي" : "إعداد قيد افتتاحي جديد"}
-                    </h3>
-                    <p className="text-xs text-muted-foreground">
-                      اختر القسم ثم حدد الطرف أو الصنف وأدخل الرصيد ليتم موازنته وترحيله
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("records")}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground cursor-pointer transition"
-                  >
-                    <ArrowRight className="size-3.5" />
-                    <span>العودة للسجل</span>
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-4 p-3.5 sm:p-5 bg-gradient-to-b from-primary/[0.02] to-transparent">
-                {/* الصف الأول: التاريخ والقسم بدون علامة النجمة وبدون مسافات فارغة زائدة */}
-                <div className="grid gap-3.5 grid-cols-1 sm:grid-cols-2 rounded-2xl border border-border/70 bg-card/70 p-3 sm:p-4">
-                  <div className="w-full">
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      تاريخ السريان
-                    </label>
-                    <PosDatePicker
-                      value={effectiveDate}
-                      onChange={setEffectiveDate}
-                      lang="ar"
-                      label="تاريخ السريان"
-                      className="h-10 w-full justify-between rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground shadow-xs"
-                    />
-                  </div>
-
-                  <div className="w-full">
-                    <label className="mb-1.5 block text-xs font-bold text-foreground">
-                      قسم الرصيد الافتتاحي
-                    </label>
-                    <select
-                      value={section}
-                      onChange={(e) => {
-                        const next = e.target.value as OpeningSection;
-                        setSection(next);
-                        setRefId("");
-                        setAmount("");
-                        setSelectedAccountCode("");
-                      }}
-                      className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer shadow-xs"
-                    >
-                      {OPENING_SECTIONS.map((s) => (
-                        <option key={s.value} value={s.value}>
-                          {s.label} ({s.defaultAccountCode})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {/* ─── مدخلات قسم ذمم العملاء (RECEIVABLE) عبر PartyPicker ─── */}
-                {section === "RECEIVABLE" && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
-                    <div className="flex items-center gap-2 border-b border-primary/15 pb-2.5">
-                      <UsersIcon className="h-4 w-4 text-primary" />
-                      <span className="text-xs font-bold text-foreground">
-                        تحديد العميل وطبيعة الرصيد (مدين / دفعة مقدمة)
-                      </span>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          العميل المستهدف *
-                        </label>
-                        <PartyPicker
-                          kind="customer"
-                          options={customerOptions}
-                          value={refId}
-                          onChange={setRefId}
-                          lang="ar"
-                          label="العميل"
-                          emptyLabel="اختر العميل بالاسم أو الهاتف…"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          طبيعة الرصيد الافتتاحي *
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSide("DEBIT")}
-                            className={`flex-1 rounded-xl p-2.5 text-xs font-bold transition cursor-pointer ${
-                              side === "DEBIT"
-                                ? "bg-emerald-600 text-white shadow-xs"
-                                : "bg-surface border border-border text-muted-foreground hover:bg-muted"
-                            }`}
-                          >
-                            مدين (مستحق على العميل)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSide("CREDIT")}
-                            className={`flex-1 rounded-xl p-2.5 text-xs font-bold transition cursor-pointer ${
-                              side === "CREDIT"
-                                ? "bg-rose-600 text-white shadow-xs"
-                                : "bg-surface border border-border text-muted-foreground hover:bg-muted"
-                            }`}
-                          >
-                            دائن (دفعة مقدمة للعميل)
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* ─── مدخلات قسم ذمم الموردين (PAYABLE) عبر PartyPicker ─── */}
-                {section === "PAYABLE" && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
-                    <div className="flex items-center gap-2 border-b border-primary/15 pb-2.5">
-                      <TruckIcon className="h-4 w-4 text-primary" />
-                      <span className="text-xs font-bold text-foreground">
-                        تحديد المورد وطبيعة الرصيد (دائن / دفعة مقدمة)
-                      </span>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          المورد المستهدف *
-                        </label>
-                        <PartyPicker
-                          kind="supplier"
-                          options={supplierOptions}
-                          value={refId}
-                          onChange={setRefId}
-                          lang="ar"
-                          label="المورد"
-                          emptyLabel="اختر المورد بالاسم أو الهاتف…"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          طبيعة الرصيد الافتتاحي *
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setSide("CREDIT")}
-                            className={`flex-1 rounded-xl p-2.5 text-xs font-bold transition cursor-pointer ${
-                              side === "CREDIT"
-                                ? "bg-rose-600 text-white shadow-xs"
-                                : "bg-surface border border-border text-muted-foreground hover:bg-muted"
-                            }`}
-                          >
-                            دائن (مستحق للمورد)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setSide("DEBIT")}
-                            className={`flex-1 rounded-xl p-2.5 text-xs font-bold transition cursor-pointer ${
-                              side === "DEBIT"
-                                ? "bg-emerald-600 text-white shadow-xs"
-                                : "bg-surface border border-border text-muted-foreground hover:bg-muted"
-                            }`}
-                          >
-                            مدين (دفعة مقدمة للمورد)
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* ─── مدخلات قسم الصندوق (CASH) ─── */}
-                {section === "CASH" && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
-                    <div className="flex items-center gap-2 border-b border-primary/15 pb-2.5">
-                      <Wallet className="h-4 w-4 text-primary" />
-                      <span className="text-xs font-bold text-foreground">
-                        تحديد الصندوق النقدية المقيد عليه الرصيد الافتتاحي
-                      </span>
-                    </div>
-
-                    <div className="max-w-md">
-                      <label className="mb-1.5 block text-xs font-bold text-foreground">
-                        اختر الصندوق المسجل بالنظام *
-                      </label>
-                      <select
-                        value={cashboxId}
-                        onChange={(e) => setCashboxId(e.target.value)}
-                        className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
-                      >
-                        {(cashboxes.data ?? []).map((cb) => (
-                          <option key={cb.id} value={cb.id}>
-                            {cb.name_ar} ({cb.code}) {cb.is_default ? "— الافتراضي" : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {/* ─── مدخلات قسم البنك والمحافظ (BANK) ─── */}
-                {section === "BANK" && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
-                    <div className="flex items-center gap-2 border-b border-primary/15 pb-2.5">
-                      <Landmark className="h-4 w-4 text-primary" />
-                      <span className="text-xs font-bold text-foreground">
-                        تحديد الحساب البنكي أو المحفظة الإلكترونية
-                      </span>
-                    </div>
-
-                    <div className="max-w-md">
-                      <label className="mb-1.5 block text-xs font-bold text-foreground">
-                        اختر الحساب البنكي / المحفظة *
-                      </label>
-                      <select
-                        value={bankAccountId}
-                        onChange={(e) => setBankAccountId(e.target.value)}
-                        className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
-                      >
-                        {(bankAccounts.data ?? []).map((ba) => (
-                          <option key={ba.id} value={ba.id}>
-                            {ba.bank_name} — {ba.name_ar}{" "}
-                            {ba.account_number ? `(${ba.account_number})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {/* ─── الحسابات والمدخلات الخاصة بالأصول الثابتة ─── */}
-                {section === "ASSET" && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          اسم أو مواصفات الأصل الثابت
-                        </label>
-                        <input
-                          type="text"
-                          value={assetName}
-                          onChange={(e) => setAssetName(e.target.value)}
-                          placeholder="مثال: شاحنة نقل دينا 2020 / خط طحن كهربائي"
-                          className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          تصنيف حساب الأصل من دليل الحسابات
-                        </label>
-                        <select
-                          value={selectedAccountCode}
-                          onChange={(e) => setSelectedAccountCode(e.target.value)}
-                          className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
-                        >
-                          <option value="">— الحساب الافتراضي ({meta.defaultAccountCode}) —</option>
-                          {relevantAccounts.map((a) => (
-                            <option key={a.id} value={a.code}>
-                              {a.code} — {a.name_ar}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-primary/10">
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-foreground">
-                          مجمع الإهلاك السابق للأصل (اختياري — دائن حـ/ 1491)
-                        </label>
-                        <AmountInput
-                          min={0}
-                          aria-label="مجمع الإهلاك السابق"
-                          value={toNumberOrNull(accumulatedDepreciation)}
-                          onValueChange={(v) =>
-                            setAccumulatedDepreciation(v == null ? "" : String(v))
-                          }
-                          placeholder="0.00 ر.ي (إذا كان للأصل إهلاك سابق)"
-                          wordsClassName="text-[10px]"
-                        />
-                        <p className="text-[10px] text-muted-foreground mt-1">
-                          💡 سيتم تسجيل مجمع الإهلاك تلقائياً بالطرف الدائن (حـ/ 1491) لضبط القيمة
-                          الدفترية للأصل.
-                        </p>
-                      </div>
-
-                      {Number(amount) > 0 && Number(accumulatedDepreciation) > 0 && (
-                        <div className="flex flex-col justify-center rounded-xl bg-surface/80 p-3 text-xs border border-border/60">
-                          <span className="text-muted-foreground text-[11px]">
-                            صافي القيمة الدفترية الافتتاحية:
-                          </span>
-                          <span className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                            {yer(Math.max(0, Number(amount) - Number(accumulatedDepreciation)))}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* ─── الحساب المالي للالتزامات الأخرى ─── */}
-                {section === "LIABILITY" && (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5 space-y-4">
-                    <div className="max-w-md">
-                      <label className="mb-1.5 block text-xs font-bold text-foreground">
-                        اختر حساب الالتزام من دليل الحسابات
-                      </label>
-                      <select
-                        value={selectedAccountCode}
-                        onChange={(e) => setSelectedAccountCode(e.target.value)}
-                        className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-semibold text-foreground outline-none transition focus:border-primary/60 cursor-pointer"
-                      >
-                        <option value="">— الحساب الافتراضي ({meta.defaultAccountCode}) —</option>
-                        {relevantAccounts.map((a) => (
-                          <option key={a.id} value={a.code}>
-                            {a.code} — {a.name_ar}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
-
-                {/* ─── صف إدخال المبلغ النهائي وزر الإضافة للمسودة ─── */}
-                <div className="flex flex-col sm:flex-row items-end justify-between gap-3 pt-2">
-                  <div className="w-full sm:w-80">
-                    <label className="mb-1 block text-xs font-bold text-foreground">
-                      المبلغ المالي للبند (ر.ي) *
-                    </label>
-                    <AmountInput
-                      min={0}
-                      aria-label="المبلغ المالي للبند"
-                      value={toNumberOrNull(amount)}
-                      onValueChange={(v) => setAmount(v == null ? "" : String(v))}
-                      placeholder="0.00"
-                      wordsClassName="text-xs"
-                      containerClassName="[&_input]:h-12 [&_input]:rounded-xl [&_input]:px-4 [&_input]:text-lg [&_input]:font-black"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={addLine}
-                    className="w-full sm:w-auto h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90 active:scale-95 cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>إضافة البند إلى مسودة القيد</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* ─── جدول مسودة البنود الحالية وبطاقة الموازنة الآلية ─── */}
-              {draft.length > 0 && (
-                <div className="border-t border-border/70 p-3.5 sm:p-5 space-y-4 bg-surface/50">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-                      <Layers className="h-4 w-4 text-primary" />
-                      بنود مسودة القيد الحالية ({draft.length})
-                    </h4>
-
-                    {draftTotals.diff !== 0 && (
-                      <button
-                        type="button"
-                        onClick={handleAutoBalanceCapital}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition active:scale-95 cursor-pointer"
-                        title="إضافة بند رأس المال لموازنة القيد فوراً"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                        <span>
-                          ⚡ موازنة القيد آلياً برأس المال (حـ/ 3111:{" "}
-                          {yer(Math.abs(draftTotals.diff))})
-                        </span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* ملاحظة توضيحية خفيفة للموازنة التلقائية برأس المال */}
-                  <div className="flex items-center gap-2 rounded-xl bg-primary/[0.06] p-2.5 text-[11px] text-muted-foreground border border-primary/15">
-                    <HelpCircle className="size-4 shrink-0 text-primary" />
-                    <span>
-                      <strong>ملاحظة توازن:</strong> تتم موازنة صافي الأصول تلقائياً مقابل رأس المال
-                      الافتتاحي (حـ/ 3111) عند الحفظ لضمان توازن القيد المحاسبي فورياً دون أي تعليق.
-                    </span>
-                  </div>
-
-                  <div className="overflow-x-auto rounded-2xl border border-border/70 bg-surface">
-                    <table className="w-full min-w-[550px] text-xs">
-                      <thead>
-                        <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                          <th className="p-3 text-start font-semibold">القسم</th>
-                          <th className="p-3 text-start font-semibold">طرف القيد</th>
-                          <th className="p-3 text-start font-semibold">الحساب</th>
-                          <th className="p-3 text-start font-semibold">البيان والتفاصيل</th>
-                          <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
-                          <th className="p-3 text-center w-12">حذف</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/50">
-                        {draft.map((l, i) => {
-                          const isDebit =
-                            l.side === "DEBIT" ||
-                            (!l.side &&
-                              ["RECEIVABLE", "CASH", "BANK", "ASSET"].includes(l.section));
-                          return (
-                            <tr key={i} className="hover:bg-muted/30 transition">
-                              <td className="p-3 font-semibold text-foreground">
-                                {OPENING_SECTIONS.find((s) => s.value === l.section)?.label}
-                              </td>
-                              <td className="p-3">
-                                <span
-                                  className={cn(
-                                    "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold",
-                                    isDebit
-                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-                                  )}
-                                >
-                                  {isDebit ? "مدين (أصل)" : "دائن (خصم/ملكية)"}
-                                </span>
-                              </td>
-                              <td className="p-3 font-mono text-muted-foreground">
-                                {l.ledger_account_code || "—"}
-                              </td>
-                              <td className="p-3 text-foreground font-medium">{l.description}</td>
-                              <td className="p-3 text-end font-mono font-bold text-foreground">
-                                {yer(l.amount)}
-                              </td>
-                              <td className="p-3 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => removeDraftLine(i)}
-                                  className="grid h-7 w-7 place-items-center rounded-lg text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
-                                  title="حذف البند"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ─── مكون ملاحظة وبيان المستند في أسفل الفورم مع بطاقة الموازنة والأزرار ─── */}
-              <div className="border-t border-border/70 p-3.5 sm:p-5 bg-card/40 space-y-4">
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-foreground">
-                    ملاحظات أو بيان المستند العام
-                  </label>
-                  <input
-                    type="text"
-                    value={documentNotes}
-                    onChange={(e) => setDocumentNotes(e.target.value)}
-                    placeholder="اكتب هنا أي ملاحظات أو بيان توضيحي للمستند..."
-                    className="h-10 w-full rounded-xl border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none transition focus:border-primary/60"
-                  />
-                </div>
-
-                {draft.length > 0 ? (
-                  <div className="grid gap-3 rounded-2xl border border-border/80 bg-surface/80 p-3.5 sm:p-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-center">
-                    <div>
-                      <span className="text-[11px] text-muted-foreground block">
-                        إجمالي المدين (الأصول)
-                      </span>
-                      <Mono className="text-base font-bold text-emerald-600 dark:text-emerald-400">
-                        {yer(draftTotals.debit)}
-                      </Mono>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-muted-foreground block">
-                        إجمالي الدائن (الخصوم)
-                      </span>
-                      <Mono className="text-base font-bold text-foreground">
-                        {yer(draftTotals.credit)}
-                      </Mono>
-                    </div>
-                    <div>
-                      <span className="text-[11px] text-muted-foreground block">فارق التوازن</span>
-                      <Mono
-                        className={cn(
-                          "text-base font-bold",
-                          draftTotals.diff === 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-amber-600",
-                        )}
-                      >
-                        {draftTotals.diff === 0
-                          ? "✓ متوازن تماماً"
-                          : `يُوازن برأس المال: ${yer(Math.abs(draftTotals.diff))}`}
-                      </Mono>
-                      <p className="text-[10px] text-muted-foreground mt-0.5 leading-tight">
-                        * تتم موازنة القيد تلقائياً مع رأس المال (حـ/ 3111) عند الحفظ والترحيل.
-                      </p>
-                    </div>
-                    <div className="flex flex-col sm:flex-row justify-stretch sm:justify-end gap-2 col-span-1 sm:col-span-2 lg:col-span-1">
-                      <button
-                        type="button"
-                        onClick={() => save.mutate({ postImmediate: false })}
-                        disabled={save.isPending || draft.length === 0}
-                        className="w-full sm:w-auto rounded-xl border border-border px-4 py-2.5 text-xs font-bold text-foreground hover:bg-muted transition disabled:opacity-40 cursor-pointer text-center"
-                      >
-                        {save.isPending ? "جارٍ الحفظ…" : "حفظ كمسودة"}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => save.mutate({ postImmediate: true })}
-                        disabled={save.isPending || draft.length === 0}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:opacity-95 transition disabled:opacity-40 cursor-pointer"
-                      >
-                        <Check className="h-4 w-4" />
-                        <span>حفظ وترحيل فوري</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">
-                    💡 أضف بنداً واحداً على الأقل بالضغط على «إضافة البند إلى مسودة القيد» أعلاه
-                    لتفعيل الحفظ والترحيل المالي.
-                  </p>
-                )}
-              </div>
-            </Card>
-          </div>
-        )}
-
-        {/* ─── لوحة تفاصيل جانبية (نفس نمط شاشة العملاء/الموردين) ─── */}
-        {selected && (
-          <OpeningDetailsSheet
-            title={`تفاصيل المستند ${selected.document_number}`}
-            subtitle="سجل الأطراف المحاسبية والحسابات المقيدة وتوجيه الأستاذ العام"
-            icon={<Layers className="size-5" />}
-            onClose={() => setSelectedKey(null)}
-            extraHeaderActions={
+              <Printer className="size-3.5 text-primary" />
+              <span>طباعة السند</span>
+            </button>
+          }
+          footer={
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handlePrintOpeningVoucher}
                 disabled={!lines.data?.length}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer shadow-xs disabled:opacity-40"
-                title="طباعة سند القيد الافتتاحي الرسمي"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-surface px-4 py-2 text-xs font-bold text-foreground transition hover:bg-muted disabled:opacity-40"
               >
                 <Printer className="size-3.5 text-primary" />
-                <span>طباعة السند</span>
+                <span>طباعة سند القيد (PDF)</span>
               </button>
-            }
-            footer={
-              <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+
+              {/* الترحيل للمسودة فقط — يختفي كلياً بعد الترحيل. */}
+              {selected.status === "DRAFT" && (
                 <button
                   type="button"
-                  onClick={handlePrintOpeningVoucher}
-                  disabled={!lines.data?.length}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-4 py-2 text-xs font-bold text-foreground hover:bg-muted transition cursor-pointer disabled:opacity-40"
+                  onClick={() => post.mutate(selected.id)}
+                  disabled={!selected.is_balanced || post.isPending}
+                  className="cursor-pointer rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <Printer className="size-3.5 text-primary" />
-                  <span>طباعة سند القيد (PDF)</span>
+                  ترحيل المستند الآن
                 </button>
-
-                {selected.status === "DRAFT" && (
-                  <button
-                    type="button"
-                    onClick={() => post.mutate(selected.id)}
-                    disabled={!selected.is_balanced || post.isPending}
-                    className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-40 cursor-pointer"
-                  >
-                    ترحيل المستند الآن
-                  </button>
-                )}
-              </div>
-            }
-          >
-            <div className="grid grid-cols-2 gap-3">
-              <SheetStat
-                label="إجمالي المدين (الأصول)"
-                value={yer(selected.total_debits)}
-                tone="emerald"
-              />
-              <SheetStat label="إجمالي الدائن (الخصوم)" value={yer(selected.total_credits)} />
-              <SheetStat label="تاريخ السريان" value={selected.effective_date} />
-              <SheetStat
-                label="الحالة"
-                value={
-                  selected.status === "POSTED"
-                    ? "مرحَّل نهائياً"
-                    : selected.status === "REVERSED"
-                      ? "معكوس"
-                      : "مسودة غير مرحلة"
-                }
-              />
+              )}
             </div>
+          }
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <SheetStat
+              label="إجمالي المدين (الأصول)"
+              value={yer(selected.total_debits)}
+              tone="emerald"
+            />
+            <SheetStat label="إجمالي الدائن (الخصوم)" value={yer(selected.total_credits)} />
+            <SheetStat label="تاريخ السريان" value={selected.effective_date} />
+            <SheetStat
+              label="الحالة"
+              value={
+                selected.status === "POSTED"
+                  ? "مرحَّل نهائياً"
+                  : selected.status === "REVERSED"
+                    ? "معكوس"
+                    : "مسودة غير مرحلة"
+              }
+            />
+          </div>
 
-            {selected.notes && (
-              <p className="mt-3 rounded-2xl border border-border/70 bg-surface/60 p-3 text-xs text-muted-foreground">
-                {selected.notes}
-              </p>
-            )}
-
-            <h4 className="mt-5 mb-2 text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              بنود القيد
-            </h4>
-            {lines.isLoading ? (
-              <p className="p-6 text-center text-xs text-muted-foreground">
-                جارٍ تحميل تفاصيل البنود…
-              </p>
-            ) : !lines.data?.length ? (
-              <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
-            ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border/70">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
-                      <th className="p-3 text-start font-semibold">القسم والطرف المحاسبي</th>
-                      <th className="p-3 text-start font-semibold">طرف القيد</th>
-                      <th className="p-3 text-start font-semibold">رقم واسم الحساب</th>
-                      <th className="p-3 text-start font-semibold">البيان والشرح الكامل</th>
-                      <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {lines.data.map((l) => {
-                      const isDebit = l.side === "DEBIT";
-                      const p = items.data?.find((x: any) => x.id === l.product_id);
-                      const w = warehouses.data?.find((x) => x.id === l.warehouse_id);
-                      const c = customers.data?.find((x) => x.id === l.customer_id);
-                      const s = suppliers.data?.find((x) => x.id === l.supplier_id);
-                      const cb = cashboxes.data?.find(
-                        (x) => x.id === l.cashbox_id || x.id === l.ref_id,
-                      );
-                      const ba = bankAccounts.data?.find(
-                        (x) => x.id === l.bank_account_id || x.id === l.ref_id,
-                      );
-                      const acct = accounts.data?.find((x) => x.code === l.ledger_account_code);
-
-                      const entityBadge = p
-                        ? `صنف: ${p.name_ar || p.name}${w ? ` — مستودع: ${w.name_ar || w.name}` : ""}`
-                        : c
-                          ? `عميل: ${c.name}`
-                          : s
-                            ? `مورد: ${s.name}`
-                            : cb
-                              ? `صندوق: ${cb.name_ar} (${cb.code})`
-                              : ba
-                                ? `${ba.kind === "WALLET" ? "محفظة" : "بنك"}: ${ba.bank_name} — ${ba.name_ar}`
-                                : null;
-
-                      return (
-                        <tr key={l.id} className="hover:bg-muted/30 transition">
-                          <td className="p-3">
-                            <span className="font-semibold text-foreground block">
-                              {OPENING_SECTIONS.find((sec) => sec.value === l.section)?.label ??
-                                l.section}
-                            </span>
-                            {entityBadge && (
-                              <span className="block text-[11px] font-medium text-primary/90 mt-0.5">
-                                {entityBadge}
-                              </span>
-                            )}
-                          </td>
-                          <td className="p-3">
-                            <Pill tone={isDebit ? "emerald" : "rose"}>
-                              {isDebit ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
-                            </Pill>
-                          </td>
-                          <td className="p-3 font-mono text-muted-foreground">
-                            <div>{l.ledger_account_code || "—"}</div>
-                            {acct && (
-                              <div className="text-[10px] text-muted-foreground font-sans truncate max-w-[130px]">
-                                {acct.name_ar}
-                              </div>
-                            )}
-                          </td>
-                          <td className="p-3 text-foreground font-medium">
-                            <p>{l.description}</p>
-                            {Number(l.quantity) > 0 && (
-                              <p className="text-[11px] text-muted-foreground font-mono mt-0.5">
-                                الكمية: {l.quantity} × التكلفة: {yer(Number(l.unit_cost) || 0)}
-                              </p>
-                            )}
-                          </td>
-                          <td className="p-3 text-end font-mono font-bold text-foreground">
-                            {yer(l.amount)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </OpeningDetailsSheet>
-        )}
-
-        {/* لوحة الترتيب (نفس شيت الترتيب المستخدم في المنتجات والمخزون) */}
-        <RecordsSortPanel
-          open={sortOpen}
-          onClose={() => setSortOpen(false)}
-          options={sortOptions}
-          value={sort?.key ?? ""}
-          onSubmit={(value) => {
-            setSort(value ? { key: value, direction: "asc" } : null);
-            setSortOpen(false);
-          }}
-          title="ترتيب السجل"
-        />
-      </div>
-    </ModuleGuard>
-  );
-}
-
-/* ─── أنواع ومساعدات السجل الموحد ─── */
-
-type OpeningKindFilter =
-  "all" | "RECEIVABLE" | "PAYABLE" | "CASH" | "BANK" | "ASSET" | "LIABILITY" | "CAPITAL";
-
-interface OpeningLogRow {
-  /** مفتاح فريد داخل السجل الموحد (ob:<id>). */
-  key: string;
-  id: string;
-  kind: "ACCOUNTING";
-  document_number: string;
-  effective_date: string;
-  status: "DRAFT" | "POSTED" | "REVERSED";
-  notes: string | null;
-  total_debits: number;
-  total_credits: number;
-  receivable_amount: number;
-  payable_amount: number;
-  cash_amount: number;
-  bank_amount: number;
-  asset_amount: number;
-  liability_amount: number;
-  capital_amount: number;
-  is_balanced: boolean;
-  capital_required_now: number;
-  opening?: OpeningSummary;
-}
-
-const OPENING_KIND_FILTERS: { id: OpeningKindFilter; label: string; icon: React.ReactNode }[] = [
-  { id: "all", label: "كل القيود", icon: <Layers className="h-3.5 w-3.5" /> },
-  { id: "RECEIVABLE", label: "قيود العملاء", icon: <Users className="h-3.5 w-3.5" /> },
-  { id: "PAYABLE", label: "قيود الموردين", icon: <Truck className="h-3.5 w-3.5" /> },
-  { id: "CASH", label: "قيود الصندوق", icon: <Wallet className="h-3.5 w-3.5" /> },
-  { id: "BANK", label: "قيود البنوك والمحافظ", icon: <Landmark className="h-3.5 w-3.5" /> },
-  { id: "ASSET", label: "قيود الأصول الثابتة", icon: <Building2 className="h-3.5 w-3.5" /> },
-  { id: "LIABILITY", label: "قيود الالتزامات", icon: <Scale className="h-3.5 w-3.5" /> },
-  { id: "CAPITAL", label: "قيود رأس المال", icon: <Coins className="h-3.5 w-3.5" /> },
-];
-
-/** قائمة منسدلة لاختيار نوع القيد — الافتراضي «كل القيود». */
-function OpeningKindDropdown({
-  value,
-  onChange,
-}: {
-  value: OpeningKindFilter;
-  onChange: (value: OpeningKindFilter) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const current = OPENING_KIND_FILTERS.find((f) => f.id === value) ?? OPENING_KIND_FILTERS[0];
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-label="نوع القيد"
-          className={cn(
-            "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition cursor-pointer",
-            value !== "all"
-              ? "border-primary/45 bg-primary/12 text-primary"
-              : "border-border/70 bg-surface-2 text-muted-foreground hover:bg-surface-3 hover:text-foreground",
+          {selected.notes && (
+            <p className="mt-3 rounded-2xl border border-border/70 bg-surface/60 p-3 text-xs text-muted-foreground">
+              {selected.notes}
+            </p>
           )}
-        >
-          {current.icon}
-          <span>{current.label}</span>
-          <ChevronDown
-            className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")}
-            aria-hidden
-          />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={6}
-        className="w-56 rounded-2xl border border-border/60 bg-popover/95 p-1.5 shadow-xl backdrop-blur-2xl"
-      >
-        <div
-          className="flex max-h-72 flex-col gap-0.5 overflow-y-auto custom-scrollbar"
-          role="listbox"
-        >
-          {OPENING_KIND_FILTERS.map((f) => {
-            const selected = f.id === value;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onClick={() => {
-                  onChange(f.id);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex items-center justify-between gap-2 rounded-xl border border-transparent px-2.5 py-2 text-start text-xs transition-colors cursor-pointer",
-                  selected
-                    ? "border-primary/25 bg-primary/10 font-bold text-primary"
-                    : "text-foreground hover:border-border/60 hover:bg-surface-2/60",
-                )}
-              >
-                <span className="inline-flex items-center gap-2">
-                  {f.icon}
-                  {f.label}
-                </span>
-                {selected ? <Check className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
-              </button>
-            );
-          })}
-        </div>
-      </PopoverContent>
-    </Popover>
+
+          <h4 className="mb-2 mt-5 text-xs font-bold text-muted-foreground">بنود القيد</h4>
+          {lines.isLoading ? (
+            <p className="p-6 text-center text-xs text-muted-foreground">
+              جارٍ تحميل تفاصيل البنود…
+            </p>
+          ) : !lines.data?.length ? (
+            <MillingEmpty title="لا توجد بنود مسجلة لهذا المستند" hint="" />
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-border/70">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-border/70 bg-muted/30 text-start text-muted-foreground">
+                    <th className="p-3 text-start font-semibold">القسم والطرف</th>
+                    <th className="p-3 text-start font-semibold">طرف القيد</th>
+                    <th className="p-3 text-start font-semibold">الحساب</th>
+                    <th className="p-3 text-start font-semibold">البيان</th>
+                    <th className="p-3 text-end font-semibold">المبلغ (ر.ي)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/50">
+                  {lines.data.map((line) => {
+                    const isDebit = line.side === "DEBIT";
+                    const customer = customers.data?.find((x) => x.id === line.customer_id);
+                    const supplier = suppliers.data?.find((x) => x.id === line.supplier_id);
+                    const cashbox = cashboxes.data?.find(
+                      (x) => x.id === line.cashbox_id || x.id === line.ref_id,
+                    );
+                    const bank = bankAccounts.data?.find(
+                      (x) => x.id === line.bank_account_id || x.id === line.ref_id,
+                    );
+                    const account = accounts.data?.find((x) => x.code === line.ledger_account_code);
+                    const entity = customer
+                      ? `عميل: ${customer.name}`
+                      : supplier
+                        ? `مورد: ${supplier.name}`
+                        : cashbox
+                          ? `صندوق: ${cashbox.name_ar} (${cashbox.code})`
+                          : bank
+                            ? `${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.bank_name} — ${bank.name_ar}`
+                            : null;
+
+                    return (
+                      <tr key={line.id} className="transition hover:bg-muted/30">
+                        <td className="p-3">
+                          <span className="block font-semibold text-foreground">
+                            {OPENING_SECTIONS.find((sec) => sec.value === line.section)?.label ??
+                              line.section}
+                          </span>
+                          {entity && (
+                            <span className="mt-0.5 block text-[11px] font-medium text-primary/90">
+                              {entity}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <Pill tone={isDebit ? "emerald" : "rose"}>
+                            {isDebit ? "مدين (أصل)" : "دائن (التزام/ملكية)"}
+                          </Pill>
+                        </td>
+                        <td className="p-3 font-mono text-muted-foreground">
+                          <div>{line.ledger_account_code || "—"}</div>
+                          {account && (
+                            <div className="max-w-[130px] truncate font-sans text-[10px] text-muted-foreground">
+                              {account.name_ar}
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-3 font-medium text-foreground">{line.description}</td>
+                        <td className="p-3 text-end font-mono font-bold text-foreground">
+                          {yer(line.amount)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </OpeningDetailsSheet>
+      )}
+
+      <RecordsSortPanel
+        open={sortOpen}
+        onClose={() => setSortOpen(false)}
+        options={sortOptions}
+        value={sort?.key ?? ""}
+        onSubmit={(value) => {
+          setSort(value ? { key: value, direction: "asc" } : null);
+          setSortOpen(false);
+        }}
+        title="ترتيب السجل"
+      />
+    </div>
   );
 }
 
-/** هل ينتمي المستند إلى نوع القيد المطلوب؟ (المستند قد يحمل أكثر من قسم) */
-function rowMatchesKind(row: OpeningLogRow, kind: OpeningKindFilter): boolean {
-  if (kind === "all") return true;
-  switch (kind) {
-    case "RECEIVABLE":
-      return row.receivable_amount > 0;
-    case "PAYABLE":
-      return row.payable_amount > 0;
-    case "CASH":
-      return row.cash_amount > 0;
-    case "BANK":
-      return row.bank_amount > 0;
-    case "ASSET":
-      return row.asset_amount > 0;
-    case "LIABILITY":
-      return row.liability_amount > 0;
-    case "CAPITAL":
-      return row.capital_amount > 0;
-    default:
-      return true;
-  }
-}
+/* ─── لوحة التفاصيل الجانبية ─── */
 
-const SECTION_AMOUNT_COLUMNS: { key: string; header: string }[] = [
-  { key: "receivable_amount", header: "ذمم العملاء" },
-  { key: "payable_amount", header: "ذمم الموردين" },
-  { key: "cash_amount", header: "النقدية بالصندوق" },
-  { key: "bank_amount", header: "الأرصدة البنكية" },
-  { key: "asset_amount", header: "الأصول الثابتة" },
-  { key: "liability_amount", header: "التزامات أخرى" },
-  { key: "capital_amount", header: "رأس المال" },
-];
-
-function KindPill({ kind }: { kind: "ACCOUNTING" }) {
-  return <Pill tone="sky">قيد محاسبي</Pill>;
-}
-
-/** لوحة تفاصيل جانبية بنفس تنسيق شاشة العملاء/الموردين. */
 function OpeningDetailsSheet({
   title,
   subtitle,
@@ -2020,18 +1019,18 @@ function OpeningDetailsSheet({
       onClick={onClose}
     >
       <div
-        className="relative h-full w-full max-w-2xl border-s border-border/80 bg-background/95 backdrop-blur-md p-5 sm:p-6 shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200"
-        onClick={(e) => e.stopPropagation()}
+        className="relative h-full w-full max-w-2xl overflow-y-auto border-s border-border/80 bg-background/95 p-4 shadow-2xl backdrop-blur-md animate-in slide-in-from-left duration-200 sm:p-5"
+        onClick={(event) => event.stopPropagation()}
         dir="rtl"
       >
-        <div className="absolute -top-10 -right-10 size-40 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
+        <div className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-primary/20 blur-3xl" />
 
-        <div className="flex items-start justify-between pb-4 border-b border-border/60">
-          <div className="flex items-center gap-3.5">
-            <div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
+        <div className="flex items-start justify-between border-b border-border/60 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-sm">
               {icon}
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-lg font-bold text-foreground">{title}</h3>
               <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
             </div>
@@ -2041,7 +1040,7 @@ function OpeningDetailsSheet({
             <button
               type="button"
               onClick={onClose}
-              className="grid size-9 place-items-center rounded-full bg-surface-2 text-muted-foreground hover:text-foreground transition cursor-pointer"
+              className="grid size-9 cursor-pointer place-items-center rounded-full bg-surface-2 text-muted-foreground transition hover:text-foreground"
               title="إغلاق"
             >
               <X className="size-4" />
@@ -2049,7 +1048,7 @@ function OpeningDetailsSheet({
           </div>
         </div>
 
-        <div className="mt-5">{children}</div>
+        <div className="mt-4">{children}</div>
 
         {footer && <div className="mt-5 border-t border-border/60 pt-4">{footer}</div>}
       </div>
@@ -2059,37 +1058,15 @@ function OpeningDetailsSheet({
 
 function SheetStat({ label, value, tone }: { label: string; value: string; tone?: "emerald" }) {
   return (
-    <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
+    <div className="rounded-xl border border-border/70 bg-surface/60 p-3">
       <div className="text-[11px] font-medium text-muted-foreground">{label}</div>
       <div
-        className={cn(
-          "mt-1 font-mono text-sm font-bold",
-          tone === "emerald" ? "text-emerald-600 dark:text-emerald-400" : "text-foreground",
-        )}
+        className={`mt-1 font-mono text-sm font-bold ${
+          tone === "emerald" ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"
+        }`}
       >
         {value}
       </div>
     </div>
   );
-}
-
-function roundNum(n: number) {
-  return Math.round(n * 100) / 100;
-}
-
-function toNumberOrNull(value: string | number | null | undefined): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed.replace(/,/g, ""));
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function UsersIcon(props: React.SVGProps<SVGSVGElement>) {
-  return <Building2 {...(props as any)} />;
-}
-
-function TruckIcon(props: React.SVGProps<SVGSVGElement>) {
-  return <Building2 {...(props as any)} />;
 }

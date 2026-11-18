@@ -803,6 +803,7 @@ CREATE TABLE public.stock_transfers (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     document_number text GENERATED ALWAYS AS (transfer_number) STORED,
     CONSTRAINT stock_transfers_check CHECK ((from_warehouse_id <> to_warehouse_id)),
+    CONSTRAINT stock_transfers_status_check CHECK (status IN ('draft', 'pending', 'in_transit', 'completed', 'cancelled')),
     CONSTRAINT stock_transfers_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL
 );
 

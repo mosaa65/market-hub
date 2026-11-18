@@ -59,7 +59,6 @@ import {
 } from "@/components/statements/statement-integrity-badge";
 import { CASH_ENTITY_ID, treasuryEntityId } from "@/lib/statements/adapters/cash";
 import { useCashboxes } from "@/hooks/use-cashboxes";
-import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { StatementFieldKey, StatementTransaction } from "@/lib/statements/types";
 import {
   ReportFilterMenu,
@@ -71,6 +70,14 @@ import { StatementEntryDetails } from "@/components/statements/entry-details";
 import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { PartyPicker } from "@/components/commerce/party-picker";
+import { RecordsToolbar } from "@/components/ui/records-toolbar";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import { RecordsView } from "@/components/ui/records-view";
+import { RecordsSkeleton } from "@/components/ui/records-states";
+import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
+import type { DataTableColumn, DataTableSort } from "@/components/ui/data-table";
+import type { ColumnDefinition } from "@/lib/records/column-registry";
 import { DocumentShareDialog } from "@/components/communication";
 import { statementToContext } from "@/lib/communication";
 import {
@@ -119,6 +126,26 @@ interface PartyOption {
   balance?: number;
 }
 
+const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
+  { key: "index", labelAr: "م", labelEn: "#", defaultVisible: true, groupAr: "الحركة", groupEn: "Movement" },
+  { key: "date", labelAr: "التاريخ", labelEn: "Date", defaultVisible: true, essential: true, groupAr: "الحركة", groupEn: "Movement" },
+  { key: "reference", labelAr: "المرجع", labelEn: "Reference", defaultVisible: true, groupAr: "الحركة", groupEn: "Movement" },
+  { key: "kind", labelAr: "نوع الحركة", labelEn: "Type", defaultVisible: true, groupAr: "الحركة", groupEn: "Movement" },
+  { key: "description", labelAr: "البيان", labelEn: "Description", defaultVisible: true, essential: true, groupAr: "الحركة", groupEn: "Movement" },
+  { key: "debit", labelAr: "مدين", labelEn: "Debit", defaultVisible: true, groupAr: "المبالغ", groupEn: "Amounts" },
+  { key: "credit", labelAr: "دائن", labelEn: "Credit", defaultVisible: true, groupAr: "المبالغ", groupEn: "Amounts" },
+  { key: "balance", labelAr: "الرصيد", labelEn: "Balance", defaultVisible: true, essential: true, groupAr: "المبالغ", groupEn: "Amounts" },
+  { key: "paymentMethod", labelAr: "طريقة الدفع", labelEn: "Payment method", defaultVisible: true, groupAr: "تفاصيل إضافية", groupEn: "Additional details" },
+];
+
+const STATEMENT_SORT_OPTIONS = [
+  { value: "date-desc", label: "التاريخ: الأحدث أولاً" },
+  { value: "date-asc", label: "التاريخ: الأقدم أولاً" },
+  { value: "debit-desc", label: "المدين: الأكبر أولاً" },
+  { value: "credit-desc", label: "الدائن: الأكبر أولاً" },
+  { value: "balance-desc", label: "الرصيد: الأكبر أولاً" },
+];
+
 function periodPresets() {
   const today = new Date();
   const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -145,7 +172,6 @@ export function StatementPage() {
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
   const { activeCashboxes } = useCashboxes();
-  const { activeAccounts: activeTreasuryAccounts } = useCompanyBankAccounts();
   const savedPreferences = useMemo(() => getReportPreferences(), []);
 
   // مسار كل نوع كشف هو مصدر الحقيقة؛ لا تختلط الأنواع في شاشة واحدة.
@@ -163,7 +189,20 @@ export function StatementPage() {
   const [tableSearch, setTableSearch] = useState("");
   const [sortField, setSortField] = useState<"date" | "debit" | "credit" | "balance">("date");
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc");
-  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [sortValue, setSortValue] = useState("date-desc");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [quickFilter, setQuickFilter] = useState("all");
+  const [recordFilters, setRecordFilters] = useState<
+    Record<string, string | { from?: string; to?: string } | undefined>
+  >(() => ({
+    date: {
+      from: savedPreferences.from || undefined,
+      to: savedPreferences.to || undefined,
+    },
+    include_zero:
+      savedPreferences.includeZeroRows || settings.includeZeroRowsDefault ? "true" : "",
+  }));
 
   // ── خيارات الفلترة والفترة ──
   const [from, setFrom] = useState(savedPreferences.from);
@@ -204,70 +243,88 @@ export function StatementPage() {
 
     async function loadParties() {
       if (partyType === "cash") {
+        const mainCashbox = activeCashboxes.find((box) => box.is_default) ?? activeCashboxes[0];
         const treasuryOptions: PartyOption[] = [
           {
-            id: CASH_ENTITY_ID,
-            name: ar ? "كل الصناديق والبنوك والمحافظ" : "All cash, banks & wallets",
+            id: treasuryEntityId("cashbox", mainCashbox?.id ?? "none"),
+            name: mainCashbox
+              ? ar
+                ? `الصندوق الرئيسي — ${mainCashbox.name_ar}`
+                : `Main cashbox — ${mainCashbox.name_en || mainCashbox.name_ar}`
+              : ar
+                ? "الصندوق الرئيسي (غير مسجل)"
+                : "Main cashbox (not configured)",
           },
           {
-            id: `${CASH_ENTITY_ID}:unassigned`,
-            name: ar ? "حركات غير محدد وعاؤها" : "Unassigned movements",
+            id: "treasury:group:bank",
+            name: ar ? "حساب البنوك" : "Bank account",
           },
-          ...activeCashboxes.map((box) => ({
-            id: treasuryEntityId("cashbox", box.id),
-            name: ar
-              ? `صندوق: ${box.name_ar} (${box.code})`
-              : `Cashbox: ${box.name_en || box.name_ar} (${box.code})`,
-          })),
-          ...activeTreasuryAccounts.map((account) => ({
-            id: treasuryEntityId("account", account.id),
-            name: `${
-              account.kind === "WALLET"
-                ? ar
-                  ? "محفظة: "
-                  : "Wallet: "
-                : account.kind === "BANK"
-                  ? ar
-                    ? "بنك: "
-                    : "Bank: "
-                  : ar
-                    ? "نقطة بيع: "
-                    : "POS terminal: "
-            }${ar ? account.name_ar : account.name_en || account.name_ar}`,
-          })),
+          {
+            id: "treasury:group:wallet",
+            name: ar ? "حساب المحافظ" : "Wallet account",
+          },
         ];
         setPartyList(treasuryOptions);
         const preferred = searchParams.entityId ?? savedPreferences.entityId;
-        setPartyId(
-          preferred && treasuryOptions.some((option) => option.id === preferred)
-            ? preferred
-            : CASH_ENTITY_ID,
-        );
+        // كما في فروع العملاء والموردين: نحفظ اختيار المستخدم الحالي إن كان سليماً.
+        setPartyId((current) => {
+          if (current && treasuryOptions.some((option) => option.id === current)) return current;
+          if (preferred && treasuryOptions.some((option) => option.id === preferred))
+            return preferred;
+          return treasuryOptions[0].id;
+        });
         return;
       }
 
       setLoadingParties(true);
-      setPartyId("");
+      /*
+       * لا نصفّر `partyId` هنا.
+       *
+       * كان `setPartyId("")` يُنفَّذ في كل مرة يعاد فيها تشغيل الأثر، فيمسح
+       * الاختيار الذي اختاره المستخدم للتو ويُعيد اختيار «أول طرف» تلقائياً —
+       * فيبدو المكوّن كأنه يرجف ولا يحفظ الاختيار. الاختيار يُثبَّت مرة واحدة
+       * عند التحميل فقط، أو يبقى كما هو إن كان لا يزال موجوداً في القائمة.
+       */
       setDetailEntry(null);
       const table = partyType === "customer" ? "customers" : "suppliers";
-      const { data } = await supabase
-        .from(table)
-        .select("id, name, phone, balance")
-        .eq("is_active", true)
-        .order("name")
-        .limit(1000);
+      try {
+        const { data, error: queryError } = await supabase
+          .from(table)
+          .select("id, name, phone, balance")
+          .eq("is_active", true)
+          .order("name")
+          .limit(1000);
 
-      if (cancelled) return;
-      const list = (data ?? []) as PartyOption[];
-      setPartyList(list);
-      setLoadingParties(false);
+        if (cancelled) return;
+        if (queryError) throw queryError;
+        const list = (data ?? []) as PartyOption[];
+        setPartyList(list);
 
-      const deepLink =
-        partyType === "customer"
-          ? (searchParams.customerId ?? searchParams.entityId)
-          : searchParams.entityId;
-      if (deepLink && list.some((p) => p.id === deepLink)) setPartyId(deepLink);
-      else if (list.length > 0) setPartyId(list[0].id);
+        const deepLink =
+          partyType === "customer"
+            ? (searchParams.customerId ?? searchParams.entityId)
+            : searchParams.entityId;
+
+        // نحترم اختيار المستخدم الحالي إن كان لا يزال موجوداً في القائمة.
+        setPartyId((current) => {
+          if (current && list.some((p) => p.id === current)) return current;
+          if (deepLink && list.some((p) => p.id === deepLink)) return deepLink;
+          return list[0]?.id ?? "";
+        });
+      } catch (cause) {
+        if (!cancelled) {
+          setPartyList([]);
+          toast.error(
+            cause instanceof Error
+              ? cause.message
+              : ar
+                ? "تعذّر تحميل قائمة الحسابات"
+                : "Could not load accounts",
+          );
+        }
+      } finally {
+        if (!cancelled) setLoadingParties(false);
+      }
     }
 
     void loadParties();
@@ -277,7 +334,6 @@ export function StatementPage() {
   }, [
     partyType,
     activeCashboxes,
-    activeTreasuryAccounts,
     searchParams.customerId,
     searchParams.entityId,
     savedPreferences.entityId,
@@ -285,7 +341,7 @@ export function StatementPage() {
   ]);
 
   // استدعاء محرك كشف الحساب
-  const { result, layout, company, isLoading, hasSourceData, derived, refetch } = useStatement({
+  const { result, layout, company, isLoading, isError, error, hasSourceData, derived, refetch } = useStatement({
     entityType: partyType,
     entityId: partyId,
     from: from || null,
@@ -332,6 +388,9 @@ export function StatementPage() {
       });
     }
 
+    if (quickFilter === "debit") rows = rows.filter((row) => row.debit > 0);
+    if (quickFilter === "credit") rows = rows.filter((row) => row.credit > 0);
+
     rows.sort((a, b) => {
       if (sortField === "date") {
         const t1 = new Date(a.occurredAt).getTime();
@@ -357,36 +416,26 @@ export function StatementPage() {
     });
 
     return rows;
-  }, [rawRows, tableSearch, sortField, sortDirection, partyType, lang]);
+  }, [rawRows, tableSearch, sortField, sortDirection, partyType, lang, quickFilter]);
 
-  const toggleSort = (field: "date" | "debit" | "credit" | "balance") => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc");
+  const filterDefinitions = [
+    { key: "date", label: ar ? "التاريخ" : "Date", type: "date-range" as const },
+    { key: "include_zero", label: ar ? "إظهار الحركات المسددة" : "Include settled movements", type: "boolean" as const },
+  ];
+
+  function applyRecordFilters(next: typeof recordFilters) {
+    setRecordFilters(next);
+    const dateRange = next.date;
+    if (dateRange && typeof dateRange === "object") {
+      setFrom(dateRange.from ?? "");
+      setTo(dateRange.to ?? "");
+      setActivePreset("custom");
     } else {
-      setSortField(field);
-      setSortDirection("desc");
+      setFrom("");
+      setTo("");
+      setActivePreset("all");
     }
-  };
-
-  const filterPresets: ReportFilterPreset[] = periodPresets().map((preset) => ({
-    key: preset.key,
-    label: ar ? preset.ar : preset.en,
-    from: preset.from,
-    to: preset.to,
-  }));
-
-  const filterValues: ReportFilterValues = {
-    from,
-    to,
-    preset: activePreset,
-    includeZeroRows: includeZero,
-  };
-
-  function updateFilterValues(next: ReportFilterValues) {
-    setActivePreset(next.preset);
-    setFrom(next.from);
-    setTo(next.to);
-    setIncludeZero(next.includeZeroRows);
+    setIncludeZero(next.include_zero === "true");
   }
 
   function resetOptions() {
@@ -394,6 +443,10 @@ export function StatementPage() {
     setFrom("");
     setTo("");
     setIncludeZero(settings.includeZeroRowsDefault);
+    setRecordFilters({
+      date: {},
+      include_zero: settings.includeZeroRowsDefault ? "true" : "",
+    });
   }
 
   function handlePrintPDF() {
@@ -509,6 +562,61 @@ export function StatementPage() {
     }
   };
 
+  const recordColumns: DataTableColumn<StatementTransaction>[] = columns.map((column) => ({
+    key: column.key,
+    header: column.label,
+    align: column.align,
+    width: column.width,
+    sortable: ["date", "debit", "credit", "balance"].includes(column.key),
+    sortValue: (row) => {
+      switch (column.key) {
+        case "date":
+          return row.occurredAt;
+        case "debit":
+          return row.debit;
+        case "credit":
+          return row.credit;
+        case "balance":
+          return row.runningBalance;
+        default:
+          return "";
+      }
+    },
+    cell: (row) => renderCell(row, column.key),
+  }));
+
+  const controlledSort: DataTableSort | null = {
+    key: sortField,
+    direction: sortDirection,
+  };
+
+  function setSortFromTable(next: DataTableSort | null) {
+    if (!next) return;
+    const field = next.key as typeof sortField;
+    setSortField(field);
+    setSortDirection(next.direction);
+    setSortValue(`${field}-${next.direction}`);
+  }
+
+  const selectedAccountOptions = useMemo<PartyOption[]>(
+    () =>
+      partyList.map((party) => ({
+        id: party.id,
+        name: party.name,
+        phone: party.phone,
+        balance: party.balance,
+      })),
+    [partyList],
+  );
+
+  const selectedAccountLabel = ar
+    ? partyType === "customer"
+      ? "العميل"
+      : partyType === "supplier"
+        ? "المورد"
+        : "الحساب"
+    : partyType;
+
   return (
     <>
       <PageHeader
@@ -568,74 +676,45 @@ export function StatementPage() {
       />
 
       <div className="space-y-4">
-        {/* بطاقة اختيار الحساب النظيفة والمرتبة بقوائم منسدلة */}
-        <div className="panel-elevated p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* بطاقة اختيار الحساب — عناصر مرنة تمتد في المساحة الفارغة وتصغر على الشاشات الصغيرة */}
+        <div className="panel-elevated flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2.5 sm:w-auto sm:flex-1">
             {/* قائمة منسدلة لاختيار الطرف */}
-            {(partyType !== "cash" || partyList.length > 0) && (
+            {partyType !== "cash" || partyList.length > 0 ? (
+              partyType === "customer" || partyType === "supplier" ? (
+                <PartyPicker
+                  kind={partyType}
+                  options={selectedAccountOptions}
+                  value={partyId}
+                  onChange={setPartyId}
+                  lang={lang}
+                  label={selectedAccountLabel}
+                  emptyLabel={
+                    ar ? `اختر ${selectedAccountLabel}` : `Select ${selectedAccountLabel}`
+                  }
+                  className="h-10 min-w-0 flex-1 sm:min-w-[13rem] sm:max-w-md lg:max-w-lg"
+                />
+              ) : (
               <Select value={partyId} onValueChange={setPartyId}>
-                <SelectTrigger className="h-9 w-48 sm:w-64 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm">
+                <SelectTrigger className="h-10 w-full min-w-0 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm sm:w-[15rem] lg:w-[18rem]">
                   <SelectValue
                     placeholder={
                       loadingParties
                         ? t("common.loading")
                         : ar
-                          ? "اختر الحساب..."
-                          : "Select account..."
+                          ? "اختر الحساب"
+                          : "Select account"
                     }
                   />
                 </SelectTrigger>
-                <SelectContent className="max-h-[300px]">
-                  {partyList.length > 0 ? (
-                    partyList.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        <div className="flex w-full items-center justify-between gap-4 text-xs">
-                          <span className="truncate font-medium">{p.name}</span>
-                          {p.balance !== undefined && (
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              {money(Number(p.balance))}
-                            </span>
-                          )}
-                        </div>
-                      </SelectItem>
-                    ))
-                  ) : (
-                    <div className="space-y-2 p-2 text-center">
-                      <p className="text-xs text-muted-foreground">
-                        {loadingParties
-                          ? t("common.loading")
-                          : ar
-                            ? partyType === "customer"
-                              ? "لا يوجد عملاء حتى الآن"
-                              : "لا يوجد موردون حتى الآن"
-                            : partyType === "customer"
-                              ? "No customers yet"
-                              : "No suppliers yet"}
-                      </p>
-                      {!loadingParties && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          className="h-8 w-full rounded-xl text-xs"
-                          onClick={() => {
-                            setCustomerFormOpen(partyType === "customer");
-                            setSupplierFormOpen(partyType === "supplier");
-                          }}
-                        >
-                          {ar
-                            ? partyType === "customer"
-                              ? "إضافة عميل"
-                              : "إضافة مورد"
-                            : partyType === "customer"
-                              ? "Add customer"
-                              : "Add supplier"}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </SelectContent>
-              </Select>
-            )}
+                  <SelectContent className="max-h-[300px]">
+                    {partyList.map((party) => (
+                      <SelectItem key={party.id} value={party.id}>{party.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )
+            ) : null}
           </div>
 
           {/* المجاميع المالية المدمجة */}
@@ -676,7 +755,7 @@ export function StatementPage() {
         </div>
 
         {/* شريط الأدوات الموحد: البحث + الفرز + الفلاتر + الأعمدة */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+        {false && <div className="hidden flex-wrap items-center justify-between gap-2.5">
           <div className="flex-1 min-w-[220px] max-w-md">
             <SearchInput
               value={tableSearch}
@@ -698,7 +777,7 @@ export function StatementPage() {
 
           <div className="flex items-center gap-2">
             {/* قائمة الفرز المنسدلة */}
-            <Popover open={sortMenuOpen} onOpenChange={setSortMenuOpen}>
+            <Popover open={sortOpen} onOpenChange={setSortOpen}>
               <PopoverTrigger asChild>
                 <Button
                   variant={sortField !== "date" || sortDirection !== "desc" ? "default" : "outline"}
@@ -722,7 +801,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("date");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -740,7 +819,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("date");
                       setSortDirection("asc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -758,7 +837,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("debit");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -776,7 +855,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("credit");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -794,7 +873,7 @@ export function StatementPage() {
                     onClick={() => {
                       setSortField("balance");
                       setSortDirection("desc");
-                      setSortMenuOpen(false);
+                      setSortOpen(false);
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
@@ -839,7 +918,7 @@ export function StatementPage() {
               title={ar ? "إظهار أعمدة الكشف" : "Visible columns"}
             />
           </div>
-        </div>
+        </div>}
 
         {result?.integrity.hasGap && (
           <StatementIntegrityBadge
@@ -858,7 +937,7 @@ export function StatementPage() {
         )}
 
         {/* ═══ الجدول الموحد لكشف الحساب ═══ */}
-        <div className="panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
+        {false && <div className="hidden panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
           <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/60">
             <div className="flex items-center gap-2">
               <SourceBadge derived={derived} hasSourceData={hasSourceData} />
@@ -1065,7 +1144,95 @@ export function StatementPage() {
               </span>
             </div>
           )}
-        </div>
+        </div>}
+
+        <RecordsFilterPanel
+          open={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          definitions={filterDefinitions}
+          values={recordFilters}
+          onSubmit={(next) => {
+            applyRecordFilters(next);
+            setFiltersOpen(false);
+          }}
+          title={ar ? "تصفية الكشف" : "Filter statement"}
+        />
+        <RecordsSortPanel
+          open={sortOpen}
+          onClose={() => setSortOpen(false)}
+          options={STATEMENT_SORT_OPTIONS}
+          value={sortValue}
+          onSubmit={(value) => {
+            setSortValue(value);
+            const [field, direction] = value.split("-");
+            const nextField = field as "date" | "debit" | "credit" | "balance";
+            setSortField(nextField);
+            setSortDirection((direction === "asc" ? "asc" : "desc"));
+            setSortOpen(false);
+          }}
+          title={ar ? "ترتيب الحركات" : "Sort movements"}
+        />
+        {isLoading ? (
+          /*
+           * نفس أنميشن التحميل المستخدم في شاشتي المنتجات وحركة المخزون.
+           * `RecordsSkeleton` يرسم رأس جدول وأعمدة واقعية بتأثير اشتعال
+           * `shimmer`، فيرى المشغّل شكل الكشف قبل وصول البيانات.
+           */
+          <div className="panel-elevated -mx-1 overflow-clip rounded-2xl border border-border/70 sm:mx-0">
+            <RecordsSkeleton mode="table" />
+          </div>
+        ) : (
+        <RecordsView
+          rows={statementRows}
+          getRowId={(row) => row.id}
+          viewMode="table"
+          columns={recordColumns}
+          sort={controlledSort}
+          onSortChange={setSortFromTable}
+          loading={false}
+          error={isError ? error : null}
+          onRetry={() => void refetch()}
+          minWidth={720}
+          pageSize={0}
+          onRowClick={(row) => setDetailEntry(row)}
+          empty={{
+            title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
+            description: ar ? "جرّب تغيير الفترة أو الحساب المحدد." : "Try changing the period or selected account.",
+          }}
+          toolbar={
+            <RecordsToolbar
+              sticky={false}
+              searchValue={tableSearch}
+              onSearchChange={setTableSearch}
+              searchPlaceholder={ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"}
+              resultCount={statementRows.length}
+              compactSearch
+              activeFilterCount={(from || to ? 1 : 0) + (includeZero ? 1 : 0)}
+              onFilterOpen={() => setFiltersOpen(true)}
+              onClearFilters={resetOptions}
+              filterLabel={ar ? "فلترة" : "Filter"}
+              sortActive={sortValue !== "date-desc"}
+              onSortOpen={() => setSortOpen(true)}
+              sortLabel={ar ? "ترتيب" : "Sort"}
+              columns={STATEMENT_COLUMN_DEFINITIONS}
+              columnVisibility={visibleColumns}
+              onToggleColumn={(key) => setVisibleColumns((current) => ({ ...current, [key]: !current[key as StatementFieldKey] }))}
+              onResetColumns={() => setVisibleColumns(Object.fromEntries(STATEMENT_COLUMN_DEFINITIONS.map((column) => [column.key, true])) as Record<StatementFieldKey, boolean>)}
+            >
+              <QuickFilterBar
+                value={quickFilter}
+                onChange={setQuickFilter}
+                ariaLabel={ar ? "تصفية الحركات السريعة" : "Quick movement filters"}
+                items={[
+                  { id: "all", label: ar ? "الكل" : "All", count: rawRows.length, tone: "primary" },
+                  { id: "debit", label: ar ? "وارد" : "Incoming", count: rawRows.filter((row) => row.debit > 0).length, tone: "success" },
+                  { id: "credit", label: ar ? "صادر" : "Outgoing", count: rawRows.filter((row) => row.credit > 0).length, tone: "warning" },
+                ]}
+              />
+            </RecordsToolbar>
+          }
+        />
+        )}
       </div>
 
       {/* تفاصيل القيد المنبثقة */}

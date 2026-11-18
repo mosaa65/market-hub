@@ -198,6 +198,7 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
   sales: ["pos", "sales", "sales-returns", "loyalty", "reports-sales"],
   procurement: ["purchase-pos", "purchases", "purchase-returns", "reports-purchases"],
   vouchers: ["payments", "payment-vouchers"],
+  opening_balances: ["opening-balances-create", "opening-balances"],
 };
 
 const GROUPS_BY_MODE: Record<"daily" | "activity", GroupDefinition[]> = {
