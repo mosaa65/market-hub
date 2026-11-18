@@ -652,8 +652,12 @@ export async function completeProductionOrderInner(
     });
   }
   if (abnormalCost > 0) {
+    const { rows: lossAcc } = await tx.query<{ code: string }>(
+      "SELECT code FROM public.accounts WHERE code = '5921' AND is_active = true AND is_postable = true LIMIT 1",
+    );
+    const lossCode = lossAcc[0]?.code ?? "5911";
     finalLines.push({
-      account_code: "5911",
+      account_code: lossCode,
       debit: abnormalCost,
       memo: `فاقد إنتاج غير طبيعي - ${order.orderNumber}`,
     });

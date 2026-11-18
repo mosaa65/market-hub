@@ -117,6 +117,33 @@ export async function applyCostMovement(
     lastUnitCost: a.unitCost ?? incomingCost ?? outCost ?? 0,
   });
 
+  if (a.ownerType === "COMPANY") {
+    // تحديث متوسط التكلفة المتحرك على مستوى بطاقة الصنف حتى تعكس كل شاشات النظام
+    // (المخزون، المنتجات، المبيعات، التحليلات) التكلفة المرجحة الفعلية الناتجة عن حركات الإنتاج والشراء.
+    const { rows: avgRows } = await tx.query<{ avg_cost: string | null }>(
+      `SELECT CASE WHEN sum(l.quantity) > 0
+                   THEN round(sum(l.total_value) / sum(l.quantity), 4)::text
+                   ELSE NULL END AS avg_cost
+         FROM public.item_cost_layers l
+        WHERE l.product_id = $1::uuid AND l.owner_type = 'COMPANY'`,
+      [a.productId],
+    );
+    const companyAvgCost =
+      avgRows[0]?.avg_cost !== null && avgRows[0]?.avg_cost !== undefined
+        ? Number(avgRows[0].avg_cost)
+        : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 4);
+
+    if (companyAvgCost > 0) {
+      await tx.query(
+        `UPDATE public.products
+            SET cost_price = $1,
+                updated_at = now()
+          WHERE id = $2::uuid`,
+        [companyAvgCost, a.productId],
+      );
+    }
+  }
+
   await insertCostTransaction(tx, {
     productId: a.productId,
     warehouseId: a.warehouseId,
