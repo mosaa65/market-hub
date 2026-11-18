@@ -205,15 +205,17 @@ export async function loadProductionBatches(warehouseId: string): Promise<Produc
 
 export async function loadProductionOrderHistory() {
   // السجل عبر الباك اند (production_order_history المنقولة — المرحلة 11).
-  const [orders, centers] = await Promise.all([
+  const [orders, centers, warehouses] = await Promise.all([
     productionOrderHistoryFn(),
     db.from("expense_cost_centers").select("id,name,name_ar").order("name"),
+    db.from("warehouses").select("id,name,name_ar").order("name"),
   ]);
   if (centers.error) throw centers.error;
 
   return {
     orders: (orders ?? []) as unknown as ProductionOrderSummary[],
     centers: (centers.data ?? []) as ProductionCostCenter[],
+    warehouses: (warehouses?.data ?? []) as { id: string; name: string; name_ar: string | null }[],
   };
 }
 
