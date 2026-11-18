@@ -288,10 +288,7 @@ export async function insertCustomerLedgerPayment(
   );
 }
 
-export async function supplierCurrentBalance(
-  tx: PoolClient,
-  supplierId: string,
-): Promise<number> {
+export async function supplierCurrentBalance(tx: PoolClient, supplierId: string): Promise<number> {
   const { rows } = await tx.query<{ balance: string | null }>(
     `SELECT balance::text FROM public.suppliers WHERE id = $1::uuid`,
     [supplierId],
@@ -299,10 +296,7 @@ export async function supplierCurrentBalance(
   return Number(rows[0]?.balance ?? 0);
 }
 
-export async function customerCurrentBalance(
-  tx: PoolClient,
-  customerId: string,
-): Promise<number> {
+export async function customerCurrentBalance(tx: PoolClient, customerId: string): Promise<number> {
   const { rows } = await tx.query<{ balance: string | null }>(
     `SELECT balance::text FROM public.customers WHERE id = $1::uuid`,
     [customerId],
@@ -624,5 +618,3 @@ export async function insertSupplierLedgerPayment(
 }
 
 export { insertCustomerPaymentSplit } from "../../sales/infrastructure/sales.repository";
-
-

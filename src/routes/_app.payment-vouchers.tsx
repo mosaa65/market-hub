@@ -100,7 +100,6 @@ interface SupplierOption {
   balance: number;
 }
 
-
 function PaymentVoucherTableSkeleton() {
   return (
     <div className="overflow-hidden rounded-2xl border border-border/70 bg-card shadow-xs">
@@ -121,14 +120,30 @@ function PaymentVoucherTableSkeleton() {
           <tbody className="divide-y divide-border/60">
             {Array.from({ length: 6 }).map((_, i) => (
               <tr key={i} className="animate-pulse">
-                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5"><div className="h-5 w-32 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5 text-left"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5"><div className="h-5 w-28 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5 text-center"><div className="mx-auto h-6 w-20 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-24 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-20 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-32 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-24 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-24 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5 text-left">
+                  <div className="h-5 w-20 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-28 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5 text-center">
+                  <div className="mx-auto h-6 w-20 rounded-md bg-muted/60" />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -142,7 +157,10 @@ function PaymentVoucherCardsSkeleton() {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {Array.from({ length: 6 }).map((_, i) => (
-        <div key={i} className="animate-pulse rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+        <div
+          key={i}
+          className="animate-pulse rounded-2xl border border-border/70 bg-card p-5 shadow-xs space-y-4"
+        >
           <div className="flex items-center justify-between">
             <div className="h-5 w-24 rounded-md bg-muted/60" />
             <div className="h-5 w-20 rounded-md bg-muted/60" />
@@ -369,7 +387,8 @@ function SupplierPaymentVouchersPage() {
           res.newBalance ?? (currentSupplier ? currentSupplier.balance - parsedAmount : 0),
         notes: notes.trim() || null,
         cashboxName: activeCashboxes.find((c) => c.id === selectedCashboxId)?.name_ar,
-        bankAccountName: [...banks, ...wallets].find((b) => b.id === selectedBankAccountId)?.name_ar,
+        bankAccountName: [...banks, ...wallets].find((b) => b.id === selectedBankAccountId)
+          ?.name_ar,
       });
 
       // Reset form
@@ -473,8 +492,16 @@ function SupplierPaymentVouchersPage() {
 
   // Helper to open Print Modal for a voucher
   const handlePrintVoucher = (v: SupplierPaymentRecord) => {
-    const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
-    const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+    const cashboxName =
+      activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
+      (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+    const bankName =
+      [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
+      (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
 
     const doc = buildSupplierVoucherDocument(
       {
@@ -528,8 +555,16 @@ function SupplierPaymentVouchersPage() {
 
   // Helper for viewing full voucher details
   const handleViewDetails = (v: SupplierPaymentRecord) => {
-    const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
-    const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+    const cashboxName =
+      activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
+      (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+    const bankName =
+      [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
+      (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+      ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
 
     setSelectedTx({
       id: v.id,
@@ -691,7 +726,11 @@ function SupplierPaymentVouchersPage() {
 
       {/* ── Main Records Section ── */}
       {loading ? (
-        viewMode === "table" ? <PaymentVoucherTableSkeleton /> : <PaymentVoucherCardsSkeleton />
+        viewMode === "table" ? (
+          <PaymentVoucherTableSkeleton />
+        ) : (
+          <PaymentVoucherCardsSkeleton />
+        )
       ) : filteredVouchers.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border/80 p-12 text-center bg-card/40">
           <Receipt className="w-12 h-12 mx-auto text-muted-foreground/50 mb-3" />
@@ -734,10 +773,18 @@ function SupplierPaymentVouchersPage() {
               </thead>
               <tbody className="divide-y divide-border/60">
                 {filteredVouchers.map((v) => {
-                  const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
-                  const bankName = [...banks, ...wallets].find(
-                    (b) => b.id === v.bank_account_id,
-                  )?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+                  const cashboxName =
+                    activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
+                    ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)
+                      ?.name_ar ||
+                    (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+                    ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+                  const bankName =
+                    [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar ||
+                    ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)
+                      ?.name_ar ||
+                    (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+                    ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
                   const sourceDesc =
                     bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault");
 
@@ -845,8 +892,16 @@ function SupplierPaymentVouchersPage() {
         /* ── CARDS VIEW ── */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredVouchers.map((v) => {
-            const cashboxName = activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
-            const bankName = [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar || (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar || ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+            const cashboxName =
+              activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
+              ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
+              (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+              ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+            const bankName =
+              [...banks, ...wallets].find((b) => b.id === v.bank_account_id)?.name_ar ||
+              ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
+              (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
+              ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
             const sourceDesc =
               bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault");
 

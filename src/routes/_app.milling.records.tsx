@@ -623,7 +623,10 @@ export function MillingRecordsPage() {
       : undefined;
 
     const grainType = isIntake
-      ? record.lines.map((l) => l.item_name).filter(Boolean).join("، ")
+      ? record.lines
+          .map((l) => l.item_name)
+          .filter(Boolean)
+          .join("، ")
       : undefined;
 
     const context = buildUnifiedContext({

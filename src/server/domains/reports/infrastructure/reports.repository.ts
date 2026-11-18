@@ -184,16 +184,22 @@ export async function expenseDetail(tx: PoolClient, entryId: string): Promise<un
     await import("@/server/domains/expenses/infrastructure/expenses.repository");
   const { rows: who } = await tx.query<{ uid: string }>("SELECT auth.uid()::text AS uid");
   const uid = who[0]?.uid ?? "";
-  const caps: Record<string, boolean> = {};
-  for (const c of [
+  // فحوص القدرات متوازية: كل فحص يستعلم جداول الأدوار، والتسلسل كان يجعل
+  // فتح تفاصيل أي مصروف ينتظر خمس رحلات ذهاب وعودة بدلاً من واحدة.
+  const CAP_LIST = [
     "expense.approve",
     "expense.post",
     "expense.pay",
     "expense.cancel",
     "expense.reverse",
-  ]) {
-    caps[c] = uid ? await expenseCan(tx, uid, c) : false;
-  }
+  ] as const;
+  const capValues = await Promise.all(
+    CAP_LIST.map((c) => (uid ? expenseCan(tx, uid, c) : Promise.resolve(false))),
+  );
+  const caps: Record<string, boolean> = {};
+  CAP_LIST.forEach((c, i) => {
+    caps[c] = capValues[i];
+  });
   const { rows } = await tx.query<{ d: unknown }>(
     `SELECT public_json AS d FROM (
        SELECT jsonb_build_object(

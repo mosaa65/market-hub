@@ -35,15 +35,11 @@ async function assertOpeningCustodyRole(tx: PoolClient, userId: string): Promise
 
 async function validateLine(tx: PoolClient, line: CustodyOpeningLineInput): Promise<void> {
   if (!line.customerId || !line.warehouseId) {
-    throw new BusinessRuleError(
-      "Customer and warehouse are required for a custody opening line",
-    );
+    throw new BusinessRuleError("Customer and warehouse are required for a custody opening line");
   }
   const grainId = line.grainItemId || line.itemId;
   if (!grainId) {
-    throw new BusinessRuleError(
-      "Grain item is required for a custody opening line",
-    );
+    throw new BusinessRuleError("Grain item is required for a custody opening line");
   }
   const isComposite = line.stage === "COMPOSITE" || line.grainItemId != null;
   if (isComposite) {
@@ -183,11 +179,7 @@ export async function postCustodyOpeningBalance(
             docNumber: doc.document_number,
             bagsIn: remRawBags,
             kgIn: remRawKg,
-            notes: [
-              "رصيد افتتاحي أمانات حبوب غير مطحونة",
-              line.legacy_reference,
-              line.notes,
-            ]
+            notes: ["رصيد افتتاحي أمانات حبوب غير مطحونة", line.legacy_reference, line.notes]
               .filter(Boolean)
               .join(" — "),
             actorId: session.userId,

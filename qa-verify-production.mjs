@@ -19,16 +19,20 @@ export default async function run(page) {
     const left = await page.evaluate(() => !location.pathname.includes("auth"));
     if (left) break;
   }
-  const toastText = await page.evaluate(() => document.body.innerText.match(/(غير صحيحة|خطأ|فشل|صحيح)[^\n]*/g)?.slice(0, 3));
+  const toastText = await page.evaluate(() =>
+    document.body.innerText.match(/(غير صحيحة|خطأ|فشل|صحيح)[^\n]*/g)?.slice(0, 3),
+  );
 
   // Wait until we leave the auth page (successful login redirects).
-  await page.waitForFunction(() => !location.pathname.includes("auth"), null, { timeout: 20000 }).catch(() => { });
+  await page
+    .waitForFunction(() => !location.pathname.includes("auth"), null, { timeout: 20000 })
+    .catch(() => {});
   await page.waitForTimeout(3000);
 
   const afterLogin = {
     url: page.url(),
     toastText,
-    text: (await page.evaluate(() => document.body.innerText.slice(0, 300))),
+    text: await page.evaluate(() => document.body.innerText.slice(0, 300)),
   };
 
   // Go to the production page.

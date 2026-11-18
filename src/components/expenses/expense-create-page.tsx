@@ -382,7 +382,15 @@ export function ExpenseCreatePage({
         }
         actions={
           <Button variant="outline" size="sm" asChild>
-            <Link to="/expenses">
+            <Link
+              to="/expenses"
+              search={{
+                create: false,
+                costCenterId: undefined,
+                categoryId: undefined,
+                section: undefined,
+              }}
+            >
               <ArrowRight className="me-1.5 size-4 rtl:rotate-180" />
               {ar ? "العودة للسجل" : "Back to register"}
             </Link>

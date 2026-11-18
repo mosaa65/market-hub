@@ -83,9 +83,7 @@ export function safeFormatDate(value: unknown, _language?: MessageLanguage): str
 
   const parsed = new Date(str);
   if (Number.isNaN(parsed.getTime())) {
-    return str.length > 2 && !str.includes("Invalid")
-      ? str
-      : formatNumericDate(new Date());
+    return str.length > 2 && !str.includes("Invalid") ? str : formatNumericDate(new Date());
   }
 
   return formatNumericDate(parsed);

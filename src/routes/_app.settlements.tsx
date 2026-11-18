@@ -411,7 +411,7 @@ function SettlementsPage() {
           return (async () => {
             for (let i = 0; i < ids.length; i += 200) {
               const chunk = Array.from(new Set(ids.slice(i, i + 200)));
-              const { data: docs } = await (supabase.from(table) as any)
+              const { data: docs } = await (supabase.from(table as never) as any)
                 .select(cols)
                 .in("id", chunk);
               for (const doc of docs ?? []) {

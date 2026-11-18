@@ -43,6 +43,7 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -828,8 +829,8 @@ export function TreasuryVouchersPage() {
               <div className="relative">
                 <AmountInput
                   min={0.01}
-                  value={formAmount}
-                  onValueChange={(v) => setFormAmount(v ?? "")}
+                  value={formAmount === "" ? null : formAmount}
+                  onValueChange={(v) => setFormAmount(v == null ? "" : Number(v))}
                   placeholder="0.00"
                   className="pe-12 text-base font-bold font-mono"
                 />

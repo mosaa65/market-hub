@@ -303,8 +303,12 @@ export function treasuryVoucherToCashEntry(
   const settlementId = movementSettlementId(row);
   const who = row.party_name || (lang === "ar" ? "طرف عام" : "General Party");
   const defaultDesc = isReceipt
-    ? (lang === "ar" ? `سند قبض عام ${row.voucher_number} — ${who}` : `Receipt voucher ${row.voucher_number} — ${who}`)
-    : (lang === "ar" ? `سند صرف عام ${row.voucher_number} — ${who}` : `Payment voucher ${row.voucher_number} — ${who}`);
+    ? lang === "ar"
+      ? `سند قبض عام ${row.voucher_number} — ${who}`
+      : `Receipt voucher ${row.voucher_number} — ${who}`
+    : lang === "ar"
+      ? `سند صرف عام ${row.voucher_number} — ${who}`
+      : `Payment voucher ${row.voucher_number} — ${who}`;
 
   return {
     id: `tv-cash:${row.id}`,
@@ -335,7 +339,11 @@ export function expenseToCashEntry(row: ExpenseRow, lang: "ar" | "en" = "ar"): L
     (lang === "ar" ? row.expense_categories?.name_ar : null) ??
     row.expense_categories?.name ??
     (lang === "ar" ? "مصروف عام" : "General expense");
-  const raw = row as unknown as { cashbox_id?: string | null; bank_account_id?: string | null; payment_method_id?: string | null };
+  const raw = row as unknown as {
+    cashbox_id?: string | null;
+    bank_account_id?: string | null;
+    payment_method_id?: string | null;
+  };
   const settlementId = movementSettlementId(raw);
   return {
     id: `exp:${row.id}`,

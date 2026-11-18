@@ -1475,7 +1475,8 @@ export async function productionCostSources(session: ServerSession): Promise<unk
                  l.net_amount, l.tax_amount, e.tax_recoverable
        HAVING public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable)
               - coalesce(sum(pa.amount), 0) > 0
-        ORDER BY e.expense_date DESC, e.reference, l.line_no`,
+       ORDER BY e.expense_date DESC, e.reference, l.line_no
+       LIMIT 500`,
     );
     return rows;
   });

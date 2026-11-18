@@ -79,7 +79,16 @@ export function DocumentShareDialog({
       millingStatus,
       language: isAr ? "ar" : "en",
     });
-  }, [eventType, customer, invoice, statement, millingContext, millingDocumentNumber, millingStatus, isAr]);
+  }, [
+    eventType,
+    customer,
+    invoice,
+    statement,
+    millingContext,
+    millingDocumentNumber,
+    millingStatus,
+    isAr,
+  ]);
 
   const rendered = React.useMemo(() => {
     return renderMessage(messageContext);

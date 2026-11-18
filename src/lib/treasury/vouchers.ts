@@ -116,9 +116,7 @@ export async function fetchTreasuryVouchers(
 }
 
 /** توليد رقم تسلسلي تالي للسند عبر استدعاء دالة قاعدة البيانات */
-export async function generateNextVoucherNumber(
-  type: "RECEIPT" | "PAYMENT",
-): Promise<string> {
+export async function generateNextVoucherNumber(type: "RECEIPT" | "PAYMENT"): Promise<string> {
   const { data, error } = await db.rpc("next_treasury_voucher_number", { p_type: type });
   if (error || !data) {
     const prefix = type === "RECEIPT" ? "RV" : "PV";
@@ -203,7 +201,11 @@ export async function saveVoucherDraft(
       if (error) throw error;
       return { voucherId: input.id, voucherNumber: vNumber };
     } else {
-      const { data, error } = await db.from("treasury_vouchers").insert([payload]).select("id").single();
+      const { data, error } = await db
+        .from("treasury_vouchers")
+        .insert([payload])
+        .select("id")
+        .single();
       if (error) throw error;
       return { voucherId: data.id, voucherNumber: vNumber };
     }
@@ -267,9 +269,43 @@ export async function reverseVoucher(
 
 /** دالة تفقيط المبالغ بالريال اليمني */
 export function tafqit(n: number): string {
-  const ones = ["", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة", "عشرة"];
-  const tens = ["", "عشرة", "عشرون", "ثلاثون", "أربعون", "خمسون", "ستون", "سبعون", "ثمانون", "تسعون"];
-  const hundreds = ["", "مائة", "مائتان", "ثلاثمائة", "أربعمائة", "خمسمائة", "ستمائة", "سبعمائة", "ثمانمائة", "تسعمائة"];
+  const ones = [
+    "",
+    "واحد",
+    "اثنان",
+    "ثلاثة",
+    "أربعة",
+    "خمسة",
+    "ستة",
+    "سبعة",
+    "ثمانية",
+    "تسعة",
+    "عشرة",
+  ];
+  const tens = [
+    "",
+    "عشرة",
+    "عشرون",
+    "ثلاثون",
+    "أربعون",
+    "خمسون",
+    "ستون",
+    "سبعون",
+    "ثمانون",
+    "تسعون",
+  ];
+  const hundreds = [
+    "",
+    "مائة",
+    "مائتان",
+    "ثلاثمائة",
+    "أربعمائة",
+    "خمسمائة",
+    "ستمائة",
+    "سبعمائة",
+    "ثمانمائة",
+    "تسعمائة",
+  ];
 
   const num = Math.floor(Math.abs(n));
   if (num === 0) return "صفر ريال يمني لا غير";
@@ -285,8 +321,16 @@ export function tafqit(n: number): string {
 
     if (rem > 10 && rem < 20) {
       const teens = [
-        "", "أحد عشر", "اثنا عشر", "ثلاثة عشر", "أربعة عشر", "خمسة عشر",
-        "ستة عشر", "سبعة عشر", "ثمانية عشر", "تسعة عشر",
+        "",
+        "أحد عشر",
+        "اثنا عشر",
+        "ثلاثة عشر",
+        "أربعة عشر",
+        "خمسة عشر",
+        "ستة عشر",
+        "سبعة عشر",
+        "ثمانية عشر",
+        "تسعة عشر",
       ];
       parts.push(teens[rem - 10]);
     } else {

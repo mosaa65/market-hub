@@ -31,11 +31,7 @@ const EMPTY_SUMMARY: ExpenseSummary = {
 };
 
 export type ExpenseSummaryFilterKey =
-  | "period_total"
-  | "paid_total"
-  | "outstanding_total"
-  | "pending_total"
-  | "posted_total";
+  "period_total" | "paid_total" | "outstanding_total" | "pending_total" | "posted_total";
 
 export function ExpenseSummaryCards({
   summary,

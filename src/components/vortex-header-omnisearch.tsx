@@ -401,87 +401,87 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
               : "border-border/60 hover:border-ring/40 hover:bg-surface",
           )}
         >
-        <Search
-          className={cn(
-            "h-4 w-4 shrink-0 transition-colors",
-            isOpen
-              ? "text-primary stroke-[2.5]"
-              : "text-muted-foreground group-hover:text-foreground",
-          )}
-        />
+          <Search
+            className={cn(
+              "h-4 w-4 shrink-0 transition-colors",
+              isOpen
+                ? "text-primary stroke-[2.5]"
+                : "text-muted-foreground group-hover:text-foreground",
+            )}
+          />
 
-        <input
-          ref={inputRef}
-          type="text"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (!isOpen) setIsOpen(true);
-            setSelectedIndex(0);
-          }}
-          onFocus={() => {
-            setIsOpen(true);
-            onFocusChange?.(true);
-          }}
-          onBlur={() => {
-            // Delay to allow click events on dropdown items
-            setTimeout(() => onFocusChange?.(false), 200);
-          }}
-          onKeyDown={handleKeyDownInput}
-          placeholder={
-            isMobile
-              ? isAr
-                ? "بحث..."
-                : "Search..."
-              : isAr
-                ? "ابحث عن فاتورة، عميل، منتج، مورد..."
-                : "Search invoices, products, customers..."
-          }
-          className="h-full flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground/75 placeholder:truncate focus:outline-none"
-        />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              if (!isOpen) setIsOpen(true);
+              setSelectedIndex(0);
+            }}
+            onFocus={() => {
+              setIsOpen(true);
+              onFocusChange?.(true);
+            }}
+            onBlur={() => {
+              // Delay to allow click events on dropdown items
+              setTimeout(() => onFocusChange?.(false), 200);
+            }}
+            onKeyDown={handleKeyDownInput}
+            placeholder={
+              isMobile
+                ? isAr
+                  ? "بحث..."
+                  : "Search..."
+                : isAr
+                  ? "ابحث عن فاتورة، عميل، منتج، مورد..."
+                  : "Search invoices, products, customers..."
+            }
+            className="h-full flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground/75 placeholder:truncate focus:outline-none"
+          />
 
-        {isLoading ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
-        ) : query ? (
-          <button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              inputRef.current?.focus();
-            }}
-            className="grid h-6 w-6 place-items-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        ) : isMobile && isOpen ? (
-          <button
-            type="button"
-            onClick={() => {
-              setIsOpen(false);
-              inputRef.current?.blur();
-              onFocusChange?.(false);
-            }}
-            className="grid h-6 w-6 place-items-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            title={isAr ? "إغلاق البحث" : "Close search"}
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        ) : (
-          <div className="flex items-center gap-1.5 shrink-0">
-            <kbd
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsOpen(true);
-                setTimeout(() => inputRef.current?.focus(), 50);
+          {isLoading ? (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+          ) : query ? (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
               }}
-              title={isAr ? "اختصار البحث: Ctrl + K" : "Search shortcut: Ctrl + K"}
-              className="hidden md:inline-flex select-none cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-surface-2/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-surface-2 hover:text-foreground shadow-2xs"
+              className="grid h-6 w-6 place-items-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
             >
-              <span className="text-[10px] opacity-80">Ctrl</span>
-              <span className="text-[10px] font-bold">K</span>
-            </kbd>
-          </div>
-        )}
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : isMobile && isOpen ? (
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                inputRef.current?.blur();
+                onFocusChange?.(false);
+              }}
+              className="grid h-6 w-6 place-items-center rounded-full text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+              title={isAr ? "إغلاق البحث" : "Close search"}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <kbd
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsOpen(true);
+                  setTimeout(() => inputRef.current?.focus(), 50);
+                }}
+                title={isAr ? "اختصار البحث: Ctrl + K" : "Search shortcut: Ctrl + K"}
+                className="hidden md:inline-flex select-none cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-surface-2/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-surface-2 hover:text-foreground shadow-2xs"
+              >
+                <span className="text-[10px] opacity-80">Ctrl</span>
+                <span className="text-[10px] font-bold">K</span>
+              </kbd>
+            </div>
+          )}
         </div>
       )}
 

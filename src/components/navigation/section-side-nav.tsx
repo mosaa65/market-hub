@@ -108,10 +108,7 @@ const SECTION_TITLES: Record<"sales" | "procurement", { ar: string; en: string }
   procurement: { ar: "صفحات المشتريات", en: "Purchasing pages" },
 };
 
-export function SectionSideNav(_props?: {
-  section?: "sales" | "procurement";
-  className?: string;
-}) {
+export function SectionSideNav(_props?: { section?: "sales" | "procurement"; className?: string }) {
   // تم إيقاف عرض القائمة الجانبية الداخلية المكررة بطلب المستخدم لتوحيد التنقل عبر القائمة الرئيسية فقط
   return null;
 }

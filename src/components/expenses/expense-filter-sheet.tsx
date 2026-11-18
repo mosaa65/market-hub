@@ -92,7 +92,7 @@ export function ExpenseFilterSheet({
           <option value="">{ar ? "كل التصنيفات" : "All Categories"}</option>
           {(lookups?.categories ?? []).map((cat) => {
             const label = ar ? cat.name_ar || cat.name : cat.name;
-            const code = cat.code ? `${cat.code} · ` : "";
+            const code = cat.account_code ? `${cat.account_code} · ` : "";
             return (
               <option key={cat.id} value={cat.id}>
                 {code}

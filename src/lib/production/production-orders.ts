@@ -106,38 +106,32 @@ export interface ProductionOrderSummary {
 }
 
 export async function loadProductionLookups() {
-  const [warehouses, centers, products, units, productUoms, batches, inventory] = await Promise.all(
-    [
-      db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
-      db
-        .from("expense_cost_centers")
-        .select("id,code,name,name_ar")
-        .eq("is_active", true)
-        .order("name"),
-      db
-        .from("products")
-        .select(
-          "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,unit_id,base_uom_id,batch_dispatch_strategy",
-        )
-        .eq("is_active", true)
-        .order("name_ar"),
-      db
-        .from("units")
-        .select("id,name_ar,short_name,dimension_code,factor_to_reference")
-        .order("name_ar"),
-      db
-        .from("product_uoms")
-        .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
-        .eq("is_active", true),
-      db
-        .from("product_batches")
-        .select("id,product_id,warehouse_id,batch_number,expiry_date,quantity,created_at")
-        .gt("quantity", 0),
-      db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
-    ],
-  );
+  const [warehouses, centers, products, units, productUoms, inventory] = await Promise.all([
+    db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
+    db
+      .from("expense_cost_centers")
+      .select("id,code,name,name_ar")
+      .eq("is_active", true)
+      .order("name"),
+    db
+      .from("products")
+      .select(
+        "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,unit_id,base_uom_id,batch_dispatch_strategy",
+      )
+      .eq("is_active", true)
+      .order("name_ar"),
+    db
+      .from("units")
+      .select("id,name_ar,short_name,dimension_code,factor_to_reference")
+      .order("name_ar"),
+    db
+      .from("product_uoms")
+      .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
+      .eq("is_active", true),
+    db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
+  ]);
 
-  const result = [warehouses, centers, products, units, productUoms, batches, inventory];
+  const result = [warehouses, centers, products, units, productUoms, inventory];
   const failure = result.find((item) => item.error);
   if (failure?.error) throw failure.error;
 
@@ -148,17 +142,12 @@ export async function loadProductionLookups() {
     uomsByProduct.set(uom.product_id, list);
   }
 
-  // مصادر التكلفة عبر الباك اند (production_cost_sources المنقولة — المرحلة 11).
-  let expenseSources: ProductionExpenseSource[] = [];
-  let canAllocateExpenses = false;
-  let expenseSourcesError: string | null = null;
-  try {
-    expenseSources = (await productionCostSourcesFn()) as unknown as ProductionExpenseSource[];
-    canAllocateExpenses = true;
-  } catch (e) {
-    expenseSourcesError = (e as Error).message ?? "expense sources unavailable";
-  }
-
+  /*
+   * مصادر التكلفة نُقلت إلى استعلام مستقل `loadProductionExpenseSources`:
+   * إضافة مصروف من حوار الإنتاج السريع كانت تعيد جلب *كل* بيانات الشاشة
+   * (المنتجات، الدفعات، المخزون) فقط لتحديث قائمة بنود المصروفات — سبب بطء
+   * واضح. الآن يُعاد جلب القائمة الخفيفة وحدها.
+   */
   return {
     warehouses: (warehouses.data ?? []) as ProductionWarehouse[],
     centers: (centers.data ?? []) as ProductionCostCenter[],
@@ -167,16 +156,51 @@ export async function loadProductionLookups() {
       uoms: uomsByProduct.get(product.id) ?? [],
     })) as ProductionProduct[],
     units: (units.data ?? []) as ProductionUnit[],
-    batches: (batches.data ?? []) as ProductionBatch[],
+    batches: [] as ProductionBatch[],
     inventory: (inventory.data ?? []) as {
       product_id: string;
       warehouse_id: string;
       quantity: number;
     }[],
-    expenseSources,
-    canAllocateExpenses,
-    expenseSourcesError,
+    expenseSources: [] as ProductionExpenseSource[],
+    canAllocateExpenses: true,
+    expenseSourcesError: null as string | null,
   };
+}
+
+/** بنود المصروفات المؤهلة للتخصيص على أوامر الإنتاج — استعلام خفيف مستقل. */
+export interface ProductionExpenseSourcesResult {
+  expenseSources: ProductionExpenseSource[];
+  canAllocateExpenses: boolean;
+  expenseSourcesError: string | null;
+}
+
+export async function loadProductionExpenseSources(): Promise<ProductionExpenseSourcesResult> {
+  try {
+    const rows = (await productionCostSourcesFn()) as unknown as ProductionExpenseSource[];
+    return { expenseSources: rows, canAllocateExpenses: true, expenseSourcesError: null };
+  } catch (e) {
+    return {
+      expenseSources: [],
+      canAllocateExpenses: false,
+      expenseSourcesError: (e as Error).message ?? "expense sources unavailable",
+    };
+  }
+}
+
+/**
+ * دفعات المستودع المختار فقط — كانت كل دفعات كل المستودعات تُجلب مع الـ
+ * lookups مهما كان المستودع؛ الآن استعلام مستقل يعاد عند تغيير المستودع وحده.
+ */
+export async function loadProductionBatches(warehouseId: string): Promise<ProductionBatch[]> {
+  if (!warehouseId) return [];
+  const { data, error } = await db
+    .from("product_batches")
+    .select("id,product_id,warehouse_id,batch_number,expiry_date,quantity,created_at")
+    .gt("quantity", 0)
+    .eq("warehouse_id", warehouseId);
+  if (error) throw error;
+  return (data ?? []) as ProductionBatch[];
 }
 
 export async function loadProductionOrderHistory() {

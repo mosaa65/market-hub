@@ -119,7 +119,6 @@ interface OpenInvoiceOption {
   created_at: string;
 }
 
-
 function ReceiptTableSkeleton() {
   return (
     <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-xs">
@@ -141,15 +140,33 @@ function ReceiptTableSkeleton() {
           <tbody className="divide-y divide-border/40">
             {Array.from({ length: 6 }).map((_, i) => (
               <tr key={i} className="animate-pulse">
-                <td className="px-4 py-3.5"><div className="h-5 w-24 rounded-lg bg-muted/60" /></td>
-                <td className="px-3 py-3.5"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
-                <td className="px-3 py-3.5"><div className="h-5 w-32 rounded-md bg-muted/60" /></td>
-                <td className="px-3 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
-                <td className="px-3 py-3.5"><div className="h-5 w-20 rounded-md bg-muted/60" /></td>
-                <td className="px-3 py-3.5"><div className="h-5 w-24 rounded-md bg-muted/60" /></td>
-                <td className="px-3 py-3.5"><div className="h-5 w-28 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5 text-end"><div className="ms-auto h-5 w-20 rounded-md bg-muted/60" /></td>
-                <td className="px-4 py-3.5 text-center"><div className="mx-auto h-6 w-24 rounded-md bg-muted/60" /></td>
+                <td className="px-4 py-3.5">
+                  <div className="h-5 w-24 rounded-lg bg-muted/60" />
+                </td>
+                <td className="px-3 py-3.5">
+                  <div className="h-5 w-20 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-3 py-3.5">
+                  <div className="h-5 w-32 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-3 py-3.5">
+                  <div className="h-5 w-24 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-3 py-3.5">
+                  <div className="h-5 w-20 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-3 py-3.5">
+                  <div className="h-5 w-24 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-3 py-3.5">
+                  <div className="h-5 w-28 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5 text-end">
+                  <div className="ms-auto h-5 w-20 rounded-md bg-muted/60" />
+                </td>
+                <td className="px-4 py-3.5 text-center">
+                  <div className="mx-auto h-6 w-24 rounded-md bg-muted/60" />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -163,7 +180,10 @@ function ReceiptCardsSkeleton() {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {Array.from({ length: 6 }).map((_, i) => (
-        <div key={i} className="animate-pulse rounded-3xl border border-border/70 bg-card p-5 shadow-xs space-y-4">
+        <div
+          key={i}
+          className="animate-pulse rounded-3xl border border-border/70 bg-card p-5 shadow-xs space-y-4"
+        >
           <div className="flex items-center justify-between">
             <div className="h-5 w-24 rounded-lg bg-muted/60" />
             <div className="h-5 w-20 rounded-md bg-muted/60" />
@@ -714,16 +734,17 @@ function CustomerReceiptsPage() {
           >
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
           </button>
-          <RecordsViewToggle
-            value={viewMode}
-            onChange={(m) => setViewMode(m as any)}
-          />
+          <RecordsViewToggle value={viewMode} onChange={(m) => setViewMode(m as any)} />
         </div>
       </div>
 
       {/* Main Records Display: Table or Cards */}
       {loading ? (
-        viewMode === "table" ? <ReceiptTableSkeleton /> : <ReceiptCardsSkeleton />
+        viewMode === "table" ? (
+          <ReceiptTableSkeleton />
+        ) : (
+          <ReceiptCardsSkeleton />
+        )
       ) : filteredPayments.length === 0 ? (
         <div className="flex min-h-[300px] flex-col items-center justify-center rounded-3xl border border-dashed border-border/80 bg-card/60 p-12 text-center">
           <div className="grid size-14 place-items-center rounded-3xl bg-muted/60 text-muted-foreground mb-3">

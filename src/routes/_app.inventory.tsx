@@ -360,7 +360,7 @@ function InventoryPage() {
   >({
     queryKey: QUERY_KEYS.costLayers,
     queryFn: async () => {
-      const { data, error } = await (supabase.from("item_cost_layers") as any)
+      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
         .select("product_id, quantity, total_value")
         .eq("owner_type", "COMPANY")
         .limit(20000);
@@ -1289,7 +1289,7 @@ function InventoryItemDetailsSheet({
   const avgCost = useQuery<{ avg_cost: number | null; fallback: number | null }>({
     queryKey: ["inventory", "smart-cost", row.id],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("item_cost_layers") as any)
+      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
         .select("quantity, total_value")
         .eq("product_id", row.id)
         .eq("owner_type", "COMPANY");

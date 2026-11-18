@@ -1394,7 +1394,10 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     titleEn: "Registers & Statements",
     descriptionAr: "بطاقات الصناديق والبنوك وسجل الحركات المالي وكشوف الأوعية",
     descriptionEn: "Cashbox, bank & wallet registers and movement log",
-    keywords: withSynonyms(["خزينة", "صناديق", "كشف", "سجل", "بنك", "محفظة"], SEARCH_SYNONYMS.statement),
+    keywords: withSynonyms(
+      ["خزينة", "صناديق", "كشف", "سجل", "بنك", "محفظة"],
+      SEARCH_SYNONYMS.statement,
+    ),
     category: "treasury",
     moduleId: "payments",
     requiredRoles: FINANCE,
@@ -1407,7 +1410,10 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     titleEn: "General Receipt & Payment Vouchers",
     descriptionAr: "إصدار وإدارة واعتماد سندات القبض والصرف وترحيلها محاسبياً",
     descriptionEn: "Issue, manage and post general receipt and payment vouchers",
-    keywords: withSynonyms(["سند", "قبض", "صرف", "سندات", "توريد", "خزينة"], SEARCH_SYNONYMS.statement),
+    keywords: withSynonyms(
+      ["سند", "قبض", "صرف", "سندات", "توريد", "خزينة"],
+      SEARCH_SYNONYMS.statement,
+    ),
     category: "treasury",
     moduleId: "payments",
     requiredRoles: FINANCE,
@@ -1485,10 +1491,7 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
  * لا تظهر في القائمة الجانبية (روابط فرعية داخل صفحات أو أقسام إعدادات
  * تُفتح من داخل صفحة الإعدادات نفسها).
  */
-export const SIDEBAR_HIDDEN_IDS = new Set<string>([
-  "returns",
-  "milling",
-]);
+export const SIDEBAR_HIDDEN_IDS = new Set<string>(["returns", "milling"]);
 
 /** قسم في القائمة الجانبية مُشتق من السجل المركزي. */
 export interface SidebarSection {

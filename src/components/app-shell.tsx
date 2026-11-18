@@ -430,9 +430,7 @@ const SidebarContents = memo(function SidebarContents({
                       </span>
                       {!collapsed && (
                         <>
-                          <span
-                            className="min-w-0 flex-1 truncate text-start font-medium text-foreground/90 group-hover:text-foreground"
-                          >
+                          <span className="min-w-0 flex-1 truncate text-start font-medium text-foreground/90 group-hover:text-foreground">
                             {sidebarTitle(group)}
                           </span>
                           <span className="text-muted-foreground/50 transition-colors group-hover:text-muted-foreground">

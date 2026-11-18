@@ -218,8 +218,8 @@ export function QuickProductionExpenseDialog({
         silent: true,
       });
 
-      // 3. تحديث الكاش وإتاحة المصدر في شاشة الإنتاج
-      await queryClient.invalidateQueries({ queryKey: ["company-production"] });
+      // 3. تحديث الكاش وإتاحة المصدر في شاشة الإنتاج (القائمة الخفيفة فقط).
+      await queryClient.invalidateQueries({ queryKey: ["company-production-expense-sources"] });
       await queryClient.invalidateQueries({ queryKey: expenseKeys.all });
 
       await onExpenseAdded?.(created.id, lineAmount);

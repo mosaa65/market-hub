@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -29,6 +29,8 @@ import { QuickProductionExpenseDialog } from "@/components/expenses/quick-produc
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import {
   createAndPostProductionOrder,
+  loadProductionBatches,
+  loadProductionExpenseSources,
   loadProductionLookups,
   type ProductionExpenseInput,
   type ProductionLossInput,
@@ -93,7 +95,14 @@ export function CompanyProductionPage() {
   const qc = useQueryClient();
   const db = supabase as any;
   const query = useQuery({ queryKey: ["company-production"], queryFn: loadProductionLookups });
+  /* بنود المصروفات المؤهلة في استعلام مستقل خفيف — إضافة مصروف لا تعيد جلب كل الشاشة. */
+  const expenseSourcesQuery = useQuery({
+    queryKey: ["company-production-expense-sources"],
+    queryFn: loadProductionExpenseSources,
+    staleTime: 15_000,
+  });
   const data = query.data;
+  const expenseData = expenseSourcesQuery.data;
 
   const [warehouseId, setWarehouseId] = useState("");
   const [costCenterId, setCostCenterId] = useState("");
@@ -126,6 +135,14 @@ export function CompanyProductionPage() {
   }, [data, warehouseId, costCenterId]);
 
   const products = data?.products ?? [];
+  /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
+  const batchesQuery = useQuery({
+    queryKey: ["company-production-batches", warehouseId],
+    queryFn: () => loadProductionBatches(warehouseId),
+    enabled: Boolean(warehouseId),
+    staleTime: 30_000,
+  });
+  const warehouseBatches = useMemo(() => batchesQuery.data ?? [], [batchesQuery.data]);
   const materialProducts = products.filter(
     (product) =>
       ["RAW_MATERIAL", "PACKAGING"].includes(product.item_class ?? "") &&
@@ -183,17 +200,23 @@ export function CompanyProductionPage() {
       choices[0]
     );
   };
-  const availableQuantity = (productId: string) => {
-    if (!data || !warehouseId) return 0;
-    const inventory = data.inventory.find(
-      (i) => i.product_id === productId && i.warehouse_id === warehouseId,
-    );
-    return Number(inventory?.quantity ?? 0);
-  };
-  const availableBatches = (productId: string) =>
-    (data?.batches ?? []).filter(
-      (batch) => batch.product_id === productId && batch.warehouse_id === warehouseId,
-    );
+  const availableQuantity = useCallback(
+    (productId: string) => {
+      if (!data || !warehouseId) return 0;
+      const inventory = data.inventory.find(
+        (i) => i.product_id === productId && i.warehouse_id === warehouseId,
+      );
+      return Number(inventory?.quantity ?? 0);
+    },
+    [data, warehouseId],
+  );
+  const availableBatches = useCallback(
+    (productId: string) =>
+      warehouseBatches.filter(
+        (batch) => batch.product_id === productId && batch.warehouse_id === warehouseId,
+      ),
+    [warehouseBatches, warehouseId],
+  );
 
   const selectedProducts = materials.map((line) => products.find((p) => p.id === line.productId));
   const selectedOutputs = outputs.map((line) => products.find((p) => p.id === line.productId));
@@ -230,8 +253,22 @@ export function CompanyProductionPage() {
     return kg === null ? Number.NaN : sum + kg;
   }, 0);
 
+  const pickerMaterials = useMemo(
+    () =>
+      materialProducts.map((product) => ({
+        ...product,
+        nameAr: product.name_ar,
+        balanceKg: availableQuantity(product.id),
+      })),
+    [materialProducts, availableQuantity],
+  );
+  const pickerOutputs = useMemo(
+    () => outputProducts.map((product) => ({ ...product, nameAr: product.name_ar })),
+    [outputProducts],
+  );
+
   const expenseSources = useMemo(() => {
-    const raw = (data?.expenseSources ?? []).filter(
+    const raw = (expenseData?.expenseSources ?? []).filter(
       (source) => source.cost_center_id === costCenterId && Number(source.available_amount) > 0,
     );
     const seen = new Set<string>();
@@ -240,7 +277,9 @@ export function CompanyProductionPage() {
       seen.add(item.expense_line_id);
       return true;
     });
-  }, [data?.expenseSources, costCenterId]);
+  }, [expenseData?.expenseSources, costCenterId]);
+  const canAllocateExpenses = expenseData?.canAllocateExpenses ?? false;
+  const expenseSourcesError = expenseData?.expenseSourcesError ?? null;
   const selectedCostCenter = data?.centers.find((center) => center.id === costCenterId);
   const selectedCostCenterLabel =
     selectedCostCenter?.name_ar || selectedCostCenter?.name || "مركز التكلفة المحدد";
@@ -309,6 +348,8 @@ export function CompanyProductionPage() {
       setLosses([]);
       setNotes("");
       await qc.invalidateQueries({ queryKey: ["company-production"] });
+      await qc.invalidateQueries({ queryKey: ["company-production-batches"] });
+      await qc.invalidateQueries({ queryKey: ["company-production-expense-sources"] });
       await qc.invalidateQueries({ queryKey: ["company-production-order-history"] });
       await qc.invalidateQueries({ queryKey: ["inventory"] });
       await qc.invalidateQueries({ queryKey: ["milling"] });
@@ -476,271 +517,270 @@ export function CompanyProductionPage() {
           </div>
         </MillingPanel>
 
-        <MillingPanel>
-          <MillingSectionTitle
-            title="المواد المصروفة إلى الإنتاج"
-            subtitle="تُصرف من مخزون المنشأة بوحدة الصنف الأساسية، وتخصم الدفعات وفق سياسة الصنف أو تحددها يدوياً."
-            action={
-              <button
-                type="button"
-                onClick={() => setMaterials((current) => [...current, blankMaterial()])}
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold"
-              >
-                <Plus className="h-4 w-4" /> إضافة مادة
-              </button>
-            }
-          />
-          <div className="space-y-3 p-4">
-            {materials.map((line, index) => {
-              const product = products.find((item) => item.id === line.productId);
-              const uoms = getUomChoices(product);
-              const uom = selectedUom(product, line.uomId);
-              const batches = availableBatches(line.productId);
-              const stock = availableQuantity(line.productId);
-              return (
-                <div
-                  key={index}
-                  className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1.4fr_auto]"
+        {/* عمودان متجاوران على الشاشات العريضة: المواد يمينًا والنواتج يسارًا —
+            نفس فلسفة تقسيم نقاط البيع والتسوية، بدل لوحين متراصفين طويلًا. */}
+        <div className="grid gap-5 xl:grid-cols-2 xl:items-start">
+          <MillingPanel>
+            <MillingSectionTitle
+              title="المواد المصروفة إلى الإنتاج"
+              subtitle="تُصرف من مخزون المنشأة بوحدة الصنف الأساسية، وتخصم الدفعات وفق سياسة الصنف أو تحددها يدوياً."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setMaterials((current) => [...current, blankMaterial()])}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold"
                 >
-                  <MillingField label="المادة / الصنف">
-                    <MillingSelect
-                      value={line.productId}
-                      onChange={(event) =>
-                        updateMaterial(index, {
-                          productId: event.target.value,
-                          uomId: "",
-                          batchId: "",
-                        })
-                      }
-                    >
-                      <option value="">اختر مادة خام أو مادة تعبئة مخزنية</option>
-                      {rawMaterialProducts.length > 0 && (
-                        <optgroup label="مواد خام مملوكة للمنشأة">
-                          {rawMaterialProducts.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {productOption(item)}
-                            </option>
-                          ))}
-                        </optgroup>
+                  <Plus className="h-4 w-4" /> إضافة مادة
+                </button>
+              }
+            />
+            <div className="space-y-3 p-4">
+              {materials.map((line, index) => {
+                const product = products.find((item) => item.id === line.productId);
+                const uoms = getUomChoices(product);
+                const uom = selectedUom(product, line.uomId);
+                const batches = availableBatches(line.productId);
+                const stock = availableQuantity(line.productId);
+                return (
+                  <div
+                    key={index}
+                    className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1.4fr_auto]"
+                  >
+                    <MillingField label="المادة / الصنف">
+                      <ProductPicker
+                        value={line.productId || null}
+                        ariaLabel="اختيار المادة المصروفة"
+                        placeholder="ابحث عن مادة خام أو مادة تعبئة…"
+                        items={pickerMaterials}
+                        onChange={(item) =>
+                          updateMaterial(index, { productId: item.id, uomId: "", batchId: "" })
+                        }
+                      />
+                      {!materialProducts.length && (
+                        <p className="mt-1 text-[11px] text-amber-700">
+                          لا توجد مواد خام أو مواد تعبئة مخزنية مملوكة للمنشأة. أصناف الأمانات
+                          والمنتجات التامة لا تُصرف كمواد خام.
+                        </p>
                       )}
-                      {packagingProducts.length > 0 && (
-                        <optgroup label="مواد تعبئة مخزنية">
-                          {packagingProducts.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {productOption(item)}
-                            </option>
-                          ))}
-                        </optgroup>
+                      {product && (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          المتاح: {fmtNum(stock)}{" "}
+                          {unitLabel(unitById.get(product.base_uom_id ?? product.unit_id ?? ""))}
+                        </p>
                       )}
-                    </MillingSelect>
-                    {!materialProducts.length && (
-                      <p className="mt-1 text-[11px] text-amber-700">
-                        لا توجد مواد خام أو مواد تعبئة مخزنية مملوكة للمنشأة. أصناف الأمانات
-                        والمنتجات التامة لا تُصرف كمواد خام.
-                      </p>
-                    )}
-                    {product && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        المتاح: {fmtNum(stock)}{" "}
-                        {unitLabel(unitById.get(product.base_uom_id ?? product.unit_id ?? ""))}
-                      </p>
-                    )}
-                  </MillingField>
-                  <MillingField label="الكمية المدخلة">
-                    <MillingInput
-                      inputMode="decimal"
-                      value={line.quantity}
-                      onChange={(event) => updateMaterial(index, { quantity: event.target.value })}
-                    />
-                  </MillingField>
-                  <MillingField label="وحدة الصرف">
-                    <MillingSelect
-                      value={line.uomId || uom?.id || ""}
-                      onChange={(event) => updateMaterial(index, { uomId: event.target.value })}
-                    >
-                      {uoms.map((choice) => (
-                        <option key={choice.id} value={choice.id}>
-                          {choice.label}
-                          {choice.isBase ? " (الأساس)" : ` × ${fmtNum(choice.factor)}`}
-                        </option>
-                      ))}
-                    </MillingSelect>
-                  </MillingField>
-                  {product?.tracking === "BATCH" ? (
-                    <MillingField
-                      label="دفعة الصرف"
-                      hint="حدد الدفعة عند اتباع سياسة MANUAL؛ وإلا يتبع الصرف استراتيجية FIFO/FEFO."
-                    >
+                    </MillingField>
+                    <MillingField label="الكمية المدخلة">
+                      <QuantityInput
+                        value={line.quantity === "" ? null : Number(line.quantity)}
+                        onValueChange={(value) =>
+                          updateMaterial(index, { quantity: value == null ? "" : String(value) })
+                        }
+                        min={0}
+                        decimals={3}
+                        unit={
+                          unitLabel(unitById.get(product?.base_uom_id ?? product?.unit_id ?? "")) ||
+                          undefined
+                        }
+                        aria-label="كمية المادة المصروفة"
+                      />
+                    </MillingField>
+                    <MillingField label="وحدة الصرف">
                       <MillingSelect
-                        value={line.batchId}
-                        onChange={(event) => updateMaterial(index, { batchId: event.target.value })}
+                        value={line.uomId || uom?.id || ""}
+                        onChange={(event) => updateMaterial(index, { uomId: event.target.value })}
                       >
-                        <option value="">تلقائي حسب السياسة</option>
-                        {batches.map((batch) => (
-                          <option key={batch.id} value={batch.id}>
-                            {batch.batch_number} · {fmtNum(Number(batch.quantity))}
-                            {batch.expiry_date ? ` · ${batch.expiry_date}` : ""}
+                        {uoms.map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.label}
+                            {choice.isBase ? " (الأساس)" : ` × ${fmtNum(choice.factor)}`}
                           </option>
                         ))}
                       </MillingSelect>
                     </MillingField>
-                  ) : (
-                    <div className="flex items-end text-[11px] text-muted-foreground">
-                      قيمة الصرف تسجل من تكلفة المخزون الحالية.
+                    {product?.tracking === "BATCH" ? (
+                      <MillingField
+                        label="دفعة الصرف"
+                        hint="حدد الدفعة عند اتباع سياسة MANUAL؛ وإلا يتبع الصرف استراتيجية FIFO/FEFO."
+                      >
+                        <MillingSelect
+                          value={line.batchId}
+                          onChange={(event) =>
+                            updateMaterial(index, { batchId: event.target.value })
+                          }
+                        >
+                          <option value="">تلقائي حسب السياسة</option>
+                          {batches.map((batch) => (
+                            <option key={batch.id} value={batch.id}>
+                              {batch.batch_number} · {fmtNum(Number(batch.quantity))}
+                              {batch.expiry_date ? ` · ${batch.expiry_date}` : ""}
+                            </option>
+                          ))}
+                        </MillingSelect>
+                      </MillingField>
+                    ) : (
+                      <div className="flex items-end text-[11px] text-muted-foreground">
+                        قيمة الصرف تسجل من تكلفة المخزون الحالية.
+                      </div>
+                    )}
+                    <div className="flex items-end justify-end">
+                      <button
+                        type="button"
+                        aria-label="حذف المادة"
+                        onClick={() =>
+                          setMaterials((current) =>
+                            current.length > 1
+                              ? current.filter((_, i) => i !== index)
+                              : [blankMaterial()],
+                          )
+                        }
+                        className="rounded-full p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
                     </div>
-                  )}
-                  <div className="flex items-end justify-end">
-                    <button
-                      type="button"
-                      aria-label="حذف المادة"
-                      onClick={() =>
-                        setMaterials((current) =>
-                          current.length > 1
-                            ? current.filter((_, i) => i !== index)
-                            : [blankMaterial()],
-                        )
-                      }
-                      className="rounded-full p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </MillingPanel>
+                );
+              })}
+            </div>
+          </MillingPanel>
 
-        <MillingPanel>
-          <MillingSectionTitle
-            title="النواتج المستلمة في المخزون"
-            subtitle="التكلفة الموزعة تُستلم عبر محرك تقييم المخزون؛ الصنف المتتبع بالدفعات ينشئ دفعة إنتاج مرتبطة بالتشغيلة."
-            action={
-              <button
-                type="button"
-                onClick={() => setOutputs((current) => [...current, blankOutput()])}
-                className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold"
-              >
-                <Plus className="h-4 w-4" /> إضافة ناتج
-              </button>
-            }
-          />
-          <div className="space-y-3 p-4">
-            {outputs.map((line, index) => {
-              const product = products.find((item) => item.id === line.productId);
-              const uoms = getUomChoices(product);
-              const uom = selectedUom(product, line.uomId);
-              return (
-                <div
-                  key={index}
-                  className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1.3fr_1fr_1fr_auto]"
+          <MillingPanel>
+            <MillingSectionTitle
+              title="النواتج المستلمة في المخزون"
+              subtitle="التكلفة الموزعة تُستلم عبر محرك تقييم المخزون؛ الصنف المتتبع بالدفعات ينشئ دفعة إنتاج مرتبطة بالتشغيلة."
+              action={
+                <button
+                  type="button"
+                  onClick={() => setOutputs((current) => [...current, blankOutput()])}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-3 py-2 text-xs font-bold"
                 >
-                  <MillingField label="المنتج الناتج">
-                    <MillingSelect
-                      value={line.productId}
-                      onChange={(event) =>
-                        updateOutput(index, { productId: event.target.value, uomId: "" })
-                      }
-                    >
-                      <option value="">اختر الناتج</option>
-                      {outputProducts.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {productOption(item)}
-                        </option>
-                      ))}
-                    </MillingSelect>
-                  </MillingField>
-                  <MillingField label="الكمية الناتجة">
-                    <MillingInput
-                      inputMode="decimal"
-                      value={line.quantity}
-                      onChange={(event) => updateOutput(index, { quantity: event.target.value })}
-                    />
-                  </MillingField>
-                  <MillingField label="وحدة الناتج">
-                    <MillingSelect
-                      value={line.uomId || uom?.id || ""}
-                      onChange={(event) => updateOutput(index, { uomId: event.target.value })}
-                    >
-                      {uoms.map((choice) => (
-                        <option key={choice.id} value={choice.id}>
-                          {choice.label}
-                          {choice.isBase ? " (الأساس)" : ` × ${fmtNum(choice.factor)}`}
-                        </option>
-                      ))}
-                    </MillingSelect>
-                  </MillingField>
-                  <MillingField
-                    label="قيمة بيع تقديرية لوحدة الأساس"
-                    hint={
-                      outputs.length > 1
-                        ? "للتوزيع النسبي لتكلفة الناتج المشترك فقط."
-                        : "تستخدم فقط عند توزيع تكلفة عدة نواتج."
-                    }
+                  <Plus className="h-4 w-4" /> إضافة ناتج
+                </button>
+              }
+            />
+            <div className="space-y-3 p-4">
+              {outputs.map((line, index) => {
+                const product = products.find((item) => item.id === line.productId);
+                const uoms = getUomChoices(product);
+                const uom = selectedUom(product, line.uomId);
+                return (
+                  <div
+                    key={index}
+                    className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1.3fr_1fr_1fr_auto]"
                   >
-                    <MillingInput
-                      inputMode="decimal"
-                      value={line.allocationValue}
-                      onChange={(event) =>
-                        updateOutput(index, { allocationValue: event.target.value })
+                    <MillingField label="المنتج الناتج">
+                      <ProductPicker
+                        value={line.productId || null}
+                        ariaLabel="اختيار المنتج الناتج"
+                        placeholder="ابحث عن منتج تام أو ناتج جانبي…"
+                        items={pickerOutputs}
+                        onChange={(item) => updateOutput(index, { productId: item.id, uomId: "" })}
+                      />
+                    </MillingField>
+                    <MillingField label="الكمية الناتجة">
+                      <QuantityInput
+                        value={line.quantity === "" ? null : Number(line.quantity)}
+                        onValueChange={(value) =>
+                          updateOutput(index, { quantity: value == null ? "" : String(value) })
+                        }
+                        min={0}
+                        decimals={3}
+                        unit={
+                          unitLabel(unitById.get(product?.base_uom_id ?? product?.unit_id ?? "")) ||
+                          undefined
+                        }
+                        aria-label="كمية الناتج المستلم"
+                      />
+                    </MillingField>
+                    <MillingField label="وحدة الناتج">
+                      <MillingSelect
+                        value={line.uomId || uom?.id || ""}
+                        onChange={(event) => updateOutput(index, { uomId: event.target.value })}
+                      >
+                        {uoms.map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.label}
+                            {choice.isBase ? " (الأساس)" : ` × ${fmtNum(choice.factor)}`}
+                          </option>
+                        ))}
+                      </MillingSelect>
+                    </MillingField>
+                    <MillingField
+                      label="قيمة بيع تقديرية لوحدة الأساس"
+                      hint={
+                        outputs.length > 1
+                          ? "للتوزيع النسبي لتكلفة الناتج المشترك فقط."
+                          : "تستخدم فقط عند توزيع تكلفة عدة نواتج."
                       }
-                    />
-                  </MillingField>
-                  {product?.tracking === "BATCH" ? (
-                    <>
-                      <MillingField label="رقم دفعة الناتج">
-                        <MillingInput
-                          value={line.batchNumber}
-                          onChange={(event) =>
-                            updateOutput(index, { batchNumber: event.target.value })
-                          }
-                          placeholder="تلقائي عند تركه فارغاً"
-                        />
-                      </MillingField>
-                      <MillingField label="تاريخ الانتهاء">
-                        <MillingInput
-                          type="date"
-                          value={line.expiryDate}
-                          onChange={(event) =>
-                            updateOutput(index, { expiryDate: event.target.value })
-                          }
-                        />
-                      </MillingField>
-                    </>
-                  ) : (
-                    <div className="flex items-end text-[11px] text-muted-foreground">
-                      لا توجد دفعة لهذا الصنف.
-                    </div>
-                  )}
-                  <div className="flex items-end justify-end">
-                    <button
-                      type="button"
-                      aria-label="حذف الناتج"
-                      onClick={() =>
-                        setOutputs((current) =>
-                          current.length > 1
-                            ? current.filter((_, i) => i !== index)
-                            : [blankOutput()],
-                        )
-                      }
-                      className="rounded-full p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                      <QuantityInput
+                        value={line.allocationValue === "" ? null : Number(line.allocationValue)}
+                        onValueChange={(value) =>
+                          updateOutput(index, {
+                            allocationValue: value == null ? "" : String(value),
+                          })
+                        }
+                        min={0}
+                        decimals={2}
+                        aria-label="قيمة التوزيع التقديرية"
+                      />
+                    </MillingField>
+                    {product?.tracking === "BATCH" ? (
+                      <>
+                        <MillingField label="رقم دفعة الناتج">
+                          <MillingInput
+                            value={line.batchNumber}
+                            onChange={(event) =>
+                              updateOutput(index, { batchNumber: event.target.value })
+                            }
+                            placeholder="تلقائي عند تركه فارغاً"
+                          />
+                        </MillingField>
+                        <MillingField label="تاريخ الانتهاء">
+                          <MillingInput
+                            type="date"
+                            value={line.expiryDate}
+                            onChange={(event) =>
+                              updateOutput(index, { expiryDate: event.target.value })
+                            }
+                          />
+                        </MillingField>
+                      </>
+                    ) : (
+                      <div className="flex items-end text-[11px] text-muted-foreground">
+                        لا توجد دفعة لهذا الصنف.
+                      </div>
+                    )}
+                    <div className="flex items-end justify-end">
+                      <button
+                        type="button"
+                        aria-label="حذف الناتج"
+                        onClick={() =>
+                          setOutputs((current) =>
+                            current.length > 1
+                              ? current.filter((_, i) => i !== index)
+                              : [blankOutput()],
+                          )
+                        }
+                        className="rounded-full p-2 text-muted-foreground hover:bg-rose-500/10 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </MillingPanel>
+                );
+              })}
+            </div>
+          </MillingPanel>
+        </div>
 
         <MillingPanel>
           <MillingSectionTitle
             title="تكاليف التحويل المؤهلة"
-            subtitle="خصص الجزء الإنتاجي من بند مصروف مُرحّل، بالقيمة المستحقة للتشغيل، مع توثيق أساس التوزيع."
+            subtitle="خطوتان فقط: (١) سجّل المصروف على مركز الإنتاج ثم اعتمده ورحّله، (٢) اختر بند المصروف هنا وحدّد المبلغ المحمّل على هذه التشغيلة."
             action={
               <div className="flex flex-wrap items-center gap-2">
-                {costCenterId && data?.canAllocateExpenses && (
+                {costCenterId && canAllocateExpenses && (
                   <button
                     type="button"
                     onClick={() => setQuickExpenseOpen(true)}
@@ -751,7 +791,7 @@ export function CompanyProductionPage() {
                 )}
                 <button
                   type="button"
-                  disabled={!expenseSources.length || !data?.canAllocateExpenses}
+                  disabled={!expenseSources.length || !canAllocateExpenses}
                   onClick={() =>
                     setExpenses((current) => [
                       ...current,
@@ -766,16 +806,16 @@ export function CompanyProductionPage() {
             }
           />
           <div className="space-y-3 p-4">
-            {!data?.canAllocateExpenses && (
+            {!canAllocateExpenses && (
               <p className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-5 text-muted-foreground">
                 تعذر تحميل بنود المصروفات المؤهلة. تحقق من صلاحية قراءة المالية أو إعداد قاعدة
                 البيانات.
-                {data?.expenseSourcesError ? (
-                  <span className="sr-only"> {data.expenseSourcesError}</span>
+                {expenseSourcesError ? (
+                  <span className="sr-only"> {expenseSourcesError}</span>
                 ) : null}
               </p>
             )}
-            {data?.canAllocateExpenses && expenseSources.length === 0 && (
+            {canAllocateExpenses && expenseSources.length === 0 && (
               <div className="space-y-3 rounded-xl border border-dashed border-border p-4">
                 <div>
                   <p className="text-sm font-semibold">
@@ -861,7 +901,14 @@ export function CompanyProductionPage() {
                       </span>
                     )}
                   </MillingField>
-                  <MillingField label="المبلغ المحمل">
+                  <MillingField
+                    label="المبلغ المحمّل على التشغيلة"
+                    hint={
+                      source
+                        ? `صافي البند ${fmtNum(Number(source.net_amount))} — المتاح للتخصيص ${fmtNum(Number(source.available_amount))}${Number(source.allocated_amount) > 0 ? ` — محمّل سابقاً على تشغيلات أخرى ${fmtNum(Number(source.allocated_amount))}` : ""}`
+                        : undefined
+                    }
+                  >
                     <MillingInput
                       inputMode="decimal"
                       max={source?.available_amount}
@@ -1086,7 +1133,7 @@ export function CompanyProductionPage() {
           )}
         </MillingPanel>
 
-        <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="sticky bottom-3 z-20 flex flex-col gap-3 rounded-2xl border border-amber-500/25 bg-background/95 p-4 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between">
           <p className="max-w-3xl text-xs leading-relaxed text-muted-foreground">
             عند الترحيل تُحفظ التشغيلة وحركات المخزون والدفعات وقيود اليومية معاً. لا تدخل حبوب
             العميل أو أجرة طحنه هنا؛ مسار الأمانة والخدمة مستقل.
@@ -1108,7 +1155,7 @@ export function CompanyProductionPage() {
           costCenterName={selectedCostCenterLabel}
           warehouseId={warehouseId}
           onExpenseAdded={async (createdEntryId, amount) => {
-            const res = await query.refetch();
+            const res = await expenseSourcesQuery.refetch();
             const freshSources = (res.data?.expenseSources ?? []).filter(
               (s) => s.cost_center_id === costCenterId && Number(s.available_amount) > 0,
             );

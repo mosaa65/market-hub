@@ -2485,6 +2485,14 @@ export type Database = {
         | "sale_return"
         | "production_in"
         | "production_out";
+      stock_movement_kind:
+        | "issue"
+        | "receive"
+        | "adjust"
+        | "transfer"
+        | "convert"
+        | "production_consume"
+        | "production_output";
       payment_method:
         "cash" | "card" | "bank_transfer" | "credit" | "mobile_money" | "split" | "cheque";
       payment_status: "unpaid" | "partial" | "paid" | "overpaid";

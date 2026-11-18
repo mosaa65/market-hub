@@ -111,7 +111,9 @@ export async function saveTreasuryVoucherDraftInner(
       throw new BusinessRuleError("السند المطلوب غير موجود");
     }
     if (check.rows[0].status !== "DRAFT") {
-      throw new BusinessRuleError("لا يمكن تعديل سند تم اعتماده أو إلغاؤه؛ يسمح بتعديل المسودات فقط");
+      throw new BusinessRuleError(
+        "لا يمكن تعديل سند تم اعتماده أو إلغاؤه؛ يسمح بتعديل المسودات فقط",
+      );
     }
 
     await tx.query(
@@ -431,17 +433,11 @@ export async function reverseTreasuryVoucherInner(
 
 /* -------------------------------------------------- Transaction Wrappers */
 
-export function saveTreasuryVoucherDraft(
-  session: ServerSession,
-  input: TreasuryVoucherInput,
-) {
+export function saveTreasuryVoucherDraft(session: ServerSession, input: TreasuryVoucherInput) {
   return withTransaction((tx) => saveTreasuryVoucherDraftInner(tx, session, input));
 }
 
-export function postTreasuryVoucher(
-  session: ServerSession,
-  input: { voucherId: string },
-) {
+export function postTreasuryVoucher(session: ServerSession, input: { voucherId: string }) {
   return withTransaction((tx) => postTreasuryVoucherInner(tx, session, input));
 }
 

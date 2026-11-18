@@ -142,13 +142,9 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     titleEn: "Customers & Collections",
     styleCategory: "sales",
     matches: (entry) =>
-      [
-        "customers",
-        "debts",
-        "payments",
-        "statement-customers",
-        "reports-customers",
-      ].includes(entry.id),
+      ["customers", "debts", "payments", "statement-customers", "reports-customers"].includes(
+        entry.id,
+      ),
   },
   {
     key: "inventory",
