@@ -97,6 +97,7 @@ export function TreasuryRegistersPage() {
   // جلب الصناديق والحسابات البنكية والمحافظ
   const { cashboxes, activeCashboxes, isLoading: loadingCashboxes } = useCashboxes();
   const {
+    accounts: allBankAndWalletAccounts,
     banks,
     wallets,
     isLoading: loadingBanks,
@@ -133,7 +134,7 @@ export function TreasuryRegistersPage() {
     }
 
     const bankNames = new Map<string, { name: string; kind: string }>();
-    for (const account of [...banks, ...wallets]) {
+    for (const account of allBankAndWalletAccounts) {
       bankNames.set(account.id, {
         name: isRtl ? account.name_ar : account.name_en || account.name_ar,
         kind: account.kind || "BANK",
@@ -163,10 +164,13 @@ export function TreasuryRegistersPage() {
         }
 
         const party =
+          (meta.counterparty as string) ||
           (meta.customerName as string) ||
           (meta.supplierName as string) ||
           (meta.category as string) ||
           "-";
+
+        const rawMethod = (meta.paymentMethod as string) || "";
 
         return {
           id: entry.id,
@@ -180,14 +184,14 @@ export function TreasuryRegistersPage() {
           vesselId,
           vesselType,
           vesselName,
-          paymentMethod: (meta.paymentMethod as string) || "-",
+          paymentMethod: rawMethod ? paymentMethodLabel(rawMethod, isRtl ? "ar" : "en") : "-",
           debit: Number(entry.debit || 0),
           credit: Number(entry.credit || 0),
         };
       });
 
     return { movements: rows };
-  }, [rawTreasuryData, cashboxes, banks, wallets, lang, isRtl]);
+  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl]);
 
   // تطبيق الفلاتر والبحث والترتيب
   const filteredMovements = useMemo(() => {
@@ -311,9 +315,7 @@ export function TreasuryRegistersPage() {
       key: "reference",
       header: isRtl ? "رقم المرجع / السند" : "Reference",
       cell: (row) => (
-        <span className="font-mono text-xs font-bold text-primary">
-          {row.reference}
-        </span>
+        <span className="font-mono text-xs font-bold text-primary">{row.reference}</span>
       ),
     },
     {
@@ -322,7 +324,8 @@ export function TreasuryRegistersPage() {
       cell: (row) => {
         let badgeColor = "bg-muted text-muted-foreground";
         if (row.kind === "sale" || row.kind === "payment") {
-          badgeColor = "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20";
+          badgeColor =
+            "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/20";
         } else if (row.kind === "expense" || row.kind === "supplier_payment") {
           badgeColor = "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/20";
         } else if (row.kind === "opening_balance") {
@@ -339,7 +342,10 @@ export function TreasuryRegistersPage() {
       key: "description",
       header: isRtl ? "البيان / الملاحظات" : "Description",
       cell: (row) => (
-        <span className="text-xs text-foreground line-clamp-1 max-w-[200px]" title={row.description}>
+        <span
+          className="text-xs text-foreground line-clamp-1 max-w-[200px]"
+          title={row.description}
+        >
           {row.description}
         </span>
       ),
@@ -348,7 +354,10 @@ export function TreasuryRegistersPage() {
       key: "party",
       header: isRtl ? "الطرف المقابل" : "Party",
       cell: (row) => (
-        <span className="text-xs font-medium text-foreground truncate max-w-[140px]" title={row.party}>
+        <span
+          className="text-xs font-medium text-foreground truncate max-w-[140px]"
+          title={row.party}
+        >
           {row.party}
         </span>
       ),
@@ -373,11 +382,7 @@ export function TreasuryRegistersPage() {
     {
       key: "paymentMethod",
       header: isRtl ? "طريقة الدفع" : "Payment Method",
-      cell: (row) => (
-        <span className="text-xs text-muted-foreground">
-          {row.paymentMethod}
-        </span>
-      ),
+      cell: (row) => <span className="text-xs text-muted-foreground">{row.paymentMethod}</span>,
     },
     {
       key: "debit",
@@ -452,7 +457,8 @@ export function TreasuryRegistersPage() {
               size="sm"
               className="gap-2"
               onClick={() => {
-                const entityParam = selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
+                const entityParam =
+                  selectedVesselFilter !== "all" ? `?entityId=${selectedVesselFilter}` : "";
                 navigate({ to: `/statements/cash${entityParam}` as never });
               }}
             >
@@ -571,7 +577,10 @@ export function TreasuryRegistersPage() {
                     </span>
                   </div>
                   {box.is_default && (
-                    <Badge variant="secondary" className="text-[9px] px-1.5 py-0 font-bold shrink-0">
+                    <Badge
+                      variant="secondary"
+                      className="text-[9px] px-1.5 py-0 font-bold shrink-0"
+                    >
                       {isRtl ? "افتراضي" : "Default"}
                     </Badge>
                   )}
@@ -579,7 +588,13 @@ export function TreasuryRegistersPage() {
                 <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>{box.code}</span>
                   <span className="text-primary font-semibold hover:underline">
-                    {isSelected ? (isRtl ? "محدد حالياً" : "Selected") : (isRtl ? "تصفية السجل" : "Filter")}
+                    {isSelected
+                      ? isRtl
+                        ? "محدد حالياً"
+                        : "Selected"
+                      : isRtl
+                        ? "تصفية السجل"
+                        : "Filter"}
                   </span>
                 </div>
               </div>
@@ -616,7 +631,13 @@ export function TreasuryRegistersPage() {
                 <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>{isRtl ? "حساب مصرفي" : "Bank account"}</span>
                   <span className="text-primary font-semibold hover:underline">
-                    {isSelected ? (isRtl ? "محدد حالياً" : "Selected") : (isRtl ? "تصفية السجل" : "Filter")}
+                    {isSelected
+                      ? isRtl
+                        ? "محدد حالياً"
+                        : "Selected"
+                      : isRtl
+                        ? "تصفية السجل"
+                        : "Filter"}
                   </span>
                 </div>
               </div>
@@ -646,14 +667,23 @@ export function TreasuryRegistersPage() {
                       {isRtl ? wallet.name_ar : wallet.name_en || wallet.name_ar}
                     </span>
                   </div>
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 font-medium shrink-0 bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20">
+                  <Badge
+                    variant="outline"
+                    className="text-[9px] px-1.5 py-0 font-medium shrink-0 bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20"
+                  >
                     {isRtl ? "محفظة" : "Wallet"}
                   </Badge>
                 </div>
                 <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>{paymentMethodLabel("wallet", isRtl ? "ar" : "en")}</span>
                   <span className="text-primary font-semibold hover:underline">
-                    {isSelected ? (isRtl ? "محدد حالياً" : "Selected") : (isRtl ? "تصفية السجل" : "Filter")}
+                    {isSelected
+                      ? isRtl
+                        ? "محدد حالياً"
+                        : "Selected"
+                      : isRtl
+                        ? "تصفية السجل"
+                        : "Filter"}
                   </span>
                 </div>
               </div>
@@ -690,11 +720,7 @@ export function TreasuryRegistersPage() {
               onToggle={colVis.toggle}
               onReset={colVis.reset}
             />
-            <RecordsViewToggle
-              value={viewMode}
-              onChange={setViewMode}
-              modes={["table", "cards"]}
-            />
+            <RecordsViewToggle value={viewMode} onChange={setViewMode} modes={["table", "cards"]} />
           </div>
         }
       />
@@ -737,17 +763,29 @@ export function TreasuryRegistersPage() {
 
             <div className="flex items-center justify-between text-xs pt-2 border-t border-border/50">
               <div className="flex items-center gap-1.5 text-muted-foreground truncate max-w-[140px]">
-                <Wallet className="size-3.5 shrink-0" />
+                {row.vesselType === "bank" ? (
+                  <Building2 className="size-3.5 shrink-0" />
+                ) : row.vesselType === "wallet" ? (
+                  <CreditCard className="size-3.5 shrink-0" />
+                ) : (
+                  <Wallet className="size-3.5 shrink-0" />
+                )}
                 <span className="truncate">{row.vesselName}</span>
               </div>
 
               <div className="flex items-baseline gap-1 font-mono font-black">
                 {row.debit > 0 ? (
-                  <span className="text-emerald-600 dark:text-emerald-400">+{formatSystemNumber(row.debit, { decimals: 2 })}</span>
+                  <span className="text-emerald-600 dark:text-emerald-400">
+                    +{formatSystemNumber(row.debit, { decimals: 2 })}
+                  </span>
                 ) : (
-                  <span className="text-rose-600 dark:text-rose-400">-{formatSystemNumber(row.credit, { decimals: 2 })}</span>
+                  <span className="text-rose-600 dark:text-rose-400">
+                    -{formatSystemNumber(row.credit, { decimals: 2 })}
+                  </span>
                 )}
-                <span className="text-[10px] text-muted-foreground font-normal">{currencySymbol}</span>
+                <span className="text-[10px] text-muted-foreground font-normal">
+                  {currencySymbol}
+                </span>
               </div>
             </div>
           </div>
@@ -755,41 +793,54 @@ export function TreasuryRegistersPage() {
       />
 
       {/* ─── نافذة تفاصيل الحركة المحددة ─── */}
-      <Dialog open={Boolean(selectedMovement)} onOpenChange={(open) => !open && setSelectedMovement(null)}>
+      <Dialog
+        open={Boolean(selectedMovement)}
+        onOpenChange={(open) => !open && setSelectedMovement(null)}
+      >
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Eye className="size-5 text-primary" />
               {isRtl ? "تفاصيل حركة الخزينة" : "Movement Details"}
             </DialogTitle>
-            <DialogDescription>
-              {selectedMovement?.reference}
-            </DialogDescription>
+            <DialogDescription>{selectedMovement?.reference}</DialogDescription>
           </DialogHeader>
 
           {selectedMovement && (
             <div className="space-y-4 py-2 text-xs">
               <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-muted/40 border border-border/50">
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">{isRtl ? "التاريخ والوقت:" : "Date:"}</span>
-                  <span className="font-mono font-semibold">{selectedMovement.occurredAt.replace("T", " ")}</span>
+                  <span className="text-muted-foreground block text-[11px]">
+                    {isRtl ? "التاريخ والوقت:" : "Date:"}
+                  </span>
+                  <span className="font-mono font-semibold">
+                    {selectedMovement.occurredAt.replace("T", " ")}
+                  </span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">{isRtl ? "نوع الحركة:" : "Type:"}</span>
+                  <span className="text-muted-foreground block text-[11px]">
+                    {isRtl ? "نوع الحركة:" : "Type:"}
+                  </span>
                   <span className="font-semibold">{selectedMovement.kindText}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">{isRtl ? "وعاء التسوية:" : "Vessel:"}</span>
+                  <span className="text-muted-foreground block text-[11px]">
+                    {isRtl ? "وعاء التسوية:" : "Vessel:"}
+                  </span>
                   <span className="font-semibold">{selectedMovement.vesselName}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-[11px]">{isRtl ? "طريقة الدفع:" : "Method:"}</span>
+                  <span className="text-muted-foreground block text-[11px]">
+                    {isRtl ? "طريقة الدفع:" : "Method:"}
+                  </span>
                   <span className="font-semibold">{selectedMovement.paymentMethod}</span>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <span className="text-muted-foreground block text-[11px]">{isRtl ? "البيان / الملاحظات:" : "Description:"}</span>
+                <span className="text-muted-foreground block text-[11px]">
+                  {isRtl ? "البيان / الملاحظات:" : "Description:"}
+                </span>
                 <p className="p-2.5 rounded-lg bg-card border border-border text-foreground font-medium">
                   {selectedMovement.description}
                 </p>
@@ -797,31 +848,38 @@ export function TreasuryRegistersPage() {
 
               <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-card border border-border">
                 <div className="text-center">
-                  <span className="text-[10px] text-muted-foreground block">{isRtl ? "وارد (مدين)" : "Inflow"}</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    {isRtl ? "وارد (مدين)" : "Inflow"}
+                  </span>
                   <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-                    {selectedMovement.debit > 0 ? formatSystemNumber(selectedMovement.debit, { decimals: 2 }) : "-"}
+                    {selectedMovement.debit > 0
+                      ? formatSystemNumber(selectedMovement.debit, { decimals: 2 })
+                      : "-"}
                   </span>
                 </div>
                 <div className="text-center">
-                  <span className="text-[10px] text-muted-foreground block">{isRtl ? "صادر (دائن)" : "Outflow"}</span>
+                  <span className="text-[10px] text-muted-foreground block">
+                    {isRtl ? "صادر (دائن)" : "Outflow"}
+                  </span>
                   <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-sm">
-                    {selectedMovement.credit > 0 ? formatSystemNumber(selectedMovement.credit, { decimals: 2 }) : "-"}
+                    {selectedMovement.credit > 0
+                      ? formatSystemNumber(selectedMovement.credit, { decimals: 2 })
+                      : "-"}
                   </span>
                 </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelectedMovement(null)}
-                >
+                <Button variant="outline" size="sm" onClick={() => setSelectedMovement(null)}>
                   {isRtl ? "إغلاق" : "Close"}
                 </Button>
                 <Button
                   size="sm"
                   onClick={() => {
-                    const vId = selectedMovement.vesselId !== "unassigned" ? `?entityId=${selectedMovement.vesselId}` : "";
+                    const vId =
+                      selectedMovement.vesselId !== "unassigned"
+                        ? `?entityId=${selectedMovement.vesselId}`
+                        : "";
                     navigate({ to: `/statements/cash${vId}` as never });
                   }}
                   className="gap-1.5"

@@ -39,7 +39,7 @@ import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatSystemNumber } from "@/lib/format-preferences";
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -122,8 +122,13 @@ export function TreasuryVouchersPage() {
   const [printingVoucher, setPrintingVoucher] = useState<TreasuryVoucher | null>(null);
 
   // جلب الأوعية المالية (صناديق وبنوك ومحافظ)
-  const { cashboxes, isLoading: cashboxesLoading } = useCashboxes();
-  const { accounts: bankAccounts, isLoading: banksLoading } = useCompanyBankAccounts();
+  const { cashboxes, defaultCashbox, isLoading: cashboxesLoading } = useCashboxes();
+  const {
+    accounts: bankAccounts,
+    defaultBank,
+    defaultWallet,
+    isLoading: banksLoading,
+  } = useCompanyBankAccounts();
 
   // جلب شجرة الحسابات القابلة للترحيل
   const { data: accountsList = [] } = useQuery<
@@ -174,7 +179,7 @@ export function TreasuryVouchersPage() {
     setEditingVoucherId(null);
     setFormDate(new Date().toISOString().split("T")[0]);
     setFormVesselType("cashbox");
-    setFormCashboxId(cashboxes?.[0]?.id || "");
+    setFormCashboxId(defaultCashbox?.id || cashboxes?.[0]?.id || "");
     setFormBankAccountId("");
     setFormPaymentMethod("CASH");
     setFormPaymentReference("");
@@ -664,13 +669,16 @@ export function TreasuryVouchersPage() {
                 onValueChange={(val: "cashbox" | "bank" | "wallet") => {
                   setFormVesselType(val);
                   if (val === "cashbox") {
-                    setFormCashboxId(cashboxes?.[0]?.id || "");
+                    setFormCashboxId(defaultCashbox?.id || cashboxes?.[0]?.id || "");
                     setFormBankAccountId("");
                     setFormPaymentMethod("CASH");
                   } else {
-                    const firstMatch = bankAccounts?.find((b) =>
-                      val === "wallet" ? b.kind === "WALLET" : b.kind !== "WALLET",
-                    );
+                    const preferred = val === "wallet" ? defaultWallet : defaultBank;
+                    const firstMatch =
+                      preferred ??
+                      bankAccounts?.find((b) =>
+                        val === "wallet" ? b.kind === "WALLET" : b.kind !== "WALLET",
+                      );
                     setFormBankAccountId(firstMatch?.id || "");
                     setFormCashboxId("");
                     setFormPaymentMethod(val === "wallet" ? "mobile_money" : "bank_transfer");
@@ -1026,13 +1034,14 @@ export function TreasuryVouchersPage() {
                   const vesselName =
                     v.cashbox?.name_ar ||
                     v.bank_account?.name_ar ||
-                    (v.vessel_type === "cashbox"
-                      ? isRtl
-                        ? "صندوق رئيسي"
-                        : "Cashbox"
-                      : isRtl
-                        ? "حساب بنكي"
-                        : "Bank");
+                    defaultVesselLabel(
+                      v.vessel_type === "cashbox"
+                        ? "cash"
+                        : v.vessel_type === "wallet"
+                          ? "wallet"
+                          : "bank",
+                      isRtl ? "ar" : "en",
+                    );
 
                   return (
                     <tr
@@ -1436,7 +1445,14 @@ export function TreasuryVouchersPage() {
                 <span>
                   {printingVoucher.cashbox?.name_ar ||
                     printingVoucher.bank_account?.name_ar ||
-                    "الخزينة العامة"}
+                    defaultVesselLabel(
+                      printingVoucher.vessel_type === "cashbox"
+                        ? "cash"
+                        : printingVoucher.vessel_type === "wallet"
+                          ? "wallet"
+                          : "bank",
+                      "ar",
+                    )}
                 </span>
               </div>
               <div>

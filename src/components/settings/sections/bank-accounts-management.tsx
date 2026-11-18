@@ -67,7 +67,7 @@ export function BankAccountsManagement() {
     setKind(defaultKind);
     setNameAr("");
     setNameEn("");
-    setBankName(defaultKind === "BANK" ? "بنك الكريمي للتمويل الأصغر" : "محفظة جيب");
+    setBankName("");
     setAccountNumber("");
     setIban("");
     setCurrency("YER");
@@ -220,8 +220,8 @@ export function BankAccountsManagement() {
 
           <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-[11px] font-medium text-primary">
             {isAr
-              ? "الحسابات والمحافظ الافتراضية المرتبطة بالدليل المحاسبي"
-              : "Default accounts and wallets linked to the chart of accounts"}
+              ? "حسابات البنوك والمحافظ الافتراضية والفرعية المرتبطة بدليل الحسابات"
+              : "Default & sub bank accounts and e-wallets linked to the chart of accounts"}
           </div>
         </div>
       </div>
@@ -432,7 +432,6 @@ export function BankAccountsManagement() {
                 type="button"
                 onClick={() => {
                   setKind("WALLET");
-                  if (!nameAr) setNameAr("محفظة جيب");
                 }}
                 className={cn(
                   "flex items-center justify-center gap-2 rounded-xl border p-2.5 font-medium transition",

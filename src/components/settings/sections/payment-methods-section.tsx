@@ -490,7 +490,7 @@ export function PaymentMethodsSection() {
           )}
         >
           <Landmark className="h-4 w-4" />
-          <span>{isAr ? "الحسابات الافتراضية" : "Default accounts"}</span>
+          <span>{isAr ? "الحسابات البنكية والمحافظ" : "Bank Accounts & Wallets"}</span>
         </button>
 
         <button

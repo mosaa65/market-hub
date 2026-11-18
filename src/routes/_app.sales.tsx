@@ -81,11 +81,14 @@ import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import {
+  defaultVesselLabel,
   isSplitPaymentValue,
   PAYMENT_METHOD_CATALOG,
   paymentMethodLabel,
 } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 
 export const Route = createFileRoute("/_app/sales")({
   validateSearch: (search: Record<string, unknown>): { customerId?: string } => ({
@@ -129,6 +132,8 @@ interface Invoice {
   created_at: string;
   customer_id: string | null;
   warehouse_id: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
   customers: CustomerInfo | null;
   warehouses: { name: string; name_ar: string | null } | null;
 }
@@ -164,6 +169,8 @@ export function SalesPage() {
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { cashboxes } = useCashboxes();
+  const { accounts: bankAccounts } = useCompanyBankAccounts();
 
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
@@ -252,7 +259,7 @@ export function SalesPage() {
       const { data, error } = await supabase
         .from("sales_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,customers(id,name,phone,is_system),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .range(from, to);
@@ -404,6 +411,23 @@ export function SalesPage() {
       lang={isRtl ? "ar" : "en"}
       className={className}
     />
+  );
+
+  const resolveInvoiceVessel = useCallback(
+    (inv: Invoice): string | null => {
+      if (inv.cashbox_id) {
+        const box = cashboxes.find((c) => c.id === inv.cashbox_id);
+        if (box) return isRtl ? box.name_ar : box.name_en || box.name_ar;
+      }
+      if (inv.bank_account_id) {
+        const acc = bankAccounts.find((b) => b.id === inv.bank_account_id);
+        if (acc) return isRtl ? acc.name_ar : acc.name_en || acc.name_ar;
+      }
+      const pm = (inv.payment_method || "").toLowerCase();
+      if (pm === "credit" || pm === "split" || Number(inv.paid) <= 0) return null;
+      return defaultVesselLabel(pm, isRtl ? "ar" : "en");
+    },
+    [cashboxes, bankAccounts, isRtl],
   );
 
   const invoiceStatusMeta = (status: string) => {
@@ -817,20 +841,30 @@ export function SalesPage() {
         key: "payment_method",
         header: isRtl ? "طريقة السداد" : "Payment",
         sortable: true,
-        width: "w-[130px]",
+        width: "w-[160px]",
         sortValue: (inv) => pmLabel(inv.payment_method, inv.note),
-        cell: (inv) => (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            <PaymentMethodChip
-              value={
-                isSplitPaymentValue(inv.payment_method, inv.note) ? "split" : inv.payment_method
-              }
-              note={inv.note}
-              lang={isRtl ? "ar" : "en"}
-              className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
-            />
-          </span>
-        ),
+        cell: (inv) => {
+          const vessel = resolveInvoiceVessel(inv);
+          return (
+            <div className="flex flex-col items-start gap-0.5 py-0.5">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                <PaymentMethodChip
+                  value={
+                    isSplitPaymentValue(inv.payment_method, inv.note) ? "split" : inv.payment_method
+                  }
+                  note={inv.note}
+                  lang={isRtl ? "ar" : "en"}
+                  className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                />
+              </span>
+              {vessel && (
+                <span className="max-w-[150px] truncate ps-1 text-[10px] text-muted-foreground">
+                  {vessel}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: "status",
@@ -927,7 +961,7 @@ export function SalesPage() {
 
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRtl, hasMultiWarehouse, t]);
+  }, [isRtl, hasMultiWarehouse, t, resolveInvoiceVessel]);
 
   // Filter & Sort Rows
   const filteredRows = useMemo(() => {
@@ -1138,798 +1172,811 @@ export function SalesPage() {
       {/* شريط التنقل الجانبي لصفحات قسم المبيعات — يظهر من lg لأعلى */}
       <SectionSideNav section="sales" />
       <div className="min-w-0 flex-1 space-y-6 pb-12">
-      <InvoiceSectionTabs kind="sales" active="list" />
-      {/* ─── Unified Top Header & Quick Action Bar — Full width & responsive ─── */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between w-full">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
-              {t("sales.title") || (isRtl ? "المبيعات والفواتير" : "Sales & Invoices")}
-            </h1>
-            <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
-              {toSystemDigits(
-                totalInvoiceCount != null ? totalInvoiceCount.toString() : rows.length.toString(),
-              )}
-            </span>
+        <InvoiceSectionTabs kind="sales" active="list" />
+        {/* ─── Unified Top Header & Quick Action Bar — Full width & responsive ─── */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between w-full">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
+                {t("sales.title") || (isRtl ? "المبيعات والفواتير" : "Sales & Invoices")}
+              </h1>
+              <span className="inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+                {toSystemDigits(
+                  totalInvoiceCount != null ? totalInvoiceCount.toString() : rows.length.toString(),
+                )}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {t("sales.subtitle") ||
+                (isRtl
+                  ? "متابعة فواتير المبيعات، المدفوعات، التحصيلات الفورية والطباعة الفاخرة"
+                  : "Track sales invoices, collections, payment statuses and luxury printing")}
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {t("sales.subtitle") ||
-              (isRtl
-                ? "متابعة فواتير المبيعات، المدفوعات، التحصيلات الفورية والطباعة الفاخرة"
-                : "Track sales invoices, collections, payment statuses and luxury printing")}
-          </p>
-        </div>
 
-        {/* Quick action buttons row */}
-        <div className="flex w-full sm:w-auto items-center justify-end gap-2">
-          {/* Main Action buttons */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {isModuleEnabled("milling_operations") && (
+          {/* Quick action buttons row */}
+          <div className="flex w-full sm:w-auto items-center justify-end gap-2">
+            {/* Main Action buttons */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              {isModuleEnabled("milling_operations") && (
+                <Link
+                  to="/milling/intake"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 sm:px-3.5 text-xs font-semibold text-amber-700 dark:text-amber-300 shadow-xs transition hover:bg-amber-500/20"
+                  title={isRtl ? "استقبال وفواتير الطحن" : "Milling Desk"}
+                >
+                  <Scale className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span className="hidden xs:inline">
+                    {isRtl ? "خدمات وفواتير الطحن" : "Milling Desk"}
+                  </span>
+                </Link>
+              )}
               <Link
-                to="/milling/intake"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 sm:px-3.5 text-xs font-semibold text-amber-700 dark:text-amber-300 shadow-xs transition hover:bg-amber-500/20"
-                title={isRtl ? "استقبال وفواتير الطحن" : "Milling Desk"}
+                to="/sales-invoice/new"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 sm:px-3.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95"
+                title={isRtl ? "إنشاء فاتورة مبيعات" : "Create sales invoice"}
               >
-                <Scale className="h-4 w-4 shrink-0 text-amber-600" />
-                <span className="hidden xs:inline">
-                  {isRtl ? "خدمات وفواتير الطحن" : "Milling Desk"}
+                <Plus className="h-4 w-4 shrink-0" />
+                <span>
+                  {t("sales.new_invoice") || (isRtl ? "فاتورة مبيعات جديدة" : "New sales invoice")}
                 </span>
               </Link>
-            )}
-            <Link
-              to="/sales-invoice/new"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 sm:px-3.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95"
-              title={isRtl ? "إنشاء فاتورة مبيعات" : "Create sales invoice"}
-            >
-              <Plus className="h-4 w-4 shrink-0" />
-              <span>
-                {t("sales.new_invoice") || (isRtl ? "فاتورة مبيعات جديدة" : "New sales invoice")}
-              </span>
-            </Link>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Vortex Metrics Cards - 2 Columns on Mobile, 4 on Desktop */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <VortexMetricCard
-          title={isRtl ? "إجمالي المبيعات" : "Total Revenue"}
-          value={toSystemDigits(money(metrics.totalRevenue))}
-          subtitle={`${toSystemDigits(metrics.totalCount.toString())} ${isRtl ? "فاتورة مسجلة" : "invoices"}`}
-          icon={<TrendingUp className="h-4 w-4 text-emerald-500" />}
-          gradient="emerald"
-        />
-        <VortexMetricCard
-          title={isRtl ? "المبالغ المحصلة" : "Collected Cash"}
-          value={toSystemDigits(money(metrics.totalPaid))}
-          subtitle={`${toSystemDigits(metrics.paidCount.toString())} ${isRtl ? "مسددة بالكامل" : "fully paid"}`}
-          icon={<CheckCircle2 className="h-4 w-4 text-blue-500" />}
-          gradient="blue"
-        />
-        <VortexMetricCard
-          title={isRtl ? "المتبقي والآجل" : "Receivables & Due"}
-          value={toSystemDigits(money(metrics.totalPending))}
-          subtitle={`${toSystemDigits((metrics.unpaidCount + metrics.partialCount).toString())} ${isRtl ? "فواتير معلقة" : "pending invoices"}`}
-          icon={<Clock className="h-4 w-4 text-amber-500" />}
-          gradient="amber"
-        />
-        <VortexMetricCard
-          title={isRtl ? "متوسط قيمة الفاتورة" : "Average Ticket"}
-          value={toSystemDigits(money(metrics.avgTicket))}
-          subtitle={isRtl ? "لكل عملية بيع نشطة" : "per active sale"}
-          icon={<Receipt className="h-4 w-4 text-purple-500" />}
-          gradient="purple"
-        />
-      </div>
-
-      {/* ─── Standard VORTEX TableToolbar: Search + Filters + Sort + View Toggle + Action ─── */}
-      <TableToolbar
-        sticky
-        lang={isRtl ? "ar" : "en"}
-        search={{
-          value: search,
-          onValueChange: setSearch,
-          placeholder: isRtl
-            ? "ابحث برقم الفاتورة، العميل، الهاتف... (/)"
-            : "Search invoice #, customer, phone... (/)",
-          resultCount: totalInvoiceCount ?? filteredRows.length,
-        }}
-        filters={{
-          definitions: salesFilterDefinitions,
-          values: filters,
-          onValueChange: setFilters,
-        }}
-        sort={{
-          options: salesSortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            // Switching to a preset means the operator no longer wants the
-            // column-header order, so drop it rather than letting the table
-            // keep sorting by a column the dropdown no longer shows.
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-        action={
-          <PrimaryAction
-            label={isRtl ? "فاتورة جديدة" : "New Invoice"}
-            icon={<Plus />}
-
-            onClick={() => void navigate({ to: "/pos" })}
+        {/* Vortex Metrics Cards - 2 Columns on Mobile, 4 on Desktop */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <VortexMetricCard
+            title={isRtl ? "إجمالي المبيعات" : "Total Revenue"}
+            value={toSystemDigits(money(metrics.totalRevenue))}
+            subtitle={`${toSystemDigits(metrics.totalCount.toString())} ${isRtl ? "فاتورة مسجلة" : "invoices"}`}
+            icon={<TrendingUp className="h-4 w-4 text-emerald-500" />}
+            gradient="emerald"
           />
-        }
-      >
-        {/* Quick Filter Tabs — the shared coloured strip, visible in ALL view modes */}
-        <QuickFilterBar
-          value={statusTab}
-          onChange={(id) => setStatusTab(id as StatusTab)}
-          items={[
-            {
-              id: "all",
-              label: isRtl ? "الكل" : "All",
-              count: totalInvoiceCount ?? rows.length,
-              tone: "primary",
-            },
-            {
-              id: "cash",
-              label: isRtl ? "بيع نقدي" : "Cash sale",
-              count: rows.filter((r) => party(r).isCash).length,
-              tone: "info",
-            },
-            {
-              id: "paid",
-              label: isRtl ? "مسددة" : "Paid",
-              count: metrics.paidCount,
-              tone: "success",
-            },
-            {
-              id: "partial",
-              label: isRtl ? "دفع جزئي" : "Partial",
-              count: metrics.partialCount,
-              tone: "warning",
-            },
-            {
-              id: "unpaid",
-              label: isRtl ? "غير مسددة (آجلة)" : "Unpaid",
-              count: metrics.unpaidCount,
-              tone: "danger",
-            },
-            {
-              id: "cancelled",
-              label: isRtl ? "ملغاة" : "Cancelled",
-              count: metrics.cancelledCount,
-              tone: "danger",
-            },
-          ]}
-        />
-      </TableToolbar>
+          <VortexMetricCard
+            title={isRtl ? "المبالغ المحصلة" : "Collected Cash"}
+            value={toSystemDigits(money(metrics.totalPaid))}
+            subtitle={`${toSystemDigits(metrics.paidCount.toString())} ${isRtl ? "مسددة بالكامل" : "fully paid"}`}
+            icon={<CheckCircle2 className="h-4 w-4 text-blue-500" />}
+            gradient="blue"
+          />
+          <VortexMetricCard
+            title={isRtl ? "المتبقي والآجل" : "Receivables & Due"}
+            value={toSystemDigits(money(metrics.totalPending))}
+            subtitle={`${toSystemDigits((metrics.unpaidCount + metrics.partialCount).toString())} ${isRtl ? "فواتير معلقة" : "pending invoices"}`}
+            icon={<Clock className="h-4 w-4 text-amber-500" />}
+            gradient="amber"
+          />
+          <VortexMetricCard
+            title={isRtl ? "متوسط قيمة الفاتورة" : "Average Ticket"}
+            value={toSystemDigits(money(metrics.avgTicket))}
+            subtitle={isRtl ? "لكل عملية بيع نشطة" : "per active sale"}
+            icon={<Receipt className="h-4 w-4 text-purple-500" />}
+            gradient="purple"
+          />
+        </div>
 
-      {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
-      <RecordsView<Invoice>
-        rows={filteredRows}
-        getRowId={(inv) => inv.id}
-        viewMode={viewMode}
-        loading={loading}
-        columns={columns}
-        sort={sort}
-        onSortChange={setSort}
-        infinite
-        hasMore={Boolean(hasNextPage)}
-        onLoadMore={() => {
-          if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-        }}
-        loadingMore={isFetchingNextPage}
-        pageSize={INVOICES_PAGE_SIZE}
-        totalCount={totalInvoiceCount}
-        cardsInfinite
-        minWidth={hasMultiWarehouse ? 1120 : 980}
-        horizontalScroll={tableUsesHorizontalScroll}
-        onRowClick={(inv) => openInvoice(inv)}
-        empty={{
-          icon: <Receipt />,
-          title: isRtl ? "لا توجد فواتير مبيعات مطابقة" : "No matching sales invoices",
-          description:
-            search || activeFiltersCount > 0 || statusTab !== "all"
-              ? isRtl
-                ? "جرب تعديل خيارات البحث أو التصفية"
-                : "Try adjusting your search query or filters"
-              : isRtl
-                ? "يمكنك إنشاء أول فاتورة عبر نقطة البيع الآن"
-                : "Start creating invoices via the POS page",
-          action: (
-            <Link
-              to="/sales-invoice/new"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
-            >
-              <Plus className="h-3 w-3" />
-              {isRtl ? "إنشاء فاتورة مبيعات" : "Create sales invoice"}
-            </Link>
-          ),
-        }}
-        renderCard={(inv) => {
-          const total = Number(inv.total) || 0;
-          const paid = Number(inv.paid) || 0;
-          const remaining = Math.max(0, total - paid);
-          const { name: customerName, isCash } = party(inv);
+        {/* ─── Standard VORTEX TableToolbar: Search + Filters + Sort + View Toggle + Action ─── */}
+        <TableToolbar
+          sticky
+          lang={isRtl ? "ar" : "en"}
+          search={{
+            value: search,
+            onValueChange: setSearch,
+            placeholder: isRtl
+              ? "ابحث برقم الفاتورة، العميل، الهاتف... (/)"
+              : "Search invoice #, customer, phone... (/)",
+            resultCount: totalInvoiceCount ?? filteredRows.length,
+          }}
+          filters={{
+            definitions: salesFilterDefinitions,
+            values: filters,
+            onValueChange: setFilters,
+          }}
+          sort={{
+            options: salesSortOptions,
+            value: sortKey,
+            onValueChange: (value) => {
+              setSortKey(value);
+              // Switching to a preset means the operator no longer wants the
+              // column-header order, so drop it rather than letting the table
+              // keep sorting by a column the dropdown no longer shows.
+              setSort(null);
+            },
+            label: isRtl ? "ترتيب" : "Sort",
+          }}
+          viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+          action={
+            <PrimaryAction
+              label={isRtl ? "فاتورة جديدة" : "New Invoice"}
+              icon={<Plus />}
 
-          return (
-            <div
-              data-qa="sales-card"
-              className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
-            >
-              <div>
-                {/* Header: invoice number and date */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1">
-                      <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
-                        {inv.invoice_number}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          copyInvoiceNumber(inv.invoice_number, inv.id);
-                        }}
-                        className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
-                        aria-label={isRtl ? "نسخ رقم الفاتورة" : "Copy invoice number"}
-                      >
-                        {copiedInvoiceId === inv.id ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
-                      <div className="shrink-0">{statusBadge(inv.status)}</div>
+              onClick={() => void navigate({ to: "/pos" })}
+            />
+          }
+        >
+          {/* Quick Filter Tabs — the shared coloured strip, visible in ALL view modes */}
+          <QuickFilterBar
+            value={statusTab}
+            onChange={(id) => setStatusTab(id as StatusTab)}
+            items={[
+              {
+                id: "all",
+                label: isRtl ? "الكل" : "All",
+                count: totalInvoiceCount ?? rows.length,
+                tone: "primary",
+              },
+              {
+                id: "cash",
+                label: isRtl ? "بيع نقدي" : "Cash sale",
+                count: rows.filter((r) => party(r).isCash).length,
+                tone: "info",
+              },
+              {
+                id: "paid",
+                label: isRtl ? "مسددة" : "Paid",
+                count: metrics.paidCount,
+                tone: "success",
+              },
+              {
+                id: "partial",
+                label: isRtl ? "دفع جزئي" : "Partial",
+                count: metrics.partialCount,
+                tone: "warning",
+              },
+              {
+                id: "unpaid",
+                label: isRtl ? "غير مسددة (آجلة)" : "Unpaid",
+                count: metrics.unpaidCount,
+                tone: "danger",
+              },
+              {
+                id: "cancelled",
+                label: isRtl ? "ملغاة" : "Cancelled",
+                count: metrics.cancelledCount,
+                tone: "danger",
+              },
+            ]}
+          />
+        </TableToolbar>
+
+        {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
+        <RecordsView<Invoice>
+          rows={filteredRows}
+          getRowId={(inv) => inv.id}
+          viewMode={viewMode}
+          loading={loading}
+          columns={columns}
+          sort={sort}
+          onSortChange={setSort}
+          infinite
+          hasMore={Boolean(hasNextPage)}
+          onLoadMore={() => {
+            if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+          }}
+          loadingMore={isFetchingNextPage}
+          pageSize={INVOICES_PAGE_SIZE}
+          totalCount={totalInvoiceCount}
+          cardsInfinite
+          minWidth={hasMultiWarehouse ? 1120 : 980}
+          horizontalScroll={tableUsesHorizontalScroll}
+          onRowClick={(inv) => openInvoice(inv)}
+          empty={{
+            icon: <Receipt />,
+            title: isRtl ? "لا توجد فواتير مبيعات مطابقة" : "No matching sales invoices",
+            description:
+              search || activeFiltersCount > 0 || statusTab !== "all"
+                ? isRtl
+                  ? "جرب تعديل خيارات البحث أو التصفية"
+                  : "Try adjusting your search query or filters"
+                : isRtl
+                  ? "يمكنك إنشاء أول فاتورة عبر نقطة البيع الآن"
+                  : "Start creating invoices via the POS page",
+            action: (
+              <Link
+                to="/sales-invoice/new"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground"
+              >
+                <Plus className="h-3 w-3" />
+                {isRtl ? "إنشاء فاتورة مبيعات" : "Create sales invoice"}
+              </Link>
+            ),
+          }}
+          renderCard={(inv) => {
+            const total = Number(inv.total) || 0;
+            const paid = Number(inv.paid) || 0;
+            const remaining = Math.max(0, total - paid);
+            const { name: customerName, isCash } = party(inv);
+
+            return (
+              <div
+                data-qa="sales-card"
+                className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
+              >
+                <div>
+                  {/* Header: invoice number and date */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                          {inv.invoice_number}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            copyInvoiceNumber(inv.invoice_number, inv.id);
+                          }}
+                          className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                          aria-label={isRtl ? "نسخ رقم الفاتورة" : "Copy invoice number"}
+                        >
+                          {copiedInvoiceId === inv.id ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
+                        <div className="shrink-0">{statusBadge(inv.status)}</div>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Customer */}
-                <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <div
-                      className={
-                        isCash
-                          ? "grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary"
-                          : "grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold"
-                      }
-                    >
-                      {isCash ? (
-                        <ShoppingBag className="size-3" />
-                      ) : (
-                        customerName.slice(0, 1).toUpperCase()
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1 truncate font-medium text-foreground">
-                        <span className="truncate">{customerName}</span>
-                        {isCash && (
-                          <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 text-[9px] font-bold text-primary">
-                            {isRtl ? "نقدي" : "Cash"}
-                          </span>
+                  {/* Customer */}
+                  <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <div
+                        className={
+                          isCash
+                            ? "grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary"
+                            : "grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold"
+                        }
+                      >
+                        {isCash ? (
+                          <ShoppingBag className="size-3" />
+                        ) : (
+                          customerName.slice(0, 1).toUpperCase()
                         )}
                       </div>
-                      {inv.customers?.phone && (
-                        <div className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
-                          {toSystemDigits(inv.customers.phone)}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1 truncate font-medium text-foreground">
+                          <span className="truncate">{customerName}</span>
+                          {isCash && (
+                            <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 text-[9px] font-bold text-primary">
+                              {isRtl ? "نقدي" : "Cash"}
+                            </span>
+                          )}
                         </div>
+                        {inv.customers?.phone && (
+                          <div className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
+                            {toSystemDigits(inv.customers.phone)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="mt-2 flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
+                      {pmChip(
+                        inv.payment_method,
+                        inv.note,
+                        "min-w-0 truncate text-[11px] text-muted-foreground",
+                      )}
+                      {resolveInvoiceVessel(inv) && (
+                        <span className="max-w-[120px] truncate text-[10px] font-medium text-foreground/80">
+                          {resolveInvoiceVessel(inv)}
+                        </span>
                       )}
                     </div>
                   </div>
-                  <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
-                    {pmChip(
-                      inv.payment_method,
-                      inv.note,
-                      "min-w-0 truncate text-[11px] text-muted-foreground",
-                    )}
-                  </div>
-                </div>
 
-                {hasMultiWarehouse && inv.warehouses && (
-                  <div className="mt-2 truncate text-[11px] text-muted-foreground">
-                    {isRtl ? "المستودع: " : "Warehouse: "}
-                    {whName(inv.warehouses)}
-                  </div>
-                )}
-
-                {/* Financial summary */}
-                <div className="mt-3 space-y-1.5 rounded-xl border border-border/60 bg-surface-2/40 p-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">
-                      {isRtl ? "إجمالي الفاتورة" : "Total"}
-                    </span>
-                    <span className="truncate font-mono text-sm font-bold text-foreground">
-                      {toSystemDigits(money(total))}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">{isRtl ? "المدفوع" : "Paid"}</span>
-                    <span className="truncate font-mono font-medium text-emerald-500">
-                      {toSystemDigits(money(paid))}
-                    </span>
-                  </div>
-                  {remaining > 0 && (
-                    <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 font-semibold text-rose-500">
-                      <span>{isRtl ? "المتبقي (آجل)" : "Remaining Due"}</span>
-                      <span className="truncate font-mono">{toSystemDigits(money(remaining))}</span>
+                  {hasMultiWarehouse && inv.warehouses && (
+                    <div className="mt-2 truncate text-[11px] text-muted-foreground">
+                      {isRtl ? "المستودع: " : "Warehouse: "}
+                      {whName(inv.warehouses)}
                     </div>
                   )}
-                </div>
-              </div>
 
-              {/* Actions Row */}
-              <div
-                className="mt-3.5 grid grid-cols-4 place-items-center gap-1 border-t border-border/60 pt-3"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="contents">
-                  <button
-                    type="button"
-                    disabled={!inv.customers?.phone}
-                    onClick={() => shareInvoiceWhatsApp(inv)}
-                    aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
-                    className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
-                      inv.customers?.phone
-                        ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
-                        : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
-                    }`}
-                    title={
-                      !inv.customers?.phone
-                        ? isRtl
-                          ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام"
-                          : "This customer has no phone number registered"
-                        : isRtl
-                          ? "مشاركة عبر واتساب"
-                          : "Share via WhatsApp"
-                    }
-                  >
-                    <WhatsAppIcon className="size-5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!inv.customers?.phone}
-                    onClick={() => shareInvoiceSms(inv)}
-                    aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
-                    className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
-                      inv.customers?.phone
-                        ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
-                        : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
-                    }`}
-                    title={
-                      !inv.customers?.phone
-                        ? isRtl
-                          ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام"
-                          : "This customer has no phone number registered"
-                        : isRtl
-                          ? "مشاركة عبر رسالة نصية SMS"
-                          : "Share via SMS"
-                    }
-                  >
-                    <MessageSquare className="size-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openInvoice(inv)}
-                    aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
-                    className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-10"
-                    title={isRtl ? "عرض التفاصيل" : "View Details"}
-                  >
-                    <Eye className="size-5" />
-                  </button>
-                </div>
-
-                {remaining > 0 && inv.status !== "cancelled" ? (
-                  <button
-                    type="button"
-                    onClick={() => triggerQuickCollect(inv)}
-                    aria-label={isRtl ? "تحصيل فوري" : "Collect now"}
-                    title={isRtl ? "تحصيل فوري" : "Collect now"}
-                    className="grid size-8 place-items-center rounded-full bg-amber-500/10 text-amber-500 transition hover:bg-amber-500/20 sm:size-10"
-                  >
-                    <Wallet className="size-5" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => void openPrintPreview(inv)}
-                    aria-label={isRtl ? "طباعة الفاتورة" : "Print invoice"}
-                    title={isRtl ? "طباعة الفاتورة" : "Print invoice"}
-                    className="grid size-8 place-items-center rounded-full border border-border bg-surface text-foreground transition hover:bg-surface-2 sm:size-10"
-                  >
-                    <Printer className="size-5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        }}
-        renderListRow={(inv) => {
-          const total = Number(inv.total) || 0;
-          const paid = Number(inv.paid) || 0;
-          const remaining = Math.max(0, total - paid);
-          const { name: customerName, isCash } = party(inv);
-          const barColor = invoiceStatusMeta(inv.status).bar;
-
-          return (
-            <div className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <span
-                  aria-hidden
-                  className={`h-11 sm:h-12 w-1.5 shrink-0 rounded-full ${barColor}`}
-                />
-                <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20 group-hover:bg-primary group-hover:text-primary-foreground group-hover:scale-105 transition-all">
-                  <Receipt className="size-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
-                      {inv.invoice_number}
-                    </span>
-                    <div className="shrink-0">{statusBadge(inv.status)}</div>
-                    {pmChip(
-                      inv.payment_method,
-                      inv.note,
-                      "truncate text-[11px] text-muted-foreground",
-                    )}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
-                    <span
-                      className={
-                        isCash
-                          ? "inline-flex items-center gap-1 truncate rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary"
-                          : "truncate font-medium text-foreground"
-                      }
-                    >
-                      {isCash && <ShoppingBag className="size-2.5" />}
-                      {customerName}
-                    </span>
-                    {inv.customers?.phone && (
-                      <span className="dir-ltr truncate font-mono text-muted-foreground/80">
-                        {toSystemDigits(inv.customers.phone)}
+                  {/* Financial summary */}
+                  <div className="mt-3 space-y-1.5 rounded-xl border border-border/60 bg-surface-2/40 p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">
+                        {isRtl ? "إجمالي الفاتورة" : "Total"}
                       </span>
+                      <span className="truncate font-mono text-sm font-bold text-foreground">
+                        {toSystemDigits(money(total))}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">{isRtl ? "المدفوع" : "Paid"}</span>
+                      <span className="truncate font-mono font-medium text-emerald-500">
+                        {toSystemDigits(money(paid))}
+                      </span>
+                    </div>
+                    {remaining > 0 && (
+                      <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 font-semibold text-rose-500">
+                        <span>{isRtl ? "المتبقي (آجل)" : "Remaining Due"}</span>
+                        <span className="truncate font-mono">
+                          {toSystemDigits(money(remaining))}
+                        </span>
+                      </div>
                     )}
-                    <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
                   </div>
                 </div>
-              </div>
 
-              <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">
-                <div className="min-w-0 text-start sm:min-w-[120px] sm:text-end">
-                  <div className="text-[10px] text-muted-foreground">
-                    {isRtl ? "الإجمالي:" : "Total:"}
-                  </div>
-                  <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
-                    {toSystemDigits(money(total))}
-                  </div>
-                  {remaining > 0 ? (
-                    <div className="truncate font-mono text-[10px] font-semibold text-rose-500">
-                      {isRtl ? "متبقي: " : "Due: "}
-                      {toSystemDigits(money(remaining))}
-                    </div>
-                  ) : (
-                    <div className="text-[10px] font-medium text-emerald-500">
-                      {isRtl ? "مدفوعة بالكامل" : "Fully paid"}
-                    </div>
-                  )}
-                </div>
-
+                {/* Actions Row */}
                 <div
-                  className="flex items-center gap-1 shrink-0"
+                  className="mt-3.5 grid grid-cols-4 place-items-center gap-1 border-t border-border/60 pt-3"
                   onClick={(e) => e.stopPropagation()}
                 >
+                  <div className="contents">
+                    <button
+                      type="button"
+                      disabled={!inv.customers?.phone}
+                      onClick={() => shareInvoiceWhatsApp(inv)}
+                      aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
+                      className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
+                        inv.customers?.phone
+                          ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
+                          : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
+                      }`}
+                      title={
+                        !inv.customers?.phone
+                          ? isRtl
+                            ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام"
+                            : "This customer has no phone number registered"
+                          : isRtl
+                            ? "مشاركة عبر واتساب"
+                            : "Share via WhatsApp"
+                      }
+                    >
+                      <WhatsAppIcon className="size-5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!inv.customers?.phone}
+                      onClick={() => shareInvoiceSms(inv)}
+                      aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
+                      className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
+                        inv.customers?.phone
+                          ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
+                          : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
+                      }`}
+                      title={
+                        !inv.customers?.phone
+                          ? isRtl
+                            ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام"
+                            : "This customer has no phone number registered"
+                          : isRtl
+                            ? "مشاركة عبر رسالة نصية SMS"
+                            : "Share via SMS"
+                      }
+                    >
+                      <MessageSquare className="size-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openInvoice(inv)}
+                      aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
+                      className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-10"
+                      title={isRtl ? "عرض التفاصيل" : "View Details"}
+                    >
+                      <Eye className="size-5" />
+                    </button>
+                  </div>
+
                   {remaining > 0 && inv.status !== "cancelled" ? (
                     <button
                       type="button"
                       onClick={() => triggerQuickCollect(inv)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-500 hover:bg-amber-500/20 transition"
-                      title={isRtl ? "تحصيل سريع" : "Quick Collect"}
+                      aria-label={isRtl ? "تحصيل فوري" : "Collect now"}
+                      title={isRtl ? "تحصيل فوري" : "Collect now"}
+                      className="grid size-8 place-items-center rounded-full bg-amber-500/10 text-amber-500 transition hover:bg-amber-500/20 sm:size-10"
                     >
-                      <Wallet className="h-3.5 w-3.5" />
-                      <span className="hidden md:inline">{isRtl ? "تحصيل" : "Collect"}</span>
+                      <Wallet className="size-5" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => void openPrintPreview(inv)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-surface-2 transition"
-                      title={isRtl ? "طباعة" : "Print"}
+                      aria-label={isRtl ? "طباعة الفاتورة" : "Print invoice"}
+                      title={isRtl ? "طباعة الفاتورة" : "Print invoice"}
+                      className="grid size-8 place-items-center rounded-full border border-border bg-surface text-foreground transition hover:bg-surface-2 sm:size-10"
                     >
-                      <Printer className="h-3.5 w-3.5" />
-                      <span className="hidden md:inline">{isRtl ? "طباعة" : "Print"}</span>
+                      <Printer className="size-5" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    disabled={!inv.customers?.phone}
-                    onClick={() => shareInvoiceWhatsApp(inv)}
-                    className={`rounded-lg p-1.5 transition ${
-                      inv.customers?.phone
-                        ? "text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
-                        : "text-muted-foreground/30 cursor-not-allowed opacity-50"
-                    }`}
-                    title={
-                      !inv.customers?.phone
-                        ? isRtl
-                          ? "لا يوجد رقم هاتف مسجل"
-                          : "No phone registered"
-                        : isRtl
-                          ? "مشاركة عبر واتساب"
-                          : "Share via WhatsApp"
-                    }
-                  >
-                    <WhatsAppIcon className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!inv.customers?.phone}
-                    onClick={() => shareInvoiceSms(inv)}
-                    className={`rounded-lg p-1.5 transition ${
-                      inv.customers?.phone
-                        ? "text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
-                        : "text-muted-foreground/30 cursor-not-allowed opacity-50"
-                    }`}
-                    title={
-                      !inv.customers?.phone
-                        ? isRtl
-                          ? "لا يوجد رقم هاتف مسجل"
-                          : "No phone registered"
-                        : isRtl
-                          ? "مشاركة عبر رسالة SMS"
-                          : "Share via SMS"
-                    }
-                  >
-                    <MessageSquare className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openInvoice(inv)}
-                    className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
-                    title={isRtl ? "تفاصيل" : "Details"}
-                  >
-                    <Eye className="h-4 w-4" />
-                  </button>
                 </div>
               </div>
+            );
+          }}
+          renderListRow={(inv) => {
+            const total = Number(inv.total) || 0;
+            const paid = Number(inv.paid) || 0;
+            const remaining = Math.max(0, total - paid);
+            const { name: customerName, isCash } = party(inv);
+            const barColor = invoiceStatusMeta(inv.status).bar;
+
+            return (
+              <div className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <span
+                    aria-hidden
+                    className={`h-11 sm:h-12 w-1.5 shrink-0 rounded-full ${barColor}`}
+                  />
+                  <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20 group-hover:bg-primary group-hover:text-primary-foreground group-hover:scale-105 transition-all">
+                    <Receipt className="size-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
+                        {inv.invoice_number}
+                      </span>
+                      <div className="shrink-0">{statusBadge(inv.status)}</div>
+                      {pmChip(
+                        inv.payment_method,
+                        inv.note,
+                        "truncate text-[11px] text-muted-foreground",
+                      )}
+                      {resolveInvoiceVessel(inv) && (
+                        <span className="truncate text-[10px] text-muted-foreground">
+                          • {resolveInvoiceVessel(inv)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+                      <span
+                        className={
+                          isCash
+                            ? "inline-flex items-center gap-1 truncate rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary"
+                            : "truncate font-medium text-foreground"
+                        }
+                      >
+                        {isCash && <ShoppingBag className="size-2.5" />}
+                        {customerName}
+                      </span>
+                      {inv.customers?.phone && (
+                        <span className="dir-ltr truncate font-mono text-muted-foreground/80">
+                          {toSystemDigits(inv.customers.phone)}
+                        </span>
+                      )}
+                      <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">
+                  <div className="min-w-0 text-start sm:min-w-[120px] sm:text-end">
+                    <div className="text-[10px] text-muted-foreground">
+                      {isRtl ? "الإجمالي:" : "Total:"}
+                    </div>
+                    <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
+                      {toSystemDigits(money(total))}
+                    </div>
+                    {remaining > 0 ? (
+                      <div className="truncate font-mono text-[10px] font-semibold text-rose-500">
+                        {isRtl ? "متبقي: " : "Due: "}
+                        {toSystemDigits(money(remaining))}
+                      </div>
+                    ) : (
+                      <div className="text-[10px] font-medium text-emerald-500">
+                        {isRtl ? "مدفوعة بالكامل" : "Fully paid"}
+                      </div>
+                    )}
+                  </div>
+
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {remaining > 0 && inv.status !== "cancelled" ? (
+                      <button
+                        type="button"
+                        onClick={() => triggerQuickCollect(inv)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-amber-500/10 px-2.5 text-xs font-semibold text-amber-500 hover:bg-amber-500/20 transition"
+                        title={isRtl ? "تحصيل سريع" : "Quick Collect"}
+                      >
+                        <Wallet className="h-3.5 w-3.5" />
+                        <span className="hidden md:inline">{isRtl ? "تحصيل" : "Collect"}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void openPrintPreview(inv)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground hover:bg-surface-2 transition"
+                        title={isRtl ? "طباعة" : "Print"}
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        <span className="hidden md:inline">{isRtl ? "طباعة" : "Print"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!inv.customers?.phone}
+                      onClick={() => shareInvoiceWhatsApp(inv)}
+                      className={`rounded-lg p-1.5 transition ${
+                        inv.customers?.phone
+                          ? "text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
+                          : "text-muted-foreground/30 cursor-not-allowed opacity-50"
+                      }`}
+                      title={
+                        !inv.customers?.phone
+                          ? isRtl
+                            ? "لا يوجد رقم هاتف مسجل"
+                            : "No phone registered"
+                          : isRtl
+                            ? "مشاركة عبر واتساب"
+                            : "Share via WhatsApp"
+                      }
+                    >
+                      <WhatsAppIcon className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!inv.customers?.phone}
+                      onClick={() => shareInvoiceSms(inv)}
+                      className={`rounded-lg p-1.5 transition ${
+                        inv.customers?.phone
+                          ? "text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
+                          : "text-muted-foreground/30 cursor-not-allowed opacity-50"
+                      }`}
+                      title={
+                        !inv.customers?.phone
+                          ? isRtl
+                            ? "لا يوجد رقم هاتف مسجل"
+                            : "No phone registered"
+                          : isRtl
+                            ? "مشاركة عبر رسالة SMS"
+                            : "Share via SMS"
+                      }
+                    >
+                      <MessageSquare className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openInvoice(inv)}
+                      className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                      title={isRtl ? "تفاصيل" : "Details"}
+                    >
+                      <Eye className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          }}
+        />
+
+        {/* Advanced Filter Sheet */}
+        <VortexFilterSheet
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          title={isRtl ? "خيارات التصفية المتقدمة للفواتير" : "Advanced Invoices Filter"}
+          activeFiltersCount={activeFiltersCount}
+          onReset={clearAllFilters}
+        >
+          {/* Date Preset */}
+          <VortexFilterSection title={isRtl ? "الفترة الزمنية" : "Time Period"}>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {[
+                { id: "all", label: isRtl ? "كل الأوقات" : "All Time" },
+                { id: "today", label: isRtl ? "اليوم" : "Today" },
+                { id: "last7", label: isRtl ? "آخر 7 أيام" : "Last 7 Days" },
+                { id: "thisMonth", label: isRtl ? "هذا الشهر" : "This Month" },
+              ].map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setFilterDatePreset(p.id)}
+                  className={`rounded-lg border px-3 py-2 text-center transition ${
+                    filterDatePreset === p.id
+                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                      : "border-border bg-surface text-muted-foreground hover:bg-surface-2"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
-          );
-        }}
-      />
+          </VortexFilterSection>
 
-      {/* Advanced Filter Sheet */}
-      <VortexFilterSheet
-        open={filterOpen}
-        onOpenChange={setFilterOpen}
-        title={isRtl ? "خيارات التصفية المتقدمة للفواتير" : "Advanced Invoices Filter"}
-        activeFiltersCount={activeFiltersCount}
-        onReset={clearAllFilters}
-      >
-        {/* Date Preset */}
-        <VortexFilterSection title={isRtl ? "الفترة الزمنية" : "Time Period"}>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {[
-              { id: "all", label: isRtl ? "كل الأوقات" : "All Time" },
-              { id: "today", label: isRtl ? "اليوم" : "Today" },
-              { id: "last7", label: isRtl ? "آخر 7 أيام" : "Last 7 Days" },
-              { id: "thisMonth", label: isRtl ? "هذا الشهر" : "This Month" },
-            ].map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setFilterDatePreset(p.id)}
-                className={`rounded-lg border px-3 py-2 text-center transition ${
-                  filterDatePreset === p.id
-                    ? "border-primary bg-primary/10 font-semibold text-primary"
-                    : "border-border bg-surface text-muted-foreground hover:bg-surface-2"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </VortexFilterSection>
-
-        {/* Payment Method */}
-        <VortexFilterSection title={isRtl ? "طريقة السداد" : "Payment Method"}>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            {/*
+          {/* Payment Method */}
+          <VortexFilterSection title={isRtl ? "طريقة السداد" : "Payment Method"}>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              {/*
               نفس خيارات الفلترة أعلاه — مشتقة من الكتالوج.
               كانت هنا قائمة ثانية مكتوبة يدويًا («نقداً»، «دفع مجزأ») تختلف
               عن القائمة الأولى في نفس الشاشة، وعن الأسماء المطبوعة على
               الفواتير. الآن المصدر واحد.
             */}
-            {[
-              { id: "all", label: isRtl ? "الكل" : "All" },
-              ...Array.from(
-                new Map(
-                  PAYMENT_METHOD_CATALOG.map((method) => [
-                    method.legacyValue,
-                    {
-                      id: method.legacyValue,
-                      label: isRtl ? method.nameAr : (method.nameEn ?? method.nameAr),
-                    },
-                  ]),
-                ).values(),
-              ),
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setFilterPaymentMethod(m.id)}
-                className={`rounded-lg border px-3 py-2 text-center transition ${
-                  filterPaymentMethod === m.id
-                    ? "border-primary bg-primary/10 font-semibold text-primary"
-                    : "border-border bg-surface text-muted-foreground hover:bg-surface-2"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-        </VortexFilterSection>
-
-        {/* Warehouse Selector (if multi warehouse enabled) */}
-        {hasMultiWarehouse && availableWarehouses.length > 0 && (
-          <VortexFilterSection title={isRtl ? "المستودع / الفرع" : "Warehouse"}>
-            <select
-              value={filterWarehouse}
-              onChange={(e) => setFilterWarehouse(e.target.value)}
-              className="h-9 w-full rounded-lg border border-input bg-surface px-3 text-xs"
-            >
-              <option value="all">{isRtl ? "كل المستودعات" : "All Warehouses"}</option>
-              {availableWarehouses.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
+              {[
+                { id: "all", label: isRtl ? "الكل" : "All" },
+                ...Array.from(
+                  new Map(
+                    PAYMENT_METHOD_CATALOG.map((method) => [
+                      method.legacyValue,
+                      {
+                        id: method.legacyValue,
+                        label: isRtl ? method.nameAr : (method.nameEn ?? method.nameAr),
+                      },
+                    ]),
+                  ).values(),
+                ),
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setFilterPaymentMethod(m.id)}
+                  className={`rounded-lg border px-3 py-2 text-center transition ${
+                    filterPaymentMethod === m.id
+                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                      : "border-border bg-surface text-muted-foreground hover:bg-surface-2"
+                  }`}
+                >
+                  {m.label}
+                </button>
               ))}
-            </select>
+            </div>
           </VortexFilterSection>
+
+          {/* Warehouse Selector (if multi warehouse enabled) */}
+          {hasMultiWarehouse && availableWarehouses.length > 0 && (
+            <VortexFilterSection title={isRtl ? "المستودع / الفرع" : "Warehouse"}>
+              <select
+                value={filterWarehouse}
+                onChange={(e) => setFilterWarehouse(e.target.value)}
+                className="h-9 w-full rounded-lg border border-input bg-surface px-3 text-xs"
+              >
+                <option value="all">{isRtl ? "كل المستودعات" : "All Warehouses"}</option>
+                {availableWarehouses.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </VortexFilterSection>
+          )}
+
+          {/* Amount Range */}
+          <VortexFilterSection title={isRtl ? "نطاق قيمة الفاتورة" : "Invoice Amount Range"}>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <label className="text-[10px] text-muted-foreground">
+                  {isRtl ? "من (الحد الأدنى)" : "Min"}
+                </label>
+                <AmountInput
+                  min={0}
+                  showInWords={false}
+                  value={minAmount === "" ? null : Number(minAmount)}
+                  onValueChange={(v) => setMinAmount(v == null ? "" : String(v))}
+                  placeholder="0"
+                  aria-label={isRtl ? "الحد الأدنى" : "Min"}
+                  containerClassName="[&_input]:h-9 [&_input]:rounded-lg [&_input]:bg-surface [&_input]:text-xs"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] text-muted-foreground">
+                  {isRtl ? "إلى (الحد الأقصى)" : "Max"}
+                </label>
+                <AmountInput
+                  min={0}
+                  showInWords={false}
+                  value={maxAmount === "" ? null : Number(maxAmount)}
+                  onValueChange={(v) => setMaxAmount(v == null ? "" : String(v))}
+                  placeholder="0"
+                  aria-label={isRtl ? "الحد الأقصى" : "Max"}
+                  containerClassName="[&_input]:h-9 [&_input]:rounded-lg [&_input]:bg-surface [&_input]:text-xs"
+                />
+              </div>
+            </div>
+          </VortexFilterSection>
+        </VortexFilterSheet>
+
+        {/* ─── Luxury Invoice Details Sheet (Vortex UI) ─── */}
+        <VortexInvoiceDetailsSheet
+          open={Boolean(selected)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setSelected(null);
+          }}
+          type="sale"
+          invoice={
+            selected
+              ? {
+                  id: selected.id,
+                  invoice_number: selected.invoice_number,
+                  created_at: selected.created_at,
+                  status: selected.status,
+                  subtotal: selected.subtotal,
+                  discount: selected.discount,
+                  tax: selected.tax,
+                  total: selected.total,
+                  paid: selected.paid,
+                  payment_method: selected.payment_method,
+                  note: selected.note,
+                  warehouseName: whName(selected.warehouses),
+                  vesselName: resolveInvoiceVessel(selected),
+                }
+              : null
+          }
+          party={{
+            name: selected?.customers?.name ?? (isRtl ? "عميل نقدي" : "Walk-in"),
+            phone: selected?.customers?.phone,
+            roleLabel: isRtl ? "العميل" : "Customer",
+          }}
+          items={lines.map((l) => ({
+            id: l.id,
+            name: l.products?.name || "—",
+            name_ar: l.products?.name_ar,
+            sku: l.products?.sku,
+            quantity: l.entered_quantity ?? l.quantity,
+            unit: (l as any).uom?.name_ar || (l as any).uom?.name || null,
+            unitPrice: l.entered_unit_price ?? l.unit_price,
+            total: l.total,
+            line_type: l.line_type,
+          }))}
+          loadingItems={loadingLines}
+          hasMultiWarehouse={hasMultiWarehouse}
+          pmLabel={pmLabel}
+          statusLabel={statusLabel}
+          statusBadge={statusBadge}
+          onPrint={async () => {
+            const doc = await buildDoc();
+            if (doc) setPrintDoc(doc);
+          }}
+          onWhatsApp={() => {
+            if (selected) shareInvoiceWhatsApp(selected);
+          }}
+          onSms={() => {
+            if (selected) shareInvoiceSms(selected);
+          }}
+          onPdf={doPDF}
+          onQuickCollect={() => {
+            if (selected) {
+              triggerQuickCollect(selected);
+              setSelected(null);
+            }
+          }}
+          copyInvoiceNumber={copyInvoiceNumber}
+          copiedInvoiceId={copiedInvoiceId}
+        />
+
+        {/* Luxury Print Preview Modal */}
+        {printDoc && (
+          <LuxuryPrintPreviewModal
+            open={Boolean(printDoc)}
+            onClose={() => setPrintDoc(null)}
+            doc={printDoc}
+            documentType="customer_invoice"
+            title={isRtl ? "معاينة وطباعة فاتورة المبيعات" : "Sales Invoice Print Preview"}
+            customerPhone={selected?.customers?.phone || undefined}
+            customerName={selected?.customers?.name || undefined}
+          />
         )}
 
-        {/* Amount Range */}
-        <VortexFilterSection title={isRtl ? "نطاق قيمة الفاتورة" : "Invoice Amount Range"}>
-          <div className="grid grid-cols-2 gap-2 text-xs">
-            <div>
-              <label className="text-[10px] text-muted-foreground">
-                {isRtl ? "من (الحد الأدنى)" : "Min"}
-              </label>
-              <AmountInput
-                min={0}
-                showInWords={false}
-                value={minAmount === "" ? null : Number(minAmount)}
-                onValueChange={(v) => setMinAmount(v == null ? "" : String(v))}
-                placeholder="0"
-                aria-label={isRtl ? "الحد الأدنى" : "Min"}
-                containerClassName="[&_input]:h-9 [&_input]:rounded-lg [&_input]:bg-surface [&_input]:text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] text-muted-foreground">
-                {isRtl ? "إلى (الحد الأقصى)" : "Max"}
-              </label>
-              <AmountInput
-                min={0}
-                showInWords={false}
-                value={maxAmount === "" ? null : Number(maxAmount)}
-                onValueChange={(v) => setMaxAmount(v == null ? "" : String(v))}
-                placeholder="0"
-                aria-label={isRtl ? "الحد الأقصى" : "Max"}
-                containerClassName="[&_input]:h-9 [&_input]:rounded-lg [&_input]:bg-surface [&_input]:text-xs"
-              />
-            </div>
-          </div>
-        </VortexFilterSection>
-      </VortexFilterSheet>
-
-      {/* ─── Luxury Invoice Details Sheet (Vortex UI) ─── */}
-      <VortexInvoiceDetailsSheet
-        open={Boolean(selected)}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setSelected(null);
-        }}
-        type="sale"
-        invoice={
-          selected
-            ? {
-                id: selected.id,
-                invoice_number: selected.invoice_number,
-                created_at: selected.created_at,
-                status: selected.status,
-                subtotal: selected.subtotal,
-                discount: selected.discount,
-                tax: selected.tax,
-                total: selected.total,
-                paid: selected.paid,
-                payment_method: selected.payment_method,
-                note: selected.note,
-                warehouseName: whName(selected.warehouses),
-              }
-            : null
-        }
-        party={{
-          name: selected?.customers?.name ?? (isRtl ? "عميل نقدي" : "Walk-in"),
-          phone: selected?.customers?.phone,
-          roleLabel: isRtl ? "العميل" : "Customer",
-        }}
-        items={lines.map((l) => ({
-          id: l.id,
-          name: l.products?.name || "—",
-          name_ar: l.products?.name_ar,
-          sku: l.products?.sku,
-          quantity: l.entered_quantity ?? l.quantity,
-          unit: (l as any).uom?.name_ar || (l as any).uom?.name || null,
-          unitPrice: l.entered_unit_price ?? l.unit_price,
-          total: l.total,
-          line_type: l.line_type,
-        }))}
-        loadingItems={loadingLines}
-        hasMultiWarehouse={hasMultiWarehouse}
-        pmLabel={pmLabel}
-        statusLabel={statusLabel}
-        statusBadge={statusBadge}
-        onPrint={async () => {
-          const doc = await buildDoc();
-          if (doc) setPrintDoc(doc);
-        }}
-        onWhatsApp={() => {
-          if (selected) shareInvoiceWhatsApp(selected);
-        }}
-        onSms={() => {
-          if (selected) shareInvoiceSms(selected);
-        }}
-        onPdf={doPDF}
-        onQuickCollect={() => {
-          if (selected) {
-            triggerQuickCollect(selected);
-            setSelected(null);
+        {/* Vortex Collection Sheet for Quick Collection */}
+        <VortexCollectionSheet
+          open={collectionOpen}
+          onOpenChange={setCollectionOpen}
+          customer={
+            collectionTarget
+              ? {
+                  id: collectionTarget.customerId || "temp",
+                  name: collectionTarget.customerName,
+                  phone: collectionTarget.phone,
+                  balance: collectionTarget.balance,
+                }
+              : null
           }
-        }}
-        copyInvoiceNumber={copyInvoiceNumber}
-        copiedInvoiceId={copiedInvoiceId}
-      />
-
-      {/* Luxury Print Preview Modal */}
-      {printDoc && (
-        <LuxuryPrintPreviewModal
-          open={Boolean(printDoc)}
-          onClose={() => setPrintDoc(null)}
-          doc={printDoc}
-          documentType="customer_invoice"
-          title={isRtl ? "معاينة وطباعة فاتورة المبيعات" : "Sales Invoice Print Preview"}
-          customerPhone={selected?.customers?.phone || undefined}
-          customerName={selected?.customers?.name || undefined}
+          initialInvoiceId={collectionTarget?.invoiceId}
+          invoices={
+            collectionTarget
+              ? [{ id: collectionTarget.invoiceId, total: collectionTarget.balance, paid: 0 }]
+              : []
+          }
+          onSuccess={() => {
+            void load();
+          }}
         />
-      )}
-
-      {/* Vortex Collection Sheet for Quick Collection */}
-      <VortexCollectionSheet
-        open={collectionOpen}
-        onOpenChange={setCollectionOpen}
-        customer={
-          collectionTarget
-            ? {
-                id: collectionTarget.customerId || "temp",
-                name: collectionTarget.customerName,
-                phone: collectionTarget.phone,
-                balance: collectionTarget.balance,
-              }
-            : null
-        }
-        initialInvoiceId={collectionTarget?.invoiceId}
-        invoices={
-          collectionTarget
-            ? [{ id: collectionTarget.invoiceId, total: collectionTarget.balance, paid: 0 }]
-            : []
-        }
-        onSuccess={() => {
-          void load();
-        }}
-      />
       </div>
     </div>
   );
