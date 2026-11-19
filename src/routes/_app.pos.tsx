@@ -523,11 +523,7 @@ function POSPage() {
           const stillSellableHere =
             updated.is_active === true &&
             updated.is_sellable === true &&
-            updated.is_custody_item !== true &&
-            !(
-              millingMode === "simplified" &&
-              ["RAW_MATERIAL", "PACKAGING", "SERVICE"].includes(updated.item_class)
-            );
+            updated.is_custody_item !== true;
           setProducts((prev) =>
             stillSellableHere
               ? prev.map((p) =>
@@ -643,12 +639,6 @@ function POSPage() {
         .eq("is_active", true)
         .eq("is_sellable", true)
         .eq("is_custody_item", false);
-      if (millingMode === "simplified") {
-        fastProductQuery
-          .neq("item_class", "RAW_MATERIAL")
-          .neq("item_class", "PACKAGING")
-          .neq("item_class", "SERVICE");
-      }
       void fastProductQuery
         .order("name")
         .order("id")
@@ -712,12 +702,6 @@ function POSPage() {
               .eq("is_active", true)
               .eq("is_sellable", true)
               .eq("is_custody_item", false);
-            if (millingMode === "simplified") {
-              query = query
-                .neq("item_class", "RAW_MATERIAL")
-                .neq("item_class", "PACKAGING")
-                .neq("item_class", "SERVICE");
-            }
             const { data, error } = await query
               .order("name", { ascending: true })
               .order("id", { ascending: true })
@@ -795,12 +779,6 @@ function POSPage() {
               .eq("is_active", true)
               .eq("is_sellable", true)
               .eq("is_custody_item", false);
-            if (millingMode === "simplified") {
-              query = query
-                .neq("item_class", "RAW_MATERIAL")
-                .neq("item_class", "PACKAGING")
-                .neq("item_class", "SERVICE");
-            }
             const { data, error } = await query
               .order("name", { ascending: true })
               .order("id", { ascending: true })
@@ -3535,6 +3513,7 @@ function POSPage() {
                         unitPrice: l.unit_price,
                         taxRate: l.tax_rate,
                         isService: l.is_service,
+                        unboundedQuantity: allowNegativeSales,
                         priceEditable: true,
                         unitId: l.uom_id ?? l.sale_uoms?.[0]?.unit_id,
                         unit: l.uom_label,
