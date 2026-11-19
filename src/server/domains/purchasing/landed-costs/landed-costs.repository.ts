@@ -92,11 +92,25 @@ export async function nextLandedCostVoucherNumber(tx: PoolClient): Promise<strin
   return `LC-${year}-${rows[0]?.num ?? "00001"}`;
 }
 
-/** جلب فواتير الشراء المؤكدة المرشحة لتوزيع تكاليف عليها */
+/** جلب فواتير الشراء المؤكدة المرشحة لتوزيع تكاليف عليها مع دعم الفلترة حسب المورد */
 export async function findCandidatePurchaseInvoices(
   tx: PoolClient,
   warehouseId?: string | null,
+  supplierId?: string | null,
 ): Promise<PurchaseInvoiceTargetCandidate[]> {
+  const conditions: string[] = ["pi.status IN ('confirmed', 'paid', 'partial')"];
+  const params: unknown[] = [];
+
+  if (warehouseId) {
+    params.push(warehouseId);
+    conditions.push(`pi.warehouse_id = $${params.length}::uuid`);
+  }
+
+  if (supplierId) {
+    params.push(supplierId);
+    conditions.push(`pi.supplier_id = $${params.length}::uuid`);
+  }
+
   const query = `
     SELECT pi.id AS "invoiceId",
            pi.invoice_number AS "invoiceNumber",
@@ -111,12 +125,10 @@ export async function findCandidatePurchaseInvoices(
       FROM public.purchase_invoices pi
       LEFT JOIN public.suppliers s ON s.id = pi.supplier_id
       LEFT JOIN public.warehouses w ON w.id = pi.warehouse_id
-     WHERE pi.status IN ('confirmed', 'paid', 'partial')
-       ${warehouseId ? "AND pi.warehouse_id = $1::uuid" : ""}
+     WHERE ${conditions.join(" AND ")}
      ORDER BY pi.created_at DESC
      LIMIT 100
   `;
-  const params = warehouseId ? [warehouseId] : [];
   const { rows } = await tx.query<PurchaseInvoiceTargetCandidate>(query, params);
   return rows;
 }
