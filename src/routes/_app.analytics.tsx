@@ -131,7 +131,9 @@ function AnalyticsPage() {
         supabase
           .from("sales_invoices")
           .select("id,total,paid,payment_method,status,created_at,customer_id")
-          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"] as any)
+          // sales_invoices.status is lowercase (draft/confirmed/paid/unpaid/partial/…):
+          // exclude voided documents only, mirroring profit-sales-report.tsx.
+          .not("status", "in", "(draft,cancelled)")
           .gte("created_at", since)
           .order("created_at", { ascending: false })
           .limit(1500),
