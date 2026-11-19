@@ -152,7 +152,7 @@ export function ProductionOrderHistoryPage() {
 
   const warehousesById = useMemo(
     () =>
-      new Map(
+      new Map<string, string | null>(
         ((query.data as any)?.warehouses ?? []).map(
           (w: { id: string; name: string; name_ar: string | null }) => [
             w.id,
@@ -372,7 +372,7 @@ export function ProductionOrderHistoryPage() {
     list.sort((a, b) => {
       if (sort) {
         const dir = sort.direction === "asc" ? 1 : -1;
-        switch (sort.column) {
+        switch (sort.key) {
           case "order_number":
             return a.order_number.localeCompare(b.order_number) * dir;
           case "production_date":
@@ -855,7 +855,7 @@ export function ProductionOrderHistoryPage() {
                     {hasMultiWarehouse && warehouseName && (
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
-                        <span className="truncate">{warehouseName}</span>
+                        <span className="truncate">{warehouseName ?? ""}</span>
                       </div>
                     )}
                     {order.notes && (

@@ -131,7 +131,7 @@ function AnalyticsPage() {
         supabase
           .from("sales_invoices")
           .select("id,total,paid,payment_method,status,created_at,customer_id")
-          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"])
+          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"] as any)
           .gte("created_at", since)
           .order("created_at", { ascending: false })
           .limit(1500),
@@ -157,7 +157,7 @@ function AnalyticsPage() {
           .select(
             "id,total_amount,expense_date,created_at,expense_lines(id,net_amount,gross_amount,category_id,expense_categories(name,name_ar))",
           )
-          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"])
+          .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"] as any)
           .gte("expense_date", since.slice(0, 10))
           .limit(2000),
         supabase

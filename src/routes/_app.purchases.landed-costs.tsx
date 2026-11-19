@@ -1,4 +1,4 @@
-/**
+﻿/**
  * صفحة إدارة تكاليف المشتريات الإضافية (Landed Costs Management Page).
  * مسار: /purchases/landed-costs
  * مطابقة بنسبة 100% لمعمارية وتصميم شاشات المشتريات والمبيعات في فورتيكس ERP:
@@ -12,15 +12,7 @@
 import { useState, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Truck,
-  Plus,
-  RefreshCw,
-  Eye,
-  CheckCircle2,
-  Layers,
-  TrendingDown,
-} from "lucide-react";
+import { Truck, Plus, RefreshCw, Eye, CheckCircle2, Layers, TrendingDown } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { InvoiceSectionTabs } from "@/components/invoices/invoice-section-tabs";
 import { PrimaryAction } from "@/components/ui/primary-action";
@@ -232,9 +224,7 @@ function LandedCostsPage() {
         header: isRtl ? "رقم المستند" : "Voucher #",
         sortable: true,
         cell: (v) => (
-          <div className="font-mono text-xs font-bold text-foreground">
-            {v.voucher_number}
-          </div>
+          <div className="font-mono text-xs font-bold text-foreground">{v.voucher_number}</div>
         ),
       },
       {
@@ -298,7 +288,7 @@ function LandedCostsPage() {
         header: isRtl ? "الحالة" : "Status",
         cell: (v) => (
           <div className="flex justify-center">
-            <StatusBadge tone={v.status === "POSTED" ? "success" : "muted"}>
+            <StatusBadge tone={v.status === "POSTED" ? "success" : "neutral"}>
               {v.status === "POSTED"
                 ? isRtl
                   ? "مرحّل ومُرسمل"
@@ -428,9 +418,7 @@ function LandedCostsPage() {
         search={{
           value: search,
           onValueChange: setSearch,
-          placeholder: isRtl
-            ? "ابحث برقم المستند..."
-            : "Search voucher number...",
+          placeholder: isRtl ? "ابحث برقم المستند..." : "Search voucher number...",
           resultCount: filtered.length,
         }}
         filters={{
@@ -459,17 +447,13 @@ function LandedCostsPage() {
 
       {/* عرض السجلات (جدول أو بطاقات) */}
       {viewMode === "table" ? (
-        <DataTable
+        <DataTable<LandedCostVoucherItem>
           columns={columns}
-          data={filtered}
+          rows={filtered}
+          rowKey={(row) => row.id}
           loading={isLoading}
           sort={sort}
           onSortChange={setSort}
-          emptyMessage={
-            isRtl
-              ? "لا توجد مستندات تكاليف مشتريات مطابقة"
-              : "No landed cost vouchers match your filters"
-          }
           onRowClick={(row) => setSelectedVoucherId(row.id)}
         />
       ) : (
@@ -484,14 +468,8 @@ function LandedCostsPage() {
                 <span className="font-mono text-sm font-bold text-foreground">
                   {v.voucher_number}
                 </span>
-                <StatusBadge tone={v.status === "POSTED" ? "success" : "muted"}>
-                  {v.status === "POSTED"
-                    ? isRtl
-                      ? "مرحّل"
-                      : "Posted"
-                    : isRtl
-                      ? "مسودة"
-                      : "Draft"}
+                <StatusBadge tone={v.status === "POSTED" ? "success" : "neutral"}>
+                  {v.status === "POSTED" ? (isRtl ? "مرحّل" : "Posted") : isRtl ? "مسودة" : "Draft"}
                 </StatusBadge>
               </div>
 

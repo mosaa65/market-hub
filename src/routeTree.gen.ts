@@ -88,6 +88,7 @@ import { Route as AppOpeningBalancesEquityRouteImport } from './routes/_app.open
 import { Route as AppOpeningBalancesPartiesRouteImport } from './routes/_app.opening-balances.parties'
 import { Route as AppOpeningBalancesTreasuryRouteImport } from './routes/_app.opening-balances.treasury'
 import { Route as AppProductionOrdersRouteImport } from './routes/_app.production.orders'
+import { Route as AppPurchasesLandedCostsRouteImport } from './routes/_app.purchases.landed-costs'
 import { Route as AppReportsCustomersRouteImport } from './routes/_app.reports.customers'
 import { Route as AppReportsInventoryRouteImport } from './routes/_app.reports.inventory'
 import { Route as AppReportsOperationsAuditRouteImport } from './routes/_app.reports.operations-audit'
@@ -500,6 +501,11 @@ const AppProductionOrdersRoute = AppProductionOrdersRouteImport.update({
   path: '/orders',
   getParentRoute: () => AppProductionRoute,
 } as any)
+const AppPurchasesLandedCostsRoute = AppPurchasesLandedCostsRouteImport.update({
+  id: '/landed-costs',
+  path: '/landed-costs',
+  getParentRoute: () => AppPurchasesRoute,
+} as any)
 const AppReportsCustomersRoute = AppReportsCustomersRouteImport.update({
   id: '/customers',
   path: '/customers',
@@ -585,7 +591,7 @@ export interface FileRoutesByFullPath {
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/purchase-pos': typeof AppPurchasePosRoute
   '/purchase-returns': typeof AppPurchaseReturnsRoute
-  '/purchases': typeof AppPurchasesRoute
+  '/purchases': typeof AppPurchasesRouteWithChildren
   '/reports': typeof AppReportsRouteWithChildren
   '/returns': typeof AppReturnsRoute
   '/sales': typeof AppSalesRoute
@@ -626,6 +632,7 @@ export interface FileRoutesByFullPath {
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/production/orders': typeof AppProductionOrdersRoute
+  '/purchases/landed-costs': typeof AppPurchasesLandedCostsRoute
   '/reports/customers': typeof AppReportsCustomersRoute
   '/reports/inventory': typeof AppReportsInventoryRoute
   '/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -674,7 +681,7 @@ export interface FileRoutesByTo {
   '/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/purchase-pos': typeof AppPurchasePosRoute
   '/purchase-returns': typeof AppPurchaseReturnsRoute
-  '/purchases': typeof AppPurchasesRoute
+  '/purchases': typeof AppPurchasesRouteWithChildren
   '/reports': typeof AppReportsRouteWithChildren
   '/returns': typeof AppReturnsRoute
   '/sales': typeof AppSalesRoute
@@ -715,6 +722,7 @@ export interface FileRoutesByTo {
   '/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/production/orders': typeof AppProductionOrdersRoute
+  '/purchases/landed-costs': typeof AppPurchasesLandedCostsRoute
   '/reports/customers': typeof AppReportsCustomersRoute
   '/reports/inventory': typeof AppReportsInventoryRoute
   '/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -765,7 +773,7 @@ export interface FileRoutesById {
   '/_app/purchase-invoice': typeof AppPurchaseInvoiceRoute
   '/_app/purchase-pos': typeof AppPurchasePosRoute
   '/_app/purchase-returns': typeof AppPurchaseReturnsRoute
-  '/_app/purchases': typeof AppPurchasesRoute
+  '/_app/purchases': typeof AppPurchasesRouteWithChildren
   '/_app/reports': typeof AppReportsRouteWithChildren
   '/_app/returns': typeof AppReturnsRoute
   '/_app/sales': typeof AppSalesRoute
@@ -806,6 +814,7 @@ export interface FileRoutesById {
   '/_app/opening-balances/parties': typeof AppOpeningBalancesPartiesRoute
   '/_app/opening-balances/treasury': typeof AppOpeningBalancesTreasuryRoute
   '/_app/production/orders': typeof AppProductionOrdersRoute
+  '/_app/purchases/landed-costs': typeof AppPurchasesLandedCostsRoute
   '/_app/reports/customers': typeof AppReportsCustomersRoute
   '/_app/reports/inventory': typeof AppReportsInventoryRoute
   '/_app/reports/operations-audit': typeof AppReportsOperationsAuditRoute
@@ -897,6 +906,7 @@ export interface FileRouteTypes {
     | '/opening-balances/parties'
     | '/opening-balances/treasury'
     | '/production/orders'
+    | '/purchases/landed-costs'
     | '/reports/customers'
     | '/reports/inventory'
     | '/reports/operations-audit'
@@ -986,6 +996,7 @@ export interface FileRouteTypes {
     | '/opening-balances/parties'
     | '/opening-balances/treasury'
     | '/production/orders'
+    | '/purchases/landed-costs'
     | '/reports/customers'
     | '/reports/inventory'
     | '/reports/operations-audit'
@@ -1076,6 +1087,7 @@ export interface FileRouteTypes {
     | '/_app/opening-balances/parties'
     | '/_app/opening-balances/treasury'
     | '/_app/production/orders'
+    | '/_app/purchases/landed-costs'
     | '/_app/reports/customers'
     | '/_app/reports/inventory'
     | '/_app/reports/operations-audit'
@@ -1648,6 +1660,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProductionOrdersRouteImport
       parentRoute: typeof AppProductionRoute
     }
+    '/_app/purchases/landed-costs': {
+      id: '/_app/purchases/landed-costs'
+      path: '/landed-costs'
+      fullPath: '/purchases/landed-costs'
+      preLoaderRoute: typeof AppPurchasesLandedCostsRouteImport
+      parentRoute: typeof AppPurchasesRoute
+    }
     '/_app/reports/customers': {
       id: '/_app/reports/customers'
       path: '/customers'
@@ -1809,6 +1828,18 @@ const AppProductionRouteWithChildren = AppProductionRoute._addFileChildren(
   AppProductionRouteChildren,
 )
 
+interface AppPurchasesRouteChildren {
+  AppPurchasesLandedCostsRoute: typeof AppPurchasesLandedCostsRoute
+}
+
+const AppPurchasesRouteChildren: AppPurchasesRouteChildren = {
+  AppPurchasesLandedCostsRoute: AppPurchasesLandedCostsRoute,
+}
+
+const AppPurchasesRouteWithChildren = AppPurchasesRoute._addFileChildren(
+  AppPurchasesRouteChildren,
+)
+
 interface AppReportsRouteChildren {
   AppReportsCustomersRoute: typeof AppReportsCustomersRoute
   AppReportsInventoryRoute: typeof AppReportsInventoryRoute
@@ -1891,7 +1922,7 @@ interface AppRouteChildren {
   AppPurchaseInvoiceRoute: typeof AppPurchaseInvoiceRoute
   AppPurchasePosRoute: typeof AppPurchasePosRoute
   AppPurchaseReturnsRoute: typeof AppPurchaseReturnsRoute
-  AppPurchasesRoute: typeof AppPurchasesRoute
+  AppPurchasesRoute: typeof AppPurchasesRouteWithChildren
   AppReportsRoute: typeof AppReportsRouteWithChildren
   AppReturnsRoute: typeof AppReturnsRoute
   AppSalesRoute: typeof AppSalesRoute
@@ -1948,7 +1979,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPurchaseInvoiceRoute: AppPurchaseInvoiceRoute,
   AppPurchasePosRoute: AppPurchasePosRoute,
   AppPurchaseReturnsRoute: AppPurchaseReturnsRoute,
-  AppPurchasesRoute: AppPurchasesRoute,
+  AppPurchasesRoute: AppPurchasesRouteWithChildren,
   AppReportsRoute: AppReportsRouteWithChildren,
   AppReturnsRoute: AppReturnsRoute,
   AppSalesRoute: AppSalesRoute,

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * /statements/$entityType — شاشة كشف الحساب
  *
  * لكل نوع كشف مسار مستقل في القائمة الجانبية: العملاء، الموردون، والصندوق/البنك.
@@ -127,15 +127,81 @@ interface PartyOption {
 }
 
 const STATEMENT_COLUMN_DEFINITIONS: ColumnDefinition[] = [
-  { key: "index", labelAr: "م", labelEn: "#", defaultVisible: true, groupAr: "الحركة", groupEn: "Movement" },
-  { key: "date", labelAr: "التاريخ", labelEn: "Date", defaultVisible: true, essential: true, groupAr: "الحركة", groupEn: "Movement" },
-  { key: "reference", labelAr: "المرجع", labelEn: "Reference", defaultVisible: true, groupAr: "الحركة", groupEn: "Movement" },
-  { key: "kind", labelAr: "نوع الحركة", labelEn: "Type", defaultVisible: true, groupAr: "الحركة", groupEn: "Movement" },
-  { key: "description", labelAr: "البيان", labelEn: "Description", defaultVisible: true, essential: true, groupAr: "الحركة", groupEn: "Movement" },
-  { key: "debit", labelAr: "مدين", labelEn: "Debit", defaultVisible: true, groupAr: "المبالغ", groupEn: "Amounts" },
-  { key: "credit", labelAr: "دائن", labelEn: "Credit", defaultVisible: true, groupAr: "المبالغ", groupEn: "Amounts" },
-  { key: "balance", labelAr: "الرصيد", labelEn: "Balance", defaultVisible: true, essential: true, groupAr: "المبالغ", groupEn: "Amounts" },
-  { key: "paymentMethod", labelAr: "طريقة الدفع", labelEn: "Payment method", defaultVisible: true, groupAr: "تفاصيل إضافية", groupEn: "Additional details" },
+  {
+    key: "index",
+    labelAr: "م",
+    labelEn: "#",
+    defaultVisible: true,
+    groupAr: "الحركة",
+    groupEn: "Movement",
+  },
+  {
+    key: "date",
+    labelAr: "التاريخ",
+    labelEn: "Date",
+    defaultVisible: true,
+    essential: true,
+    groupAr: "الحركة",
+    groupEn: "Movement",
+  },
+  {
+    key: "reference",
+    labelAr: "المرجع",
+    labelEn: "Reference",
+    defaultVisible: true,
+    groupAr: "الحركة",
+    groupEn: "Movement",
+  },
+  {
+    key: "kind",
+    labelAr: "نوع الحركة",
+    labelEn: "Type",
+    defaultVisible: true,
+    groupAr: "الحركة",
+    groupEn: "Movement",
+  },
+  {
+    key: "description",
+    labelAr: "البيان",
+    labelEn: "Description",
+    defaultVisible: true,
+    essential: true,
+    groupAr: "الحركة",
+    groupEn: "Movement",
+  },
+  {
+    key: "debit",
+    labelAr: "مدين",
+    labelEn: "Debit",
+    defaultVisible: true,
+    groupAr: "المبالغ",
+    groupEn: "Amounts",
+  },
+  {
+    key: "credit",
+    labelAr: "دائن",
+    labelEn: "Credit",
+    defaultVisible: true,
+    groupAr: "المبالغ",
+    groupEn: "Amounts",
+  },
+  {
+    key: "balance",
+    labelAr: "الرصيد",
+    labelEn: "Balance",
+    defaultVisible: true,
+    essential: true,
+    groupAr: "المبالغ",
+    groupEn: "Amounts",
+  },
+  {
+    key: "paymentMethod",
+    labelAr: "طريقة الدفع",
+    labelEn: "Payment method",
+    defaultVisible: true,
+    groupAr: "تفاصيل إضافية",
+    groupEn: "Additional details",
+  },
 ];
 
 const STATEMENT_SORT_OPTIONS = [
@@ -168,6 +234,7 @@ function periodPresets() {
 export function StatementPage() {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
+  const LEGACY_PANEL = false;
   const searchParams = Route.useSearch();
   const { entityType: partyType } = Route.useParams();
   const { settings } = useStatementSettings();
@@ -200,8 +267,7 @@ export function StatementPage() {
       from: savedPreferences.from || undefined,
       to: savedPreferences.to || undefined,
     },
-    include_zero:
-      savedPreferences.includeZeroRows || settings.includeZeroRowsDefault ? "true" : "",
+    include_zero: savedPreferences.includeZeroRows || settings.includeZeroRowsDefault ? "true" : "",
   }));
 
   // ── خيارات الفلترة والفترة ──
@@ -341,14 +407,15 @@ export function StatementPage() {
   ]);
 
   // استدعاء محرك كشف الحساب
-  const { result, layout, company, isLoading, isError, error, hasSourceData, derived, refetch } = useStatement({
-    entityType: partyType,
-    entityId: partyId,
-    from: from || null,
-    to: to || null,
-    includeZeroRows: includeZero,
-    enabled: Boolean(partyId),
-  });
+  const { result, layout, company, isLoading, isError, error, hasSourceData, derived, refetch } =
+    useStatement({
+      entityType: partyType,
+      entityId: partyId,
+      from: from || null,
+      to: to || null,
+      includeZeroRows: includeZero,
+      enabled: Boolean(partyId),
+    });
 
   const currencySymbol = useMemo(
     () =>
@@ -428,7 +495,11 @@ export function StatementPage() {
 
   const filterDefinitions = [
     { key: "date", label: ar ? "التاريخ" : "Date", type: "date-range" as const },
-    { key: "include_zero", label: ar ? "إظهار الحركات المسددة" : "Include settled movements", type: "boolean" as const },
+    {
+      key: "include_zero",
+      label: ar ? "إظهار الحركات المسددة" : "Include settled movements",
+      type: "boolean" as const,
+    },
   ];
 
   function applyRecordFilters(next: typeof recordFilters) {
@@ -703,21 +774,19 @@ export function StatementPage() {
                   className="h-10 min-w-0 flex-1 sm:min-w-[13rem] sm:max-w-md lg:max-w-lg"
                 />
               ) : (
-              <Select value={partyId} onValueChange={setPartyId}>
-                <SelectTrigger className="h-10 w-full min-w-0 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm sm:w-[15rem] lg:w-[18rem]">
-                  <SelectValue
-                    placeholder={
-                      loadingParties
-                        ? t("common.loading")
-                        : ar
-                          ? "اختر الحساب"
-                          : "Select account"
-                    }
-                  />
-                </SelectTrigger>
+                <Select value={partyId} onValueChange={setPartyId}>
+                  <SelectTrigger className="h-10 w-full min-w-0 text-xs font-medium bg-surface rounded-xl border-border/80 shadow-sm sm:w-[15rem] lg:w-[18rem]">
+                    <SelectValue
+                      placeholder={
+                        loadingParties ? t("common.loading") : ar ? "اختر الحساب" : "Select account"
+                      }
+                    />
+                  </SelectTrigger>
                   <SelectContent className="max-h-[300px]">
                     {partyList.map((party) => (
-                      <SelectItem key={party.id} value={party.id}>{party.name}</SelectItem>
+                      <SelectItem key={party.id} value={party.id}>
+                        {party.name}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -763,170 +832,184 @@ export function StatementPage() {
         </div>
 
         {/* شريط الأدوات الموحد: البحث + الفرز + الفلاتر + الأعمدة */}
-        {false && <div className="hidden flex-wrap items-center justify-between gap-2.5">
-          <div className="flex-1 min-w-[220px] max-w-md">
-            <SearchInput
-              value={tableSearch}
-              onValueChange={setTableSearch}
-              placeholder={
-                ar
-                  ? "ابحث في حركات الكشف (رقم الفاتورة، السند، البيان...) (/)"
-                  : "Search statement records... (/)"
-              }
-              resultCountText={
-                statementRows.length !== rawRows.length
-                  ? `${statementRows.length}/${rawRows.length}`
-                  : String(statementRows.length)
-              }
-              enableSlashShortcut
-              containerClassName="w-full"
-            />
+        {LEGACY_PANEL && (
+          <div className="hidden flex-wrap items-center justify-between gap-2.5">
+            <div className="flex-1 min-w-[220px] max-w-md">
+              <SearchInput
+                value={tableSearch}
+                onValueChange={setTableSearch}
+                placeholder={
+                  ar
+                    ? "ابحث في حركات الكشف (رقم الفاتورة، السند، البيان...) (/)"
+                    : "Search statement records... (/)"
+                }
+                resultCountText={
+                  statementRows.length !== rawRows.length
+                    ? `${statementRows.length}/${rawRows.length}`
+                    : String(statementRows.length)
+                }
+                enableSlashShortcut
+                containerClassName="w-full"
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* قائمة الفرز المنسدلة */}
+              <Popover open={sortOpen} onOpenChange={setSortOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant={
+                      sortField !== "date" || sortDirection !== "desc" ? "default" : "outline"
+                    }
+                    size="sm"
+                    className={cn(
+                      "h-8 gap-1.5 px-2.5 text-xs rounded-xl",
+                      sortField !== "date" && "bg-primary text-primary-foreground",
+                    )}
+                  >
+                    <ArrowDownUp className="h-3.5 w-3.5" />
+                    <span>{ar ? "ترتيب" : "Sort"}</span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-[200px] p-1.5">
+                  <div className="border-b border-border/60 px-2 py-1.5 text-xs font-semibold">
+                    {ar ? "خيارات الترتيب" : "Sort options"}
+                  </div>
+                  <div className="space-y-0.5 pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortField("date");
+                        setSortDirection("desc");
+                        setSortOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
+                        sortField === "date" &&
+                          sortDirection === "desc" &&
+                          "font-semibold text-primary",
+                      )}
+                    >
+                      <span>{ar ? "التاريخ: الأحدث أولاً" : "Date: Newest"}</span>
+                      {sortField === "date" && sortDirection === "desc" && "✓"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortField("date");
+                        setSortDirection("asc");
+                        setSortOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
+                        sortField === "date" &&
+                          sortDirection === "asc" &&
+                          "font-semibold text-primary",
+                      )}
+                    >
+                      <span>{ar ? "التاريخ: الأقدم أولاً" : "Date: Oldest"}</span>
+                      {sortField === "date" && sortDirection === "asc" && "✓"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortField("debit");
+                        setSortDirection("desc");
+                        setSortOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
+                        sortField === "debit" &&
+                          sortDirection === "desc" &&
+                          "font-semibold text-primary",
+                      )}
+                    >
+                      <span>{ar ? "المدين: الأكبر أولاً" : "Debit: Highest"}</span>
+                      {sortField === "debit" && sortDirection === "desc" && "✓"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortField("credit");
+                        setSortDirection("desc");
+                        setSortOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
+                        sortField === "credit" &&
+                          sortDirection === "desc" &&
+                          "font-semibold text-primary",
+                      )}
+                    >
+                      <span>{ar ? "الدائن: الأكبر أولاً" : "Credit: Highest"}</span>
+                      {sortField === "credit" && sortDirection === "desc" && "✓"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortField("balance");
+                        setSortDirection("desc");
+                        setSortOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
+                        sortField === "balance" &&
+                          sortDirection === "desc" &&
+                          "font-semibold text-primary",
+                      )}
+                    >
+                      <span>{ar ? "الرصيد: الأكبر أولاً" : "Balance: Highest"}</span>
+                      {sortField === "balance" && sortDirection === "desc" && "✓"}
+                    </button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+
+              <ReportFilterMenu
+                values={{
+                  from,
+                  to,
+                  preset: activePreset,
+                  includeZeroRows: includeZero,
+                }}
+                presets={[] as ReportFilterPreset[]}
+                onChange={(next) => {
+                  setFrom(next.from);
+                  setTo(next.to);
+                  setActivePreset(next.preset);
+                  setIncludeZero(next.includeZeroRows);
+                }}
+                onReset={resetOptions}
+                labels={{
+                  trigger: ar ? "تصفية الكشف" : "Filter statement",
+                  title: ar ? "تصفية الكشف" : "Statement filters",
+                  date: ar ? "التاريخ والفترة" : "Date and period",
+                  period: ar ? "الفترة" : "Period",
+                  options: ar ? "خيارات إضافية" : "More options",
+                  includeZeroRows: ar ? "إظهار الفواتير المسددة" : "Include settled",
+                  reset: ar ? "إعادة ضبط الفلاتر" : "Reset filters",
+                  back: ar ? "رجوع" : "Back",
+                  from: ar ? "من" : "From",
+                  to: ar ? "إلى" : "To",
+                }}
+              />
+
+              <ColumnVisibilityMenu
+                columns={columnOptions}
+                visible={visibleColumns}
+                onChange={(key, value) =>
+                  setVisibleColumns((current) => ({ ...current, [key]: value }))
+                }
+                label={ar ? "الأعمدة" : "Columns"}
+                title={ar ? "إظهار أعمدة الكشف" : "Visible columns"}
+              />
+            </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            {/* قائمة الفرز المنسدلة */}
-            <Popover open={sortOpen} onOpenChange={setSortOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  variant={sortField !== "date" || sortDirection !== "desc" ? "default" : "outline"}
-                  size="sm"
-                  className={cn(
-                    "h-8 gap-1.5 px-2.5 text-xs rounded-xl",
-                    sortField !== "date" && "bg-primary text-primary-foreground",
-                  )}
-                >
-                  <ArrowDownUp className="h-3.5 w-3.5" />
-                  <span>{ar ? "ترتيب" : "Sort"}</span>
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-[200px] p-1.5">
-                <div className="border-b border-border/60 px-2 py-1.5 text-xs font-semibold">
-                  {ar ? "خيارات الترتيب" : "Sort options"}
-                </div>
-                <div className="space-y-0.5 pt-1 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSortField("date");
-                      setSortDirection("desc");
-                      setSortOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
-                      sortField === "date" &&
-                        sortDirection === "desc" &&
-                        "font-semibold text-primary",
-                    )}
-                  >
-                    <span>{ar ? "التاريخ: الأحدث أولاً" : "Date: Newest"}</span>
-                    {sortField === "date" && sortDirection === "desc" && "✓"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSortField("date");
-                      setSortDirection("asc");
-                      setSortOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
-                      sortField === "date" &&
-                        sortDirection === "asc" &&
-                        "font-semibold text-primary",
-                    )}
-                  >
-                    <span>{ar ? "التاريخ: الأقدم أولاً" : "Date: Oldest"}</span>
-                    {sortField === "date" && sortDirection === "asc" && "✓"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSortField("debit");
-                      setSortDirection("desc");
-                      setSortOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
-                      sortField === "debit" &&
-                        sortDirection === "desc" &&
-                        "font-semibold text-primary",
-                    )}
-                  >
-                    <span>{ar ? "المدين: الأكبر أولاً" : "Debit: Highest"}</span>
-                    {sortField === "debit" && sortDirection === "desc" && "✓"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSortField("credit");
-                      setSortDirection("desc");
-                      setSortOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
-                      sortField === "credit" &&
-                        sortDirection === "desc" &&
-                        "font-semibold text-primary",
-                    )}
-                  >
-                    <span>{ar ? "الدائن: الأكبر أولاً" : "Credit: Highest"}</span>
-                    {sortField === "credit" && sortDirection === "desc" && "✓"}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSortField("balance");
-                      setSortDirection("desc");
-                      setSortOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-md px-2 py-1.5 transition hover:bg-surface-2",
-                      sortField === "balance" &&
-                        sortDirection === "desc" &&
-                        "font-semibold text-primary",
-                    )}
-                  >
-                    <span>{ar ? "الرصيد: الأكبر أولاً" : "Balance: Highest"}</span>
-                    {sortField === "balance" && sortDirection === "desc" && "✓"}
-                  </button>
-                </div>
-              </PopoverContent>
-            </Popover>
-
-            <ReportFilterMenu
-              values={filterValues}
-              presets={filterPresets}
-              onChange={updateFilterValues}
-              onReset={resetOptions}
-              labels={{
-                trigger: ar ? "تصفية الكشف" : "Filter statement",
-                title: ar ? "تصفية الكشف" : "Statement filters",
-                date: ar ? "التاريخ والفترة" : "Date and period",
-                period: ar ? "الفترة" : "Period",
-                options: ar ? "خيارات إضافية" : "More options",
-                includeZeroRows: ar ? "إظهار الفواتير المسددة" : "Include settled",
-                reset: ar ? "إعادة ضبط الفلاتر" : "Reset filters",
-                back: ar ? "رجوع" : "Back",
-                from: ar ? "من" : "From",
-                to: ar ? "إلى" : "To",
-              }}
-            />
-
-            <ColumnVisibilityMenu
-              columns={columnOptions}
-              visible={visibleColumns}
-              onChange={(key, value) =>
-                setVisibleColumns((current) => ({ ...current, [key]: value }))
-              }
-              label={ar ? "الأعمدة" : "Columns"}
-              title={ar ? "إظهار أعمدة الكشف" : "Visible columns"}
-            />
-          </div>
-        </div>}
+        )}
 
         {result?.integrity.hasGap && (
           <StatementIntegrityBadge
@@ -945,214 +1028,221 @@ export function StatementPage() {
         )}
 
         {/* ═══ الجدول الموحد لكشف الحساب ═══ */}
-        {false && <div className="hidden panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
-          <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/60">
-            <div className="flex items-center gap-2">
-              <SourceBadge derived={derived} hasSourceData={hasSourceData} />
-              {result && (
-                <span className="text-[11px] text-muted-foreground font-medium">
-                  {statementRows.length} {ar ? "حركة معروضة" : "entries shown"}
-                </span>
-              )}
-            </div>
-            <span className="text-[11px] text-muted-foreground">
-              {result ? directionLabel(result.direction, result.entityType, lang) : ""}
-            </span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader className="bg-surface-2/60">
-                <TableRow>
-                  {columns.map((col) => {
-                    const isSortableCol = ["date", "debit", "credit", "balance"].includes(col.key);
-                    const isActiveSort = sortField === col.key;
-
-                    return (
-                      <TableHead
-                        key={col.key}
-                        onClick={() => {
-                          if (isSortableCol) {
-                            toggleSort(col.key as "date" | "debit" | "credit" | "balance");
-                          }
-                        }}
-                        className={cn(
-                          col.key === "debit" && "text-end text-rose-500 font-semibold",
-                          col.key === "credit" && "text-end text-emerald-500 font-semibold",
-                          col.key === "balance" && "text-end font-semibold",
-                          isSortableCol && "cursor-pointer hover:bg-surface-3 transition-colors",
-                          alignClass(col.align),
-                        )}
-                        style={col.width ? { width: col.width } : undefined}
-                      >
-                        <div
-                          className={cn(
-                            "inline-flex items-center gap-1.5",
-                            col.align === "end" && "justify-end w-full",
-                          )}
-                        >
-                          <span>{col.label}</span>
-                          {isSortableCol &&
-                            (isActiveSort ? (
-                              sortDirection === "asc" ? (
-                                <ArrowUp className="h-3 w-3 text-primary" />
-                              ) : (
-                                <ArrowDown className="h-3 w-3 text-primary" />
-                              )
-                            ) : (
-                              <ChevronsUpDown className="h-3 w-3 opacity-40" />
-                            ))}
-                        </div>
-                      </TableHead>
-                    );
-                  })}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {isLoading ? (
-                  <TableRow>
-                    <TableCell colSpan={Math.max(columns.length, 1)} className="py-12 text-center">
-                      <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
-                    </TableCell>
-                  </TableRow>
-                ) : !partyId ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={Math.max(columns.length, 1)}
-                      className="py-12 text-center text-muted-foreground text-xs"
-                    >
-                      {ar ? "اختر حسابًا لعرض الكشف" : "Select an account to view the statement"}
-                    </TableCell>
-                  </TableRow>
-                ) : statementRows.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={Math.max(columns.length, 1)}
-                      className="py-12 text-center text-muted-foreground text-xs"
-                    >
-                      {tableSearch
-                        ? ar
-                          ? "لا توجد نتائج مطابقة لبحثك في هذا الكشف"
-                          : "No matching records found"
-                        : ar
-                          ? "لا توجد حركات حسابية مسجلة لهذه الفترة"
-                          : "No statement records for this period"}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  <>
-                    {layout?.showOpeningRow && !tableSearch && (
-                      <TableRow className="bg-surface/70 hover:bg-surface/70">
-                        {columns.map((col) => {
-                          let content: React.ReactNode = "—";
-                          if (col.key === "index")
-                            content = (
-                              <span className="font-mono text-xs text-muted-foreground">—</span>
-                            );
-                          else if (col.key === "kind")
-                            content = (
-                              <span className="text-xs font-medium italic text-muted-foreground">
-                                {kindLabel("opening", partyType, lang)}
-                              </span>
-                            );
-                          else if (col.key === "description")
-                            content = (
-                              <span className="text-xs italic text-muted-foreground">
-                                {ar ? "رصيد ما قبل بداية الفترة" : "Balance before period start"}
-                              </span>
-                            );
-                          else if (col.key === "date")
-                            content = result?.period.from ? (
-                              <VortexDateBadge
-                                date={dateOnlyIso(result.period.from)}
-                                size="sm"
-                                showWeekday={false}
-                                showTime={false}
-                              />
-                            ) : (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            );
-                          else if (col.key === "balance")
-                            content = (
-                              <span className="font-mono text-xs font-bold">
-                                <Ltr>{fmtAmount(result?.openingBalance ?? 0)}</Ltr>
-                              </span>
-                            );
-                          return (
-                            <TableCell key={col.key} className={alignClass(col.align)}>
-                              {content}
-                            </TableCell>
-                          );
-                        })}
-                      </TableRow>
-                    )}
-
-                    {statementRows.map((row) => (
-                      <TableRow
-                        key={row.id}
-                        className="cursor-pointer hover:bg-surface-2/60 transition-colors"
-                        onClick={() => setDetailEntry(row)}
-                        title={ar ? "عرض تفاصيل القيد" : "View entry details"}
-                      >
-                        {columns.map((col) => (
-                          <TableCell key={col.key} className={alignClass(col.align)}>
-                            {renderCell(row, col.key)}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    ))}
-                  </>
+        {LEGACY_PANEL && (
+          <div className="hidden panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
+            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/60">
+              <div className="flex items-center gap-2">
+                <SourceBadge derived={derived} hasSourceData={hasSourceData} />
+                {result && (
+                  <span className="text-[11px] text-muted-foreground font-medium">
+                    {statementRows.length} {ar ? "حركة معروضة" : "entries shown"}
+                  </span>
                 )}
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                {result ? directionLabel(result!.direction, result!.entityType, lang) : ""}
+              </span>
+            </div>
 
-                {statementRows.length > 0 && (
-                  <TableRow className="border-t-2 border-border font-bold bg-surface-2/50">
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader className="bg-surface-2/60">
+                  <TableRow>
                     {columns.map((col) => {
-                      let content: React.ReactNode = "";
-                      if (col.key === "kind")
-                        content = (
-                          <span className="text-xs">{ar ? "الإجمالي الكلي:" : "Total:"}</span>
-                        );
-                      else if (col.key === "debit")
-                        content = (
-                          <span className="font-mono text-rose-500 font-bold">
-                            <Ltr>{money(totalDebit)}</Ltr>
-                          </span>
-                        );
-                      else if (col.key === "credit")
-                        content = (
-                          <span className="font-mono text-emerald-500 font-bold">
-                            <Ltr>{fmtOrDash(totalCredit)}</Ltr>
-                          </span>
-                        );
-                      else if (col.key === "balance")
-                        content = (
-                          <span className="font-mono text-primary text-sm font-bold">
-                            <Ltr>{money(closingBalance)}</Ltr>
-                          </span>
-                        );
+                      const isSortableCol = ["date", "debit", "credit", "balance"].includes(
+                        col.key,
+                      );
+                      const isActiveSort = sortField === col.key;
+
                       return (
-                        <TableCell key={col.key} className={cn(alignClass(col.align), "text-xs")}>
-                          {content}
-                        </TableCell>
+                        <TableHead
+                          key={col.key}
+                          onClick={() => {
+                            if (isSortableCol) {
+                              toggleSort(col.key as "date" | "debit" | "credit" | "balance");
+                            }
+                          }}
+                          className={cn(
+                            col.key === "debit" && "text-end text-rose-500 font-semibold",
+                            col.key === "credit" && "text-end text-emerald-500 font-semibold",
+                            col.key === "balance" && "text-end font-semibold",
+                            isSortableCol && "cursor-pointer hover:bg-surface-3 transition-colors",
+                            alignClass(col.align),
+                          )}
+                          style={col.width ? { width: col.width } : undefined}
+                        >
+                          <div
+                            className={cn(
+                              "inline-flex items-center gap-1.5",
+                              col.align === "end" && "justify-end w-full",
+                            )}
+                          >
+                            <span>{col.label}</span>
+                            {isSortableCol &&
+                              (isActiveSort ? (
+                                sortDirection === "asc" ? (
+                                  <ArrowUp className="h-3 w-3 text-primary" />
+                                ) : (
+                                  <ArrowDown className="h-3 w-3 text-primary" />
+                                )
+                              ) : (
+                                <ChevronsUpDown className="h-3 w-3 opacity-40" />
+                              ))}
+                          </div>
+                        </TableHead>
                       );
                     })}
                   </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {isLoading ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={Math.max(columns.length, 1)}
+                        className="py-12 text-center"
+                      >
+                        <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
+                      </TableCell>
+                    </TableRow>
+                  ) : !partyId ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={Math.max(columns.length, 1)}
+                        className="py-12 text-center text-muted-foreground text-xs"
+                      >
+                        {ar ? "اختر حسابًا لعرض الكشف" : "Select an account to view the statement"}
+                      </TableCell>
+                    </TableRow>
+                  ) : statementRows.length === 0 ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={Math.max(columns.length, 1)}
+                        className="py-12 text-center text-muted-foreground text-xs"
+                      >
+                        {tableSearch
+                          ? ar
+                            ? "لا توجد نتائج مطابقة لبحثك في هذا الكشف"
+                            : "No matching records found"
+                          : ar
+                            ? "لا توجد حركات حسابية مسجلة لهذه الفترة"
+                            : "No statement records for this period"}
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    <>
+                      {layout?.showOpeningRow && !tableSearch && (
+                        <TableRow className="bg-surface/70 hover:bg-surface/70">
+                          {columns.map((col) => {
+                            let content: React.ReactNode = "—";
+                            if (col.key === "index")
+                              content = (
+                                <span className="font-mono text-xs text-muted-foreground">—</span>
+                              );
+                            else if (col.key === "kind")
+                              content = (
+                                <span className="text-xs font-medium italic text-muted-foreground">
+                                  {kindLabel("opening", partyType, lang)}
+                                </span>
+                              );
+                            else if (col.key === "description")
+                              content = (
+                                <span className="text-xs italic text-muted-foreground">
+                                  {ar ? "رصيد ما قبل بداية الفترة" : "Balance before period start"}
+                                </span>
+                              );
+                            else if (col.key === "date")
+                              content = result?.period.from ? (
+                                <VortexDateBadge
+                                  date={dateOnlyIso(result.period.from)}
+                                  size="sm"
+                                  showWeekday={false}
+                                  showTime={false}
+                                />
+                              ) : (
+                                <span className="text-xs text-muted-foreground">—</span>
+                              );
+                            else if (col.key === "balance")
+                              content = (
+                                <span className="font-mono text-xs font-bold">
+                                  <Ltr>{fmtAmount(result?.openingBalance ?? 0)}</Ltr>
+                                </span>
+                              );
+                            return (
+                              <TableCell key={col.key} className={alignClass(col.align)}>
+                                {content}
+                              </TableCell>
+                            );
+                          })}
+                        </TableRow>
+                      )}
 
-          {statementRows.length > 0 && (
-            <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 text-[11px] text-muted-foreground">
-              <span>
-                {ar ? "الرصيد الختامي" : "Closing balance"}:{" "}
-                <b className="font-mono text-foreground font-bold">
-                  {money(closingBalance)} {currencySymbol}
-                </b>
-              </span>
+                      {statementRows.map((row) => (
+                        <TableRow
+                          key={row.id}
+                          className="cursor-pointer hover:bg-surface-2/60 transition-colors"
+                          onClick={() => setDetailEntry(row)}
+                          title={ar ? "عرض تفاصيل القيد" : "View entry details"}
+                        >
+                          {columns.map((col) => (
+                            <TableCell key={col.key} className={alignClass(col.align)}>
+                              {renderCell(row, col.key)}
+                            </TableCell>
+                          ))}
+                        </TableRow>
+                      ))}
+                    </>
+                  )}
+
+                  {statementRows.length > 0 && (
+                    <TableRow className="border-t-2 border-border font-bold bg-surface-2/50">
+                      {columns.map((col) => {
+                        let content: React.ReactNode = "";
+                        if (col.key === "kind")
+                          content = (
+                            <span className="text-xs">{ar ? "الإجمالي الكلي:" : "Total:"}</span>
+                          );
+                        else if (col.key === "debit")
+                          content = (
+                            <span className="font-mono text-rose-500 font-bold">
+                              <Ltr>{money(totalDebit)}</Ltr>
+                            </span>
+                          );
+                        else if (col.key === "credit")
+                          content = (
+                            <span className="font-mono text-emerald-500 font-bold">
+                              <Ltr>{fmtOrDash(totalCredit)}</Ltr>
+                            </span>
+                          );
+                        else if (col.key === "balance")
+                          content = (
+                            <span className="font-mono text-primary text-sm font-bold">
+                              <Ltr>{money(closingBalance)}</Ltr>
+                            </span>
+                          );
+                        return (
+                          <TableCell key={col.key} className={cn(alignClass(col.align), "text-xs")}>
+                            {content}
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  )}
+                </TableBody>
+              </Table>
             </div>
-          )}
-        </div>}
+
+            {statementRows.length > 0 && (
+              <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 text-[11px] text-muted-foreground">
+                <span>
+                  {ar ? "الرصيد الختامي" : "Closing balance"}:{" "}
+                  <b className="font-mono text-foreground font-bold">
+                    {money(closingBalance)} {currencySymbol}
+                  </b>
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         <RecordsFilterPanel
           open={filtersOpen}
@@ -1175,7 +1265,7 @@ export function StatementPage() {
             const [field, direction] = value.split("-");
             const nextField = field as "date" | "debit" | "credit" | "balance";
             setSortField(nextField);
-            setSortDirection((direction === "asc" ? "asc" : "desc"));
+            setSortDirection(direction === "asc" ? "asc" : "desc");
             setSortOpen(false);
           }}
           title={ar ? "ترتيب الحركات" : "Sort movements"}
@@ -1190,56 +1280,86 @@ export function StatementPage() {
             <RecordsSkeleton mode="table" />
           </div>
         ) : (
-        <RecordsView
-          rows={statementRows}
-          getRowId={(row) => row.id}
-          viewMode="table"
-          columns={recordColumns}
-          sort={controlledSort}
-          onSortChange={setSortFromTable}
-          loading={false}
-          error={isError ? error : null}
-          onRetry={() => void refetch()}
-          minWidth={720}
-          pageSize={0}
-          onRowClick={(row) => setDetailEntry(row)}
-          empty={{
-            title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
-            description: ar ? "جرّب تغيير الفترة أو الحساب المحدد." : "Try changing the period or selected account.",
-          }}
-          toolbar={
-            <RecordsToolbar
-              sticky={false}
-              searchValue={tableSearch}
-              onSearchChange={setTableSearch}
-              searchPlaceholder={ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"}
-              resultCount={statementRows.length}
-              compactSearch
-              activeFilterCount={(from || to ? 1 : 0) + (includeZero ? 1 : 0)}
-              onFilterOpen={() => setFiltersOpen(true)}
-              onClearFilters={resetOptions}
-              filterLabel={ar ? "فلترة" : "Filter"}
-              sortActive={sortValue !== "date-desc"}
-              onSortOpen={() => setSortOpen(true)}
-              sortLabel={ar ? "ترتيب" : "Sort"}
-              columns={STATEMENT_COLUMN_DEFINITIONS}
-              columnVisibility={visibleColumns}
-              onToggleColumn={(key) => setVisibleColumns((current) => ({ ...current, [key]: !current[key as StatementFieldKey] }))}
-              onResetColumns={() => setVisibleColumns(Object.fromEntries(STATEMENT_COLUMN_DEFINITIONS.map((column) => [column.key, true])) as Record<StatementFieldKey, boolean>)}
-            >
-              <QuickFilterBar
-                value={quickFilter}
-                onChange={setQuickFilter}
-                ariaLabel={ar ? "تصفية الحركات السريعة" : "Quick movement filters"}
-                items={[
-                  { id: "all", label: ar ? "الكل" : "All", count: rawRows.length, tone: "primary" },
-                  { id: "debit", label: ar ? "وارد" : "Incoming", count: rawRows.filter((row) => row.debit > 0).length, tone: "success" },
-                  { id: "credit", label: ar ? "صادر" : "Outgoing", count: rawRows.filter((row) => row.credit > 0).length, tone: "warning" },
-                ]}
-              />
-            </RecordsToolbar>
-          }
-        />
+          <RecordsView
+            rows={statementRows}
+            getRowId={(row) => row.id}
+            viewMode="table"
+            columns={recordColumns}
+            sort={controlledSort}
+            onSortChange={setSortFromTable}
+            loading={false}
+            error={isError ? error : null}
+            onRetry={() => void refetch()}
+            minWidth={720}
+            pageSize={0}
+            onRowClick={(row) => setDetailEntry(row)}
+            empty={{
+              title: ar ? "لا توجد حركات في الكشف" : "No statement movements",
+              description: ar
+                ? "جرّب تغيير الفترة أو الحساب المحدد."
+                : "Try changing the period or selected account.",
+            }}
+            toolbar={
+              <RecordsToolbar
+                sticky={false}
+                searchValue={tableSearch}
+                onSearchChange={setTableSearch}
+                searchPlaceholder={
+                  ar ? "ابحث في رقم المرجع أو البيان" : "Search reference or description"
+                }
+                resultCount={statementRows.length}
+                compactSearch
+                activeFilterCount={(from || to ? 1 : 0) + (includeZero ? 1 : 0)}
+                onFilterOpen={() => setFiltersOpen(true)}
+                onClearFilters={resetOptions}
+                filterLabel={ar ? "فلترة" : "Filter"}
+                sortActive={sortValue !== "date-desc"}
+                onSortOpen={() => setSortOpen(true)}
+                sortLabel={ar ? "ترتيب" : "Sort"}
+                columns={STATEMENT_COLUMN_DEFINITIONS}
+                columnVisibility={visibleColumns}
+                onToggleColumn={(key) =>
+                  setVisibleColumns((current) => ({
+                    ...current,
+                    [key]: !current[key as StatementFieldKey],
+                  }))
+                }
+                onResetColumns={() =>
+                  setVisibleColumns(
+                    Object.fromEntries(
+                      STATEMENT_COLUMN_DEFINITIONS.map((column) => [column.key, true]),
+                    ) as Record<StatementFieldKey, boolean>,
+                  )
+                }
+              >
+                <QuickFilterBar
+                  value={quickFilter}
+                  onChange={setQuickFilter}
+                  ariaLabel={ar ? "تصفية الحركات السريعة" : "Quick movement filters"}
+                  items={[
+                    {
+                      id: "all",
+                      label: ar ? "الكل" : "All",
+                      count: rawRows.length,
+                      tone: "primary",
+                    },
+                    {
+                      id: "debit",
+                      label: ar ? "وارد" : "Incoming",
+                      count: rawRows.filter((row) => row.debit > 0).length,
+                      tone: "success",
+                    },
+                    {
+                      id: "credit",
+                      label: ar ? "صادر" : "Outgoing",
+                      count: rawRows.filter((row) => row.credit > 0).length,
+                      tone: "warning",
+                    },
+                  ]}
+                />
+              </RecordsToolbar>
+            }
+          />
         )}
       </div>
 

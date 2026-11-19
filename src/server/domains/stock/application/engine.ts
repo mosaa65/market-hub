@@ -271,7 +271,6 @@ export async function postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise
   }
 }
 
-
 /**
  * رسملة تكلفة إضافية (Landed Cost) على صنف ومستودع معين دون تعديل الكمية
  */

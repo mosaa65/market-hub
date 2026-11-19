@@ -59,7 +59,9 @@ export function LandedCostVoucherDialog({
 
   // نموذج المستند
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
-  const [splitMethod, setSplitMethod] = useState<"BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL">("BY_VALUE");
+  const [splitMethod, setSplitMethod] = useState<
+    "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL"
+  >("BY_VALUE");
   const [note, setNote] = useState("");
   const [costItems, setCostItems] = useState<LandedCostItemState[]>([
     {
@@ -94,7 +96,9 @@ export function LandedCostVoucherDialog({
         if (cancelled) return;
         setSuppliers(sups ?? []);
       } catch (e: any) {
-        toast.error(e?.message || (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"));
+        toast.error(
+          e?.message || (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"),
+        );
       } finally {
         if (!cancelled) setLoadingCandidates(false);
       }
@@ -124,9 +128,7 @@ export function LandedCostVoucherDialog({
   };
 
   const updateCostItem = (id: string, field: keyof LandedCostItemState, val: any) => {
-    setCostItems((prev) =>
-      prev.map((i) => (i.id === id ? { ...i, [field]: val } : i)),
-    );
+    setCostItems((prev) => prev.map((i) => (i.id === id ? { ...i, [field]: val } : i)));
   };
 
   const totalCostsNet = costItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
@@ -138,7 +140,9 @@ export function LandedCostVoucherDialog({
 
   const handleCalculatePreview = async () => {
     if (selectedInvoiceIds.length === 0) {
-      toast.error(isRtl ? "يرجى تحديد فاتورة شراء واحدة على الأقل" : "Select at least one purchase invoice");
+      toast.error(
+        isRtl ? "يرجى تحديد فاتورة شراء واحدة على الأقل" : "Select at least one purchase invoice",
+      );
       setActiveTab("invoices");
       return;
     }
@@ -158,9 +162,13 @@ export function LandedCostVoucherDialog({
         },
       });
       setPreviewResult(res.result);
-      toast.success(isRtl ? "تم احتساب وتوزيع التكاليف بنجاح" : "Allocations calculated successfully");
+      toast.success(
+        isRtl ? "تم احتساب وتوزيع التكاليف بنجاح" : "Allocations calculated successfully",
+      );
     } catch (e: any) {
-      toast.error(e?.message || (isRtl ? "تعذر احتساب توزيع التكاليف" : "Failed to calculate allocation"));
+      toast.error(
+        e?.message || (isRtl ? "تعذر احتساب توزيع التكاليف" : "Failed to calculate allocation"),
+      );
     } finally {
       setIsCalculating(false);
     }
@@ -168,13 +176,19 @@ export function LandedCostVoucherDialog({
 
   const handleSaveAndPost = async (postImmediately: boolean) => {
     if (selectedInvoiceIds.length === 0) {
-      toast.error(isRtl ? "يرجى اختيار فواتير الشراء المستهدفة" : "Select target purchase invoices");
+      toast.error(
+        isRtl ? "يرجى اختيار فواتير الشراء المستهدفة" : "Select target purchase invoices",
+      );
       setActiveTab("invoices");
       return;
     }
     const invalidItem = costItems.find((i) => !i.supplierId || Number(i.amount) <= 0);
     if (invalidItem) {
-      toast.error(isRtl ? "يرجى تحديد مورد الخدمة ومبلغ صحيح لكل بند تكلفة" : "Select supplier and positive amount for each cost item");
+      toast.error(
+        isRtl
+          ? "يرجى تحديد مورد الخدمة ومبلغ صحيح لكل بند تكلفة"
+          : "Select supplier and positive amount for each cost item",
+      );
       setActiveTab("costs");
       return;
     }
@@ -182,7 +196,9 @@ export function LandedCostVoucherDialog({
     const firstInv = candidateInvoices.find((i) => i.invoiceId === selectedInvoiceIds[0]);
     const warehouseId = firstInv?.warehouseId;
     if (!warehouseId) {
-      toast.error(isRtl ? "تعذر تحديد المستودع المرتبط بفاتورة الشراء" : "Warehouse could not be determined");
+      toast.error(
+        isRtl ? "تعذر تحديد المستودع المرتبط بفاتورة الشراء" : "Warehouse could not be determined",
+      );
       return;
     }
 
@@ -218,7 +234,9 @@ export function LandedCostVoucherDialog({
       onSuccess();
       onOpenChange(false);
     } catch (e: any) {
-      toast.error(e?.message || (isRtl ? "تعذر حفظ مستند التكاليف" : "Failed to save landed cost voucher"));
+      toast.error(
+        e?.message || (isRtl ? "تعذر حفظ مستند التكاليف" : "Failed to save landed cost voucher"),
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -228,7 +246,7 @@ export function LandedCostVoucherDialog({
     <VortexDrawerDialog
       open={open}
       onOpenChange={onOpenChange}
-      size="2xl"
+      size="xl"
       eyebrow={isRtl ? "المشتريات • تكاليف الهبوط" : "Purchases • Landed Costs"}
       icon={<Truck className="size-5 text-primary" />}
       title={isRtl ? "مستند تكاليف مشتريات إضافية" : "Purchase Landed Cost Voucher"}
@@ -241,7 +259,9 @@ export function LandedCostVoucherDialog({
       footer={
         <div className="flex w-full flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span className="text-muted-foreground">{isRtl ? "إجمالي التكاليف:" : "Total Costs:"}</span>
+            <span className="text-muted-foreground">
+              {isRtl ? "إجمالي التكاليف:" : "Total Costs:"}
+            </span>
             <span className="font-mono text-base font-bold text-foreground">
               {toSystemDigits(money(grandTotal))}
             </span>
@@ -315,7 +335,9 @@ export function LandedCostVoucherDialog({
             </div>
           ) : candidateInvoices.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground">
-              {isRtl ? "لا توجد فواتير شراء مؤكدة متاحة حالياً" : "No confirmed purchase invoices found"}
+              {isRtl
+                ? "لا توجد فواتير شراء مؤكدة متاحة حالياً"
+                : "No confirmed purchase invoices found"}
             </div>
           ) : (
             <div className="max-h-72 overflow-y-auto divide-y divide-border/40 rounded-xl border border-border/70 bg-background">
@@ -357,8 +379,12 @@ export function LandedCostVoucherDialog({
                       </div>
                     </div>
                     <div className="text-end font-mono">
-                      <div className="font-bold text-foreground">{toSystemDigits(money(inv.total))}</div>
-                      <div className="text-[10px] text-muted-foreground font-sans">{inv.createdAt?.slice(0, 10)}</div>
+                      <div className="font-bold text-foreground">
+                        {toSystemDigits(money(inv.total))}
+                      </div>
+                      <div className="text-[10px] text-muted-foreground font-sans">
+                        {inv.createdAt?.slice(0, 10)}
+                      </div>
                     </div>
                   </label>
                 );
@@ -387,7 +413,12 @@ export function LandedCostVoucherDialog({
                 ? "أدخل تكاليف الشحن، النقل، أو التخليص الجمركي ومقدمي الخدمات:"
                 : "Enter freight, customs, clearance fees and service providers:"}
             </p>
-            <Button size="sm" variant="ghost" onClick={addCostItem} className="h-8 gap-1.5 text-xs text-primary">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={addCostItem}
+              className="h-8 gap-1.5 text-xs text-primary"
+            >
               <Plus className="size-3.5" />
               {isRtl ? "إضافة بند تكلفة" : "Add Cost Item"}
             </Button>
@@ -452,8 +483,8 @@ export function LandedCostVoucherDialog({
                     {isRtl ? "المبلغ الصافي" : "Amount"}
                   </label>
                   <NumberInput
-                    value={item.amount || ""}
-                    onChange={(e) => updateCostItem(item.id, "amount", Number(e.target.value))}
+                    value={item.amount ? Number(item.amount) : null}
+                    onValueChange={(v) => updateCostItem(item.id, "amount", Number(v ?? 0))}
                     placeholder="0.00"
                     className="text-xs h-8 font-mono mt-0.5"
                   />
@@ -478,7 +509,9 @@ export function LandedCostVoucherDialog({
             <FieldInput
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder={isRtl ? "ملاحظات إضافية على المستند (اختياري)..." : "Notes (optional)..."}
+              placeholder={
+                isRtl ? "ملاحظات إضافية على المستند (اختياري)..." : "Notes (optional)..."
+              }
               className="text-xs h-8"
             />
           </div>
@@ -532,8 +565,12 @@ export function LandedCostVoucherDialog({
                 className="text-xs font-medium rounded-lg border border-border/80 bg-background px-3 py-1.5 shadow-xs"
               >
                 <option value="BY_VALUE">{isRtl ? "حسب القيمة (BY_VALUE)" : "By Value"}</option>
-                <option value="BY_QUANTITY">{isRtl ? "حسب الكمية (BY_QUANTITY)" : "By Quantity"}</option>
-                <option value="BY_WEIGHT">{isRtl ? "حسب الوزن كجم (BY_WEIGHT)" : "By Weight (Kg)"}</option>
+                <option value="BY_QUANTITY">
+                  {isRtl ? "حسب الكمية (BY_QUANTITY)" : "By Quantity"}
+                </option>
+                <option value="BY_WEIGHT">
+                  {isRtl ? "حسب الوزن كجم (BY_WEIGHT)" : "By Weight (Kg)"}
+                </option>
                 <option value="MANUAL">{isRtl ? "بالتساوي (MANUAL)" : "Equal / Manual"}</option>
               </select>
 
@@ -561,7 +598,9 @@ export function LandedCostVoucherDialog({
             <div className="space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 p-3 rounded-xl bg-surface-1 border border-border/70 text-xs">
                 <div>
-                  <span className="text-muted-foreground">{isRtl ? "إجمالي التكلفة الموزعة:" : "Total Distributed:"}</span>
+                  <span className="text-muted-foreground">
+                    {isRtl ? "إجمالي التكلفة الموزعة:" : "Total Distributed:"}
+                  </span>
                   <div className="font-mono text-sm font-bold text-foreground">
                     {toSystemDigits(money(previewResult.totalAllocated))}
                   </div>
@@ -588,13 +627,23 @@ export function LandedCostVoucherDialog({
                 <table className="w-full text-xs text-start">
                   <thead className="bg-surface-2/60 text-muted-foreground border-b border-border/60">
                     <tr>
-                      <th className="p-2.5 text-start font-medium">{isRtl ? "الصنف" : "Product"}</th>
+                      <th className="p-2.5 text-start font-medium">
+                        {isRtl ? "الصنف" : "Product"}
+                      </th>
                       <th className="p-2.5 text-end font-medium">{isRtl ? "الكمية" : "Qty"}</th>
-                      <th className="p-2.5 text-end font-medium">{isRtl ? "السعر السابق" : "Old Cost"}</th>
-                      <th className="p-2.5 text-end font-medium">{isRtl ? "حصة التكلفة" : "Allocated"}</th>
-                      <th className="p-2.5 text-end font-medium">{isRtl ? "السعر الجديد" : "New Unit Cost"}</th>
+                      <th className="p-2.5 text-end font-medium">
+                        {isRtl ? "السعر السابق" : "Old Cost"}
+                      </th>
+                      <th className="p-2.5 text-end font-medium">
+                        {isRtl ? "حصة التكلفة" : "Allocated"}
+                      </th>
+                      <th className="p-2.5 text-end font-medium">
+                        {isRtl ? "السعر الجديد" : "New Unit Cost"}
+                      </th>
                       <th className="p-2.5 text-end font-medium">{isRtl ? "للمخزون" : "To Inv"}</th>
-                      <th className="p-2.5 text-end font-medium">{isRtl ? "لـ COGS" : "To COGS"}</th>
+                      <th className="p-2.5 text-end font-medium">
+                        {isRtl ? "لـ COGS" : "To COGS"}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/40 bg-background font-mono">
@@ -605,10 +654,18 @@ export function LandedCostVoucherDialog({
                         </td>
                         <td className="p-2.5 text-end">{l.originalQty}</td>
                         <td className="p-2.5 text-end">{money(l.originalUnitCost)}</td>
-                        <td className="p-2.5 text-end text-primary font-bold">+{money(l.allocatedCost)}</td>
-                        <td className="p-2.5 text-end font-bold text-foreground">{money(l.newUnitCost)}</td>
-                        <td className="p-2.5 text-end text-emerald-600 font-semibold">{money(l.inventoryAbsorbed)}</td>
-                        <td className="p-2.5 text-end text-amber-600 font-semibold">{money(l.cogsAbsorbed)}</td>
+                        <td className="p-2.5 text-end text-primary font-bold">
+                          +{money(l.allocatedCost)}
+                        </td>
+                        <td className="p-2.5 text-end font-bold text-foreground">
+                          {money(l.newUnitCost)}
+                        </td>
+                        <td className="p-2.5 text-end text-emerald-600 font-semibold">
+                          {money(l.inventoryAbsorbed)}
+                        </td>
+                        <td className="p-2.5 text-end text-amber-600 font-semibold">
+                          {money(l.cogsAbsorbed)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

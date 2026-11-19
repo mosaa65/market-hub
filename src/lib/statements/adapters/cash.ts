@@ -755,10 +755,12 @@ export async function loadCashStatement(
       const accountId = settlementId.startsWith(`${CASH_ACCOUNT_PREFIX}account:`)
         ? settlementId.slice(`${CASH_ACCOUNT_PREFIX}account:`.length)
         : "";
-      const selectedKind = ((bankAccountsRes.data ?? []) as Array<{
-        id: string;
-        kind: string;
-      }>).find((account) => account.id === accountId)?.kind;
+      const selectedKind = (
+        (bankAccountsRes.data ?? []) as Array<{
+          id: string;
+          kind: string;
+        }>
+      ).find((account) => account.id === accountId)?.kind;
       return target.id === "wallet" ? selectedKind === "WALLET" : selectedKind === "BANK";
     }
     return settlementId === treasuryEntityId(target.kind, target.id);
@@ -801,7 +803,10 @@ export async function loadCashStatement(
           : "Bank accounts"
       : null;
   const selectedName =
-    selectedCashbox?.name_ar ?? selectedBankAccount?.name_ar ?? selectedAccount?.name_ar ?? selectedGroupName;
+    selectedCashbox?.name_ar ??
+    selectedBankAccount?.name_ar ??
+    selectedAccount?.name_ar ??
+    selectedGroupName;
   const selectedKind = selectedBankAccount?.kind;
   const entityName = selectedName
     ? `${selectedName}${
@@ -810,8 +815,8 @@ export async function loadCashStatement(
     : target.kind === "group"
       ? selectedGroupName!
       : lang === "ar"
-      ? "حركات غير محدد وعاؤها"
-      : "Movements without a resolved settlement account";
+        ? "حركات غير محدد وعاؤها"
+        : "Movements without a resolved settlement account";
 
   return {
     entity: {

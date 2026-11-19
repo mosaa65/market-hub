@@ -661,7 +661,8 @@ export async function balanceOpeningDocumentToCapital(
   let debit = Number(rows[0]?.debit ?? 0);
   let credit = Number(rows[0]?.credit ?? 0);
   const diff = roundN(debit - credit, 2);
-  if (diff === 0) return { debit: roundN(debit, 2), credit: roundN(credit, 2), capitalAdjustment: 0 };
+  if (diff === 0)
+    return { debit: roundN(debit, 2), credit: roundN(credit, 2), capitalAdjustment: 0 };
 
   const side: "CREDIT" | "DEBIT" = diff > 0 ? "CREDIT" : "DEBIT";
   const amount = Math.abs(diff);
@@ -772,7 +773,6 @@ export async function lockCostingSettings(tx: PoolClient): Promise<string | null
   if (rows.length === 0) return null; // الصف مفقود — المستدعي يرمي رسالة الأصل
   return rows[0].costing_method;
 }
-
 
 /**
  * تعديل قيمة طبقة التكلفة (رسملة تكاليف مشتريات إضافية Landed Costs دون تعديل كمية المخزون).

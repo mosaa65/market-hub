@@ -1,4 +1,4 @@
-/**
+﻿/**
  * مكون عرض تفاصيل مستند تكاليف المشتريات الإضافية (Landed Cost Details Sheet)
  * مصمم بنمط Drawer/Sheet المعتمد في نظام فورتيكس ERP.
  */
@@ -55,7 +55,8 @@ export function LandedCostDetailsSheet({
       const [voucherRes, itemsRes, allocationsRes, invoicesRes] = await Promise.all([
         supabase
           .from("landed_cost_vouchers" as any)
-          .select(`
+          .select(
+            `
             id,
             voucher_number,
             voucher_date,
@@ -70,13 +71,15 @@ export function LandedCostDetailsSheet({
             note,
             created_at,
             warehouses (name, name_ar)
-          `)
+          `,
+          )
           .eq("id", voucherId)
           .single(),
 
         supabase
           .from("landed_cost_items" as any)
-          .select(`
+          .select(
+            `
             id,
             description,
             amount,
@@ -86,12 +89,14 @@ export function LandedCostDetailsSheet({
             payment_method,
             suppliers (name),
             landed_cost_types (name, name_ar)
-          `)
+          `,
+          )
           .eq("voucher_id", voucherId),
 
         supabase
           .from("landed_cost_allocations" as any)
-          .select(`
+          .select(
+            `
             id,
             original_qty,
             remaining_qty,
@@ -102,15 +107,18 @@ export function LandedCostDetailsSheet({
             cogs_absorbed,
             new_unit_cost,
             products (name, name_ar, sku)
-          `)
+          `,
+          )
           .eq("voucher_id", voucherId),
 
         supabase
           .from("landed_cost_target_invoices" as any)
-          .select(`
+          .select(
+            `
             purchase_invoice_id,
             purchase_invoices (invoice_number, total, created_at, suppliers (name))
-          `)
+          `,
+          )
           .eq("voucher_id", voucherId),
       ]);
 
@@ -153,7 +161,11 @@ export function LandedCostDetailsSheet({
             className="rounded p-1 text-muted-foreground hover:bg-surface-2 hover:text-foreground"
             title={isRtl ? "نسخ" : "Copy"}
           >
-            {copiedId ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+            {copiedId ? (
+              <Check className="size-3.5 text-emerald-500" />
+            ) : (
+              <Copy className="size-3.5" />
+            )}
           </button>
         </div>
       }
@@ -168,7 +180,7 @@ export function LandedCostDetailsSheet({
                 : voucher.warehouses?.name || "—"}
             </span>
             <span>•</span>
-            <StatusBadge tone={voucher.status === "POSTED" ? "success" : "muted"}>
+            <StatusBadge tone={voucher.status === "POSTED" ? "success" : "neutral"}>
               {voucher.status === "POSTED"
                 ? isRtl
                   ? "مرحّل ومُرسمل"
@@ -266,8 +278,12 @@ export function LandedCostDetailsSheet({
                 <thead className="bg-surface-2/60 text-muted-foreground border-b border-border/60">
                   <tr>
                     <th className="p-2 text-start font-medium">{isRtl ? "النوع" : "Type"}</th>
-                    <th className="p-2 text-start font-medium">{isRtl ? "البيان / الوصف" : "Description"}</th>
-                    <th className="p-2 text-start font-medium">{isRtl ? "مقدم الخدمة (المورد)" : "Supplier"}</th>
+                    <th className="p-2 text-start font-medium">
+                      {isRtl ? "البيان / الوصف" : "Description"}
+                    </th>
+                    <th className="p-2 text-start font-medium">
+                      {isRtl ? "مقدم الخدمة (المورد)" : "Supplier"}
+                    </th>
                     <th className="p-2 text-end font-medium">{isRtl ? "المبلغ الصافي" : "Net"}</th>
                     <th className="p-2 text-end font-medium">{isRtl ? "الضريبة" : "Tax"}</th>
                     <th className="p-2 text-end font-medium">{isRtl ? "الإجمالي" : "Total"}</th>
@@ -285,7 +301,9 @@ export function LandedCostDetailsSheet({
                       <td className="p-2 font-sans text-foreground">{it.suppliers?.name || "—"}</td>
                       <td className="p-2 text-end">{money(it.amount)}</td>
                       <td className="p-2 text-end">{money(it.tax_amount)}</td>
-                      <td className="p-2 text-end font-bold text-foreground">{money(it.total_amount)}</td>
+                      <td className="p-2 text-end font-bold text-foreground">
+                        {money(it.total_amount)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -298,7 +316,9 @@ export function LandedCostDetailsSheet({
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-semibold text-foreground flex items-center gap-2">
                 <Layers className="size-4 text-primary" />
-                {isRtl ? "توزيع التكاليف وأثرها على تكلفة الوحدة" : "Item Allocations & Unit Cost Impact"}
+                {isRtl
+                  ? "توزيع التكاليف وأثرها على تكلفة الوحدة"
+                  : "Item Allocations & Unit Cost Impact"}
               </h4>
               <span className="text-[11px] font-medium text-muted-foreground">
                 {isRtl ? "طريقة التوزيع:" : "Split Method:"}{" "}
@@ -312,10 +332,18 @@ export function LandedCostDetailsSheet({
                   <tr>
                     <th className="p-2 text-start font-medium">{isRtl ? "الصنف" : "Product"}</th>
                     <th className="p-2 text-end font-medium">{isRtl ? "الكمية" : "Qty"}</th>
-                    <th className="p-2 text-end font-medium">{isRtl ? "التكلفة السابقة" : "Old Cost"}</th>
-                    <th className="p-2 text-end font-medium">{isRtl ? "التكلفة الموزعة" : "Allocated"}</th>
-                    <th className="p-2 text-end font-medium">{isRtl ? "التكلفة الجديدة" : "New Unit Cost"}</th>
-                    <th className="p-2 text-end font-medium">{isRtl ? "للمخزون" : "To Inventory"}</th>
+                    <th className="p-2 text-end font-medium">
+                      {isRtl ? "التكلفة السابقة" : "Old Cost"}
+                    </th>
+                    <th className="p-2 text-end font-medium">
+                      {isRtl ? "التكلفة الموزعة" : "Allocated"}
+                    </th>
+                    <th className="p-2 text-end font-medium">
+                      {isRtl ? "التكلفة الجديدة" : "New Unit Cost"}
+                    </th>
+                    <th className="p-2 text-end font-medium">
+                      {isRtl ? "للمخزون" : "To Inventory"}
+                    </th>
                     <th className="p-2 text-end font-medium">{isRtl ? "لـ COGS" : "To COGS"}</th>
                   </tr>
                 </thead>
@@ -323,16 +351,22 @@ export function LandedCostDetailsSheet({
                   {details.allocations.map((al: any) => (
                     <tr key={al.id} className="hover:bg-surface-2/30">
                       <td className="p-2 font-sans font-medium text-foreground">
-                        {isRtl
-                          ? al.products?.name_ar || al.products?.name
-                          : al.products?.name}
+                        {isRtl ? al.products?.name_ar || al.products?.name : al.products?.name}
                       </td>
                       <td className="p-2 text-end">{al.original_qty}</td>
                       <td className="p-2 text-end">{money(al.original_unit_cost)}</td>
-                      <td className="p-2 text-end text-primary font-bold">+{money(al.allocated_cost)}</td>
-                      <td className="p-2 text-end font-bold text-foreground">{money(al.new_unit_cost)}</td>
-                      <td className="p-2 text-end text-emerald-600 font-semibold">{money(al.inventory_absorbed)}</td>
-                      <td className="p-2 text-end text-amber-600 font-semibold">{money(al.cogs_absorbed)}</td>
+                      <td className="p-2 text-end text-primary font-bold">
+                        +{money(al.allocated_cost)}
+                      </td>
+                      <td className="p-2 text-end font-bold text-foreground">
+                        {money(al.new_unit_cost)}
+                      </td>
+                      <td className="p-2 text-end text-emerald-600 font-semibold">
+                        {money(al.inventory_absorbed)}
+                      </td>
+                      <td className="p-2 text-end text-amber-600 font-semibold">
+                        {money(al.cogs_absorbed)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

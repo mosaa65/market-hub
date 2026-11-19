@@ -344,11 +344,11 @@ export async function postLandedCostVoucherInner(
     voucherId,
     splitResult.inventoryAbsorbedTotal,
     splitResult.cogsAbsorbedTotal,
-    journalEntryId,
+    journalEntryId!,
     userId,
   );
 
-  return journalEntryId;
+  return journalEntryId!;
 }
 
 export function createLandedCostVoucher(
