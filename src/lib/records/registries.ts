@@ -355,9 +355,9 @@ export const OPENING_BALANCES_COLUMNS: ColumnRegistry = {
       // تاريخ السريان يُعرض تحت الرقم في الخلية نفسها، فيبقى جزءًا من العمود
       // ولا يُعلن عمودًا مستقلًا في قائمة الأعمدة (لا يوجد عمود بهذا المفتاح).
       key: "document_number",
-      labelAr: "رقم السند",
-      labelEn: "Document number",
-      keywords: ["تاريخ السريان", "effective date"],
+      labelAr: "رقم السند والتاريخ والوقت",
+      labelEn: "Doc Number & Date/Time",
+      keywords: ["تاريخ السريان", "effective date", "الوقت", "time"],
       essential: true,
       defaultVisible: true,
     },

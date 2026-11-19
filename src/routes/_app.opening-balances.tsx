@@ -51,6 +51,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { printReport } from "@/lib/pdf";
+import { formatFormalDateTime } from "@/lib/format-preferences";
 import { ModuleGuard } from "@/lib/modules";
 import {
   OPENING_SECTIONS,
@@ -126,6 +127,7 @@ interface OpeningLogRow {
   kind: "ACCOUNTING";
   document_number: string;
   effective_date: string;
+  created_at?: string;
   status: "DRAFT" | "POSTED" | "REVERSED";
   is_reversal: boolean;
   notes: string | null;
@@ -313,6 +315,7 @@ export function OpeningBalancesPage() {
           kind: "ACCOUNTING",
           document_number: doc.document_number,
           effective_date: doc.effective_date,
+          created_at: (doc as any).created_at,
           status: doc.status,
           is_reversal: isReversal,
           notes: doc.notes,
@@ -399,14 +402,26 @@ export function OpeningBalancesPage() {
   }, [unifiedRows, statusFilter, kindFilter, searchQuery, filters]);
 
   const sortedRows = useMemo(() => {
-    if (!sort?.key) return filteredRows;
+    if (!sort?.key) {
+      return [...filteredRows].sort((a, b) => {
+        const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
+        if (a.effective_date !== b.effective_date) {
+          return b.effective_date.localeCompare(a.effective_date);
+        }
+        if (aTime !== bTime) {
+          return bTime - aTime;
+        }
+        return b.document_number.localeCompare(a.document_number);
+      });
+    }
     const dir = sort.direction === "desc" ? -1 : 1;
     const valueOf = (row: OpeningLogRow): string | number => {
       switch (sort.key) {
         case "document_number":
-          return row.document_number;
+          return `${row.effective_date} ${row.created_at || ""} ${row.document_number}`;
         case "effective_date":
-          return row.effective_date;
+          return `${row.effective_date} ${row.created_at || ""}`;
         case "status":
           return row.status;
         case "notes":
@@ -426,7 +441,7 @@ export function OpeningBalancesPage() {
   const sortOptions: SortOption[] = useMemo(
     () => [
       { value: "", label: "الافتراضي (الأحدث أولاً)" },
-      { value: "document_number", label: "رقم المستند" },
+      { value: "document_number", label: "رقم السند والتاريخ والوقت" },
       { value: "effective_date", label: "تاريخ السريان" },
       { value: "status", label: "الحالة" },
       { value: "total_debits", label: "إجمالي المدين" },
@@ -529,14 +544,32 @@ export function OpeningBalancesPage() {
   const allColumns: DataTableColumn<OpeningLogRow>[] = [
     {
       key: "document_number",
-      header: "رقم السند",
-      sortable: true,
-      cell: (row) => (
-        <div className="flex flex-col gap-0.5 py-0.5">
-          <span className="font-mono text-xs font-bold text-foreground">{row.document_number}</span>
-          <span className="font-mono text-[10px] text-muted-foreground">{row.effective_date}</span>
+      header: (
+        <div className="flex flex-col leading-tight">
+          <span>رقم السند</span>
+          <span className="text-[10px] font-normal text-muted-foreground">والتاريخ والوقت</span>
         </div>
       ),
+      sortable: true,
+      cell: (row) => {
+        const dateTime = row.created_at
+          ? formatFormalDateTime(row.created_at, { isRtl: true })
+          : { date: row.effective_date, time: "" };
+        return (
+          <div className="flex flex-col gap-0.5 py-0.5">
+            <span className="font-mono text-xs font-bold text-foreground">{row.document_number}</span>
+            <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+              <span>{row.effective_date}</span>
+              {dateTime.time && (
+                <>
+                  <span className="text-muted-foreground/50">•</span>
+                  <span>{dateTime.time}</span>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      },
     },
     {
       key: "kind",
