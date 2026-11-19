@@ -371,7 +371,11 @@ export function QuickCostCenterDialog({
               disabled={saving || (!nameAr.trim() && !name.trim())}
               className="gap-2 rounded-xl text-xs font-bold"
             >
-              {saving ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
+              {saving ? (
+                <LoaderCircle className="size-4 animate-spin" />
+              ) : (
+                <Plus className="size-4" />
+              )}
               حفظ واختيار
             </Button>
           </DialogFooter>

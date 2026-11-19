@@ -8,6 +8,7 @@ import {
   Package,
   Plus,
   Receipt,
+  Sparkles,
   Trash2,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
@@ -27,6 +28,9 @@ import {
 } from "@/components/milling/milling-ui";
 import { ProductPicker } from "@/components/products/product-picker";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
+import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
+import { CostCenterPicker, QuickCostCenterDialog } from "@/components/expenses/cost-center-picker";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
@@ -116,6 +120,23 @@ export function CompanyProductionPage() {
   const [expenses, setExpenses] = useState<ExpenseDraft[]>([]);
   const [losses, setLosses] = useState<LossDraft[]>([]);
   const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
+  const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
+  const [quickCostCenterOpen, setQuickCostCenterOpen] = useState(false);
+
+  const autoAllocateAllExpenses = () => {
+    if (!expenseSources.length) {
+      toast.info("لا توجد مصروفات تشغيل مرحّلة لهذا المركز");
+      return;
+    }
+    const newExpenses: ExpenseDraft[] = expenseSources.map((source) => ({
+      expenseLineId: source.expense_line_id,
+      amount: String(source.available_amount),
+      basis: "كتلة التشغيلة",
+      note: "",
+    }));
+    setExpenses(newExpenses);
+    toast.success(`تم احتساب وتخصيص ${newExpenses.length} مصروف(ات) تشغيل تلقائياً على التشغيلة`);
+  };
 
   useEffect(() => {
     if (!data) return;
@@ -447,46 +468,64 @@ export function CompanyProductionPage() {
                 subtitle="المستودع والتاريخ ومركز التكلفة"
               />
               <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-4">
-                <MillingField label="المستودع">
-                  <MillingSelect
-                    value={warehouseId}
-                    onChange={(event) => setWarehouseId(event.target.value)}
-                  >
-                    <option value="">اختر المستودع</option>
-                    {data?.warehouses.map((warehouse) => (
-                      <option key={warehouse.id} value={warehouse.id}>
-                        {warehouse.name_ar || warehouse.name}
-                      </option>
-                    ))}
-                  </MillingSelect>
-                </MillingField>
-                <MillingField label="مركز التكلفة">
-                  <MillingSelect
-                    value={costCenterId}
-                    onChange={(event) => setCostCenterId(event.target.value)}
-                  >
-                    <option value="">اختر مركز التكلفة</option>
-                    {data?.centers.map((center) => (
-                      <option key={center.id} value={center.id}>
-                        {center.name_ar || center.name}
-                      </option>
-                    ))}
-                  </MillingSelect>
-                  {!data?.centers.length && (
-                    <Link
-                      to="/expenses/setup"
-                      search={{ section: "cost-centers" } as any}
-                      className="mt-1 inline-flex text-[11px] font-semibold text-amber-700 hover:underline"
+                <MillingField label="المستودع / المخزن *">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <WarehousePicker
+                      options={(data?.warehouses ?? []).map((w) => ({
+                        id: w.id,
+                        name: w.name,
+                        name_ar: w.name_ar,
+                        is_default: Boolean(w.is_default),
+                      }))}
+                      value={warehouseId}
+                      onChange={setWarehouseId}
+                      lang="ar"
+                      onAddNew={() => setQuickWarehouseOpen(true)}
+                      className="h-10 min-w-0 flex-1 rounded-2xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setQuickWarehouseOpen(true)}
+                      className="grid size-9 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 cursor-pointer"
+                      title="إضافة مستودع جديد"
+                      aria-label="إضافة مستودع جديد"
                     >
-                      لا يوجد مركز نشط — إضافة من الإعدادات
-                    </Link>
-                  )}
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
                 </MillingField>
-                <MillingField label="تاريخ الإنتاج">
-                  <MillingInput
-                    type="date"
+                <MillingField label="مركز التكلفة *">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <CostCenterPicker
+                      options={(data?.centers ?? []).map((c) => ({
+                        id: c.id,
+                        name: c.name,
+                        name_ar: c.name_ar,
+                        code: c.code,
+                      }))}
+                      value={costCenterId}
+                      onChange={setCostCenterId}
+                      lang="ar"
+                      onAddNew={() => setQuickCostCenterOpen(true)}
+                      className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setQuickCostCenterOpen(true)}
+                      className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 cursor-pointer"
+                      title="إضافة مركز تكلفة جديد"
+                      aria-label="إضافة مركز تكلفة جديد"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                </MillingField>
+                <MillingField label="تاريخ الإنتاج *">
+                  <PosDatePicker
                     value={productionDate}
-                    onChange={(event) => setProductionDate(event.target.value)}
+                    onChange={setProductionDate}
+                    lang="ar"
+                    className="h-10 rounded-2xl border-border/80 bg-background/80 text-xs"
                   />
                 </MillingField>
                 <MillingField label="ملاحظات">
@@ -494,6 +533,7 @@ export function CompanyProductionPage() {
                     value={notes}
                     onChange={(event) => setNotes(event.target.value)}
                     placeholder="اختياري"
+                    className="h-10 rounded-2xl"
                   />
                 </MillingField>
               </div>
@@ -530,9 +570,14 @@ export function CompanyProductionPage() {
                           ariaLabel="اختيار المادة المصروفة"
                           placeholder="ابحث عن مادة خام أو مادة تعبئة…"
                           items={pickerMaterials}
-                          onChange={(item) =>
-                            updateMaterial(index, { productId: item.id, uomId: "", batchId: "" })
-                          }
+                          onChange={(item) => {
+                            updateMaterial(index, { productId: item.id, uomId: "", batchId: "" });
+                            requestAnimationFrame(() => {
+                              const el = document.getElementById(`mat-qty-${index}`);
+                              el?.focus();
+                              if (el instanceof HTMLInputElement) el.select();
+                            });
+                          }}
                         />
                         {!materialProducts.length && (
                           <p className="mt-1 text-[11px] text-amber-700">
@@ -549,12 +594,16 @@ export function CompanyProductionPage() {
                       </MillingField>
                       <MillingField label="الكمية المدخلة">
                         <QuantityInput
+                          id={`mat-qty-${index}`}
+                          data-form-nav=""
                           value={line.quantity === "" ? null : Number(line.quantity)}
                           onValueChange={(value) =>
                             updateMaterial(index, { quantity: value == null ? "" : String(value) })
                           }
                           min={0}
                           decimals={3}
+                          size="lg"
+                          className="h-11 rounded-xl text-sm border-border/80 bg-background/80 focus:border-primary"
                           unit={
                             unitLabel(
                               unitById.get(product?.base_uom_id ?? product?.unit_id ?? ""),
@@ -653,19 +702,28 @@ export function CompanyProductionPage() {
                           ariaLabel="اختيار المنتج الناتج"
                           placeholder="ابحث عن منتج تام أو ناتج جانبي…"
                           items={pickerOutputs}
-                          onChange={(item) =>
-                            updateOutput(index, { productId: item.id, uomId: "" })
-                          }
+                          onChange={(item) => {
+                            updateOutput(index, { productId: item.id, uomId: "" });
+                            requestAnimationFrame(() => {
+                              const el = document.getElementById(`out-qty-${index}`);
+                              el?.focus();
+                              if (el instanceof HTMLInputElement) el.select();
+                            });
+                          }}
                         />
                       </MillingField>
                       <MillingField label="الكمية الناتجة">
                         <QuantityInput
+                          id={`out-qty-${index}`}
+                          data-form-nav=""
                           value={line.quantity === "" ? null : Number(line.quantity)}
                           onValueChange={(value) =>
                             updateOutput(index, { quantity: value == null ? "" : String(value) })
                           }
                           min={0}
                           decimals={3}
+                          size="lg"
+                          className="h-11 rounded-xl text-sm border-border/80 bg-background/80 focus:border-primary"
                           unit={
                             unitLabel(
                               unitById.get(product?.base_uom_id ?? product?.unit_id ?? ""),
@@ -761,6 +819,17 @@ export function CompanyProductionPage() {
                 subtitle="مصروفات التشغيل التي تدخل تكلفة المنتج (تعبئة، كهرباء، ديزل، أجور) بدل أن تبقى مصروفات عامة. اختر مصروفاً مرحّلاً وحدّد المبلغ المحمّل على هذه التشغيلة."
                 action={
                   <div className="flex flex-wrap items-center gap-2">
+                    {expenseSources.length > 0 && canAllocateExpenses && (
+                      <button
+                        type="button"
+                        onClick={autoAllocateAllExpenses}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition cursor-pointer"
+                        title="احتساب وتخصيص كل مصروفات التشغيل المتاحة لهذا المركز تلقائياً"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" /> احتساب وتخصيص تلقائي (
+                        {expenseSources.length})
+                      </button>
+                    )}
                     {costCenterId && canAllocateExpenses && (
                       <button
                         type="button"
@@ -1229,6 +1298,26 @@ export function CompanyProductionPage() {
                 ];
               });
             }
+          }}
+        />
+
+        <WarehouseFormDialog
+          open={quickWarehouseOpen}
+          onClose={() => setQuickWarehouseOpen(false)}
+          onSaved={(newWh) => {
+            setWarehouseId(newWh.id);
+            setQuickWarehouseOpen(false);
+            void qc.invalidateQueries({ queryKey: ["company-production"] });
+          }}
+        />
+
+        <QuickCostCenterDialog
+          open={quickCostCenterOpen}
+          onOpenChange={setQuickCostCenterOpen}
+          onCreated={(newCenter) => {
+            setCostCenterId(newCenter.id);
+            setQuickCostCenterOpen(false);
+            void qc.invalidateQueries({ queryKey: ["company-production"] });
           }}
         />
       </div>
