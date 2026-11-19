@@ -831,6 +831,8 @@ export function OpeningBalancesPage() {
         sort={sort}
         onSortChange={setSort}
         onRowClick={(row) => setSelectedKey(row.key)}
+        minWidth={1150}
+        horizontalScroll={true}
         renderCard={(row) => (
           <div
             key={row.key}
