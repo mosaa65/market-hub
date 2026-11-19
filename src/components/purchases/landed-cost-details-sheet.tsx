@@ -207,7 +207,7 @@ export function LandedCostDetailsSheet({
                 {isRtl ? "إجمالي التكاليف الصافية" : "Net Costs"}
               </span>
               <div className="mt-1 font-mono text-base font-bold text-foreground">
-                {toSystemDigits(money(voucher.total_cost_amount))}
+                {money(Number(voucher.total_cost_amount) || 0)}
               </div>
             </div>
 
@@ -216,7 +216,7 @@ export function LandedCostDetailsSheet({
                 {isRtl ? "الضريبة المدخلة (1316)" : "Input Tax (1316)"}
               </span>
               <div className="mt-1 font-mono text-base font-bold text-foreground">
-                {toSystemDigits(money(voucher.total_tax_amount))}
+                {money(Number(voucher.total_tax_amount) || 0)}
               </div>
             </div>
 
@@ -225,7 +225,7 @@ export function LandedCostDetailsSheet({
                 {isRtl ? "رسملة المخزون (131x)" : "Capitalized to Inventory"}
               </span>
               <div className="mt-1 font-mono text-base font-bold text-emerald-600 dark:text-emerald-400">
-                {toSystemDigits(money(voucher.inventory_absorbed_total))}
+                {money(Number(voucher.inventory_absorbed_total) || 0)}
               </div>
             </div>
 
@@ -234,7 +234,7 @@ export function LandedCostDetailsSheet({
                 {isRtl ? "محمل لـ COGS (مباع)" : "Absorbed to COGS"}
               </span>
               <div className="mt-1 font-mono text-base font-bold text-amber-600 dark:text-amber-400">
-                {toSystemDigits(money(voucher.cogs_absorbed_total))}
+                {money(Number(voucher.cogs_absorbed_total) || 0)}
               </div>
             </div>
           </div>
@@ -260,7 +260,7 @@ export function LandedCostDetailsSheet({
                     </div>
                   </div>
                   <div className="font-mono font-medium text-foreground">
-                    {money(inv.purchase_invoices?.total)}
+                    {money(Number(inv.purchase_invoices?.total) || 0)}
                   </div>
                 </div>
               ))}
@@ -299,10 +299,10 @@ export function LandedCostDetailsSheet({
                       </td>
                       <td className="p-2 font-sans text-muted-foreground">{it.description}</td>
                       <td className="p-2 font-sans text-foreground">{it.suppliers?.name || "—"}</td>
-                      <td className="p-2 text-end">{money(it.amount)}</td>
-                      <td className="p-2 text-end">{money(it.tax_amount)}</td>
+                      <td className="p-2 text-end">{money(Number(it.amount) || 0)}</td>
+                      <td className="p-2 text-end">{money(Number(it.tax_amount) || 0)}</td>
                       <td className="p-2 text-end font-bold text-foreground">
-                        {money(it.total_amount)}
+                        {money(Number(it.total_amount) || 0)}
                       </td>
                     </tr>
                   ))}
@@ -353,19 +353,19 @@ export function LandedCostDetailsSheet({
                       <td className="p-2 font-sans font-medium text-foreground">
                         {isRtl ? al.products?.name_ar || al.products?.name : al.products?.name}
                       </td>
-                      <td className="p-2 text-end">{al.original_qty}</td>
-                      <td className="p-2 text-end">{money(al.original_unit_cost)}</td>
+                      <td className="p-2 text-end">{Number(al.original_qty) || 0}</td>
+                      <td className="p-2 text-end">{money(Number(al.original_unit_cost) || 0)}</td>
                       <td className="p-2 text-end text-primary font-bold">
-                        +{money(al.allocated_cost)}
+                        +{money(Number(al.allocated_cost) || 0)}
                       </td>
                       <td className="p-2 text-end font-bold text-foreground">
-                        {money(al.new_unit_cost)}
+                        {money(Number(al.new_unit_cost) || 0)}
                       </td>
                       <td className="p-2 text-end text-emerald-600 font-semibold">
-                        {money(al.inventory_absorbed)}
+                        {money(Number(al.inventory_absorbed) || 0)}
                       </td>
                       <td className="p-2 text-end text-amber-600 font-semibold">
-                        {money(al.cogs_absorbed)}
+                        {money(Number(al.cogs_absorbed) || 0)}
                       </td>
                     </tr>
                   ))}
