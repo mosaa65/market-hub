@@ -204,6 +204,7 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
 
     return (
       <FieldInput
+        data-form-nav=""
         {...props}
         ref={(el) => {
           inputRef.current = el;
