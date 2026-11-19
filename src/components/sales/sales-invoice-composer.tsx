@@ -810,22 +810,16 @@ export function SalesInvoiceComposer() {
          * حشوة المحتوى) بدل تخمينه برقم ثابت. المحتوى بداخلها `flex-1` ويُمرَّر
          * داخليًا فقط، فالنموذج بأكمله يسع الشاشة مهما كان طول الجدول.
          */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
           <div
             ref={rootRef}
             data-form-nav-scope
             dir={isRtl ? "rtl" : "ltr"}
-            className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] items-stretch gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
-            /*
-             * الارتفاع = املأ بقية الشاشة بدقة: لا رقم ثابت، والحاوية الأب `flex`
-             * بارتفاع محدد (`lg:-my-6 lg:flex-1` أسفل)، فنضمن ألا يتجاوز المستند
-             * حدود الشاشة مهما كان ارتفاع الترويسة أو كثافة المتصفح.
-             */
-            style={{ height: "100%", minHeight: 0 }}
+            className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
           >
             {/* ───────────────────────────── عمود المستند */}
-            <div className="flex min-h-0 min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:px-0">
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
+            <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
+              <div className="flex min-h-0 flex-1 flex-col overflow-visible lg:overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
                 {/* ترويسة المستند */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-gradient-to-b from-muted/40 to-transparent px-3 py-2">
                   <div className="flex items-center gap-2">
@@ -947,7 +941,7 @@ export function SalesInvoiceComposer() {
             </div>
 
             {/* ───────────────────────────── لوحة القرار */}
-            <div className="sticky top-0 z-10 min-h-0 min-w-0 overflow-hidden bg-background/95 lg:h-full">
+            <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:sticky lg:top-0 bg-background/95">
               <div data-summary-panel>
                 <InvoiceSummaryPanel
                   isRtl={isRtl}

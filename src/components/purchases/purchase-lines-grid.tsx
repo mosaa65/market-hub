@@ -321,22 +321,7 @@ export function PurchaseLinesGrid({
 
                   {/* سعر الشراء (تكلفة الوحدة - قابل للتعديل بحرية) */}
                   <td className="px-2 py-2 align-middle">
-                    <div className="min-w-24 space-y-1">
-                      <div className="flex items-center justify-between gap-1 rounded-md border border-primary/20 bg-primary/[0.06] px-1.5 py-1">
-                        <span className="text-[9px] font-semibold text-muted-foreground">
-                          {isRtl ? "تكلفة المنتج" : "Product cost"}
-                        </span>
-                        <span className="whitespace-nowrap font-mono text-[11px] font-extrabold text-primary">
-                          {toSystemDigits(
-                            money(
-                              line.product.purchase_uoms.find((uom) => uom.unit_id === line.uomId)
-                                ?.cost_price ??
-                                line.product.base_cost_price ??
-                                line.product.cost_price,
-                            ),
-                          )}
-                        </span>
-                      </div>
+                    <div className="min-w-24">
                       <AmountInput
                         ref={register(index, "price")}
                         min={0}

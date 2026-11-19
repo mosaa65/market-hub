@@ -321,10 +321,21 @@ export function PurchaseInvoiceComposer() {
   // Adding product to cart
   const handlePickProduct = useCallback((product: PurchasableProduct, uomId?: string) => {
     setCart((prev) => {
-      const uom = product.purchase_uoms.find((u) => u.unit_id === uomId);
+      const uom = uomId
+        ? product.purchase_uoms.find((u) => u.unit_id === uomId)
+        : (product.purchase_uoms.find((u) => u.is_default_purchase) ??
+           product.purchase_uoms.find((u) => u.unit_id === product.default_purchase_uom_id) ??
+           product.purchase_uoms.find((u) => u.unit_id === product.unit_id) ??
+           product.purchase_uoms[0]);
       const factor = uom?.factor_to_base ?? product.default_purchase_factor ?? 1;
       const uomLabel = uom?.label ?? product.default_unit_label ?? product.base_unit_label ?? "";
-      const price = uom?.cost_price ?? product.cost_price;
+      const baseCost = Number(product.cost_price || product.base_cost_price || 0);
+      const price =
+        uom?.cost_price && uom.cost_price > 0
+          ? uom.cost_price
+          : baseCost > 0
+            ? Math.round(baseCost * factor * 100) / 100
+            : 0;
       const targetUomId = uom?.unit_id ?? product.default_purchase_uom_id ?? product.unit_id;
 
       const existingIndex = prev.findIndex(
@@ -392,7 +403,13 @@ export function PurchaseInvoiceComposer() {
       if (!line) return prev;
       const uom = line.product.purchase_uoms.find((u) => u.unit_id === uomId);
       const factor = uom?.factor_to_base ?? 1;
-      const price = uom?.cost_price ?? line.product.cost_price;
+      const baseCost = Number(line.product.cost_price || line.product.base_cost_price || 0);
+      const price =
+        uom?.cost_price && uom.cost_price > 0
+          ? uom.cost_price
+          : baseCost > 0
+            ? Math.round(baseCost * factor * 100) / 100
+            : 0;
       const uomLabel =
         uom?.label ?? line.product.default_unit_label ?? line.product.base_unit_label ?? "";
 
@@ -709,7 +726,7 @@ export function PurchaseInvoiceComposer() {
       <div
         ref={scopeRef}
         data-form-nav-scope
-        className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden p-0"
+        className="flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto lg:overflow-hidden p-0"
       >
         {lastInvoice && (
           <div className="flex shrink-0 justify-end px-2 pt-2">
@@ -729,10 +746,10 @@ export function PurchaseInvoiceComposer() {
         {/* Main Grid: Document Lines + Sticky Decision Column */}
         <div
           dir={isRtl ? "rtl" : "ltr"}
-          className="grid min-h-0 flex-1 grid-cols-1 items-start gap-0 overflow-hidden lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-1"
+          className="flex flex-col flex-1 min-h-0 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:overflow-hidden gap-3 lg:gap-0"
         >
           {/* Left Column: Product Search & Document Lines */}
-          <div className="flex min-w-0 flex-col gap-2 overflow-hidden px-1 pb-app-safe lg:h-full lg:min-h-0 lg:px-0">
+          <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-0">
             {/* Top Bar: Search + Warehouse Picker */}
             <div className="sticky top-0 z-20 flex shrink-0 flex-wrap items-center gap-2 bg-background/95 px-1 py-1 backdrop-blur-sm">
               <div ref={finderRef} className="min-w-[220px] flex-1">
@@ -765,7 +782,7 @@ export function PurchaseInvoiceComposer() {
             </div>
 
             {/* Lines Grid */}
-            <div className="min-h-[min(420px,35dvh)] max-h-[calc(100dvh-12rem)] overflow-auto lg:min-h-0 lg:max-h-none lg:flex-1">
+            <div className="min-h-0 overflow-visible lg:overflow-auto lg:flex-1">
               {loading ? (
                 <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
                   <Loader2 className="size-7 animate-spin text-primary" />
@@ -795,7 +812,7 @@ export function PurchaseInvoiceComposer() {
           </div>
 
           {/* Right Column: POS-Style Purchase Summary Panel */}
-          <div className="sticky top-0 z-10 w-full overflow-y-auto overscroll-contain bg-background/95 lg:h-full lg:min-h-0">
+          <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:sticky lg:top-0 bg-background/95">
             <PurchaseSummaryPanel
               isRtl={isRtl}
               suppliers={suppliers}

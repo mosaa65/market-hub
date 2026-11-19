@@ -73,7 +73,7 @@ export function PurchaseProductFinder({
   disabled,
   onPick,
   onTabForward,
-  limit = 6,
+  limit = 50,
   className,
 }: PurchaseProductFinderProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -169,7 +169,7 @@ export function PurchaseProductFinder({
             setActiveIndex(0);
           }}
           onFocus={() => {
-            if (query.trim()) setOpen(true);
+            setOpen(true);
           }}
           onBlur={() => {
             window.setTimeout(() => setOpen(false), 120);

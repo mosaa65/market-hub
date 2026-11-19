@@ -94,23 +94,18 @@ export function InvoiceLinesGrid({
     setActiveRow(row);
   }
 
-  /** Enter داخل خلية: التالي منطقيًا (كمية ← سعر ← بند جديد/بحث). */
+  /** Enter داخل خلية: التالي منطقيًا (كمية ← سعر ← السطر التالي أو بند جديد). */
   function handleAdvance(row: number, field: "qty" | "price", backwards: boolean) {
     if (!backwards) {
-      if (field === "qty" && lines[row]?.priceEditable) return focusCell(row, "price");
-      if (row + 1 < lines.length) return focusCell(row + 1, "qty");
-      // نهاية الجدول: إلى عمود القرار — لا نضيف سطرًا فارغًا هنا، ولا نعيد
-      // المؤشر إلى البحث فيضيع ترتيب الرحلة.
-      if (row + 1 === lines.length) {
-        if (onExitForward) onExitForward();
-        else onRequestAdd?.();
-        return;
+      if (field === "qty") return focusCell(row, "price");
+      if (field === "price") {
+        if (row < lines.length - 1) return focusCell(row + 1, "qty");
+        if (onRequestAdd) return onRequestAdd();
+        if (onExitForward) return onExitForward();
       }
     } else {
       if (field === "price") return focusCell(row, "qty");
-      if (row - 1 >= 0) {
-        return focusCell(row - 1, lines[row - 1]?.priceEditable ? "price" : "qty");
-      }
+      if (field === "qty" && row > 0) return focusCell(row - 1, "price");
     }
   }
 
@@ -206,31 +201,31 @@ export function InvoiceLinesGrid({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border/80 bg-card">
+    <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
+        <table className="w-full min-w-[620px] border-collapse text-right text-xs">
           <thead>
-            <tr className="border-b border-border/70 bg-muted/40 text-[11px] uppercase tracking-wider text-muted-foreground">
-              <th className="w-8 px-2 py-2.5 text-center font-semibold">#</th>
-              <th className="px-3 py-2.5 text-start font-semibold">
-                {isRtl ? "البيان" : "Description"}
+            <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
+              <th className="w-10 px-2 py-2.5 text-center">#</th>
+              <th className="px-3 py-2.5 text-start">
+                {isRtl ? "الصنف والبيان" : "Item & Details"}
               </th>
-              <th className="w-[92px] px-2 py-2.5 text-center font-semibold">
-                {isRtl ? "الكمية" : "Qty"}
-              </th>
-              <th className="w-[84px] px-1 py-2.5 text-center font-semibold">
+              <th className="w-24 px-2 py-2.5 text-center">
                 {isRtl ? "الوحدة" : "Unit"}
               </th>
-              <th className="w-[120px] px-2 py-2.5 text-center font-semibold">
-                {isRtl ? "السعر" : "Price"}
+              <th className="w-28 px-2 py-2.5 text-center">
+                {isRtl ? "الكمية" : "Quantity"}
               </th>
-              <th className="w-[120px] px-3 py-2.5 text-end font-semibold">
-                {isRtl ? "الإجمالي" : "Amount"}
+              <th className="w-32 px-2 py-2.5 text-end">
+                {isRtl ? "سعر البيع" : "Sale Price"}
               </th>
-              <th className="w-9 px-1" />
+              <th className="w-32 px-3 py-2.5 text-end">
+                {isRtl ? "الإجمالي" : "Total"}
+              </th>
+              <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-border/60">
             {lines.map((line, index) => {
               const lineAmount = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
               const active = activeRow === index;
@@ -240,22 +235,20 @@ export function InvoiceLinesGrid({
                   key={line.key ?? `${line.product.id}-${index}`}
                   onFocusCapture={() => setActiveRow(index)}
                   className={cn(
-                    "group border-b border-border/40 transition-colors last:border-0",
-                    active ? "bg-primary/[0.045]" : "hover:bg-muted/25",
+                    "group transition-colors",
+                    active ? "bg-primary/5" : "hover:bg-muted/30",
                   )}
                 >
-                  <td className="px-2 py-1.5 text-center align-middle">
-                    <span className="inline-flex items-center gap-0.5">
-                      <span className="w-4 text-center font-mono text-[11px] text-muted-foreground">
-                        {toSystemDigits(index + 1)}
+                  <td className="px-2 py-2 text-center align-middle font-mono text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-center gap-1">
+                      <span className="opacity-0 transition group-hover:opacity-100">
+                        <GripVertical className="size-3 cursor-grab text-muted-foreground/60" />
                       </span>
-                      <span className="text-muted-foreground/25 group-hover:text-muted-foreground/60">
-                        <GripVertical className="size-3" aria-hidden />
-                      </span>
-                    </span>
+                      <span>{toSystemDigits(index + 1)}</span>
+                    </div>
                   </td>
 
-                  <td className="px-3 py-1.5 align-middle">
+                  <td className="px-3 py-2 align-middle">
                     <span className="block max-w-[34ch] truncate text-[13px] font-semibold text-foreground">
                       {line.product.name}
                     </span>
@@ -297,46 +290,15 @@ export function InvoiceLinesGrid({
                     </span>
                   </td>
 
-                  <td className="px-2 py-1.5 align-middle">
-                    <QuantityInput
-                      ref={register(index, "qty")}
-                      // خانات عشرية حسب خطوة الوحدة: شوال (1) لا يحتاج كسورًا،
-                      // والكيلو قد يحتاج 3.
-                      decimals={Math.min(
-                        6,
-                        (String(line.quantityStep ?? 0.001).split(".")[1] ?? "").length,
-                      )}
-                      min={0}
-                      value={line.quantity === "" ? null : Number(line.quantity)}
-                      unit={line.uomLabel || undefined}
-                      onValueChange={(v) =>
-                        onUpdate(index, { quantity: v == null ? "" : String(v) })
-                      }
-                      onFocus={(e) => {
-                        setActiveRow(index);
-                        e.currentTarget.select();
-                      }}
-                      onKeyDown={(e) => handleKeyDown(e, index, "qty")}
-                      className="h-8 rounded-lg border-border/70 bg-surface text-center [direction:ltr]"
-                      containerClassName="[&_input]:h-8"
-                      aria-label={
-                        isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`
-                      }
-                    />
-                  </td>
-
-                  {/*
-                   * الوحدة: الكمية وحدها لا تعني شيئًا على مستند (5 كيلو أم
-                   * 5 شوال؟). تغييرها يعيد تثبيت سعر الوحدة من الكتالوج.
-                   */}
-                  <td className="px-1 py-1.5 align-middle text-center">
+                  {/* الوحدة */}
+                  <td className="px-2 py-2 align-middle text-center">
                     {unitOptions.length > 1 && onUnitChange ? (
                       <select
                         value={line.uomId ?? unitOptions[0]?.id ?? ""}
                         onChange={(e) => onUnitChange(index, e.target.value || null)}
                         data-form-nav
                         aria-label={isRtl ? `وحدة البند ${index + 1}` : `Unit of line ${index + 1}`}
-                        className="h-8 w-full rounded-lg border border-border/70 bg-surface px-1 text-center text-[11px] font-semibold text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
+                        className="h-8 w-full min-w-20 rounded-lg border border-border/70 bg-surface px-1 text-center text-[11px] font-semibold text-foreground outline-none transition focus:border-primary/60 focus:ring-2 focus:ring-primary/15"
                       >
                         {unitOptions.map((unit) => (
                           <option key={unit.id ?? "base"} value={unit.id ?? ""}>
@@ -351,26 +313,56 @@ export function InvoiceLinesGrid({
                     )}
                   </td>
 
-                  <td className="px-2 py-1.5 align-middle">
-                    <AmountInput
-                      ref={register(index, "price")}
-                      min={0}
-                      disabled={!line.priceEditable}
-                      showInWords={false}
-                      value={line.unitPrice === "" ? null : Number(line.unitPrice)}
-                      /* السعر قابل للتعديل ما لم يمنعه العميل صراحة. */
-                      onValueChange={(v) =>
-                        onUpdate(index, { unitPrice: v == null ? "" : String(v) })
-                      }
-                      onFocus={(e) => {
-                        setActiveRow(index);
-                        e.currentTarget.select();
-                      }}
-                      onKeyDown={(e) => handleKeyDown(e, index, "price")}
-                      className="h-8 rounded-lg border-border/70 bg-surface text-end"
-                      containerClassName="[&_input]:h-8"
-                      aria-label={isRtl ? `سعر البند ${index + 1}` : `Price of line ${index + 1}`}
-                    />
+                  {/* الكمية */}
+                  <td className="px-2 py-2 align-middle">
+                    <div className="min-w-24">
+                      <QuantityInput
+                        ref={register(index, "qty")}
+                        decimals={Math.min(
+                          6,
+                          (String(line.quantityStep ?? 0.001).split(".")[1] ?? "").length,
+                        )}
+                        min={0}
+                        value={line.quantity === "" ? null : Number(line.quantity)}
+                        unit={line.uomLabel || undefined}
+                        onValueChange={(v) =>
+                          onUpdate(index, { quantity: v == null ? "" : String(v) })
+                        }
+                        onFocus={(e) => {
+                          setActiveRow(index);
+                          e.currentTarget.select();
+                        }}
+                        onKeyDown={(e) => handleKeyDown(e, index, "qty")}
+                        className="h-8 rounded-lg border-border/70 bg-surface text-center [direction:ltr]"
+                        containerClassName="[&_input]:h-8"
+                        aria-label={
+                          isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`
+                        }
+                      />
+                    </div>
+                  </td>
+
+                  {/* السعر (قابل للتعديل بحرية) */}
+                  <td className="px-2 py-2 align-middle">
+                    <div className="min-w-24">
+                      <AmountInput
+                        ref={register(index, "price")}
+                        min={0}
+                        showInWords={false}
+                        value={line.unitPrice === "" ? null : Number(line.unitPrice)}
+                        onValueChange={(v) =>
+                          onUpdate(index, { unitPrice: v == null ? "" : String(v) })
+                        }
+                        onFocus={(e) => {
+                          setActiveRow(index);
+                          e.currentTarget.select();
+                        }}
+                        onKeyDown={(e) => handleKeyDown(e, index, "price")}
+                        className="h-8 rounded-lg border-border/70 bg-surface text-end"
+                        containerClassName="[&_input]:h-8"
+                        aria-label={isRtl ? `سعر البند ${index + 1}` : `Price of line ${index + 1}`}
+                      />
+                    </div>
                     <span className="sr-only">
                       {isRtl
                         ? "Enter: التالي · Alt+السهمين: تحريك البند · حذف: إزالة"
@@ -378,13 +370,15 @@ export function InvoiceLinesGrid({
                     </span>
                   </td>
 
-                  <td className="px-3 py-1.5 align-middle text-end">
+                  {/* الإجمالي */}
+                  <td className="px-3 py-2 align-middle text-end">
                     <span className="font-mono text-[13px] font-bold tabular-nums text-foreground">
                       {toSystemDigits(money(lineAmount))}
                     </span>
                   </td>
 
-                  <td className="px-1 py-1.5 align-middle">
+                  {/* إجراء الحذف */}
+                  <td className="px-2 py-2 text-center align-middle">
                     <button
                       type="button"
                       tabIndex={-1}
@@ -408,16 +402,15 @@ export function InvoiceLinesGrid({
                   ? `إجمالي ${toSystemDigits(lines.length)} بند`
                   : `${toSystemDigits(lines.length)} line(s)`}
               </td>
+              <td className="px-1 py-2 text-center text-[10px] font-semibold text-muted-foreground">
+                {totals.units.size === 1 ? [...totals.units][0] : isRtl ? "مختلطة" : "mixed"}
+              </td>
               <td className="px-2 py-2 text-center font-mono font-semibold text-foreground">
-                {/* الكمية تُجمع فقط إذا كانت كل البنود بنفس الوحدة — جمع كيلو مع
-                    شوال يعطي رقمًا بلا معنى، فنعرض شرطة بدل رقم مضلّل. */}
                 {totals.units.size <= 1
                   ? toSystemDigits(String(Math.round(totals.qty * 1000) / 1000))
                   : "—"}
               </td>
-              <td className="px-1 py-2 text-center text-[10px] font-semibold text-muted-foreground">
-                {totals.units.size === 1 ? [...totals.units][0] : isRtl ? "مختلطة" : "mixed"}
-              </td>
+              <td />
               <td className="px-3 py-2 text-end font-mono text-sm font-black text-foreground">
                 {toSystemDigits(money(totals.amount))}
                 <span className="ms-1 text-[9px] font-normal text-muted-foreground">

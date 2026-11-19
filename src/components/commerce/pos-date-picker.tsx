@@ -390,7 +390,9 @@ export function PosDatePicker({
               />
 
               {/* الفاصل الذكي الثابت */}
-              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">/</span>
+              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">
+                /
+              </span>
 
               {/* خانة الشهر */}
               <input
@@ -411,7 +413,9 @@ export function PosDatePicker({
               />
 
               {/* الفاصل الذكي الثابت */}
-              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">/</span>
+              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">
+                /
+              </span>
 
               {/* خانة السنة */}
               <input
@@ -501,9 +505,7 @@ export function PosDatePicker({
           weekStartsOn={6}
           formatters={{
             formatWeekdayName: (date) =>
-              new Intl.DateTimeFormat(isArabic ? "ar-SA" : "en", { weekday: "long" }).format(
-                date,
-              ),
+              new Intl.DateTimeFormat(isArabic ? "ar-SA" : "en", { weekday: "long" }).format(date),
           }}
           classNames={{
             root: "mx-auto w-full",

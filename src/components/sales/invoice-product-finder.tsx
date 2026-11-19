@@ -68,7 +68,7 @@ export function InvoiceProductFinder({
   disabled,
   onPick,
   onTabForward,
-  limit = 5,
+  limit = 50,
   className,
 }: InvoiceProductFinderProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -170,7 +170,7 @@ export function InvoiceProductFinder({
             setActiveIndex(0);
           }}
           onFocus={() => {
-            if (query.trim()) setOpen(true);
+            setOpen(true);
           }}
           onBlur={() => {
             // تأخير بسيط حتى يصل حدث نقرة العنصر قبل إغلاق القائمة
@@ -218,7 +218,7 @@ export function InvoiceProductFinder({
               id="invoice-product-results"
               role="listbox"
               aria-label={isRtl ? "نتائج البحث" : "Search results"}
-              className="max-h-[min(18rem,40dvh)] overflow-y-auto p-1.5 custom-scrollbar"
+              className="max-h-[min(22rem,50dvh)] overflow-y-auto p-1.5 custom-scrollbar"
             >
               {results.map((product, index) => {
                 const active = index === activeIndex;
@@ -229,8 +229,6 @@ export function InvoiceProductFinder({
                     id={optionId(index)}
                     role="option"
                     aria-selected={active}
-                    // كل نتيجة Tab-stop: من لا يستعمل الفأرة يجب أن يستطيع
-                    // الوصول إلى الجدول دون العودة إلى حقل البحث.
                     tabIndex={0}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -251,49 +249,66 @@ export function InvoiceProductFinder({
                       className={cn(
                         "grid size-8 shrink-0 place-items-center rounded-lg border",
                         active
-                          ? "border-primary/30 bg-primary/15 text-primary"
+                          ? "border-primary/40 bg-primary/20 text-primary"
                           : "border-border/60 bg-surface-2 text-muted-foreground",
                       )}
                     >
-                      <Package className="size-3.5" />
+                      <Package className="size-4" />
                     </span>
 
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-foreground">
-                        {product.name}
-                      </span>
-                      <span className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
-                        {(product.sku || product.barcode) && (
-                          <span className="inline-flex items-center gap-0.5 font-mono">
-                            <Hash className="size-2.5" />
-                            {product.sku || product.barcode}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {product.name}
+                        </span>
+                        {product.sku && (
+                          <span className="shrink-0 rounded border border-border/60 bg-surface-2/80 px-1 font-mono text-[10px] text-muted-foreground">
+                            {product.sku}
                           </span>
                         )}
-                        <span
-                          className={
-                            outOfStock ? "text-rose-500" : "text-emerald-600 dark:text-emerald-400"
-                          }
-                        >
-                          {isRtl ? "متاح" : "On hand"}:{" "}
-                          {toSystemDigits(
-                            String(
-                              product.on_hand /
-                                Math.max(product.default_sales_factor || 1, 0.000000001),
-                            ),
-                          )}{" "}
-                          {product.default_unit_label || product.base_unit_label || ""}
+                        {product.item_class === "SERVICE" && (
+                          <span className="shrink-0 rounded bg-blue-500/10 px-1 text-[9px] font-medium text-blue-700 dark:text-blue-400">
+                            {isRtl ? "خدمة" : "Service"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-3 text-[11px] text-muted-foreground">
+                        <span>
+                          {isRtl ? "الوحدة:" : "Unit:"}{" "}
+                          <strong className="font-medium text-foreground/80">
+                            {product.default_unit_label || product.base_unit_label || "—"}
+                          </strong>
                         </span>
-                      </span>
-                    </span>
+                        <span>
+                          {isRtl ? "المتوفر:" : "Stock:"}{" "}
+                          <span
+                            className={cn(
+                              "font-mono font-medium",
+                              outOfStock ? "text-rose-500" : "text-foreground/80",
+                            )}
+                          >
+                            {toSystemDigits(
+                              String(
+                                Math.round(
+                                  (product.on_hand /
+                                    Math.max(product.default_sales_factor || 1, 0.000000001)) *
+                                    100,
+                                ) / 100,
+                              ),
+                            )}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
 
-                    <span className="shrink-0 text-end">
-                      <span className="block font-mono text-xs font-bold text-foreground">
+                    <div className="shrink-0 text-end">
+                      <div className="font-mono text-xs font-bold text-foreground">
                         {toSystemDigits(money(product.sale_price))}
-                      </span>
-                      <span className="block text-[9px] text-muted-foreground">
+                      </div>
+                      <span className="text-[10px] text-muted-foreground">
                         {getCompanyCurrencySymbol() || currencySymbol}
                       </span>
-                    </span>
+                    </div>
 
                     {active && (
                       <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />

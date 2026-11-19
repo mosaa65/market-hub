@@ -698,7 +698,7 @@ function POSPage() {
             "id,sku,barcode,name,name_ar,sale_price,tax_rate,image_url,category_id,brand_id,unit_id,origin_id,quality_grade_id,is_active,is_service,item_nature,item_class,inventory_policy,tracking,is_custody_item";
 
           while (true) {
-            let query = (supabase.from("products") as any)
+            const query = (supabase.from("products") as any)
               .select(selectCols)
               .eq("is_active", true)
               .eq("is_sellable", true)
@@ -773,7 +773,7 @@ function POSPage() {
           const pageSize = 500;
           const fallbackProducts: any[] = [];
           while (true) {
-            let query = (supabase.from("products") as any)
+            const query = (supabase.from("products") as any)
               .select(
                 "id,sku,barcode,name,name_ar,sale_price,tax_rate,image_url,category_id,brand_id,unit_id",
               )
@@ -1399,7 +1399,8 @@ function POSPage() {
     requestedUom?: SaleUom | null,
   ) {
     const prodName = lang === "ar" && p.name_ar ? p.name_ar : p.name;
-    const isService = p.is_service === true || p.item_nature === "SERVICE" || p.item_class === "SERVICE";
+    const isService =
+      p.is_service === true || p.item_nature === "SERVICE" || p.item_class === "SERVICE";
     if (!isService && !saleUomsLoaded) {
       toast.info(
         lang === "ar"
@@ -3308,10 +3309,10 @@ function POSPage() {
                           const stockKnown =
                             Boolean(warehouseId) && stockLoadedWarehouseId === warehouseId;
                           const isService =
-                        p.is_service === true ||
-                        p.item_nature === "SERVICE" ||
-                        p.item_class === "SERVICE";
-                      const low = stockKnown && !isService && stock <= 0;
+                            p.is_service === true ||
+                            p.item_nature === "SERVICE" ||
+                            p.item_class === "SERVICE";
+                          const low = stockKnown && !isService && stock <= 0;
                           const catLabel =
                             lang === "ar"
                               ? p.category?.name_ar || p.category?.name
@@ -4199,9 +4200,7 @@ function POSPage() {
           );
           const decompText = formatDecomposed(decompSegments, lang);
           const isService =
-            p.is_service === true ||
-            p.item_nature === "SERVICE" ||
-            p.item_class === "SERVICE";
+            p.is_service === true || p.item_nature === "SERVICE" || p.item_class === "SERVICE";
           return {
             id: p.id,
             name: lang === "ar" && p.name_ar ? p.name_ar : p.name,
