@@ -219,6 +219,7 @@ function PurchasesPage() {
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
   const [directPrintInvoice, setDirectPrintInvoice] = useState<Invoice | null>(null);
   const [directPrintLines, setDirectPrintLines] = useState<Line[]>([]);
+  const [landedCostInvoice, setLandedCostInvoice] = useState<Invoice | null>(null);
 
   /*
    * Column-header sorting for the classic table, kept separate from the
@@ -839,6 +840,14 @@ function PurchasesPage() {
             </button>
             <button
               type="button"
+              onClick={() => setLandedCostInvoice(inv)}
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-primary/10 hover:text-primary transition"
+              title={isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك) لهذه الفاتورة" : "Add Landed Costs"}
+            >
+              <Truck className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
               onClick={() => void openInvoice(inv)}
               className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
               title={isRtl ? "عرض التفاصيل" : "View Details"}
@@ -1231,7 +1240,7 @@ function PurchasesPage() {
 
                   {/* Actions Footer */}
                   <div
-                    className="mt-3.5 grid grid-cols-4 place-items-center gap-1 border-t border-border/60 pt-3"
+                    className="mt-3.5 grid grid-cols-5 place-items-center gap-1 border-t border-border/60 pt-3"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="contents">
@@ -1240,7 +1249,7 @@ function PurchasesPage() {
                         disabled={!inv.suppliers?.phone}
                         onClick={() => shareInvoiceWhatsApp(inv)}
                         aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
-                        className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
+                        className={`grid size-8 place-items-center rounded-full border transition sm:size-9 ${
                           inv.suppliers?.phone
                             ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
                             : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
@@ -1255,14 +1264,14 @@ function PurchasesPage() {
                               : "Share via WhatsApp"
                         }
                       >
-                        <WhatsAppIcon className="size-5" />
+                        <WhatsAppIcon className="size-4" />
                       </button>
                       <button
                         type="button"
                         disabled={!inv.suppliers?.phone}
                         onClick={() => shareInvoiceSms(inv)}
                         aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
-                        className={`grid size-8 place-items-center rounded-full border transition sm:size-10 ${
+                        className={`grid size-8 place-items-center rounded-full border transition sm:size-9 ${
                           inv.suppliers?.phone
                             ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
                             : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
@@ -1277,16 +1286,25 @@ function PurchasesPage() {
                               : "Share via SMS"
                         }
                       >
-                        <MessageSquare className="size-5" />
+                        <MessageSquare className="size-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLandedCostInvoice(inv)}
+                        aria-label={isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"}
+                        className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-primary/10 hover:text-primary sm:size-9"
+                        title={isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"}
+                      >
+                        <Truck className="size-4" />
                       </button>
                       <button
                         type="button"
                         onClick={() => void openInvoice(inv)}
                         aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
-                        className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-10"
+                        className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-9"
                         title={isRtl ? "عرض التفاصيل" : "View Details"}
                       >
-                        <Eye className="size-5" />
+                        <Eye className="size-4" />
                       </button>
                     </div>
                     <button
@@ -1294,9 +1312,9 @@ function PurchasesPage() {
                       onClick={() => void openDirectPrint(inv)}
                       aria-label={isRtl ? "طباعة الفاتورة" : "Print invoice"}
                       title={isRtl ? "طباعة الفاتورة" : "Print invoice"}
-                      className="grid size-8 place-items-center rounded-full border border-border bg-surface text-foreground transition hover:bg-surface-2 sm:size-10"
+                      className="grid size-8 place-items-center rounded-full border border-border bg-surface text-foreground transition hover:bg-surface-2 sm:size-9"
                     >
-                      <Printer className="size-5" />
+                      <Printer className="size-4" />
                     </button>
                   </div>
                 </div>
@@ -1526,6 +1544,12 @@ function PurchasesPage() {
           }}
           copyInvoiceNumber={copyInvoiceNumber}
           copiedInvoiceId={copiedInvoiceId}
+          onAddLandedCosts={() => {
+            if (selected) {
+              setLandedCostInvoice(selected);
+              setSelected(null);
+            }
+          }}
         />
 
         {/* Direct print modal when opened from card or table */}
@@ -1579,6 +1603,28 @@ function PurchasesPage() {
               void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
             }}
             hasMultiWarehouse={hasMultiWarehouse}
+          />
+        )}
+
+        {/* حوار إضافة تكاليف مشتريات لفاتورة محددة */}
+        {landedCostInvoice && (
+          <LandedCostVoucherDialog
+            open={Boolean(landedCostInvoice)}
+            onOpenChange={(op) => !op && setLandedCostInvoice(null)}
+            preselectedInvoiceId={landedCostInvoice.id}
+            preselectedSupplierId={
+              landedCostInvoice.suppliers ? (landedCostInvoice as any).supplier_id : undefined
+            }
+            onSuccess={() => {
+              setLandedCostInvoice(null);
+              void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
+              void queryClient.invalidateQueries({ queryKey: ["landed-cost-vouchers"] });
+              toast.success(
+                isRtl
+                  ? "تمت إضافة تكاليف المشتريات للفاتورة بنجاح"
+                  : "Landed costs added successfully",
+              );
+            }}
           />
         )}
       </div>
