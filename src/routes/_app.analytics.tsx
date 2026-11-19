@@ -165,6 +165,7 @@ function AnalyticsPage() {
         supabase
           .from("purchase_invoices")
           .select("total,created_at")
+          .not("status", "in", "(draft,cancelled)")
           .gte("created_at", since)
           .limit(1000),
         (supabase as any)

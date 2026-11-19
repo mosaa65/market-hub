@@ -222,6 +222,8 @@ function DashboardPage() {
         supabase
           .from("sales_invoices")
           .select("id,invoice_number,total,paid,payment_method,created_at,status,customer_id")
+          // sales_invoices.status is lowercase — exclude drafts/cancelled only.
+          .not("status", "in", "(draft,cancelled)")
           .gte("created_at", since),
         supabase
           .from("customers")

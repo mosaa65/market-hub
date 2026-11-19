@@ -86,11 +86,14 @@ function FinancePage() {
         supabase
           .from("sales_invoices")
           .select("total,paid")
+          // lowercase statuses — exclude drafts/cancelled from financial totals
+          .not("status", "in", "(draft,cancelled)")
           .order("created_at", { ascending: false })
           .limit(3000),
         supabase
           .from("purchase_invoices")
           .select("total,paid")
+          .not("status", "in", "(draft,cancelled)")
           .order("created_at", { ascending: false })
           .limit(3000),
         listExpensesFn({
