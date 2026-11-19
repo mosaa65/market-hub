@@ -517,6 +517,21 @@ export function SalesInvoiceComposer() {
   const selectedCustomer = customers.find((c) => c.id === partyId) || null;
   const isCashParty = Boolean(selectedCustomer?.is_system);
 
+  // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة في السداد النقدي / الفوري
+  const prevSalesTotalRef = React.useRef(total);
+  React.useEffect(() => {
+    const isCredit = getPaymentMethodDefinition(paymentMethod)?.isCreditTerm;
+    if (isCredit) {
+      if (paid !== "0") setPaid("0");
+    } else {
+      // إذا كان الحقل فارغاً أو مساوياً للإجمالي السابق، يُعبأ تلقائياً بالقيمة الجديدة
+      if (paid === "" || paid === String(prevSalesTotalRef.current)) {
+        setPaid(total > 0 ? String(total) : "");
+      }
+    }
+    prevSalesTotalRef.current = total;
+  }, [total, paymentMethod]);
+
   // P1-4: the payment arithmetic is the shared panel's, not this screen's.
   const payment = usePaymentPanel({
     total,
@@ -953,7 +968,11 @@ export function SalesInvoiceComposer() {
                   onPaymentMethodChange={(method) => {
                     setPaymentSplits([]);
                     setPaymentMethod(method);
-                    if (getPaymentMethodDefinition(method)?.isCreditTerm) setPaid("0");
+                    if (getPaymentMethodDefinition(method)?.isCreditTerm) {
+                      setPaid("0");
+                    } else {
+                      setPaid(total > 0 ? String(total) : "");
+                    }
                   }}
                   settlement={settlement}
                   onSettlementChange={setSettlement}

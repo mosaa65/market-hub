@@ -452,29 +452,35 @@ export function PaymentMethodSelect({
 
   function onTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
     if (disabled) return;
-    if (["Enter", " ", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+    if (event.key === "Enter") {
       event.preventDefault();
+      // إذا كانت القائمة مغلقة، الضغط على Enter ينتقل فوراً إلى الحقل التالي (المبلغ المدفوع)
       if (!open) {
-        const selectedIndex = filtered.findIndex((method) => method.id === selected?.id);
-        const startIndex = selectedIndex >= 0 ? selectedIndex : 0;
-        const index =
-          event.key === "ArrowUp" || event.key === "End"
-            ? Math.max(0, optionCount - 1)
-            : event.key === "ArrowDown" || event.key === "Home"
-              ? 0
-              : startIndex;
-        setActiveIndex(index);
-        setSkipOpenFocus(true);
+        moveFieldFocus(event.currentTarget, "next");
+        return;
+      }
+    }
+    // التمرير بالأسهم بين طرق الدفع مباشرة بالكيبورد
+    if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      if (!open && options.length > 0) {
+        const currentIndex = options.findIndex((m) => m.id === selected?.id);
+        const isNext = isAr
+          ? event.key === "ArrowLeft" || event.key === "ArrowDown"
+          : event.key === "ArrowRight" || event.key === "ArrowDown";
+        let nextIndex = currentIndex + (isNext ? 1 : -1);
+        if (nextIndex >= options.length) nextIndex = 0;
+        if (nextIndex < 0) nextIndex = options.length - 1;
+        const nextMethod = options[nextIndex];
+        if (nextMethod) choose(nextMethod);
+        return;
       }
       setOpen(true);
-      if (open) {
-        const selectedIndex = filtered.findIndex((method) => method.id === selected?.id);
-        setActiveIndex(selectedIndex >= 0 ? selectedIndex : 0);
-        requestAnimationFrame(() => {
-          if (showSearch) searchRef.current?.focus();
-          else focusOption(selectedIndex >= 0 ? selectedIndex : 0);
-        });
-      }
+      return;
+    }
+    if ([" ", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      setOpen(true);
     }
   }
 
@@ -547,9 +553,9 @@ export function PaymentMethodSelect({
         choose(target);
         const trigger = rootRef.current?.querySelector<HTMLElement>("[data-pm-trigger]");
         if (trigger) {
-          requestAnimationFrame(() => {
+          setTimeout(() => {
             moveFieldFocus(trigger, "next");
-          });
+          }, 60);
         }
       } else if (onChooseSplit && activeIndex === splitOptionIndex) chooseSplit();
       return;

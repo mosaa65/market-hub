@@ -318,6 +318,19 @@ export function PurchaseInvoiceComposer() {
     return cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0);
   }, [cart]);
 
+  // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة
+  const prevPurchaseTotalRef = useRef(total);
+  useEffect(() => {
+    if (paymentMethod === "credit") {
+      if (paid !== "0") setPaid("0");
+    } else {
+      if (paid === "" || paid === String(prevPurchaseTotalRef.current)) {
+        setPaid(total > 0 ? String(total) : "");
+      }
+    }
+    prevPurchaseTotalRef.current = total;
+  }, [total, paymentMethod]);
+
   // Adding product to cart
   const handlePickProduct = useCallback((product: PurchasableProduct, uomId?: string) => {
     setCart((prev) => {
@@ -820,7 +833,14 @@ export function PurchaseInvoiceComposer() {
               onSupplierChange={setSupplierId}
               onNewSupplier={() => setSupplierDialogOpen(true)}
               paymentMethod={paymentMethod}
-              onPaymentMethodChange={setPaymentMethod}
+              onPaymentMethodChange={(method) => {
+                setPaymentMethod(method);
+                if (method === "credit") {
+                  setPaid("0");
+                } else {
+                  setPaid(total > 0 ? String(total) : "");
+                }
+              }}
               settlement={settlement}
               onSettlementChange={setSettlement}
               paid={paid}

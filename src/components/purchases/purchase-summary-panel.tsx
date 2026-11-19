@@ -21,6 +21,7 @@ import { AmountInput as PosAmountInput } from "@/components/commerce/amount-inpu
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 
@@ -122,20 +123,24 @@ export function PurchaseSummaryPanel({
     return () => window.removeEventListener("keydown", handler);
   }, [onPaidChange, total]);
 
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
   return (
-    <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full">
+    <div
+      ref={rootRef}
+      className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full"
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/* ═══ ترويسة: التاريخ • المستودع • عدد البنود ═══ */}
         <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
-          <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" />
-          <input
-            type="date"
-            value={date}
-            data-form-nav
-            onChange={(e) => onDateChange(e.target.value)}
-            aria-label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
-            className="w-[7.3rem] shrink-0 rounded-md border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] font-semibold text-foreground outline-none transition hover:border-border/70 focus:border-amber-500/60 focus:bg-surface focus:ring-2 focus:ring-amber-500/15"
-          />
+          <div className="shrink-0">
+            <PosDatePicker
+              value={date}
+              onChange={onDateChange}
+              lang={isRtl ? "ar" : "en"}
+              label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
+            />
+          </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
             <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate text-[11px] font-semibold text-foreground">
@@ -243,9 +248,16 @@ export function PurchaseSummaryPanel({
             onValueChange={(v) => onPaidChange(v == null ? "" : String(v))}
             min={0}
             data-form-nav
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                // تخطي الحقول المخفية (الخصم والملاحظة) والقفز مباشرة لزر الإصدار
+                rootRef.current?.querySelector<HTMLElement>("[data-summary-submit]")?.focus();
+              }
+            }}
             className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
             containerClassName="[&_input]:h-10 [&_input]:text-base [&_input]:font-black"
-            placeholder={isRtl ? "كامل المبلغ" : "full amount"}
+            placeholder={toSystemDigits(money(total))}
           />
 
           {remainingError && (
@@ -404,6 +416,7 @@ export function PurchaseSummaryPanel({
           <button
             type="button"
             data-form-nav
+            data-summary-submit
             onClick={onSubmit}
             disabled={!canSubmit || submitting}
             className={cn(

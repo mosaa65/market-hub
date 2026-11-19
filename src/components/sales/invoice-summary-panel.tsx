@@ -21,6 +21,7 @@ import { AmountInput } from "@/components/ui/amount-input";
 import { AmountInput as PosAmountInput } from "@/components/commerce/amount-input";
 import { PosLabeledField, POS_FIELD_CLASS } from "@/components/commerce/pos-labeled-field";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { PartyPicker } from "@/components/commerce/party-picker";
@@ -158,20 +159,24 @@ export function InvoiceSummaryPanel({
     return () => window.removeEventListener("keydown", handler);
   }, [onPaidChange, total]);
 
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+
   return (
-    <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full">
+    <div
+      ref={rootRef}
+      className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full"
+    >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/* ═══ ترويسة: التاريخ • المستودع • عدد البنود ═══ */}
         <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
-          <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" />
-          <input
-            type="date"
-            value={date}
-            data-form-nav
-            onChange={(e) => onDateChange(e.target.value)}
-            aria-label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
-            className="w-[7.3rem] shrink-0 rounded-md border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] font-semibold text-foreground outline-none transition hover:border-border/70 focus:border-primary/60 focus:bg-surface focus:ring-2 focus:ring-primary/15"
-          />
+          <div className="shrink-0">
+            <PosDatePicker
+              value={date}
+              onChange={onDateChange}
+              lang={isRtl ? "ar" : "en"}
+              label={isRtl ? "تاريخ الفاتورة" : "Invoice date"}
+            />
+          </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
             <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate text-[11px] font-semibold text-foreground">
@@ -284,46 +289,17 @@ export function InvoiceSummaryPanel({
             onValueChange={(v) => onPaidChange(v == null ? "" : String(v))}
             min={0}
             data-form-nav
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                // تخطي الحقول المخفية (الخصم والملاحظة) والقفز مباشرة لزر الإصدار
+                rootRef.current?.querySelector<HTMLElement>("[data-summary-submit]")?.focus();
+              }
+            }}
             className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
             containerClassName="[&_input]:h-10 [&_input]:text-base [&_input]:font-black"
-            placeholder={isRtl ? "كامل المبلغ" : "full amount"}
+            placeholder={toSystemDigits(money(total))}
           />
-
-          {/* شريحة المدفوع والمتبقي أسفل الحقل — نفس نمط سلة المشتريات، فلا يحتاج
-              المشغّل التمرير إلى بطاقة الإجماليات ليعرف الوضع لحظيًا. */}
-          <div className="flex items-center gap-1.5">
-            <span
-              className={cn(
-                "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums",
-                "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-              )}
-            >
-              {isRtl ? "مدفوع" : "Paid"}
-              <span className="font-mono">{toSystemDigits(money(effectivePaid))}</span>
-            </span>
-            <span
-              className={cn(
-                "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums",
-                remaining > 0
-                  ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                  : "border-border/70 bg-surface text-muted-foreground",
-              )}
-            >
-              {isRtl ? "متبقٍ" : "Due"}
-              <span className="font-mono">{toSystemDigits(money(remaining))}</span>
-            </span>
-            {change > 0 && (
-              <span
-                className={cn(
-                  "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums",
-                  "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-                )}
-              >
-                {isRtl ? "الباقي" : "Change"}
-                <span className="font-mono">{toSystemDigits(money(change))}</span>
-              </span>
-            )}
-          </div>
 
           {remainingError && (
             <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
@@ -478,19 +454,6 @@ export function InvoiceSummaryPanel({
               />
             </div>
           )}
-
-          <div className="mt-1.5 flex items-center justify-between text-[10px] font-semibold">
-            <span className="text-emerald-600 dark:text-emerald-400">
-              {isRtl ? "مدفوع" : "Paid"} {toSystemDigits(money(effectivePaid))}
-            </span>
-            <span
-              className={
-                remaining > 0 ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"
-              }
-            >
-              {isRtl ? "متبقٍ" : "Due"} {toSystemDigits(money(remaining))}
-            </span>
-          </div>
         </div>
         <div className="mt-2 flex gap-2" dir="ltr">
           <button
@@ -506,6 +469,7 @@ export function InvoiceSummaryPanel({
           <button
             type="button"
             data-form-nav
+            data-summary-submit
             onClick={onSubmit}
             disabled={!canSubmit || submitting}
             className={cn(

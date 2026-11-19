@@ -140,20 +140,15 @@ export function PartyPicker({
     onChange(nextValue);
     setOpen(false);
     /*
-     * نقل التركيز إلى الحقل التالي مطلوب في نماذج الإدخال السريعة (نقطة
-     * البيع)، لكنه في الشاشات التي تُعيد جلب بيانات عند تغيير الاختيار يُسبب
-     * «اهتزازاً»: الـ Popover يُغلق في نفس اللحظة التي يُعاد فيها بناء الخيارات
-     * فيقفز التركيز ويعود فيبدو المكوّن كأنه يرجف ولا يستقر على اختيار.
-     * لذلك نؤجّله خطوة على الأقل حتى ينتهي التحديث، ونتحقق أن المشغّل ما زال
-     * في الصفحة قبل نقله.
+     * نقل التركيز إلى الحقل التالي (طريقة الدفع) فور الاختيار
      */
     if (triggerRef.current) {
       const trigger = triggerRef.current;
-      requestAnimationFrame(() => {
-        if (trigger.isConnected && document.activeElement === trigger) {
+      setTimeout(() => {
+        if (trigger.isConnected) {
           moveFieldFocus(trigger, "next");
         }
-      });
+      }, 60);
     }
   };
 
@@ -169,7 +164,16 @@ export function PartyPicker({
           aria-expanded={open}
           data-form-nav
           onKeyDown={(e) => {
-            if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              if (selected) {
+                moveFieldFocus(e.currentTarget, "next");
+              } else {
+                setOpen(true);
+              }
+              return;
+            }
+            if ([" ", "ArrowDown", "ArrowUp"].includes(e.key)) {
               e.preventDefault();
               setOpen(true);
             }
