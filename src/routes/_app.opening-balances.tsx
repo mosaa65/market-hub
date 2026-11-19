@@ -15,7 +15,8 @@
  */
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import {
   BookOpen,
   Pencil,
@@ -37,8 +38,18 @@ import {
   Scale,
   Coins,
   Plus,
+  Loader2,
 } from "lucide-react";
 
+import { supabase } from "@/integrations/supabase/client";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { printReport } from "@/lib/pdf";
 import { ModuleGuard } from "@/lib/modules";
 import {
@@ -116,6 +127,7 @@ interface OpeningLogRow {
   document_number: string;
   effective_date: string;
   status: "DRAFT" | "POSTED" | "REVERSED";
+  is_reversal: boolean;
   notes: string | null;
   total_debits: number;
   total_credits: number;
@@ -187,7 +199,37 @@ export function OpeningBalancesPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [targetReverseRow, setTargetReverseRow] = useState<OpeningLogRow | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const [reversingId, setReversingId] = useState<string | null>(null);
+  const [postingId, setPostingId] = useState<string | null>(null);
   const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
+
+  // ── اشتراك ريل تايم لتحديث السجلات والقيود فورياً ─────────────────────────────
+  useEffect(() => {
+    const channel = supabase
+      .channel("opening-balances-live-sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "opening_balance_documents" },
+        () => {
+          void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "opening_balance_lines" },
+        () => {
+          void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
+          void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [qc]);
 
   const documents = useQuery({
     queryKey: ["opening", "documents"],
@@ -212,63 +254,82 @@ export function OpeningBalancesPage() {
 
   /* ------------------------------- الإجراءات ------------------------------- */
 
-  const runMutation = <TData, TVars>(
-    fn: (v: TVars) => Promise<TData>,
-    okMessage: string,
-    afterSuccess?: (data: TData) => void,
-  ) => ({
-    mutationFn: fn,
-    onSuccess: (data: TData) => {
+  const post = useMutation({
+    mutationFn: async (id: string) => {
+      setPostingId(id);
+      return postOpeningDocument(id);
+    },
+    onSuccess: () => {
       setError(null);
-      setNotice(okMessage);
-      afterSuccess?.(data);
-      void qc.invalidateQueries({ queryKey: ["opening"] });
+      setNotice("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
+      toast.success("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
+      setPostingId(null);
+      void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
+      void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
     },
     onError: (e: Error) => {
       setNotice(null);
       setError(e.message);
+      toast.error(e.message || "تعذر ترحيل القيد الافتتاحي");
+      setPostingId(null);
     },
   });
 
-  const post = useMutation(
-    runMutation<void, string>(
-      async (id) => postOpeningDocument(id),
-      "تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ",
-    ),
-  );
-
-  const reverse = useMutation(
-    runMutation<void, { id: string; reason: string }>(
-      async (v) => reverseOpeningDocument(v.id, v.reason),
-      "تم عكس القيد الافتتاحي بنجاح",
-    ),
-  );
+  const reverse = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      setReversingId(id);
+      return reverseOpeningDocument(id, reason);
+    },
+    onSuccess: () => {
+      setError(null);
+      setNotice("تم عكس القيد الافتتاحي بنجاح");
+      toast.success("تم عكس القيد الافتتاحي بنجاح");
+      setTargetReverseRow(null);
+      setReverseReason("");
+      setReversingId(null);
+      void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
+      void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
+    },
+    onError: (e: Error) => {
+      setNotice(null);
+      setError(e.message);
+      toast.error(e.message || "تعذر عكس القيد الافتتاحي");
+      setReversingId(null);
+    },
+  });
 
   /* -------------------------------- البيانات ------------------------------- */
 
+  const isReversalDoc = (doc: any) =>
+    Boolean(doc.reverses_document_id) || doc.document_number?.startsWith("OBR-");
+
   const unifiedRows = useMemo<OpeningLogRow[]>(
     () =>
-      (documents.data ?? []).map((doc) => ({
-        key: `ob:${doc.id}`,
-        id: doc.id,
-        kind: "ACCOUNTING",
-        document_number: doc.document_number,
-        effective_date: doc.effective_date,
-        status: doc.status,
-        notes: doc.notes,
-        total_debits: Number(doc.total_debits || 0),
-        total_credits: Number(doc.total_credits || 0),
-        receivable_amount: Number(doc.receivable_amount || 0),
-        payable_amount: Number(doc.payable_amount || 0),
-        cash_amount: Number(doc.cash_amount || 0),
-        bank_amount: Number(doc.bank_amount || 0),
-        asset_amount: Number(doc.asset_amount || 0),
-        liability_amount: Number(doc.liability_amount || 0),
-        capital_amount: Number(doc.capital_amount || 0),
-        is_balanced: Boolean(doc.is_balanced),
-        capital_required_now: Number(doc.capital_required_now || 0),
-        opening: doc,
-      })),
+      (documents.data ?? []).map((doc) => {
+        const isReversal = isReversalDoc(doc);
+        return {
+          key: `ob:${doc.id}`,
+          id: doc.id,
+          kind: "ACCOUNTING",
+          document_number: doc.document_number,
+          effective_date: doc.effective_date,
+          status: doc.status,
+          is_reversal: isReversal,
+          notes: doc.notes,
+          total_debits: Number(doc.total_debits || 0),
+          total_credits: Number(doc.total_credits || 0),
+          receivable_amount: Number(doc.receivable_amount || 0),
+          payable_amount: Number(doc.payable_amount || 0),
+          cash_amount: Number(doc.cash_amount || 0),
+          bank_amount: Number(doc.bank_amount || 0),
+          asset_amount: Number(doc.asset_amount || 0),
+          liability_amount: Number(doc.liability_amount || 0),
+          capital_amount: Number(doc.capital_amount || 0),
+          is_balanced: Boolean(doc.is_balanced),
+          capital_required_now: Number(doc.capital_required_now || 0),
+          opening: doc,
+        };
+      }),
     [documents.data],
   );
 
@@ -276,9 +337,9 @@ export function OpeningBalancesPage() {
   const openingCounts = useMemo(
     () => ({
       total: unifiedRows.length,
-      posted: unifiedRows.filter((row) => row.status === "POSTED").length,
+      posted: unifiedRows.filter((row) => row.status === "POSTED" && !row.is_reversal).length,
       draft: unifiedRows.filter((row) => row.status === "DRAFT").length,
-      reversed: unifiedRows.filter((row) => row.status === "REVERSED").length,
+      reversed: unifiedRows.filter((row) => row.status === "REVERSED" || row.is_reversal).length,
     }),
     [unifiedRows],
   );
@@ -494,13 +555,23 @@ export function OpeningBalancesPage() {
       sortable: true,
       cell: (row) => (
         <Pill
-          tone={row.status === "POSTED" ? "emerald" : row.status === "REVERSED" ? "rose" : "amber"}
+          tone={
+            row.is_reversal
+              ? "rose"
+              : row.status === "POSTED"
+                ? "emerald"
+                : row.status === "REVERSED"
+                  ? "rose"
+                  : "amber"
+          }
         >
-          {row.status === "POSTED"
-            ? "مرحَّل نهائياً"
-            : row.status === "REVERSED"
-              ? "معكوس"
-              : "مسودة غير مرحلة"}
+          {row.is_reversal
+            ? "قيد عكسي"
+            : row.status === "POSTED"
+              ? "مرحَّل نهائياً"
+              : row.status === "REVERSED"
+                ? "معكوس"
+                : "مسودة غير مرحلة"}
         </Pill>
       ),
     },
@@ -584,29 +655,42 @@ export function OpeningBalancesPage() {
               <button
                 type="button"
                 onClick={() => post.mutate(row.id)}
-                disabled={!row.is_balanced || post.isPending}
-                className="cursor-pointer rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30"
+                disabled={!row.is_balanced || (post.isPending && postingId === row.id)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-30"
                 title={row.is_balanced ? "ترحيل إلى الأستاذ" : "القيد غير متوازن بعد"}
               >
-                ترحيل
+                {post.isPending && postingId === row.id && (
+                  <Loader2 className="size-3 animate-spin" />
+                )}
+                <span>{post.isPending && postingId === row.id ? "جاري..." : "ترحيل"}</span>
               </button>
             </>
           )}
 
-          {row.status === "POSTED" && (
+          {row.status === "POSTED" && !row.is_reversal && (
             <button
               type="button"
               onClick={() => {
-                const reason = window.prompt("ما هو سبب عكس القيد الافتتاحي؟");
-                if (!reason?.trim()) return;
-                reverse.mutate({ id: row.id, reason: reason.trim() });
+                setTargetReverseRow(row);
+                setReverseReason("");
               }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20 dark:text-rose-300"
+              disabled={reverse.isPending && reversingId === row.id}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40 dark:text-rose-300"
               title="عكس القيد الافتتاحي"
             >
-              <Undo2 className="size-3" />
-              <span>عكس</span>
+              {reverse.isPending && reversingId === row.id ? (
+                <Loader2 className="size-3 animate-spin" />
+              ) : (
+                <Undo2 className="size-3" />
+              )}
+              <span>{reverse.isPending && reversingId === row.id ? "جاري العكس..." : "عكس"}</span>
             </button>
+          )}
+
+          {row.is_reversal && (
+            <span className="text-[11px] font-semibold text-rose-600/80 dark:text-rose-400/80">
+              قيد عكسي
+            </span>
           )}
         </div>
       ),
@@ -990,6 +1074,65 @@ export function OpeningBalancesPage() {
         }}
         title="ترتيب السجل"
       />
+
+      <Dialog
+        open={Boolean(targetReverseRow)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setTargetReverseRow(null);
+            setReverseReason("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold text-rose-600 dark:text-rose-400">
+              <Undo2 className="size-5" />
+              <span>عكس القيد الافتتاحي ({targetReverseRow?.document_number})</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              سيتم إنشاء قيد محاسبي عكسي آلياً في الأستاذ العام وتعديل كشوف حسابات العملاء والموردين. هذا الإجراء نهائي ولا يمكن التراجع عنه.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-2 py-2">
+            <label className="text-xs font-bold text-foreground">سبب العكس *</label>
+            <textarea
+              value={reverseReason}
+              onChange={(e) => setReverseReason(e.target.value)}
+              placeholder="اكتب سبب عكس القيد الافتتاحي بالتفصيل..."
+              rows={3}
+              className="w-full rounded-xl border border-border bg-surface p-2.5 text-xs text-foreground outline-none transition focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+            />
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <button
+              type="button"
+              onClick={() => {
+                setTargetReverseRow(null);
+                setReverseReason("");
+              }}
+              disabled={reverse.isPending}
+              className="rounded-xl border border-border px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted"
+            >
+              إلغاء
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!targetReverseRow || !reverseReason.trim()) return;
+                reverse.mutate({ id: targetReverseRow.id, reason: reverseReason.trim() });
+              }}
+              disabled={!reverseReason.trim() || reverse.isPending}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {reverse.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Undo2 className="size-3.5" />}
+              <span>{reverse.isPending ? "جاري العكس..." : "تأكيد العكس"}</span>
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

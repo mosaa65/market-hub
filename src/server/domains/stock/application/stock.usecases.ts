@@ -693,10 +693,24 @@ export async function reverseOpeningBalanceInner(
 ): Promise<string> {
   const userId = session.userId;
   let ok = false;
-  for (const r of ["owner", "manager", "accountant"]) {
-    if (await hasRole(tx, userId, r)) {
-      ok = true;
-      break;
+  try {
+    const { rows: roleRows } = await tx.query<{ ok: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM public.user_roles ur
+         WHERE ur.user_id = $1::uuid AND ur.role = ANY(ARRAY['owner', 'manager', 'accountant']::public.app_role[])
+       ) AS ok`,
+      [userId],
+    );
+    ok = roleRows[0]?.ok === true;
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    for (const r of ["owner", "manager", "accountant"]) {
+      if (await hasRole(tx, userId, r)) {
+        ok = true;
+        break;
+      }
     }
   }
   if (!ok) {
@@ -716,9 +730,11 @@ export async function reverseOpeningBalanceInner(
   const { rows: newRows } = await tx.query<{ id: string }>(
     `INSERT INTO public.opening_balance_documents
        (document_number, effective_date, status, fiscal_year, reverses_document_id,
-        notes, created_by, posted_at, posted_by)
-     VALUES ('OBR-' || $2, $3::date, 'POSTED', $4, $1::uuid,
-       $5, $6::uuid, now(), $6::uuid)
+        notes, created_by, posted_at, posted_by,
+        total_assets, total_liabilities, capital_required)
+     VALUES ('OBR-' || $2, $3::date, 'REVERSED', $4, $1::uuid,
+       $5, $6::uuid, now(), $6::uuid,
+       $7::numeric, $8::numeric, $9::numeric)
      RETURNING id`,
     [
       input.documentId,
@@ -727,6 +743,9 @@ export async function reverseOpeningBalanceInner(
       doc.fiscalYear,
       `عكس القيد الافتتاحي ${doc.documentNumber}: ${reason}`,
       userId,
+      doc.totalAssets ?? 0,
+      doc.totalLiabilities ?? 0,
+      doc.capitalRequired ?? 0,
     ],
   );
   const newId = newRows[0].id;

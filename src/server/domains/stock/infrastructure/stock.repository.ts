@@ -687,6 +687,9 @@ export async function lockOpeningDocument(
   documentNumber: string;
   effectiveDate: string;
   fiscalYear: number | null;
+  totalAssets: number;
+  totalLiabilities: number;
+  capitalRequired: number;
 } | null> {
   const { rows } = await tx.query<{
     id: string;
@@ -694,8 +697,11 @@ export async function lockOpeningDocument(
     document_number: string;
     effective_date: string;
     fiscal_year: number | null;
+    total_assets: string;
+    total_liabilities: string;
+    capital_required: string;
   }>(
-    "SELECT id, status::text, document_number, effective_date::text AS effective_date, fiscal_year FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
+    "SELECT id, status::text, document_number, effective_date::text AS effective_date, fiscal_year, total_assets::text, total_liabilities::text, capital_required::text FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
     [documentId],
   );
   if (!rows[0]) return null;
@@ -705,6 +711,9 @@ export async function lockOpeningDocument(
     documentNumber: rows[0].document_number,
     effectiveDate: rows[0].effective_date,
     fiscalYear: rows[0].fiscal_year,
+    totalAssets: Number(rows[0].total_assets || 0),
+    totalLiabilities: Number(rows[0].total_liabilities || 0),
+    capitalRequired: Number(rows[0].capital_required || 0),
   };
 }
 
