@@ -26,6 +26,7 @@ import {
   Sparkles,
   ShieldCheck,
   RefreshCw,
+  Truck,
 } from "lucide-react";
 import {
   Sheet,

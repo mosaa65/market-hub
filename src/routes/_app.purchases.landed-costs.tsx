@@ -260,7 +260,7 @@ function LandedCostsPage() {
         sortable: true,
         cell: (v) => (
           <div className="font-mono text-xs font-bold text-foreground text-end">
-            {toSystemDigits(money(v.total_cost_amount))}
+            {money(Number(v.total_cost_amount) || 0)}
           </div>
         ),
       },
@@ -270,7 +270,7 @@ function LandedCostsPage() {
         sortable: true,
         cell: (v) => (
           <div className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400 text-end">
-            {toSystemDigits(money(v.inventory_absorbed_total))}
+            {money(Number(v.inventory_absorbed_total) || 0)}
           </div>
         ),
       },
@@ -280,7 +280,7 @@ function LandedCostsPage() {
         sortable: true,
         cell: (v) => (
           <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 text-end">
-            {toSystemDigits(money(v.cogs_absorbed_total))}
+            {money(Number(v.cogs_absorbed_total) || 0)}
           </div>
         ),
       },
@@ -378,7 +378,7 @@ function LandedCostsPage() {
       <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
         <VortexMetricCard
           title={isRtl ? "إجمالي التكاليف الموزعة" : "Total Landed Costs"}
-          value={toSystemDigits(money(metrics.totalCost))}
+          value={money(metrics.totalCost)}
           subtitle={`${toSystemDigits(metrics.totalCount.toString())} ${isRtl ? "مستند تكاليف" : "vouchers"}`}
           icon={<Truck className="size-5" />}
           iconClassName="bg-primary/10 text-primary border border-primary/20"
@@ -387,7 +387,7 @@ function LandedCostsPage() {
 
         <VortexMetricCard
           title={isRtl ? "المحمل على المخزون" : "Capitalized to Inventory"}
-          value={toSystemDigits(money(metrics.totalInventory))}
+          value={money(metrics.totalInventory)}
           subtitle={`${toSystemDigits(metrics.postedCount.toString())} ${isRtl ? "مستند مرحل" : "posted"}`}
           icon={<CheckCircle2 className="size-5" />}
           iconClassName="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
@@ -396,7 +396,7 @@ function LandedCostsPage() {
 
         <VortexMetricCard
           title={isRtl ? "المحمل على تكلفة المبيعات" : "Absorbed to COGS"}
-          value={toSystemDigits(money(metrics.totalCogs))}
+          value={money(metrics.totalCogs)}
           subtitle={isRtl ? "لبضاعة بيعت قبل التكلفة" : "for pre-sold stock"}
           icon={<TrendingDown className="size-5" />}
           iconClassName="bg-amber-500/10 text-amber-500 border border-amber-500/20"
@@ -487,13 +487,13 @@ function LandedCostsPage() {
                 <div>
                   <span className="text-muted-foreground">{isRtl ? "صافي التكاليف:" : "Net:"}</span>
                   <div className="font-mono font-bold text-foreground">
-                    {toSystemDigits(money(v.total_cost_amount))}
+                    {money(Number(v.total_cost_amount) || 0)}
                   </div>
                 </div>
                 <div>
                   <span className="text-muted-foreground">{isRtl ? "للمخزون:" : "To Inv:"}</span>
                   <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {toSystemDigits(money(v.inventory_absorbed_total))}
+                    {money(Number(v.inventory_absorbed_total) || 0)}
                   </div>
                 </div>
               </div>

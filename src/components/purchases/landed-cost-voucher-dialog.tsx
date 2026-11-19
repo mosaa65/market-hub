@@ -285,7 +285,7 @@ export function LandedCostVoucherDialog({
               {isRtl ? "إجمالي التكاليف:" : "Total Costs:"}
             </span>
             <span className="font-mono text-base font-bold text-foreground">
-              {toSystemDigits(money(grandTotal))}
+              {money(grandTotal)}
             </span>
             <StatusBadge tone="info" className="ms-2">
               {selectedInvoiceIds.length} {isRtl ? "فواتير محددة" : "invoices"}
@@ -418,10 +418,10 @@ export function LandedCostVoucherDialog({
                     </div>
                     <div className="text-end font-mono">
                       <div className="font-bold text-foreground">
-                        {toSystemDigits(money(inv.total))}
+                        {money(Number(inv.total) || 0)}
                       </div>
                       <div className="text-[10px] text-muted-foreground font-sans">
-                        {inv.createdAt?.slice(0, 10)}
+                        {inv.createdAt?.slice(0, 10) || "—"}
                       </div>
                     </div>
                   </label>
@@ -640,7 +640,7 @@ export function LandedCostVoucherDialog({
                     {isRtl ? "إجمالي التكلفة الموزعة:" : "Total Distributed:"}
                   </span>
                   <div className="font-mono text-sm font-bold text-foreground">
-                    {toSystemDigits(money(previewResult.totalAllocated))}
+                    {money(previewResult.totalAllocated)}
                   </div>
                 </div>
                 <div>
@@ -648,7 +648,7 @@ export function LandedCostVoucherDialog({
                     {isRtl ? "المحمل على المخزون (131x):" : "To Inventory (131x):"}
                   </span>
                   <div className="font-mono text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                    {toSystemDigits(money(previewResult.inventoryAbsorbedTotal))}
+                    {money(previewResult.inventoryAbsorbedTotal)}
                   </div>
                 </div>
                 <div>
@@ -656,7 +656,7 @@ export function LandedCostVoucherDialog({
                     {isRtl ? "المحمل على تكلفة المبيعات (COGS):" : "To COGS (Sold Stock):"}
                   </span>
                   <div className="font-mono text-sm font-bold text-amber-600 dark:text-amber-400">
-                    {toSystemDigits(money(previewResult.cogsAbsorbedTotal))}
+                    {money(previewResult.cogsAbsorbedTotal)}
                   </div>
                 </div>
               </div>
@@ -690,19 +690,21 @@ export function LandedCostVoucherDialog({
                         <td className="p-2.5 font-sans text-start font-medium text-foreground">
                           {isRtl ? l.productNameAr || l.productName : l.productName}
                         </td>
-                        <td className="p-2.5 text-end">{l.originalQty}</td>
-                        <td className="p-2.5 text-end">{money(l.originalUnitCost)}</td>
-                        <td className="p-2.5 text-end text-primary font-bold">
-                          +{money(l.allocatedCost)}
+                        <td className="p-2.5 text-end font-mono">{Number(l.originalQty) || 0}</td>
+                        <td className="p-2.5 text-end font-mono">
+                          {money(Number(l.originalUnitCost) || 0)}
                         </td>
-                        <td className="p-2.5 text-end font-bold text-foreground">
-                          {money(l.newUnitCost)}
+                        <td className="p-2.5 text-end font-mono text-primary font-bold">
+                          +{money(Number(l.allocatedCost) || 0)}
                         </td>
-                        <td className="p-2.5 text-end text-emerald-600 font-semibold">
-                          {money(l.inventoryAbsorbed)}
+                        <td className="p-2.5 text-end font-mono font-bold text-foreground">
+                          {money(Number(l.newUnitCost) || 0)}
                         </td>
-                        <td className="p-2.5 text-end text-amber-600 font-semibold">
-                          {money(l.cogsAbsorbed)}
+                        <td className="p-2.5 text-end font-mono text-emerald-600 font-semibold">
+                          {money(Number(l.inventoryAbsorbed) || 0)}
+                        </td>
+                        <td className="p-2.5 text-end font-mono text-amber-600 font-semibold">
+                          {money(Number(l.cogsAbsorbed) || 0)}
                         </td>
                       </tr>
                     ))}
