@@ -29,6 +29,19 @@ const expenseSchema = z.object({
   note: z.string().nullable().optional(),
 });
 
+const directCostSchema = z.object({
+  category_id: z.string().uuid(),
+  amount: z.number().positive(),
+  description: z.string().nullable().optional(),
+  basis: z.string().nullable().optional(),
+  payment_method: z.string().nullable().optional(),
+  payment_method_id: z.string().nullable().optional(),
+  cashbox_id: z.string().uuid().nullable().optional(),
+  bank_account_id: z.string().uuid().nullable().optional(),
+  account_id: z.string().uuid().nullable().optional(),
+  note: z.string().nullable().optional(),
+});
+
 const lossSchema = z.object({
   loss_type: z.enum(["NORMAL", "ABNORMAL"]),
   quantity: z.number().positive(),
@@ -46,6 +59,7 @@ const inputSchema = z.object({
   materials: z.array(materialSchema).min(1),
   outputs: z.array(outputSchema).min(1),
   expenses: z.array(expenseSchema).optional(),
+  directCosts: z.array(directCostSchema).optional(),
   losses: z.array(lossSchema).optional(),
 });
 

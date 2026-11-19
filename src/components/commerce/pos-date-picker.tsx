@@ -26,6 +26,7 @@ export interface PosDatePickerProps {
   lang?: string;
   label?: string;
   className?: string;
+  controlClassName?: string;
   disabled?: boolean;
 }
 
@@ -88,6 +89,7 @@ export function PosDatePicker({
   lang,
   label,
   className,
+  controlClassName,
   disabled = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
@@ -367,6 +369,7 @@ export function PosDatePicker({
               "group relative hidden sm:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150",
               "hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
               disabled && "cursor-not-allowed opacity-60",
+              controlClassName,
             )}
           >
             {/* أجزاء التاريخ المنفصلة الذكية (اليوم / الشهر / السنة) */}
@@ -390,7 +393,9 @@ export function PosDatePicker({
               />
 
               {/* الفاصل الذكي الثابت */}
-              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">/</span>
+              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">
+                /
+              </span>
 
               {/* خانة الشهر */}
               <input
@@ -411,7 +416,9 @@ export function PosDatePicker({
               />
 
               {/* الفاصل الذكي الثابت */}
-              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">/</span>
+              <span className="select-none font-mono text-[11px] font-bold text-muted-foreground/40">
+                /
+              </span>
 
               {/* خانة السنة */}
               <input
@@ -501,9 +508,7 @@ export function PosDatePicker({
           weekStartsOn={6}
           formatters={{
             formatWeekdayName: (date) =>
-              new Intl.DateTimeFormat(isArabic ? "ar-SA" : "en", { weekday: "long" }).format(
-                date,
-              ),
+              new Intl.DateTimeFormat(isArabic ? "ar-SA" : "en", { weekday: "long" }).format(date),
           }}
           classNames={{
             root: "mx-auto w-full",

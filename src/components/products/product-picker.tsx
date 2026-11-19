@@ -76,6 +76,8 @@ export interface ProductPickerProps<T extends ProductPickerItem = ProductPickerI
   className?: string;
   ariaLabel?: string;
   id?: string;
+  /** معرّف الحقل التالي لاستلام التركيز مباشرة بعد اختيار الصنف (مثل حقل الكمية). */
+  nextFocusId?: string;
 }
 
 /* ------------------------------------------------------------- appearance */
@@ -127,6 +129,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
   className,
   ariaLabel = "اختيار الصنف",
   id,
+  nextFocusId,
 }: ProductPickerProps<T>) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -219,6 +222,25 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
     [onChange],
   );
 
+  const focusNext = React.useCallback(
+    (direction: "next" | "previous" = "next") => {
+      requestAnimationFrame(() => {
+        if (direction === "next" && nextFocusId) {
+          const el = document.getElementById(nextFocusId);
+          if (el) {
+            el.focus();
+            if (el instanceof HTMLInputElement) el.select();
+            return;
+          }
+        }
+        if (triggerRef.current) {
+          moveFieldFocus(triggerRef.current, direction);
+        }
+      });
+    },
+    [nextFocusId],
+  );
+
   function onTriggerKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
     if (disabled || loading) return;
     if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(event.key)) {
@@ -242,11 +264,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
       } else {
         setOpen(false);
       }
-      if (triggerRef.current) {
-        requestAnimationFrame(() => {
-          moveFieldFocus(triggerRef.current!, event.shiftKey ? "previous" : "next");
-        });
-      }
+      focusNext(event.shiftKey ? "previous" : "next");
       return;
     }
     if (event.key === "ArrowDown") {
@@ -264,11 +282,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
       const target = flat[activeIndex] ?? flat[0];
       if (target) {
         choose(target);
-        if (triggerRef.current) {
-          requestAnimationFrame(() => {
-            moveFieldFocus(triggerRef.current!, "next");
-          });
-        }
+        focusNext("next");
       }
       return;
     }
@@ -416,11 +430,7 @@ export function ProductPicker<T extends ProductPickerItem = ProductPickerItem>({
                         }}
                         onClick={() => {
                           choose(item);
-                          if (triggerRef.current) {
-                            requestAnimationFrame(() => {
-                              moveFieldFocus(triggerRef.current!, "next");
-                            });
-                          }
+                          focusNext("next");
                         }}
                         className={cn(
                           "flex w-full items-center gap-2.5 rounded-lg border border-transparent px-2 py-1.5 text-start transition-colors",
