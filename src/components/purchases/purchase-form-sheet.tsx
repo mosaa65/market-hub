@@ -22,6 +22,7 @@ import {
   ShoppingCart,
   Trash2,
   TriangleAlert,
+  Truck,
   Warehouse,
 } from "lucide-react";
 
@@ -111,13 +112,16 @@ export interface PurchaseFormSheetProps {
 /*  Totals — derived only from the cart lines; no stored state.        */
 /* ------------------------------------------------------------------ */
 
-function purchaseTotals(cart: CartLine[], discount: number) {
+function purchaseTotals(cart: CartLine[], discount: number, extraFreight: number = 0) {
   const subtotal = cart.reduce((s, l) => s + l.unit_cost * l.quantity, 0);
   const taxTotal = cart.reduce(
     (s, l) => s + l.unit_cost * l.quantity * ((Number(l.tax_rate) || 0) / 100),
     0,
   );
-  const total = Math.max(0, subtotal + taxTotal - (Number(discount) || 0));
+  const total = Math.max(
+    0,
+    subtotal + taxTotal + (Number(extraFreight) || 0) - (Number(discount) || 0),
+  );
   return { subtotal, taxTotal, total };
 }
 
@@ -152,6 +156,10 @@ export function PurchaseFormSheet({
   const [paid, setPaid] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
   const [note, setNote] = useState("");
+  const [additionalFreightCost, setAdditionalFreightCost] = useState<number | null>(null);
+  const [freightSplitMethod, setFreightSplitMethod] = useState<
+    "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT"
+  >("BY_VALUE");
 
   const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -232,8 +240,8 @@ export function PurchaseFormSheet({
   }, [products, search]);
 
   const { subtotal, taxTotal, total } = useMemo(
-    () => purchaseTotals(cart, discount ?? 0),
-    [cart, discount],
+    () => purchaseTotals(cart, discount ?? 0, additionalFreightCost ?? 0),
+    [cart, discount, additionalFreightCost],
   );
 
   /* ── Cart operations ── */
@@ -299,6 +307,7 @@ export function PurchaseFormSheet({
     setDiscount(null);
     setPaid(null);
     setNote("");
+    setAdditionalFreightCost(null);
   }
 
   /* ── Validation + submit (Business logic untouched) ── */
@@ -358,6 +367,57 @@ export function PurchaseFormSheet({
     setSaving(true);
     try {
       // المرحلة 8: نفس الذرّية عبر server function بدل RPC (create_purchase سابقًا).
+      // حساب وتوزيع تكلفة الشحن على الأصناف إن وُجدت
+      const extraFreight = Number(additionalFreightCost) || 0;
+      let itemsToSubmit = cart.map((l) => ({
+        productId: l.product_id,
+        quantity: Number(l.quantity),
+        unitCost: Number(l.unit_cost),
+        taxRate: Number(l.tax_rate),
+        batchNumber: l.batch_number.trim() || null,
+        expiryDate: l.expiry_date || null,
+      }));
+
+      if (extraFreight > 0 && cart.length > 0) {
+        let totalBasis = 0;
+        if (freightSplitMethod === "BY_QUANTITY") {
+          totalBasis = cart.reduce((s, l) => s + Number(l.quantity || 0), 0);
+        } else if (freightSplitMethod === "BY_WEIGHT") {
+          totalBasis = cart.reduce(
+            (s, l) => s + Number(l.quantity || 0) * (Number(l.package_weight_kg) || 1),
+            0,
+          );
+        } else {
+          totalBasis = cart.reduce(
+            (s, l) => s + Number(l.quantity || 0) * Number(l.unit_cost || 0),
+            0,
+          );
+        }
+
+        if (totalBasis > 0) {
+          itemsToSubmit = cart.map((l) => {
+            let weight = 0;
+            if (freightSplitMethod === "BY_QUANTITY") {
+              weight = Number(l.quantity || 0);
+            } else if (freightSplitMethod === "BY_WEIGHT") {
+              weight = Number(l.quantity || 0) * (Number(l.package_weight_kg) || 1);
+            } else {
+              weight = Number(l.quantity || 0) * Number(l.unit_cost || 0);
+            }
+            const allocated = (extraFreight * weight) / totalBasis;
+            const extraPerUnit = Number(l.quantity) > 0 ? allocated / Number(l.quantity) : 0;
+            return {
+              productId: l.product_id,
+              quantity: Number(l.quantity),
+              unitCost: Number((Number(l.unit_cost) + extraPerUnit).toFixed(4)),
+              taxRate: Number(l.tax_rate),
+              batchNumber: l.batch_number.trim() || null,
+              expiryDate: l.expiry_date || null,
+            };
+          });
+        }
+      }
+
       await createPurchaseFn({
         data: {
           warehouseId: warehouseId,
@@ -366,15 +426,10 @@ export function PurchaseFormSheet({
           paymentMethod: toLegacyPaymentValue(paymentMethod),
           paid: paymentMethod === "credit" ? 0 : (paid ?? total),
           discount: Number(discount ?? 0),
-          note: (note || null) as never,
-          items: cart.map((l) => ({
-            productId: l.product_id,
-            quantity: Number(l.quantity),
-            unitCost: Number(l.unit_cost),
-            taxRate: Number(l.tax_rate),
-            batchNumber: l.batch_number.trim() || null,
-            expiryDate: l.expiry_date || null,
-          })),
+          note: (note
+            ? note + (extraFreight > 0 ? ` (شامل تكلفة شحن: ${extraFreight})` : "")
+            : null) as never,
+          items: itemsToSubmit,
         },
       });
       toast.success(t("purchases.recorded"));
@@ -468,6 +523,10 @@ export function PurchaseFormSheet({
           <TabsTrigger value="payment" className="rounded-lg text-xs">
             <CreditCard className="me-1.5 h-3.5 w-3.5" />
             {isAr ? "الدفع والضرائب" : "Payment & Tax"}
+          </TabsTrigger>
+          <TabsTrigger value="freight" className="rounded-lg text-xs">
+            <Truck className="me-1.5 h-3.5 w-3.5" />
+            {isAr ? "تكاليف الشحن الإضافية" : "Landed Costs"}
           </TabsTrigger>
           <TabsTrigger value="notes" className="rounded-lg text-xs">
             {isAr ? "ملاحظات" : "Notes"}
@@ -968,6 +1027,58 @@ export function PurchaseFormSheet({
                 />
               )}
             </FormField>
+          </div>
+
+          <div className="hidden lg:block">{totalsBlock}</div>
+          <div className="lg:hidden">{totalsBlock}</div>
+        </TabsContent>
+
+        {/* ─── Tab: freight / additional landed costs ─── */}
+        <TabsContent value="freight" className="mt-0 grid gap-3 lg:grid-cols-2">
+          <div className="space-y-3 rounded-xl border border-border/70 bg-surface-1 p-3.5">
+            <div className="flex items-center gap-2">
+              <Truck className="size-4 text-primary" />
+              <h4 className="text-xs font-bold text-foreground">
+                {isAr
+                  ? "إضافة مصاريف شحن ونقل على هذه الفاتورة مباشرة"
+                  : "Direct Landed Cost on Bill"}
+              </h4>
+            </div>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {isAr
+                ? "تُضاف هذه التكلفة وتوزع على تكلفة الأصناف تلقائياً عند حفظ الفاتورة لترتفع تكلفتها بالمخزون."
+                : "This cost will be automatically capitalized into product cost layers upon saving."}
+            </p>
+
+            <FormField label={isAr ? "مبلغ مصاريف الشحن / النقل" : "Freight / Transport Cost"}>
+              {(p) => (
+                <NumberInput
+                  {...p}
+                  decimal
+                  value={additionalFreightCost}
+                  onValueChange={(v) => setAdditionalFreightCost(v)}
+                  placeholder="0.00"
+                  className="font-mono"
+                />
+              )}
+            </FormField>
+
+            <div>
+              <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
+                {isAr ? "طريقة توزيع التكلفة على الأصناف" : "Allocation Method"}
+              </label>
+              <select
+                value={freightSplitMethod}
+                onChange={(e) => setFreightSplitMethod(e.target.value as any)}
+                className="w-full text-xs rounded-lg border border-border/80 bg-background p-2 text-foreground"
+              >
+                <option value="BY_VALUE">
+                  {isAr ? "حسب القيمة (الأفضل والأشمل)" : "By Value"}
+                </option>
+                <option value="BY_QUANTITY">{isAr ? "حسب الكمية" : "By Quantity"}</option>
+                <option value="BY_WEIGHT">{isAr ? "حسب الوزن (كجم)" : "By Weight"}</option>
+              </select>
+            </div>
           </div>
 
           <div className="hidden lg:block">{totalsBlock}</div>

@@ -43,22 +43,31 @@ export function LandedCostVoucherDialog({
   open,
   onOpenChange,
   onSuccess,
+  preselectedInvoiceId,
+  preselectedSupplierId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
+  preselectedInvoiceId?: string | null;
+  preselectedSupplierId?: string | null;
 }) {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
 
-  const [activeTab, setActiveTab] = useState<"invoices" | "costs" | "allocation">("invoices");
+  const [activeTab, setActiveTab] = useState<"invoices" | "costs" | "allocation">(
+    preselectedInvoiceId ? "costs" : "invoices",
+  );
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [candidateInvoices, setCandidateInvoices] = useState<any[]>([]);
   const [costTypes, setCostTypes] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [filterSupplierId, setFilterSupplierId] = useState<string>(preselectedSupplierId || "");
 
   // نموذج المستند
-  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
+  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>(
+    preselectedInvoiceId ? [preselectedInvoiceId] : [],
+  );
   const [splitMethod, setSplitMethod] = useState<
     "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL"
   >("BY_VALUE");
@@ -86,15 +95,28 @@ export function LandedCostVoucherDialog({
     setLoadingCandidates(true);
     void (async () => {
       try {
-        const res = await getLandedCostCandidatesFn({ data: {} });
+        const res = await getLandedCostCandidatesFn({
+          data: {
+            supplierId: filterSupplierId || undefined,
+          },
+        });
         if (cancelled) return;
         setCandidateInvoices(res.invoices);
         setCostTypes(res.costTypes);
 
         const { supabase } = await import("@/integrations/supabase/client");
-        const { data: sups } = await supabase.from("suppliers").select("id, name").order("name");
+        const { data: sups } = await supabase
+          .from("suppliers")
+          .select("id, name, is_system")
+          .order("name");
         if (cancelled) return;
         setSuppliers(sups ?? []);
+
+        if (preselectedInvoiceId) {
+          setSelectedInvoiceIds((current) =>
+            current.includes(preselectedInvoiceId) ? current : [preselectedInvoiceId],
+          );
+        }
       } catch (e: any) {
         toast.error(
           e?.message || (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"),
@@ -106,7 +128,7 @@ export function LandedCostVoucherDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, isRtl]);
+  }, [open, isRtl, filterSupplierId, preselectedInvoiceId]);
 
   const addCostItem = () => {
     setCostItems((prev) => [
@@ -318,15 +340,31 @@ export function LandedCostVoucherDialog({
 
         {/* ─── تبويب 1: اختيار فواتير الشراء ─── */}
         <TabsContent value="invoices" className="space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
               {isRtl
                 ? "حدد فواتير الشراء التي ترغب في تحميل مصاريف الشحن أو الجمارك على أصنافها:"
                 : "Select purchase invoices to absorb landed costs:"}
             </p>
-            <span className="text-xs font-medium text-foreground">
-              {selectedInvoiceIds.length} {isRtl ? "محددة" : "selected"}
-            </span>
+            <div className="flex items-center gap-2">
+              <select
+                value={filterSupplierId}
+                onChange={(e) => setFilterSupplierId(e.target.value)}
+                className="text-xs rounded-lg border border-border/80 bg-background px-2.5 py-1 text-foreground"
+              >
+                <option value="">
+                  {isRtl ? "كل الموردين (بما في ذلك النقدي)" : "All Suppliers"}
+                </option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} {s.is_system ? (isRtl ? "(مورد نقدي)" : "(Cash)") : ""}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs font-semibold text-foreground whitespace-nowrap">
+                {selectedInvoiceIds.length} {isRtl ? "محددة" : "selected"}
+              </span>
+            </div>
           </div>
 
           {loadingCandidates ? (

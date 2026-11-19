@@ -371,11 +371,12 @@ export function postLandedCostVoucher(
 export function getLandedCostVoucherCandidates(
   session: ServerSession,
   warehouseId?: string | null,
+  supplierId?: string | null,
 ) {
   return withTransaction(async (tx) => {
     if (!(await isStaff(tx, session.userId))) throw new AuthorizationError("Forbidden");
     const [invoices, costTypes] = await Promise.all([
-      findCandidatePurchaseInvoices(tx, warehouseId),
+      findCandidatePurchaseInvoices(tx, warehouseId, supplierId),
       getLandedCostTypes(tx),
     ]);
     return { invoices, costTypes };

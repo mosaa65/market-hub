@@ -81,6 +81,7 @@ function LandedCostsPage() {
     refetch,
   } = useQuery<LandedCostVoucherItem[]>({
     queryKey: ["landed-cost-vouchers"],
+    staleTime: 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("landed_cost_vouchers" as any)

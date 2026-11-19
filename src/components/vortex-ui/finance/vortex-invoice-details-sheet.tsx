@@ -98,6 +98,7 @@ export interface VortexInvoiceDetailsSheetProps {
   onQuickCollect?: () => void;
   copyInvoiceNumber?: (invoiceNumber: string, id: string) => void;
   copiedInvoiceId?: string | null;
+  onAddLandedCosts?: () => void;
 }
 
 export function VortexInvoiceDetailsSheet({
@@ -119,6 +120,7 @@ export function VortexInvoiceDetailsSheet({
   onQuickCollect,
   copyInvoiceNumber,
   copiedInvoiceId,
+  onAddLandedCosts,
 }: VortexInvoiceDetailsSheetProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -662,6 +664,18 @@ export function VortexInvoiceDetailsSheet({
                 >
                   <Printer className="size-3.5 shrink-0" />
                   <span>{isRtl ? "طباعة" : "Print"}</span>
+                </Button>
+              )}
+
+              {onAddLandedCosts && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onAddLandedCosts}
+                  className="rounded-xl h-9 gap-1.5 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10 flex-1 sm:flex-initial"
+                >
+                  <Truck className="size-3.5 shrink-0" />
+                  <span>{isRtl ? "تكاليف مشتريات (شحن)" : "Landed Costs"}</span>
                 </Button>
               )}
 
