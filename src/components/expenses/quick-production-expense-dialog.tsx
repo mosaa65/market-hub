@@ -28,6 +28,7 @@ interface QuickProductionExpenseDialogProps {
   costCenterId: string;
   costCenterName?: string;
   warehouseId?: string;
+  defaultDate?: string;
   onExpenseAdded?: (expenseEntryId?: string, amount?: number) => void | Promise<void>;
 }
 
@@ -37,6 +38,7 @@ export function QuickProductionExpenseDialog({
   costCenterId,
   costCenterName,
   warehouseId,
+  defaultDate,
   onExpenseAdded,
 }: QuickProductionExpenseDialogProps) {
   const { lang } = useI18n();
@@ -155,9 +157,10 @@ export function QuickProductionExpenseDialog({
       const lineAmount = roundMoney(parsedAmount.value);
       const reqKey = globalThis.crypto?.randomUUID?.() ?? `prod-exp-${Date.now()}`;
 
+      const effectiveDate = defaultDate || today();
       // 1. إنشاء المصروف مسنداً لمركز التكلفة مباشرة
       const created = await mutations.create.mutateAsync({
-        expense_date: today(),
+        expense_date: effectiveDate,
         entry_type: "DIRECT",
         payee_type: "NONE",
         warehouse_id: warehouseId || null,
@@ -214,7 +217,7 @@ export function QuickProductionExpenseDialog({
         cashboxId: settlement.cashboxId || null,
         bankAccountId: settlement.bankAccountId || null,
         accountId: settlement.chartAccountId || null,
-        paymentDate: today(),
+        paymentDate: effectiveDate,
         silent: true,
       });
 

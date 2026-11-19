@@ -40,10 +40,19 @@ export interface ProductionProduct {
   is_sellable: boolean;
   is_custody_item: boolean;
   package_weight_kg: number | null;
+  cost_price: number | null;
+  sale_price: number | null;
   unit_id: string | null;
   base_uom_id: string | null;
   batch_dispatch_strategy: string | null;
   uoms: ProductionProductUom[];
+}
+
+export interface ProductionCostLayer {
+  product_id: string;
+  warehouse_id: string;
+  quantity: number;
+  total_value: number;
 }
 
 export interface ProductionWarehouse {
@@ -106,32 +115,37 @@ export interface ProductionOrderSummary {
 }
 
 export async function loadProductionLookups() {
-  const [warehouses, centers, products, units, productUoms, inventory] = await Promise.all([
-    db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
-    db
-      .from("expense_cost_centers")
-      .select("id,code,name,name_ar")
-      .eq("is_active", true)
-      .order("name"),
-    db
-      .from("products")
-      .select(
-        "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,unit_id,base_uom_id,batch_dispatch_strategy",
-      )
-      .eq("is_active", true)
-      .order("name_ar"),
-    db
-      .from("units")
-      .select("id,name_ar,short_name,dimension_code,factor_to_reference")
-      .order("name_ar"),
-    db
-      .from("product_uoms")
-      .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
-      .eq("is_active", true),
-    db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
-  ]);
+  const [warehouses, centers, products, units, productUoms, inventory, costLayers] =
+    await Promise.all([
+      db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
+      db
+        .from("expense_cost_centers")
+        .select("id,code,name,name_ar")
+        .eq("is_active", true)
+        .order("name"),
+      db
+        .from("products")
+        .select(
+          "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,cost_price,sale_price,unit_id,base_uom_id,batch_dispatch_strategy",
+        )
+        .eq("is_active", true)
+        .order("name_ar"),
+      db
+        .from("units")
+        .select("id,name_ar,short_name,dimension_code,factor_to_reference")
+        .order("name_ar"),
+      db
+        .from("product_uoms")
+        .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
+        .eq("is_active", true),
+      db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
+      db
+        .from("item_cost_layers")
+        .select("product_id,warehouse_id,quantity,total_value")
+        .eq("owner_type", "COMPANY"),
+    ]);
 
-  const result = [warehouses, centers, products, units, productUoms, inventory];
+  const result = [warehouses, centers, products, units, productUoms, inventory, costLayers];
   const failure = result.find((item) => item.error);
   if (failure?.error) throw failure.error;
 
@@ -162,6 +176,7 @@ export async function loadProductionLookups() {
       warehouse_id: string;
       quantity: number;
     }[],
+    costLayers: (costLayers.data ?? []) as ProductionCostLayer[],
     expenseSources: [] as ProductionExpenseSource[],
     canAllocateExpenses: true,
     expenseSourcesError: null as string | null,
@@ -242,6 +257,19 @@ export interface ProductionExpenseInput {
   note?: string | null;
 }
 
+export interface ProductionDirectCostInput {
+  category_id: string;
+  amount: number;
+  description?: string | null;
+  basis?: string | null;
+  payment_method?: string | null;
+  payment_method_id?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  account_id?: string | null;
+  note?: string | null;
+}
+
 export interface ProductionLossInput {
   loss_type: "NORMAL" | "ABNORMAL";
   /** الكمية بوحدة الكتلة المختارة (مسار الكتلة). */
@@ -265,6 +293,7 @@ export async function createAndPostProductionOrder(input: {
   materials: ProductionMaterialInput[];
   outputs: ProductionOutputInput[];
   expenses: ProductionExpenseInput[];
+  direct_costs?: ProductionDirectCostInput[];
   losses: ProductionLossInput[];
 }): Promise<string> {
   const res = await createAndPostProductionOrderFn({
@@ -276,6 +305,7 @@ export async function createAndPostProductionOrder(input: {
       materials: input.materials,
       outputs: input.outputs,
       expenses: input.expenses ?? [],
+      directCosts: input.direct_costs ?? [],
       losses: input.losses ?? [],
     },
   });

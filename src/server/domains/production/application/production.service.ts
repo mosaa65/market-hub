@@ -17,6 +17,7 @@ import {
   smartManufactureInner,
   smartManufacturePayloadInner,
   type ConvertStockPayload,
+  type ProductionDirectCostPayload,
   type ProductionExpensePayload,
   type ProductionLossPayload,
   type ProductionMaterialPayload,
@@ -26,6 +27,7 @@ import {
 
 export type {
   ConvertStockPayload,
+  ProductionDirectCostPayload,
   ProductionExpensePayload,
   ProductionLossPayload,
   ProductionMaterialPayload,
@@ -55,6 +57,7 @@ export async function createAndPostProductionOrder(
     materials: ProductionMaterialPayload[];
     outputs: ProductionOutputPayload[];
     expenses?: ProductionExpensePayload[];
+    directCosts?: ProductionDirectCostPayload[];
     losses?: ProductionLossPayload[];
   },
 ): Promise<string> {

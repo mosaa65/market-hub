@@ -91,6 +91,8 @@ export interface PaymentMethodSelectProps {
   splitSummary?: string;
   /** Classes for the secondary settlement row, which may span adjacent columns. */
   settlementClassName?: string;
+  /** Classes applied directly to the trigger button (e.g. h-11 rounded-xl). */
+  triggerClassName?: string;
 }
 
 export function PaymentMethodSelect({
@@ -113,6 +115,7 @@ export function PaymentMethodSelect({
   isSplitMode = false,
   splitSummary,
   settlementClassName,
+  triggerClassName,
 }: PaymentMethodSelectProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -593,6 +596,7 @@ export function PaymentMethodSelect({
             ? "border-primary/60 ring-2 ring-primary/15"
             : "border-border/80 hover:border-border",
           (disabled || loading) && "cursor-not-allowed opacity-60",
+          triggerClassName,
         )}
       >
         <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted/60">

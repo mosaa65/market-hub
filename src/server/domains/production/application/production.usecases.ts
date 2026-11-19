@@ -162,6 +162,19 @@ export interface ProductionExpensePayload {
   note?: string | null;
 }
 
+export interface ProductionDirectCostPayload {
+  category_id: string;
+  amount: number;
+  description?: string | null;
+  basis?: string | null;
+  payment_method?: string | null;
+  payment_method_id?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
+  account_id?: string | null;
+  note?: string | null;
+}
+
 export interface ProductionLossPayload {
   loss_type: "NORMAL" | "ABNORMAL" | string;
   quantity: number;
@@ -388,6 +401,13 @@ export async function completeProductionOrderInner(
   }
 
   // ── المصروفات المؤهلة: رسملة صافية بخصم ضريبة المدخلات ──
+  const seenExpenseLineIds = new Set<string>();
+  for (const e of expenses) {
+    if (seenExpenseLineIds.has(e.expense_line_id)) {
+      throw new BusinessRuleError("لا يمكن تحميل نفس بند المصروف أكثر من مرة في نفس التشغيلة");
+    }
+    seenExpenseLineIds.add(e.expense_line_id);
+  }
   let totalConversionCost = 0;
   for (const e of expenses) {
     const line = await lockExpenseLine(tx, e.expense_line_id);
@@ -454,18 +474,61 @@ export async function completeProductionOrderInner(
     totalConversionCost += lineCost;
   }
 
-  // ── الفاقد: كتلة فقط (013) ──
+  // ── الفاقد: كتلة مباشرة أو فاقد عددي بوحدة الصنف يُحوّل إلى كجم (013) ──
   const kgF = await kgFactor(tx);
+  let kgUnitIdCache: string | null | undefined;
+  const resolveKgUnitId = async (): Promise<string | null> => {
+    if (kgUnitIdCache !== undefined) return kgUnitIdCache;
+    const { rows: kgRows } = await tx.query<{ id: string }>(
+      `SELECT id::text AS id
+         FROM public.units
+        WHERE dimension_code = 'MASS'
+        ORDER BY (lower(short_name) IN ('kg', 'كجم', 'كيلوجرام')) DESC,
+                 factor_to_reference NULLS LAST
+        LIMIT 1`,
+    );
+    kgUnitIdCache = kgRows[0]?.id ?? null;
+    return kgUnitIdCache;
+  };
+
   let normalLossMass = 0;
   let abnormalLossMass = 0;
   for (const l of losses) {
-    if (!l.uom_id)
-      throw new BusinessRuleError("وحدة الفاقد يجب أن تكون وحدة كتلة معرفة مثل كجم أو جرام");
-    const unit = await readUnit(tx, l.uom_id);
-    if (!unit || unit.dimensionCode !== "MASS" || unit.factorToReference === null || kgF === null) {
-      throw new BusinessRuleError("وحدة الفاقد يجب أن تكون وحدة كتلة معرفة مثل كجم أو جرام");
+    let resolvedUomId = l.uom_id ?? null;
+    let resolvedQty = l.quantity;
+    let mass: number;
+
+    if (!resolvedUomId && l.product_id) {
+      const lossProduct = await lockProductForShare(tx, l.product_id);
+      if (!lossProduct) {
+        throw new BusinessRuleError("صنف الفاقد المحدد غير موجود");
+      }
+      const lossBaseQty = await productionQuantityInBase(tx, lossProduct.id, l.quantity, null);
+      const convertedMass = await productionMassInKg(tx, lossProduct.id, lossBaseQty);
+      const fallbackKgUnit = await resolveKgUnitId();
+      if (convertedMass === null || convertedMass <= 0 || !fallbackKgUnit) {
+        throw new BusinessRuleError(
+          `الصنف ${lossProduct.nameAr ?? lossProduct.id} ليس له مكافئ كتلي (كجم)؛ سجّل الفاقد بوحدة الكتلة مباشرة`,
+        );
+      }
+      resolvedUomId = fallbackKgUnit;
+      resolvedQty = roundN(convertedMass, 6);
+      mass = roundN(convertedMass, 6);
+    } else {
+      if (!resolvedUomId)
+        throw new BusinessRuleError("وحدة الفاقد يجب أن تكون وحدة كتلة معرفة مثل كجم أو جرام");
+      const unit = await readUnit(tx, resolvedUomId);
+      if (
+        !unit ||
+        unit.dimensionCode !== "MASS" ||
+        unit.factorToReference === null ||
+        kgF === null
+      ) {
+        throw new BusinessRuleError("وحدة الفاقد يجب أن تكون وحدة كتلة معرفة مثل كجم أو جرام");
+      }
+      mass = roundN((l.quantity * unit.factorToReference) / kgF, 6);
     }
-    const mass = roundN((l.quantity * unit.factorToReference) / kgF, 6);
+
     if (mass <= 0) throw new BusinessRuleError("كمية الفاقد يجب أن تكون موجبة");
     const lossType = String(l.loss_type ?? "").toUpperCase();
     if (lossType === "NORMAL") normalLossMass += mass;
@@ -474,8 +537,8 @@ export async function completeProductionOrderInner(
     await insertProductionLoss(tx, {
       orderId: order.id,
       lossType,
-      quantity: l.quantity,
-      uomId: l.uom_id,
+      quantity: resolvedQty,
+      uomId: resolvedUomId,
       massKg: mass,
       reason: (l.reason ?? "").trim(),
     });
@@ -734,7 +797,7 @@ async function readEntryReference(tx: PoolClient, entryId: string): Promise<stri
   return rows[0]?.reference ?? null;
 }
 
-/** create_and_post_production_order (013 حرفيًا). */
+/** create_and_post_production_order (013 + تكاليف تشغيل مباشرة في خطوة واحدة). */
 export async function createAndPostProductionOrderInner(
   tx: PoolClient,
   session: ServerSession,
@@ -746,11 +809,125 @@ export async function createAndPostProductionOrderInner(
     materials: ProductionMaterialPayload[];
     outputs: ProductionOutputPayload[];
     expenses?: ProductionExpensePayload[];
+    directCosts?: ProductionDirectCostPayload[];
     losses?: ProductionLossPayload[];
   },
 ): Promise<string> {
   const orderId = await createProductionOrderInner(tx, session, input);
-  await completeProductionOrderInner(tx, session, { ...input, orderId });
+  const directCosts = (input.directCosts ?? []).filter((d) => Number(d.amount) > 0);
+  const mergedExpenses: ProductionExpensePayload[] = [...(input.expenses ?? [])];
+
+  if (directCosts.length > 0) {
+    if (!(await canReadFinance(tx, session.userId))) {
+      throw new BusinessRuleError("تسجيل تكاليف التصنيع المباشرة يتطلب صلاحية مالية");
+    }
+    const order = await readProductionOrder(tx, orderId);
+    if (!order) throw new BusinessRuleError("تعذر قراءة تشغيلة الإنتاج بعد إنشائها");
+
+    const { createExpenseInner, decideExpenseInner, postExpenseInner } =
+      await import("@/server/domains/expenses/application/expense-lifecycle.usecases");
+
+    for (const dc of directCosts) {
+      const amount = roundN(Number(dc.amount), 2);
+      if (!dc.category_id || amount <= 0) {
+        throw new BusinessRuleError("حدّد بند التكلفة والمبلغ الموجب لكل تكلفة تصنيع");
+      }
+
+      const { rows: catRows } = await tx.query<{
+        id: string;
+        label: string;
+        account_code: string;
+      }>(
+        `SELECT c.id::text AS id,
+                coalesce(nullif(btrim(c.name_ar), ''), c.name, a.name_ar) AS label,
+                a.code AS account_code
+           FROM public.expense_categories c
+           JOIN public.accounts a ON a.id = c.account_id
+          WHERE c.id = $1::uuid
+            AND c.is_active = true
+            AND c.production_cost_eligible = true
+            AND a.account_type::text = 'EXPENSE'
+            AND a.is_active = true
+            AND a.is_postable = true
+          LIMIT 1`,
+        [dc.category_id],
+      );
+      if (!catRows[0]) {
+        throw new BusinessRuleError(
+          "بند التكلفة المختار غير مؤهل للإنتاج أو غير مرتبط بحساب مصروف نشط",
+        );
+      }
+
+      const officialTitle = `${catRows[0].account_code} · ${catRows[0].label}`;
+      const lineDesc = dc.description?.trim() || `${officialTitle} — تشغيلة ${order.orderNumber}`;
+      const paymentMethod = (dc.payment_method ?? "cash").trim() || "cash";
+      const payNow = paymentMethod !== "credit";
+
+      const created = (await createExpenseInner(tx, session, {
+        expenseDate: order.productionDate,
+        entryType: "DIRECT",
+        payeeType: "NONE",
+        warehouseId: order.warehouseId,
+        costCenterId: order.costCenterId,
+        description: lineDesc,
+        note: dc.note?.trim() || null,
+        taxMode: "NONE",
+        taxRecoverable: false,
+        submit: true,
+        lines: [
+          {
+            category_id: dc.category_id,
+            description: lineDesc,
+            quantity: 1,
+            unit_price: amount,
+            tax_rate: 0,
+            cost_center_id: order.costCenterId,
+            note: dc.note?.trim() || null,
+          },
+        ],
+      })) as { id: string; version: number };
+
+      const approved = (await decideExpenseInner(tx, session, {
+        entryId: created.id,
+        approve: true,
+        version: created.version,
+        reason: `تكلفة تصنيع مباشرة للتشغيلة ${order.orderNumber}`,
+      })) as { id: string; version: number };
+
+      await postExpenseInner(tx, session, {
+        entryId: created.id,
+        version: approved.version,
+        payNow,
+        paymentMethod,
+        paymentMethodId: dc.payment_method_id ?? paymentMethod,
+        cashboxId: payNow ? (dc.cashbox_id ?? null) : null,
+        bankAccountId: payNow ? (dc.bank_account_id ?? null) : null,
+        accountId: payNow ? (dc.account_id ?? null) : null,
+        paymentDate: order.productionDate,
+      });
+
+      const { rows: lineRows } = await tx.query<{ id: string }>(
+        `SELECT id::text AS id
+           FROM public.expense_lines
+          WHERE entry_id = $1::uuid
+          ORDER BY line_no ASC
+          LIMIT 1`,
+        [created.id],
+      );
+      if (!lineRows[0]) {
+        throw new BusinessRuleError("تعذر قراءة بند المصروف المنشأ للتشغيلة");
+      }
+
+      mergedExpenses.push({
+        expense_line_id: lineRows[0].id,
+        amount,
+        basis: dc.basis?.trim() || "تحميل مباشر على التشغيلة",
+        note: dc.note?.trim() || null,
+      });
+    }
+  }
+
+  await completeProductionOrderInner(tx, session, { ...input, orderId, expenses: mergedExpenses });
   return orderId;
 }
 

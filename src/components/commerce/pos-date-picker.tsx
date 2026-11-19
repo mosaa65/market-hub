@@ -26,6 +26,7 @@ export interface PosDatePickerProps {
   lang?: string;
   label?: string;
   className?: string;
+  controlClassName?: string;
   disabled?: boolean;
 }
 
@@ -88,6 +89,7 @@ export function PosDatePicker({
   lang,
   label,
   className,
+  controlClassName,
   disabled = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
@@ -367,6 +369,7 @@ export function PosDatePicker({
               "group relative hidden sm:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150",
               "hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
               disabled && "cursor-not-allowed opacity-60",
+              controlClassName,
             )}
           >
             {/* أجزاء التاريخ المنفصلة الذكية (اليوم / الشهر / السنة) */}
