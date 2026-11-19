@@ -179,6 +179,8 @@ export const PAYMENT_UI_TEXT = {
   walletReference: { ar: "رقم عملية المحفظة", en: "Wallet transaction reference" },
   transferReference: { ar: "رقم الحوالة / المرجع", en: "Transfer / payment reference" },
   defaultTill: { ar: "الصندوق الرئيسي", en: "Main till" },
+  defaultBankAccount: { ar: "الحساب البنكي الرئيسي", en: "Main bank account" },
+  defaultWallet: { ar: "المحفظة الإلكترونية الرئيسية", en: "Main e-wallet" },
   requiredSuffix: { ar: "(مطلوب)", en: "(required)" },
   optionalSuffix: { ar: "(اختياري)", en: "(optional)" },
 } as const;
@@ -193,6 +195,26 @@ export function paymentUiText(key: keyof typeof PAYMENT_UI_TEXT, lang: "ar" | "e
  * كان هذا الاختيار الثلاثي مكررًا حرفيًا في شاشة تحصيل العملاء وفي شيت
  * التحصيل، فتختلف صياغة الحقل نفسه بين الشاشتين. الآن تعريف واحد.
  */
+export function defaultVesselLabel(
+  methodOrKind: string | null | undefined,
+  lang: "ar" | "en" = "ar",
+): string {
+  const key = (methodOrKind ?? "").trim().toLowerCase();
+  if (key === "wallet" || key === "mobile_money") {
+    return PAYMENT_UI_TEXT.defaultWallet[lang];
+  }
+  if (
+    key === "bank" ||
+    key === "bank_transfer" ||
+    key === "transfer" ||
+    key === "card" ||
+    key === "cheque"
+  ) {
+    return PAYMENT_UI_TEXT.defaultBankAccount[lang];
+  }
+  return PAYMENT_UI_TEXT.defaultTill[lang];
+}
+
 export function paymentReferenceLabel(
   method: { legacyValue?: string | null; ledgerKind?: LedgerKind | null } | null | undefined,
   lang: "ar" | "en" = "ar",

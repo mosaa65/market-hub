@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Use Cases: المشتريات — المرحلة 8.
  * create_purchase (بإعادة تصميم: Use Case + معاملة واحدة، الصيغة 11-معاملات
  * الكاملة مع حل الصندوق الافتراضي)، post_purchase_invoice (نقل كامل)،
@@ -21,7 +21,6 @@ import {
   addSupplierBalance,
   balanceAndPostPurchaseReturn,
   createJournalEntry,
-  defaultCashboxId,
   existingPurchaseJournalEntry,
   hasPurchaseSplits,
   insertAudit,
@@ -38,7 +37,6 @@ import {
   lockSupplier,
   nextPurchaseNumber,
   nextPurchaseReturnNumber,
-  paymentMethodLedgerAccount,
   productBaseUomId,
   productItemClass,
   productPurchasable,
@@ -49,6 +47,7 @@ import {
   purchaseSplits,
   resolveDocumentSettlementAccount,
   resolvePurchaseLine,
+  resolveSettlementVessel,
   resolveWritablePaymentMethod,
   returnExpenseByClass,
   returnStockBookValue,
@@ -195,10 +194,18 @@ export async function createPurchaseInner(
     throw new BusinessRuleError("No items");
   }
 
-  // نفس سلوك الصيغة 11: الصندوق الافتراضي للدفع النقدي عند غيابه.
-  let resolvedCashbox = input.cashboxId ?? null;
-  if (input.paymentMethod === "cash" && resolvedCashbox === null) {
-    resolvedCashbox = await defaultCashboxId(tx);
+  // حلّ الوعاء الافتراضي المتماثل (صندوق / بنك / محفظة) للمستند والمقسّطات عند غيابه
+  let resolvedCashbox: string | null = input.cashboxId ?? null;
+  let resolvedBankAccount: string | null = input.bankAccountId ?? null;
+  if (input.paymentMethod !== "credit" && input.paymentMethod !== "split") {
+    const vessel = await resolveSettlementVessel(tx, {
+      method: input.paymentMethod,
+      paymentMethodId: input.paymentMethodId,
+      cashboxId: input.cashboxId,
+      bankAccountId: input.bankAccountId,
+    });
+    resolvedCashbox = vessel.cashboxId;
+    resolvedBankAccount = vessel.bankAccountId;
   }
 
   // بناء الأقساط داخليًا كما تفعل الصيغة 11 قبل التفويض للصيغة الأساسية.
@@ -209,7 +216,28 @@ export async function createPurchaseInner(
     Array.isArray(input.paymentSplits) &&
     input.paymentSplits.some((s) => Number(s?.amount ?? 0) > 0);
   if (hasClientSplits) {
-    paymentSplits = input.paymentSplits!;
+    paymentSplits = await Promise.all(
+      input.paymentSplits!.map(async (s) => {
+        if (Number(s?.amount ?? 0) <= 0) return s;
+        const vessel = await resolveSettlementVessel(tx, {
+          method: s.method,
+          paymentMethodId: s.paymentMethodId,
+          cashboxId: s.cashboxId,
+          bankAccountId: s.bankAccountId,
+        });
+        return {
+          ...s,
+          cashboxId: vessel.cashboxId,
+          bankAccountId: vessel.bankAccountId,
+        };
+      }),
+    );
+    if (!resolvedCashbox) {
+      resolvedCashbox = paymentSplits.find((s) => s.cashboxId)?.cashboxId ?? null;
+    }
+    if (!resolvedBankAccount) {
+      resolvedBankAccount = paymentSplits.find((s) => s.bankAccountId)?.bankAccountId ?? null;
+    }
   } else if (
     (input.paid ?? 0) > 0 &&
     input.paymentMethod !== "credit" &&
@@ -228,7 +256,7 @@ export async function createPurchaseInner(
         amount: roundN(input.paid ?? 0, 2),
         paymentMethodId: methodId,
         cashboxId: resolvedCashbox,
-        bankAccountId: input.bankAccountId ?? null,
+        bankAccountId: resolvedBankAccount,
         reference: input.paymentReference ?? null,
       },
     ];
@@ -312,7 +340,7 @@ export async function createPurchaseInner(
     advanceApplied: appliedAdvance,
     paymentMethod: recordedMethod,
     cashboxId: resolvedCashbox,
-    bankAccountId: input.bankAccountId ?? paymentSplits[0]?.bankAccountId ?? null,
+    bankAccountId: resolvedBankAccount,
     paymentMethodId: input.paymentMethodId ?? paymentSplits[0]?.paymentMethodId ?? null,
     note: input.note?.trim() || null,
     createdBy: userId,
@@ -462,13 +490,13 @@ export async function createPurchaseInner(
     await tx.query("SELECT set_config('app.payment_split_internal_post', 'off', true)");
   }
 
-  // توجيه الخزينة كما تفعل الصيغة 11 بعد التفويض
+  // توجيه الخزينة كما تفعل الصيغة 11 بعد التفويض مع حفظ الوعاء البنكي/المحفظة المحلول
   await updatePurchaseInvoiceTreasury(tx, {
     invoiceId,
     cashboxId: resolvedCashbox,
-    bankAccountId: input.bankAccountId ?? null,
+    bankAccountId: resolvedBankAccount,
     paymentReference: input.paymentReference?.trim() || null,
-    paymentMethodId: input.paymentMethodId ?? null,
+    paymentMethodId: input.paymentMethodId ?? paymentSplits[0]?.paymentMethodId ?? null,
   });
 
   return invoiceId;
@@ -896,7 +924,13 @@ export async function createPurchaseReturnInner(
       lines.push({ account_code: "1316", credit: roundN(tax, 2), memo: "عكس ضريبة المدخلات" });
     }
 
-    const cashAcct = await paymentMethodLedgerAccount(tx, input.refundMethod);
+    const cashAcct = await resolveDocumentSettlementAccount(
+      tx,
+      input.refundMethod,
+      null,
+      null,
+      null,
+    );
     if (cashAcct !== null) {
       lines.push({
         account_code: cashAcct,

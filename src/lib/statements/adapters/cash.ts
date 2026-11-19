@@ -744,15 +744,10 @@ export async function loadCashStatement(
     entries.push(entry);
   }
 
-  const unassignedMethods = new Set(["bank_transfer", "mobile_money", "card", "cheque", "split"]);
   const filteredEntries = entries.filter((entry) => {
     const settlementId = String(entry.meta?.settlementId ?? "");
     if (!settlementId && target.kind !== "all" && target.kind !== "unassigned") {
       return false;
-    }
-    if (!settlementId && target.kind === "all") {
-      const paymentMethod = String(entry.meta?.paymentMethod ?? "").toLowerCase();
-      if (unassignedMethods.has(paymentMethod)) return false;
     }
     if (target.kind === "all") return true;
     if (target.kind === "unassigned") return !settlementId;

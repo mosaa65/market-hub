@@ -63,11 +63,14 @@ import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
+  defaultVesselLabel,
   getPaymentMethodDefinition,
   PAYMENT_METHOD_CATALOG,
   paymentMethodLabel,
   toLegacyPaymentValue,
 } from "@/lib/payments/payment-methods";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { useRealtimeTable } from "@/lib/realtime";
@@ -93,6 +96,8 @@ interface Invoice {
   payment_method: string;
   created_at: string;
   note?: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
   suppliers: { name: string; phone?: string | null } | null;
   warehouses: { name: string; name_ar: string | null } | null;
 }
@@ -176,6 +181,8 @@ function PurchasesPage() {
   const { t, lang } = useI18n();
   const queryClient = useQueryClient();
   const isRtl = lang === "ar";
+  const { cashboxes } = useCashboxes();
+  const { accounts: bankAccounts } = useCompanyBankAccounts();
   const whName = (w?: { name: string; name_ar: string | null } | null) =>
     !w ? "—" : lang === "ar" ? w.name_ar || w.name : w.name || w.name_ar || "—";
   const {
@@ -190,7 +197,7 @@ function PurchasesPage() {
       const { data, error } = await supabase
         .from("purchase_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,suppliers(name,phone),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,suppliers(name,phone),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .limit(200);
@@ -371,6 +378,23 @@ function PurchasesPage() {
   const pmLabel = useCallback(
     (m: string) => paymentMethodLabel(m, lang === "ar" ? "ar" : "en"),
     [lang],
+  );
+
+  const resolveInvoiceVessel = useCallback(
+    (inv: Invoice): string | null => {
+      if (inv.cashbox_id) {
+        const box = cashboxes.find((c) => c.id === inv.cashbox_id);
+        if (box) return isRtl ? box.name_ar : box.name_en || box.name_ar;
+      }
+      if (inv.bank_account_id) {
+        const acc = bankAccounts.find((b) => b.id === inv.bank_account_id);
+        if (acc) return isRtl ? acc.name_ar : acc.name_en || acc.name_ar;
+      }
+      const pm = (inv.payment_method || "").toLowerCase();
+      if (pm === "credit" || pm === "split" || Number(inv.paid) <= 0) return null;
+      return defaultVesselLabel(pm, isRtl ? "ar" : "en");
+    },
+    [cashboxes, bankAccounts, isRtl],
   );
 
   const statusLabel = useCallback(
@@ -716,13 +740,23 @@ function PurchasesPage() {
         key: "payment_method",
         header: t("sales.payment"),
         sortable: true,
-        width: "w-[130px]",
+        width: "w-[160px]",
         sortValue: (inv) => pmLabel(inv.payment_method),
-        cell: (inv) => (
-          <span className="inline-flex items-center whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            {pmLabel(inv.payment_method)}
-          </span>
-        ),
+        cell: (inv) => {
+          const vessel = resolveInvoiceVessel(inv);
+          return (
+            <div className="flex flex-col items-start gap-0.5 py-0.5">
+              <span className="inline-flex items-center whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                {pmLabel(inv.payment_method)}
+              </span>
+              {vessel && (
+                <span className="max-w-[150px] truncate ps-1 text-[10px] text-muted-foreground">
+                  {vessel}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: "status",
@@ -817,7 +851,7 @@ function PurchasesPage() {
     );
 
     return cols;
-  }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId]);
+  }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId, resolveInvoiceVessel]);
 
   return (
     <div className="flex items-start gap-4">
@@ -1150,9 +1184,16 @@ function PurchasesPage() {
                           )}
                         </div>
                       </div>
-                      <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
-                        <Wallet className="size-4 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 break-words">{pmLabel(inv.payment_method)}</span>
+                      <div className="mt-2 flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <Wallet className="size-4 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-words">{pmLabel(inv.payment_method)}</span>
+                        </span>
+                        {resolveInvoiceVessel(inv) && (
+                          <span className="max-w-[120px] truncate text-[10px] font-medium text-foreground/80">
+                            {resolveInvoiceVessel(inv)}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1301,6 +1342,11 @@ function PurchasesPage() {
                         <div className="shrink-0">{statusBadge(inv.status)}</div>
                         <div className="inline-flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                           <span className="truncate">{pmLabel(inv.payment_method)}</span>
+                          {resolveInvoiceVessel(inv) && (
+                            <span className="truncate text-[10px] text-muted-foreground">
+                              • {resolveInvoiceVessel(inv)}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
@@ -1442,6 +1488,7 @@ function PurchasesPage() {
                   payment_method: selected.payment_method,
                   note: selected.note,
                   warehouseName: whName(selected.warehouses),
+                  vesselName: resolveInvoiceVessel(selected),
                 }
               : null
           }

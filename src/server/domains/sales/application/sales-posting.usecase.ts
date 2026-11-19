@@ -336,11 +336,15 @@ export async function postSalesInvoiceInner(
         account_code: cashAccount,
         debit: round2(actualCashPaid),
         memo:
-          cashAccount === "1111"
+          cashAccount.startsWith("1111") ||
+          inv.payment_method === "bank_transfer" ||
+          inv.payment_method === "card"
             ? "تحصيل عبر البنك"
-            : cashAccount === "1131"
+            : cashAccount.startsWith("1131") || inv.payment_method === "mobile_money"
               ? "تحصيل عبر المحفظة الإلكترونية"
-              : "تحصيل نقدي بالصندوق",
+              : cashAccount.startsWith("1221") || inv.payment_method === "cheque"
+                ? "تحصيل بشيك (أوراق قبض)"
+                : "تحصيل نقدي بالصندوق",
       });
     }
   }

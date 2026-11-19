@@ -28,6 +28,7 @@ import {
   customerOutstandingOnInvoices,
   bankAccountCode,
   cashboxAccountCode,
+  accountCodeById,
   accountCodeExists,
   debitSupplierBalance,
   derivePaymentStatus,
@@ -47,6 +48,7 @@ import {
   paymentMethodLedgerAccount,
   recalculateCustomerBalance,
   resolveDocumentSettlementAccount,
+  resolveSettlementVessel,
   resolveWritablePaymentMethod,
   setSupplierPaymentJournal,
   supplierName,
@@ -127,11 +129,18 @@ export async function recordCustomerPaymentInner(
   // وكان يمنع سدادات صحيحة عند أي انحراف تاريخي بينه وبين الفواتير.
   const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
 
+  const vessel = await resolveSettlementVessel(tx, {
+    method: storedMethod,
+    paymentMethodId: methodId,
+    cashboxId: input.cashboxId,
+    bankAccountId: input.bankAccountId,
+  });
+
   const account = await resolveDocumentSettlementAccount(
     tx,
     storedMethod,
-    input.cashboxId ?? null,
-    input.bankAccountId ?? null,
+    vessel.cashboxId,
+    vessel.bankAccountId,
     methodId,
   );
   if (!account) {
@@ -177,8 +186,8 @@ export async function recordCustomerPaymentInner(
     paymentDate: docDate,
     note: input.note?.trim() || null,
     createdBy: userId,
-    cashboxId: input.cashboxId ?? null,
-    bankAccountId: input.bankAccountId ?? null,
+    cashboxId: vessel.cashboxId,
+    bankAccountId: vessel.bankAccountId,
     paymentMethodId: methodId,
     paymentReference: input.paymentReference ?? input.chequeNumber ?? null,
   });
@@ -396,11 +405,17 @@ export async function recordCustomerPaymentSplitsInner(
   for (const s of input.splits) {
     const methodId = s.methodId ?? s.method ?? "";
     const stored = await resolveWritablePaymentMethod(tx, methodId, "customer_collection", true);
+    const vessel = await resolveSettlementVessel(tx, {
+      method: stored,
+      paymentMethodId: methodId,
+      cashboxId: s.cashboxId,
+      bankAccountId: s.bankAccountId,
+    });
     const account = await resolveDocumentSettlementAccount(
       tx,
       stored,
-      s.cashboxId ?? null,
-      s.bankAccountId ?? null,
+      vessel.cashboxId,
+      vessel.bankAccountId,
       methodId,
     );
     if (!account) {
@@ -418,8 +433,8 @@ export async function recordCustomerPaymentSplitsInner(
       paymentDate: docDate,
       note: [input.note?.trim(), s.reference?.trim()].filter(Boolean).join(" — ") || null,
       createdBy: userId,
-      cashboxId: s.cashboxId ?? null,
-      bankAccountId: s.bankAccountId ?? null,
+      cashboxId: vessel.cashboxId,
+      bankAccountId: vessel.bankAccountId,
       paymentMethodId: methodId,
       paymentReference: s.reference ?? null,
     });
@@ -433,8 +448,8 @@ export async function recordCustomerPaymentSplitsInner(
       amount: splitAmount,
       occurredAt: occurred,
       createdBy: userId,
-      cashboxId: s.cashboxId ?? null,
-      bankAccountId: s.bankAccountId ?? null,
+      cashboxId: vessel.cashboxId,
+      bankAccountId: vessel.bankAccountId,
       paymentMethodId: methodId,
       reference: s.reference ?? null,
     });
@@ -572,11 +587,17 @@ export async function recordCustomerAdvancePaymentInner(
     "customer_collection",
     true,
   );
+  const vessel = await resolveSettlementVessel(tx, {
+    method: storedMethod,
+    paymentMethodId: methodId,
+    cashboxId: input.cashboxId,
+    bankAccountId: input.bankAccountId,
+  });
   const account = await resolveDocumentSettlementAccount(
     tx,
     storedMethod,
-    input.cashboxId ?? null,
-    input.bankAccountId ?? null,
+    vessel.cashboxId,
+    vessel.bankAccountId,
     methodId,
   );
   if (!account) {
@@ -606,8 +627,8 @@ export async function recordCustomerAdvancePaymentInner(
     paymentDate: docDate,
     note: input.note?.trim() || "دفعة مقدمة",
     createdBy: userId,
-    cashboxId: input.cashboxId ?? null,
-    bankAccountId: input.bankAccountId ?? null,
+    cashboxId: vessel.cashboxId,
+    bankAccountId: vessel.bankAccountId,
     paymentMethodId: methodId,
     paymentReference: input.paymentReference ?? null,
   });
@@ -630,12 +651,12 @@ export async function recordCustomerAdvancePaymentInner(
     entryType: "credit",
   });
 
-  // T-10: قيد الدفعة المقدمة — نقد مدين مقابل ذمة أو التزام دفعة مقدمة
+  // T-10: قيد الدفعة المقدمة — يعتمد الحساب المحلول للوعاء/الطريقة بدل الحساب العام فقط
   const currentReceivable = Math.max(0, custBal ?? 0);
   const receivablePortion = Math.min(amount, currentReceivable);
   const advancePortion = roundN(amount - receivablePortion, 2);
 
-  const cashAcct = await paymentMethodLedgerAccount(tx, storedMethod);
+  const cashAcct = account;
   let journalId: string | null = null;
   if (cashAcct) {
     const lines: Array<Record<string, unknown>> = [
@@ -678,8 +699,9 @@ export async function recordCustomerAdvancePaymentInner(
       amount,
       method: storedMethod,
       payment_method_id: methodId,
-      cashbox_id: input.cashboxId ?? null,
-      bank_account_id: input.bankAccountId ?? null,
+      account_code: cashAcct,
+      cashbox_id: vessel.cashboxId,
+      bank_account_id: vessel.bankAccountId,
       payment_date: docDate,
       journal_entry_id: journalId,
     },
@@ -731,24 +753,91 @@ export async function recordSupplierPaymentInner(
     throw new BusinessRuleError(`Supplier with ID ${input.supplierId} not found`);
   }
 
-  // تحديد الحساب المالي (من الصندوق أو البنك أو الحساب المدخل)
-  let account: string | null = null;
-  if (input.accountCode && input.accountCode.trim() !== "") {
-    account = input.accountCode.trim();
-    if (!(await accountCodeExists(tx, account))) {
-      throw new BusinessRuleError(`Account code ${account} does not exist in chart of accounts`);
+  // تطبيع طريقة الدفع لتتوافق مع مشغّل supplier_payments والكتالوج الموحّد
+  const rawMethod = (input.paymentMethod ?? "cash").trim() || "cash";
+  const normalizedLookup = (() => {
+    const m = rawMethod.toLowerCase();
+    if (m === "bank" || m === "transfer" || m === "card" || m === "cheque") {
+      return "bank_transfer";
     }
-  } else if (input.cashboxId) {
-    account = await cashboxAccountCode(tx, input.cashboxId);
-  } else if (input.bankAccountId) {
-    account = await bankAccountCode(tx, input.bankAccountId);
+    if (m === "wallet") {
+      return "mobile_money";
+    }
+    return rawMethod;
+  })();
+  const canonicalMethod = await resolveWritablePaymentMethod(
+    tx,
+    normalizedLookup,
+    "purchases",
+    false,
+  );
+  if (canonicalMethod === "credit") {
+    throw new BusinessRuleError("Credit is not a valid method for a supplier payment voucher");
+  }
+  const storedSupplierMethod = canonicalMethod.toUpperCase();
+
+  // تحديد الوعاء الافتراضي بشكل متماثل (صندوق / بنك / محفظة)
+  const vessel = await resolveSettlementVessel(tx, {
+    method: canonicalMethod,
+    paymentMethodId: normalizedLookup,
+    cashboxId: input.cashboxId,
+    bankAccountId: input.bankAccountId,
+  });
+  let resolvedCashboxId = vessel.cashboxId;
+  let resolvedBankAccountId = vessel.bankAccountId;
+
+  // تحديد الحساب المالي (مع دعم تحويل UUID إلى كود الحساب إن أُرسل خطأً)
+  let account: string | null = null;
+  const rawAccountInput = input.accountCode?.trim() || "";
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  if (rawAccountInput !== "") {
+    if (UUID_RE.test(rawAccountInput)) {
+      const mappedCode = await accountCodeById(tx, rawAccountInput);
+      if (!mappedCode) {
+        throw new BusinessRuleError("The selected settlement account is unavailable or inactive");
+      }
+      account = mappedCode;
+    } else {
+      account = rawAccountInput;
+      if (!(await accountCodeExists(tx, account))) {
+        throw new BusinessRuleError(`Account code ${account} does not exist in chart of accounts`);
+      }
+    }
+    // إذا أُرسل accountCode صريحاً بدون وعاء صريح وكان لا يتطابق مع عائلة الوعاء الافتراضي، لا نربط وعاءً متعارضاً
+    if (!input.cashboxId && !input.bankAccountId) {
+      const expectedPrefix =
+        canonicalMethod === "bank_transfer"
+          ? "1111"
+          : canonicalMethod === "mobile_money"
+            ? "1131"
+            : "1101";
+      if (!account.startsWith(expectedPrefix)) {
+        resolvedCashboxId = null;
+        resolvedBankAccountId = null;
+      }
+    }
+  } else if (resolvedCashboxId) {
+    account = await cashboxAccountCode(tx, resolvedCashboxId);
+  } else if (resolvedBankAccountId) {
+    account = await bankAccountCode(tx, resolvedBankAccountId);
   }
 
   if (!account) {
-    const method = (input.paymentMethod ?? "CASH").toUpperCase();
-    if (["BANK", "TRANSFER", "CHEQUE", "CARD"].includes(method)) account = "1111";
-    else if (method === "WALLET") account = "1131";
-    else account = "1101";
+    account =
+      (await resolveDocumentSettlementAccount(
+        tx,
+        canonicalMethod,
+        resolvedCashboxId,
+        resolvedBankAccountId,
+        normalizedLookup,
+      )) ??
+      (await paymentMethodLedgerAccount(tx, canonicalMethod)) ??
+      (canonicalMethod === "bank_transfer"
+        ? "1111"
+        : canonicalMethod === "mobile_money"
+          ? "1131"
+          : "1101");
   }
 
   const voucherNumber = await nextSupplierVoucherNumber(tx);
@@ -759,13 +848,13 @@ export async function recordSupplierPaymentInner(
     voucherNumber,
     supplierId: input.supplierId,
     amount,
-    paymentMethod: (input.paymentMethod ?? "CASH").toUpperCase(),
+    paymentMethod: storedSupplierMethod,
     accountCode: account,
     paymentDate,
     notes: input.notes ?? null,
     createdBy: userId,
-    cashboxId: input.cashboxId ?? null,
-    bankAccountId: input.bankAccountId ?? null,
+    cashboxId: resolvedCashboxId,
+    bankAccountId: resolvedBankAccountId,
   });
 
   const currentBal = await supplierCurrentBalance(tx, input.supplierId);
@@ -836,9 +925,9 @@ export async function recordSupplierPaymentInner(
       supplier_id: input.supplierId,
       amount,
       account_code: account,
-      payment_method: input.paymentMethod,
-      cashbox_id: input.cashboxId ?? null,
-      bank_account_id: input.bankAccountId ?? null,
+      payment_method: storedSupplierMethod,
+      cashbox_id: resolvedCashboxId,
+      bank_account_id: resolvedBankAccountId,
       new_balance: newBalance,
     },
   });

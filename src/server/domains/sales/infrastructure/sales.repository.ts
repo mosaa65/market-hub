@@ -334,6 +334,11 @@ export async function paymentMethodLedgerAccount(
   return rows[0]?.a ?? null;
 }
 
+export {
+  resolveDocumentSettlementAccount,
+  resolveSettlementVessel,
+} from "@/server/domains/treasury/infrastructure/treasury.repository";
+
 /** قفل صف العميل — كما customer_balance_lock (يبقى استدعاءً انتقاليًا). */
 export async function customerBalanceLock(
   tx: PoolClient,

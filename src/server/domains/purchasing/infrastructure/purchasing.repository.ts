@@ -12,14 +12,18 @@
 import type { PoolClient } from "pg";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
 import {
+  defaultBankAccountId,
   resolveDocumentSettlementAccount,
+  resolveSettlementVessel,
   resolveWritablePaymentMethod,
   createJournalEntry,
   insertAudit,
 } from "@/server/domains/treasury/infrastructure/treasury.repository";
 
 export {
+  defaultBankAccountId,
   resolveDocumentSettlementAccount,
+  resolveSettlementVessel,
   resolveWritablePaymentMethod,
   createJournalEntry,
   insertAudit,
@@ -135,13 +139,13 @@ export async function nextPurchaseReturnNumber(tx: PoolClient): Promise<string> 
 
 export async function defaultCashboxId(tx: PoolClient): Promise<string | null> {
   const { rows } = await tx.query<{ id: string | null }>(
-    `SELECT id::text FROM public.cashboxes WHERE is_active = true AND is_default = true LIMIT 1`,
+    `SELECT id::text
+       FROM public.cashboxes
+      WHERE is_active = true
+      ORDER BY is_default DESC, created_at ASC, id ASC
+      LIMIT 1`,
   );
-  if (rows[0]?.id) return rows[0].id;
-  const { rows: fallback } = await tx.query<{ id: string | null }>(
-    "SELECT id::text FROM public.cashboxes WHERE is_active = true ORDER BY created_at ASC LIMIT 1",
-  );
-  return fallback[0]?.id ?? null;
+  return rows[0]?.id ?? null;
 }
 
 export async function lockSupplier(

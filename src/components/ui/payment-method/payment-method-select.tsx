@@ -210,42 +210,42 @@ export function PaymentMethodSelect({
       const isCurrentSelected = method.id === selected?.id;
 
       if (method.ledgerKind === "CASH") {
-        const byConfigured = configured
-          ? activeCashboxes.find((c) => c.account_id === configured.id)
-          : undefined;
         const bySettlement =
           isCurrentSelected && settlement?.cashboxId
             ? activeCashboxes.find((c) => c.id === settlement.cashboxId)
             : undefined;
-        const box = byConfigured ?? bySettlement ?? defaultCashbox ?? null;
+        const byConfigured = configured
+          ? activeCashboxes.find((c) => c.account_id === configured.id)
+          : undefined;
+        const box = bySettlement ?? byConfigured ?? defaultCashbox ?? null;
         if (box) return { id: box.id, name: box.name_ar, kind: "CASH" as const };
         return configured
           ? { id: configured.id, name: configured.nameAr, kind: "CASH" as const }
           : null;
       }
       if (method.ledgerKind === "BANK" || method.ledgerKind === "CARD") {
-        const byConfigured = configured
-          ? banks.find((b) => b.account_id === configured.id)
-          : undefined;
         const bySettlement =
           isCurrentSelected && settlement?.bankAccountId
             ? banks.find((b) => b.id === settlement.bankAccountId)
             : undefined;
-        const bank = byConfigured ?? bySettlement ?? defaultBank ?? null;
+        const byConfigured = configured
+          ? banks.find((b) => b.account_id === configured.id)
+          : undefined;
+        const bank = bySettlement ?? byConfigured ?? defaultBank ?? null;
         if (bank) return { id: bank.id, name: bank.name_ar, kind: "BANK" as const };
         return configured
           ? { id: configured.id, name: configured.nameAr, kind: "BANK" as const }
           : null;
       }
       if (method.ledgerKind === "WALLET") {
-        const byConfigured = configured
-          ? wallets.find((w) => w.account_id === configured.id)
-          : undefined;
         const bySettlement =
           isCurrentSelected && settlement?.bankAccountId
             ? wallets.find((w) => w.id === settlement.bankAccountId)
             : undefined;
-        const wallet = byConfigured ?? bySettlement ?? defaultWallet ?? null;
+        const byConfigured = configured
+          ? wallets.find((w) => w.account_id === configured.id)
+          : undefined;
+        const wallet = bySettlement ?? byConfigured ?? defaultWallet ?? null;
         if (wallet) return { id: wallet.id, name: wallet.name_ar, kind: "WALLET" as const };
         return configured
           ? { id: configured.id, name: configured.nameAr, kind: "WALLET" as const }
@@ -285,7 +285,34 @@ export function PaymentMethodSelect({
       selected?.ledgerKind === "CARD" ||
       selected?.ledgerKind === "WALLET") &&
     !selectedAccount;
-  const needsDetail = !isCredit && (needsReference || accountMissing);
+  const vesselOptions = React.useMemo(() => {
+    if (!selected || isCredit) return [];
+    if (selected.ledgerKind === "CASH") {
+      return activeCashboxes.map((c) => ({
+        id: c.id,
+        name: isAr ? c.name_ar : c.name_en || c.name_ar,
+        accountId: c.account_id ?? null,
+      }));
+    }
+    if (selected.ledgerKind === "BANK" || selected.ledgerKind === "CARD") {
+      return banks.map((b) => ({
+        id: b.id,
+        name: isAr ? b.name_ar : b.name_en || b.name_ar,
+        accountId: b.account_id ?? null,
+      }));
+    }
+    if (selected.ledgerKind === "WALLET") {
+      return wallets.map((w) => ({
+        id: w.id,
+        name: isAr ? w.name_ar : w.name_en || w.name_ar,
+        accountId: w.account_id ?? null,
+      }));
+    }
+    return [];
+  }, [selected, isCredit, activeCashboxes, banks, wallets, isAr]);
+
+  const hasMultipleVessels = vesselOptions.length > 1;
+  const needsDetail = !isCredit && (needsReference || accountMissing || hasMultipleVessels);
   const showSearch = options.length > 5;
 
   const filtered = React.useMemo(() => {
@@ -774,6 +801,55 @@ export function PaymentMethodSelect({
         onSettlementChange &&
         settlement && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1.5", settlementClassName)}>
+            {hasMultipleVessels && (
+              <label className="flex w-full min-w-0 basis-full flex-col gap-0.5">
+                <span className="ps-0.5 text-[9px] font-bold text-muted-foreground">
+                  {t(
+                    selected.ledgerKind === "CASH"
+                      ? "receivingCashbox"
+                      : selected.ledgerKind === "WALLET"
+                        ? "receivingWallet"
+                        : "depositBank",
+                  )}
+                </span>
+                <select
+                  value={selectedAccount?.id ?? ""}
+                  disabled={disabled}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const chosen = vesselOptions.find((v) => v.id === nextId);
+                    if (!chosen) return;
+                    if (selected.ledgerKind === "CASH") {
+                      onSettlementChange({
+                        ...settlement,
+                        cashboxId: chosen.id,
+                        cashboxName: chosen.name,
+                        bankAccountId: null,
+                        bankAccountName: null,
+                        chartAccountId: chosen.accountId ?? settlement.chartAccountId ?? null,
+                      });
+                    } else {
+                      onSettlementChange({
+                        ...settlement,
+                        cashboxId: null,
+                        cashboxName: null,
+                        bankAccountId: chosen.id,
+                        bankAccountName: chosen.name,
+                        chartAccountId: chosen.accountId ?? settlement.chartAccountId ?? null,
+                      });
+                    }
+                  }}
+                  className="h-7 w-full min-w-0 rounded-md border border-border/70 bg-surface px-1.5 text-[11px] font-medium text-foreground outline-none focus:border-primary/60"
+                >
+                  {vesselOptions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
             {/*
               حقل المرجع.
 

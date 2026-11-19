@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Use Cases: دورة حياة المصاريف — المرحلة 10b.
  * create/update_expense_v2، submit، decide، post، record/reverse_expense_payment،
  * close/cancel/reverse_expense — مطابقة لدوال 010/011 الأصلية حرفيًا.
@@ -18,6 +18,7 @@ import {
   expenseReverseSupplierLedger,
   expensePostingAccountCode,
 } from "../infrastructure/expenses.repository";
+import { resolveSettlementVessel } from "@/server/domains/treasury/infrastructure/treasury.repository";
 import {
   applyDecision,
   companyCurrency,
@@ -685,26 +686,36 @@ export async function recordExpensePaymentInner(
     throw new BusinessRuleError("Payment amount is invalid or exceeds remaining amount");
   }
 
+  const implicitVessel =
+    !input.cashboxId && !input.bankAccountId && !input.accountId
+      ? await resolveSettlementVessel(tx, {
+          method: input.paymentMethod ?? "cash",
+          paymentMethodId: input.paymentMethodId ?? null,
+        })
+      : null;
+  const resolvedCashboxId = input.cashboxId ?? implicitVessel?.cashboxId ?? null;
+  const resolvedBankAccountId = input.bankAccountId ?? implicitVessel?.bankAccountId ?? null;
+
   let label = input.accountLabel?.trim() || null;
   let cashAcct: string | null = null;
-  if (input.cashboxId) {
+  if (resolvedCashboxId) {
     const { rows } = await tx.query<{ label: string | null; code: string }>(
       `SELECT c.name_ar AS label, a.code
          FROM public.cashboxes c JOIN public.accounts a ON a.id = c.account_id
         WHERE c.id = $1::uuid AND c.is_active AND a.account_type::text = 'ASSET'
           AND a.is_active AND a.is_postable`,
-      [input.cashboxId],
+      [resolvedCashboxId],
     );
     if (!rows[0]) throw new BusinessRuleError("Cashbox is unavailable");
     label = rows[0].label;
     cashAcct = rows[0].code;
-  } else if (input.bankAccountId) {
+  } else if (resolvedBankAccountId) {
     const { rows } = await tx.query<{ label: string | null; code: string }>(
       `SELECT b.name_ar AS label, a.code
          FROM public.company_bank_accounts b JOIN public.accounts a ON a.id = b.account_id
         WHERE b.id = $1::uuid AND b.is_active AND a.account_type::text = 'ASSET'
           AND a.is_active AND a.is_postable`,
-      [input.bankAccountId],
+      [resolvedBankAccountId],
     );
     if (!rows[0]) throw new BusinessRuleError("Bank account is unavailable");
     label = rows[0].label;
@@ -757,8 +768,8 @@ export async function recordExpensePaymentInner(
     idempotencyKey: key,
     createdBy: userId,
     accountId: input.accountId ?? null,
-    cashboxId: input.cashboxId ?? null,
-    bankAccountId: input.bankAccountId ?? null,
+    cashboxId: resolvedCashboxId,
+    bankAccountId: resolvedBankAccountId,
     paymentMethodId: input.paymentMethodId ?? null,
   });
 

@@ -91,6 +91,158 @@ export async function resolveDocumentSettlementAccount(
   return rows[0]?.a ?? null;
 }
 
+export async function defaultCashboxId(tx: PoolClient): Promise<string | null> {
+  const { rows } = await tx.query<{ id: string | null }>(
+    `SELECT id::text
+       FROM public.cashboxes
+      WHERE is_active = true
+      ORDER BY is_default DESC, created_at ASC, id ASC
+      LIMIT 1`,
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function defaultBankAccountId(
+  tx: PoolClient,
+  kind: "BANK" | "WALLET" = "BANK",
+): Promise<string | null> {
+  const { rows } = await tx.query<{ id: string | null }>(
+    `SELECT id::text
+       FROM public.company_bank_accounts
+      WHERE is_active = true
+        AND kind = $1
+      ORDER BY is_default DESC, created_at ASC, id ASC
+      LIMIT 1`,
+    [kind],
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function resolveBankAccountKind(
+  tx: PoolClient,
+  bankAccountId: string,
+): Promise<"BANK" | "WALLET" | null> {
+  const { rows } = await tx.query<{ kind: string | null }>(
+    `SELECT kind FROM public.company_bank_accounts WHERE id = $1::uuid`,
+    [bankAccountId],
+  );
+  const kind = rows[0]?.kind?.toUpperCase();
+  if (kind === "WALLET" || kind === "BANK") return kind;
+  return null;
+}
+
+export async function accountCodeById(tx: PoolClient, accountId: string): Promise<string | null> {
+  const { rows } = await tx.query<{ code: string | null }>(
+    `SELECT code
+       FROM public.accounts
+      WHERE id = $1::uuid
+        AND is_active = true
+        AND is_postable = true`,
+    [accountId],
+  );
+  return rows[0]?.code ?? null;
+}
+
+export async function isCashboxActive(tx: PoolClient, cashboxId: string): Promise<boolean> {
+  const { rows } = await tx.query<{ ok: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM public.cashboxes c
+        WHERE c.id = $1::uuid AND c.is_active = true
+     ) AS ok`,
+    [cashboxId],
+  );
+  return rows[0]?.ok === true;
+}
+
+export async function isBankAccountActive(tx: PoolClient, bankAccountId: string): Promise<boolean> {
+  const { rows } = await tx.query<{ ok: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM public.company_bank_accounts b
+        WHERE b.id = $1::uuid AND b.is_active = true
+     ) AS ok`,
+    [bankAccountId],
+  );
+  return rows[0]?.ok === true;
+}
+
+export type SettlementLedgerKind = "CASH" | "BANK" | "WALLET" | "CARD" | "CREDIT" | "OTHER";
+
+export async function paymentMethodLedgerKind(
+  tx: PoolClient,
+  methodOrId: string | null | undefined,
+): Promise<SettlementLedgerKind | null> {
+  const raw = (methodOrId ?? "").trim().toLowerCase();
+  if (!raw) return null;
+
+  if (raw === "credit") return "CREDIT";
+  if (raw === "split" || raw === "cheque") return "OTHER";
+
+  const { rows } = await tx.query<{ kind: string | null }>(
+    `SELECT m.ledger_kind AS kind
+       FROM public.payment_methods m
+      WHERE m.id = coalesce(public.payment_method_resolve_id($1::text), $1::text)
+      LIMIT 1`,
+    [raw],
+  );
+  const dbKind = rows[0]?.kind?.toUpperCase();
+  if (
+    dbKind === "CASH" ||
+    dbKind === "BANK" ||
+    dbKind === "WALLET" ||
+    dbKind === "CARD" ||
+    dbKind === "CREDIT" ||
+    dbKind === "OTHER"
+  ) {
+    return dbKind;
+  }
+
+  if (raw === "cash") return "CASH";
+  if (raw === "card") return "CARD";
+  if (raw === "bank_transfer" || raw === "bank" || raw === "transfer") return "BANK";
+  if (raw === "mobile_money" || raw === "wallet") return "WALLET";
+  return null;
+}
+
+export async function resolveSettlementVessel(
+  tx: PoolClient,
+  args: {
+    method: string;
+    paymentMethodId?: string | null;
+    cashboxId?: string | null;
+    bankAccountId?: string | null;
+  },
+): Promise<{ cashboxId: string | null; bankAccountId: string | null }> {
+  const kind =
+    (await paymentMethodLedgerKind(tx, args.paymentMethodId)) ??
+    (await paymentMethodLedgerKind(tx, args.method));
+
+  if (kind === "CREDIT" || kind === "OTHER") {
+    return { cashboxId: null, bankAccountId: null };
+  }
+  if (kind === "CASH") {
+    return {
+      cashboxId: args.cashboxId || (await defaultCashboxId(tx)),
+      bankAccountId: null,
+    };
+  }
+  if (kind === "BANK" || kind === "CARD") {
+    return {
+      cashboxId: null,
+      bankAccountId: args.bankAccountId || (await defaultBankAccountId(tx, "BANK")),
+    };
+  }
+  if (kind === "WALLET") {
+    return {
+      cashboxId: null,
+      bankAccountId: args.bankAccountId || (await defaultBankAccountId(tx, "WALLET")),
+    };
+  }
+  return {
+    cashboxId: args.cashboxId ?? null,
+    bankAccountId: args.bankAccountId ?? null,
+  };
+}
+
 /** قفل صف العميل — يبقى في القاعدة (نفس دلالات الأصل: FOR UPDATE) ويُستدعى انتقاليًا. */
 export async function customerBalanceLock(
   tx: PoolClient,

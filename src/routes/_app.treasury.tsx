@@ -96,7 +96,12 @@ export function TreasuryRegistersPage() {
 
   // جلب الصناديق والحسابات البنكية والمحافظ
   const { cashboxes, activeCashboxes, isLoading: loadingCashboxes } = useCashboxes();
-  const { banks, wallets, isLoading: loadingBanks } = useCompanyBankAccounts();
+  const {
+    accounts: allBankAndWalletAccounts,
+    banks,
+    wallets,
+    isLoading: loadingBanks,
+  } = useCompanyBankAccounts();
 
   // فلاتر وبحث وسجلات
   const [query, setQuery] = useState("");
@@ -129,7 +134,7 @@ export function TreasuryRegistersPage() {
     }
 
     const bankNames = new Map<string, { name: string; kind: string }>();
-    for (const account of [...banks, ...wallets]) {
+    for (const account of allBankAndWalletAccounts) {
       bankNames.set(account.id, {
         name: isRtl ? account.name_ar : account.name_en || account.name_ar,
         kind: account.kind || "BANK",
@@ -159,10 +164,13 @@ export function TreasuryRegistersPage() {
         }
 
         const party =
+          (meta.counterparty as string) ||
           (meta.customerName as string) ||
           (meta.supplierName as string) ||
           (meta.category as string) ||
           "-";
+
+        const rawMethod = (meta.paymentMethod as string) || "";
 
         return {
           id: entry.id,
@@ -176,14 +184,14 @@ export function TreasuryRegistersPage() {
           vesselId,
           vesselType,
           vesselName,
-          paymentMethod: (meta.paymentMethod as string) || "-",
+          paymentMethod: rawMethod ? paymentMethodLabel(rawMethod, isRtl ? "ar" : "en") : "-",
           debit: Number(entry.debit || 0),
           credit: Number(entry.credit || 0),
         };
       });
 
     return { movements: rows };
-  }, [rawTreasuryData, cashboxes, banks, wallets, lang, isRtl]);
+  }, [rawTreasuryData, cashboxes, allBankAndWalletAccounts, lang, isRtl]);
 
   // تطبيق الفلاتر والبحث والترتيب
   const filteredMovements = useMemo(() => {
@@ -755,7 +763,13 @@ export function TreasuryRegistersPage() {
 
             <div className="flex items-center justify-between text-xs pt-2 border-t border-border/50">
               <div className="flex items-center gap-1.5 text-muted-foreground truncate max-w-[140px]">
-                <Wallet className="size-3.5 shrink-0" />
+                {row.vesselType === "bank" ? (
+                  <Building2 className="size-3.5 shrink-0" />
+                ) : row.vesselType === "wallet" ? (
+                  <CreditCard className="size-3.5 shrink-0" />
+                ) : (
+                  <Wallet className="size-3.5 shrink-0" />
+                )}
                 <span className="truncate">{row.vesselName}</span>
               </div>
 

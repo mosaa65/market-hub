@@ -45,7 +45,6 @@ import {
   hasRole,
   nextInvoiceNumber,
   nextSalesReturnNumber,
-  paymentMethodLedgerAccount,
   postSalesInvoiceRpc,
   productBaseUomId,
   productSaleFacts,
@@ -55,7 +54,9 @@ import {
   productUomQuantityIncrement,
   productQuantityInBase,
   recalculateCustomerBalance,
+  resolveDocumentSettlementAccount,
   resolveSaleLine,
+  resolveSettlementVessel,
   resolveWritablePaymentMethod,
   returnedQuantityOnInvoice,
   saleStockAvailability,
@@ -148,11 +149,17 @@ async function validatePayment(tx: PoolClient, input: CreateSaleInput): Promise<
         throw new BusinessRuleError("Every payment tender component requires a positive amount");
       }
       splitTotal += s.amount;
+      const vessel = await resolveSettlementVessel(tx, {
+        method: s.method,
+        paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? null,
+        cashboxId: s.cashboxId ?? s.cashbox_id ?? null,
+        bankAccountId: s.bankAccountId ?? s.bank_account_id ?? null,
+      });
       resolved.push({
         method: s.method,
         amount: s.amount,
-        cashboxId: s.cashboxId ?? s.cashbox_id ?? null,
-        bankAccountId: s.bankAccountId ?? s.bank_account_id ?? null,
+        cashboxId: vessel.cashboxId,
+        bankAccountId: vessel.bankAccountId,
         paymentMethodId: s.paymentMethodId ?? s.payment_method_id ?? null,
         reference: s.reference?.trim() || null,
       });
@@ -420,6 +427,15 @@ export async function createSaleInner(
   );
 
   const primaryTender = payment.splits[0];
+  const singleVessel =
+    !payment.hasSplits && cashPaid > 0 && input.paymentMethod !== "credit"
+      ? await resolveSettlementVessel(tx, {
+          method: input.paymentMethod,
+          paymentMethodId: input.paymentMethodId ?? null,
+          cashboxId: input.cashboxId ?? null,
+          bankAccountId: input.bankAccountId ?? null,
+        })
+      : null;
   const invoiceId = await insertSalesInvoice(tx, {
     invoiceNumber,
     customerId: input.customerId ?? null,
@@ -431,8 +447,12 @@ export async function createSaleInner(
     paid: effectivePaid,
     advanceApplied: appliedAdvance,
     paymentMethod: payment.recordedMethod,
-    cashboxId: input.cashboxId ?? primaryTender?.cashboxId ?? null,
-    bankAccountId: input.bankAccountId ?? primaryTender?.bankAccountId ?? null,
+    cashboxId: singleVessel
+      ? singleVessel.cashboxId
+      : (primaryTender?.cashboxId ?? input.cashboxId ?? null),
+    bankAccountId: singleVessel
+      ? singleVessel.bankAccountId
+      : (primaryTender?.bankAccountId ?? input.bankAccountId ?? null),
     paymentMethodId: input.paymentMethodId ?? primaryTender?.paymentMethodId ?? null,
     note: input.note?.trim() || null,
     createdBy: userId,
@@ -1007,7 +1027,13 @@ export async function createSalesReturnInner(
       });
     }
     if (cashRefundFinal > 0) {
-      const cashAcct = await paymentMethodLedgerAccount(tx, input.refundMethod);
+      const cashAcct = await resolveDocumentSettlementAccount(
+        tx,
+        input.refundMethod,
+        null,
+        null,
+        null,
+      );
       if (!cashAcct) {
         throw new BusinessRuleError(
           `No ledger account could be resolved for refund tender ${input.refundMethod} — record the refund through the treasury`,

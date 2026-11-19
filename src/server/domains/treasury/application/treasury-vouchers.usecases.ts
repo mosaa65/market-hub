@@ -17,6 +17,10 @@ import {
   bankAccountCode,
   cashboxAccountCode,
   hasRole,
+  isBankAccountActive,
+  isCashboxActive,
+  resolveBankAccountKind,
+  resolveDocumentSettlementAccount,
 } from "@/server/domains/treasury/infrastructure/treasury.repository";
 
 export interface TreasuryVoucherInput {
@@ -88,8 +92,28 @@ export async function saveTreasuryVoucherDraftInner(
 
   const amt = roundN(Number(input.amount), 2);
   const vDate = input.voucherDate || new Date().toISOString().split("T")[0];
-  const vType = input.vesselType || (input.cashboxId ? "cashbox" : "bank");
-  const pMethod = input.paymentMethod || "CASH";
+
+  if (input.cashboxId && !(await isCashboxActive(tx, input.cashboxId))) {
+    throw new BusinessRuleError("الصندوق المختار غير مفعّل أو غير موجود");
+  }
+  if (input.bankAccountId && !(await isBankAccountActive(tx, input.bankAccountId))) {
+    throw new BusinessRuleError("الحساب البنكي أو المحفظة المختارة غير مفعّلة أو غير موجودة");
+  }
+
+  let vType = input.vesselType;
+  if (!vType) {
+    if (input.cashboxId) {
+      vType = "cashbox";
+    } else if (input.bankAccountId) {
+      const bankKind = await resolveBankAccountKind(tx, input.bankAccountId);
+      vType = bankKind === "WALLET" ? "wallet" : "bank";
+    } else {
+      vType = "cashbox";
+    }
+  }
+  const pMethod =
+    input.paymentMethod ||
+    (vType === "wallet" ? "MOBILE_MONEY" : vType === "bank" ? "BANK_TRANSFER" : "CASH");
 
   // إحضار كود الحساب المقابل إن لم يكن مرسلاً
   let counterCode = input.counterAccountCode;
@@ -218,6 +242,8 @@ export async function postTreasuryVoucherInner(
     voucher_type: "RECEIPT" | "PAYMENT";
     voucher_date: string;
     status: string;
+    vessel_type: "cashbox" | "bank" | "wallet" | null;
+    payment_method: string | null;
     cashbox_id: string | null;
     bank_account_id: string | null;
     counter_account_id: string;
@@ -227,8 +253,8 @@ export async function postTreasuryVoucherInner(
     description: string;
   }>(
     `SELECT id, voucher_number, voucher_type, voucher_date, status,
-            cashbox_id, bank_account_id, counter_account_id, counter_account_code,
-            party_name, amount, description
+            vessel_type, payment_method, cashbox_id, bank_account_id,
+            counter_account_id, counter_account_code, party_name, amount, description
        FROM public.treasury_vouchers
       WHERE id = $1::uuid
         FOR UPDATE`,
@@ -252,7 +278,7 @@ export async function postTreasuryVoucherInner(
     throw new BusinessRuleError("مبلغ السند غير صحيح");
   }
 
-  // تحديد حساب الوعاء المالي (خزينة/صندوق/بنك)
+  // تحديد حساب الوعاء المالي (صندوق / بنك / محفظة)
   let settlementAccountCode: string | null = null;
   if (voucher.cashbox_id) {
     settlementAccountCode = await cashboxAccountCode(tx, voucher.cashbox_id);
@@ -260,8 +286,25 @@ export async function postTreasuryVoucherInner(
     settlementAccountCode = await bankAccountCode(tx, voucher.bank_account_id);
   }
   if (!settlementAccountCode) {
-    // حساب افتراضي للصندوق إن لم يكن محددًا بدقة
-    settlementAccountCode = "1101";
+    const inferredMethod =
+      voucher.vessel_type === "wallet"
+        ? "mobile_money"
+        : voucher.vessel_type === "bank"
+          ? "bank_transfer"
+          : (voucher.payment_method ?? "cash");
+    settlementAccountCode =
+      (await resolveDocumentSettlementAccount(
+        tx,
+        inferredMethod,
+        voucher.cashbox_id,
+        voucher.bank_account_id,
+        null,
+      )) ??
+      (voucher.vessel_type === "wallet"
+        ? "1131"
+        : voucher.vessel_type === "bank"
+          ? "1111"
+          : "1101");
   }
 
   // تحديد كود الحساب المقابل

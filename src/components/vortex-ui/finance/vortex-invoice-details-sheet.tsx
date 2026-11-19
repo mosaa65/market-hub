@@ -82,6 +82,7 @@ export interface VortexInvoiceDetailsSheetProps {
     payment_method: string;
     note?: string | null;
     warehouseName?: string | null;
+    vesselName?: string | null;
   } | null;
   party: VortexInvoiceParty;
   items: VortexInvoiceItem[];
@@ -469,6 +470,14 @@ export function VortexInvoiceDetailsSheet({
                 {pmInfo.icon}
                 <span className="text-xs font-bold text-foreground">{pmInfo.label}</span>
               </div>
+              {invoice.vesselName && (
+                <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
+                  <span>{isRtl ? "الوعاء المالي:" : "Settlement Vessel:"}</span>
+                  <span className="font-semibold text-foreground truncate max-w-[150px]">
+                    {invoice.vesselName}
+                  </span>
+                </div>
+              )}
               <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
                 <span>{isRtl ? "المستودع:" : "Warehouse:"}</span>
                 <span className="font-semibold text-foreground truncate max-w-[150px]">

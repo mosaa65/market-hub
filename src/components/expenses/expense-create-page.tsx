@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
+import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { AmountInput } from "@/components/commerce/amount-input";
 import { POS_FIELD_EMPHASIS_CLASS } from "@/components/commerce/pos-labeled-field";
@@ -653,15 +654,10 @@ export function ExpenseCreatePage({
               <div className="flex justify-between items-center text-muted-foreground">
                 <span>{ar ? "طريقة الصرف:" : "Payment:"}</span>
                 <span className="font-semibold text-foreground">
-                  {settlement.paymentMethodId === "cash"
-                    ? ar
-                      ? "نقداً"
-                      : "Cash"
-                    : settlement.paymentMethodId === "bank"
-                      ? ar
-                        ? "تحويل بنكي"
-                        : "Bank Transfer"
-                      : settlement.paymentMethodId}
+                  {paymentMethodLabel(
+                    settlement.paymentMethodId || settlement.method || "cash",
+                    ar ? "ar" : "en",
+                  )}
                 </span>
               </div>
             </div>

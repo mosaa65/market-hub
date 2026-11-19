@@ -37,7 +37,7 @@ import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { AmountInput } from "@/components/ui/amount-input";
 import { DynamicPaymentSelector, PaymentMethodChip } from "@/components/ui/payment-method";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -202,8 +202,8 @@ function SupplierPaymentVouchersPage() {
   const [loading, setLoading] = useState(true);
 
   // Cashboxes and bank accounts
-  const { activeCashboxes } = useCashboxes();
-  const { banks, wallets } = useCompanyBankAccounts();
+  const { cashboxes } = useCashboxes();
+  const { accounts: allBankAccounts } = useCompanyBankAccounts();
 
   // Create Voucher Modal / Drawer state
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
@@ -214,8 +214,6 @@ function SupplierPaymentVouchersPage() {
   const [amount, setAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState(todayKey);
   const [method, setMethod] = useState("cash");
-  const [selectedCashboxId, setSelectedCashboxId] = useState<string>("");
-  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>("");
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
     paymentMethodId: "cash",
@@ -293,19 +291,20 @@ function SupplierPaymentVouchersPage() {
     }
   }, [searchParams?.supplierId]);
 
-  // Set default cashbox when cashboxes load
-  useEffect(() => {
-    if (activeCashboxes.length > 0 && !selectedCashboxId) {
-      setSelectedCashboxId(activeCashboxes[0].id);
-    }
-  }, [activeCashboxes, selectedCashboxId]);
-
-  // Set default bank account when bank accounts load
-  useEffect(() => {
-    if (banks.length > 0 && !selectedBankAccountId) {
-      setSelectedBankAccountId(banks[0].id);
-    }
-  }, [banks, selectedBankAccountId]);
+  const resolveVoucherVessel = useCallback(
+    (v: Pick<SupplierPaymentRecord, "cashbox_id" | "bank_account_id" | "payment_method">) => {
+      const cashbox = v.cashbox_id ? cashboxes.find((c) => c.id === v.cashbox_id) : undefined;
+      const bankAccount = v.bank_account_id
+        ? allBankAccounts.find((b) => b.id === v.bank_account_id)
+        : undefined;
+      const cashboxName = cashbox?.name_ar;
+      const bankName = bankAccount?.name_ar;
+      const sourceDesc =
+        bankName || cashboxName || defaultVesselLabel(v.payment_method, isAr ? "ar" : "en");
+      return { cashboxName, bankName, sourceDesc };
+    },
+    [cashboxes, allBankAccounts, isAr],
+  );
 
   // Selected supplier details
   const currentSupplier = useMemo(() => {
@@ -375,6 +374,16 @@ function SupplierPaymentVouchersPage() {
 
       const voucherNum = res.voucherNumber || `PV-${new Date().getFullYear()}`;
 
+      const effectiveMethod = settlement.paymentMethodId || settlement.method || method;
+      const chosenCashboxName =
+        (settlement.cashboxId
+          ? cashboxes.find((c) => c.id === settlement.cashboxId)?.name_ar
+          : undefined) || settlement.cashboxName;
+      const chosenBankName =
+        (settlement.bankAccountId
+          ? allBankAccounts.find((b) => b.id === settlement.bankAccountId)?.name_ar
+          : undefined) || settlement.bankAccountName;
+
       // Set success modal state
       setSuccessVoucher({
         voucherNumber: voucherNum,
@@ -382,13 +391,18 @@ function SupplierPaymentVouchersPage() {
         supplierName: currentSupplier?.name || "المورد",
         supplierPhone: currentSupplier?.phone,
         date: paymentDate || todayKey(),
-        method: paymentMethodLabel(method, isAr ? "ar" : "en"),
+        method: paymentMethodLabel(effectiveMethod, isAr ? "ar" : "en"),
         remainingBalance:
           res.newBalance ?? (currentSupplier ? currentSupplier.balance - parsedAmount : 0),
         notes: notes.trim() || null,
+<<<<<<< HEAD
         cashboxName: activeCashboxes.find((c) => c.id === selectedCashboxId)?.name_ar,
         bankAccountName: [...banks, ...wallets].find((b) => b.id === selectedBankAccountId)
           ?.name_ar,
+=======
+        cashboxName: chosenCashboxName || undefined,
+        bankAccountName: chosenBankName || undefined,
+>>>>>>> origin/fix/treasury-vessels-unification
       });
 
       // Reset form
@@ -492,6 +506,7 @@ function SupplierPaymentVouchersPage() {
 
   // Helper to open Print Modal for a voucher
   const handlePrintVoucher = (v: SupplierPaymentRecord) => {
+<<<<<<< HEAD
     const cashboxName =
       activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
       ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
@@ -502,6 +517,9 @@ function SupplierPaymentVouchersPage() {
       ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
       (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
       ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+=======
+    const { cashboxName, bankName } = resolveVoucherVessel(v);
+>>>>>>> origin/fix/treasury-vessels-unification
 
     const doc = buildSupplierVoucherDocument(
       {
@@ -555,6 +573,7 @@ function SupplierPaymentVouchersPage() {
 
   // Helper for viewing full voucher details
   const handleViewDetails = (v: SupplierPaymentRecord) => {
+<<<<<<< HEAD
     const cashboxName =
       activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
       ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
@@ -565,6 +584,9 @@ function SupplierPaymentVouchersPage() {
       ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
       (activeCashboxes.find((c) => c.id === v.cashbox_id) as any)?.name_ar ||
       ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
+=======
+    const { sourceDesc } = resolveVoucherVessel(v);
+>>>>>>> origin/fix/treasury-vessels-unification
 
     setSelectedTx({
       id: v.id,
@@ -593,7 +615,7 @@ function SupplierPaymentVouchersPage() {
         },
         {
           label: isAr ? "الحساب / الخزينة" : "Account",
-          value: bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault"),
+          value: sourceDesc,
         },
         { label: isAr ? "تاريخ السند" : "Date", value: v.payment_date?.slice(0, 10) },
       ],
@@ -773,6 +795,7 @@ function SupplierPaymentVouchersPage() {
               </thead>
               <tbody className="divide-y divide-border/60">
                 {filteredVouchers.map((v) => {
+<<<<<<< HEAD
                   const cashboxName =
                     activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
                     ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)
@@ -787,6 +810,9 @@ function SupplierPaymentVouchersPage() {
                     ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
                   const sourceDesc =
                     bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault");
+=======
+                  const { sourceDesc } = resolveVoucherVessel(v);
+>>>>>>> origin/fix/treasury-vessels-unification
 
                   return (
                     <tr
@@ -892,6 +918,7 @@ function SupplierPaymentVouchersPage() {
         /* ── CARDS VIEW ── */
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredVouchers.map((v) => {
+<<<<<<< HEAD
             const cashboxName =
               activeCashboxes.find((c) => c.id === v.cashbox_id)?.name_ar ||
               ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name_ar ||
@@ -904,6 +931,9 @@ function SupplierPaymentVouchersPage() {
               ([...banks, ...wallets].find((b) => b.id === v.bank_account_id) as any)?.name;
             const sourceDesc =
               bankName || cashboxName || (isAr ? "الخزينة الرئيسية" : "Main Vault");
+=======
+            const { sourceDesc } = resolveVoucherVessel(v);
+>>>>>>> origin/fix/treasury-vessels-unification
 
             return (
               <div

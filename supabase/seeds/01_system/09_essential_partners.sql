@@ -58,13 +58,55 @@ WHERE NOT EXISTS (
 )
 ON CONFLICT (system_key) DO NOTHING;
 
--- صندوق نقدي عام فقط. الحسابات البنكية والمحافظ المسماة إعدادات خاصة بالمنشأة
--- ولا تُنشأ افتراضيًا من أي بنك أو محفظة محلية بعينها.
+-- ─ 4. الأوعية المالية الافتراضية (صندوق / بنك / محفظة) ─────────────────────
+-- نُنشئ وعاءً افتراضياً محايداً واحداً لكل قناة مالية رئيسية (بلا أسماء بنوك أو
+-- محافظ تجارية بعينها)، حتى تعمل المبيعات والمشتريات والسندات والكشوفات بتماثل
+-- تام بين النقد والتحويل البنكي والمحفظة منذ اللحظة الأولى.
 INSERT INTO public.cashboxes (name_ar, name_en, code, account_id, is_default, is_active)
-SELECT 'الصندوق الرئيسي', 'Main Cashbox', 'CASH-MAIN', a.id, true, true
+SELECT
+  'الصندوق الرئيسي',
+  'Main Cashbox',
+  'CASH-MAIN',
+  a.id,
+  NOT EXISTS (SELECT 1 FROM public.cashboxes WHERE is_default = true),
+  true
 FROM public.accounts a
 WHERE a.code = '1101'
 ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO public.company_bank_accounts (
+  name_ar, name_en, kind, bank_name, currency, account_id, is_default, is_active, notes
+)
+SELECT
+  'الحساب البنكي الرئيسي',
+  'Main Bank Account',
+  'BANK',
+  'حساب بنكي عام',
+  coalesce((SELECT nullif(btrim(cs.currency), '') FROM public.company_settings cs WHERE cs.id = 1), 'YER'),
+  a.id,
+  NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'BANK' AND is_default = true),
+  true,
+  'حساب بنكي افتراضي عام للتحويلات المصرفية حتى إضافة حسابات المنشأة الخاصة.'
+FROM public.accounts a
+WHERE a.code = '1111'
+  AND NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'BANK');
+
+INSERT INTO public.company_bank_accounts (
+  name_ar, name_en, kind, bank_name, currency, account_id, is_default, is_active, notes
+)
+SELECT
+  'المحفظة الإلكترونية الرئيسية',
+  'Main E-Wallet',
+  'WALLET',
+  'محفظة إلكترونية عامة',
+  coalesce((SELECT nullif(btrim(cs.currency), '') FROM public.company_settings cs WHERE cs.id = 1), 'YER'),
+  a.id,
+  NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'WALLET' AND is_default = true),
+  true,
+  'محفظة إلكترونية افتراضية عامة حتى إضافة محافظ المنشأة الخاصة.'
+FROM public.accounts a
+WHERE a.code = '1131'
+  AND NOT EXISTS (SELECT 1 FROM public.company_bank_accounts WHERE kind = 'WALLET');
 
 COMMIT;
 
@@ -73,5 +115,7 @@ COMMIT;
 --   SELECT name FROM public.warehouses WHERE code = 'MAIN';
 --   SELECT name FROM public.customers  WHERE name = 'عميل نقدي';
 --   SELECT name FROM public.suppliers  WHERE name = 'مورد نقدي';
--- المتوقع: صفاً واحداً لكل استعلام.
+--   SELECT code, name_ar FROM public.cashboxes WHERE is_default = true;
+--   SELECT kind, name_ar FROM public.company_bank_accounts WHERE is_default = true;
+-- المتوقع: صفاً واحداً لكل استعلام (ولكل نوع وعاء: صندوق وبنك ومحفظة).
 -- ============================================================================

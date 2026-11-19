@@ -81,11 +81,14 @@ import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import {
+  defaultVesselLabel,
   isSplitPaymentValue,
   PAYMENT_METHOD_CATALOG,
   paymentMethodLabel,
 } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 
 export const Route = createFileRoute("/_app/sales")({
   validateSearch: (search: Record<string, unknown>): { customerId?: string } => ({
@@ -129,6 +132,8 @@ interface Invoice {
   created_at: string;
   customer_id: string | null;
   warehouse_id: string | null;
+  cashbox_id?: string | null;
+  bank_account_id?: string | null;
   customers: CustomerInfo | null;
   warehouses: { name: string; name_ar: string | null } | null;
 }
@@ -164,6 +169,8 @@ export function SalesPage() {
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { cashboxes } = useCashboxes();
+  const { accounts: bankAccounts } = useCompanyBankAccounts();
 
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
@@ -252,7 +259,7 @@ export function SalesPage() {
       const { data, error } = await supabase
         .from("sales_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,customers(id,name,phone,is_system),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .range(from, to);
@@ -404,6 +411,23 @@ export function SalesPage() {
       lang={isRtl ? "ar" : "en"}
       className={className}
     />
+  );
+
+  const resolveInvoiceVessel = useCallback(
+    (inv: Invoice): string | null => {
+      if (inv.cashbox_id) {
+        const box = cashboxes.find((c) => c.id === inv.cashbox_id);
+        if (box) return isRtl ? box.name_ar : box.name_en || box.name_ar;
+      }
+      if (inv.bank_account_id) {
+        const acc = bankAccounts.find((b) => b.id === inv.bank_account_id);
+        if (acc) return isRtl ? acc.name_ar : acc.name_en || acc.name_ar;
+      }
+      const pm = (inv.payment_method || "").toLowerCase();
+      if (pm === "credit" || pm === "split" || Number(inv.paid) <= 0) return null;
+      return defaultVesselLabel(pm, isRtl ? "ar" : "en");
+    },
+    [cashboxes, bankAccounts, isRtl],
   );
 
   const invoiceStatusMeta = (status: string) => {
@@ -817,20 +841,30 @@ export function SalesPage() {
         key: "payment_method",
         header: isRtl ? "طريقة السداد" : "Payment",
         sortable: true,
-        width: "w-[130px]",
+        width: "w-[160px]",
         sortValue: (inv) => pmLabel(inv.payment_method, inv.note),
-        cell: (inv) => (
-          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            <PaymentMethodChip
-              value={
-                isSplitPaymentValue(inv.payment_method, inv.note) ? "split" : inv.payment_method
-              }
-              note={inv.note}
-              lang={isRtl ? "ar" : "en"}
-              className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
-            />
-          </span>
-        ),
+        cell: (inv) => {
+          const vessel = resolveInvoiceVessel(inv);
+          return (
+            <div className="flex flex-col items-start gap-0.5 py-0.5">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                <PaymentMethodChip
+                  value={
+                    isSplitPaymentValue(inv.payment_method, inv.note) ? "split" : inv.payment_method
+                  }
+                  note={inv.note}
+                  lang={isRtl ? "ar" : "en"}
+                  className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                />
+              </span>
+              {vessel && (
+                <span className="max-w-[150px] truncate ps-1 text-[10px] text-muted-foreground">
+                  {vessel}
+                </span>
+              )}
+            </div>
+          );
+        },
       },
       {
         key: "status",
@@ -927,7 +961,7 @@ export function SalesPage() {
 
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRtl, hasMultiWarehouse, t]);
+  }, [isRtl, hasMultiWarehouse, t, resolveInvoiceVessel]);
 
   // Filter & Sort Rows
   const filteredRows = useMemo(() => {
@@ -1422,11 +1456,16 @@ export function SalesPage() {
                         )}
                       </div>
                     </div>
-                    <div className="mt-2 flex min-w-0 items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
+                    <div className="mt-2 flex min-w-0 items-center justify-between gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1.5 text-[11px] text-muted-foreground">
                       {pmChip(
                         inv.payment_method,
                         inv.note,
                         "min-w-0 truncate text-[11px] text-muted-foreground",
+                      )}
+                      {resolveInvoiceVessel(inv) && (
+                        <span className="max-w-[120px] truncate text-[10px] font-medium text-foreground/80">
+                          {resolveInvoiceVessel(inv)}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -1578,6 +1617,11 @@ export function SalesPage() {
                         inv.payment_method,
                         inv.note,
                         "truncate text-[11px] text-muted-foreground",
+                      )}
+                      {resolveInvoiceVessel(inv) && (
+                        <span className="truncate text-[10px] text-muted-foreground">
+                          • {resolveInvoiceVessel(inv)}
+                        </span>
                       )}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
@@ -1850,6 +1894,7 @@ export function SalesPage() {
                   payment_method: selected.payment_method,
                   note: selected.note,
                   warehouseName: whName(selected.warehouses),
+                  vesselName: resolveInvoiceVessel(selected),
                 }
               : null
           }
