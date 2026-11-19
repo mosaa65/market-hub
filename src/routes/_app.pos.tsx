@@ -128,6 +128,7 @@ interface Product {
   quality_grade_id?: string | null;
   is_service?: boolean | null;
   item_nature?: string | null;
+  item_class?: string | null;
   inventory_policy?: string | null;
   tracking?: string | null;
   batch_dispatch_strategy?: "FEFO" | "FIFO" | "MANUAL" | null;
@@ -634,7 +635,7 @@ function POSPage() {
        */
       const fastProductQuery = (supabase.from("products") as any)
         .select(
-          "id,sku,barcode,name,name_ar,sale_price,tax_rate,image_url,category_id,brand_id,unit_id,origin_id,quality_grade_id,is_active,is_service,item_nature,inventory_policy,tracking,batch_dispatch_strategy,is_custody_item",
+          "id,sku,barcode,name,name_ar,sale_price,tax_rate,image_url,category_id,brand_id,unit_id,origin_id,quality_grade_id,is_active,is_service,item_nature,item_class,inventory_policy,tracking,batch_dispatch_strategy,is_custody_item",
         )
         .eq("is_active", true)
         .eq("is_sellable", true)
@@ -694,7 +695,7 @@ function POSPage() {
           const pageSize = 500;
           let from = 0;
           let selectCols =
-            "id,sku,barcode,name,name_ar,sale_price,tax_rate,image_url,category_id,brand_id,unit_id,origin_id,quality_grade_id,is_active,is_service,item_nature,inventory_policy,tracking,is_custody_item";
+            "id,sku,barcode,name,name_ar,sale_price,tax_rate,image_url,category_id,brand_id,unit_id,origin_id,quality_grade_id,is_active,is_service,item_nature,item_class,inventory_policy,tracking,is_custody_item";
 
           while (true) {
             let query = (supabase.from("products") as any)
@@ -1275,8 +1276,10 @@ function POSPage() {
       // For the default catalog order, surface saleable goods before exhausted
       // ones. Explicit stock sorting remains available to users.
       if (catalogSort === "name_asc" && warehouseId && stockLoadedWarehouseId === warehouseId) {
-        const aAvailable = a.is_service === true || (stockMap[a.id] ?? 0) > 0;
-        const bAvailable = b.is_service === true || (stockMap[b.id] ?? 0) > 0;
+        const isItemService = (x: Product) =>
+          x.is_service === true || x.item_nature === "SERVICE" || x.item_class === "SERVICE";
+        const aAvailable = isItemService(a) || (stockMap[a.id] ?? 0) > 0;
+        const bAvailable = isItemService(b) || (stockMap[b.id] ?? 0) > 0;
         if (aAvailable !== bAvailable) return aAvailable ? -1 : 1;
       }
       switch (catalogSort) {
@@ -1396,7 +1399,7 @@ function POSPage() {
     requestedUom?: SaleUom | null,
   ) {
     const prodName = lang === "ar" && p.name_ar ? p.name_ar : p.name;
-    const isService = p.is_service === true;
+    const isService = p.is_service === true || p.item_nature === "SERVICE" || p.item_class === "SERVICE";
     if (!isService && !saleUomsLoaded) {
       toast.info(
         lang === "ar"
@@ -1543,7 +1546,11 @@ function POSPage() {
   }
 
   function selectPosProduct(product: Product) {
-    if (product.is_service !== true && (!warehouseId || stockLoadedWarehouseId !== warehouseId)) {
+    const isService =
+      product.is_service === true ||
+      product.item_nature === "SERVICE" ||
+      product.item_class === "SERVICE";
+    if (!isService && (!warehouseId || stockLoadedWarehouseId !== warehouseId)) {
       toast.info(
         lang === "ar"
           ? warehouseId
@@ -2929,7 +2936,11 @@ function POSPage() {
                       const stockInSaleUnit = stock / Math.max(saleUom.factor_to_base, 0.000000001);
                       const stockKnown =
                         Boolean(warehouseId) && stockLoadedWarehouseId === warehouseId;
-                      const low = stockKnown && p.is_service !== true && stock <= 0;
+                      const isService =
+                        p.is_service === true ||
+                        p.item_nature === "SERVICE" ||
+                        p.item_class === "SERVICE";
+                      const low = stockKnown && !isService && stock <= 0;
                       const catLabel =
                         lang === "ar"
                           ? p.category?.name_ar || p.category?.name
@@ -3072,7 +3083,7 @@ function POSPage() {
                                       : "bg-muted text-muted-foreground"
                               }`}
                             >
-                              {!stockKnown && p.is_service !== true
+                              {!stockKnown && !isService
                                 ? lang === "ar"
                                   ? "جارٍ التحقق…"
                                   : "Checking…"
@@ -3093,7 +3104,11 @@ function POSPage() {
                       const saleUom = getDefaultSaleUom(p);
                       const stockKnown =
                         Boolean(warehouseId) && stockLoadedWarehouseId === warehouseId;
-                      const low = stockKnown && p.is_service !== true && stock <= 0;
+                      const isService =
+                        p.is_service === true ||
+                        p.item_nature === "SERVICE" ||
+                        p.item_class === "SERVICE";
+                      const low = stockKnown && !isService && stock <= 0;
                       const catLabel =
                         lang === "ar"
                           ? p.category?.name_ar || p.category?.name
@@ -3154,7 +3169,7 @@ function POSPage() {
                                       : "bg-muted/70 text-muted-foreground"
                               }`}
                             >
-                              {!stockKnown && p.is_service !== true
+                              {!stockKnown && !isService
                                 ? lang === "ar"
                                   ? "جارٍ التحقق…"
                                   : "Checking…"
@@ -3292,7 +3307,11 @@ function POSPage() {
                           const saleUom = getDefaultSaleUom(p);
                           const stockKnown =
                             Boolean(warehouseId) && stockLoadedWarehouseId === warehouseId;
-                          const low = stockKnown && p.is_service !== true && stock <= 0;
+                          const isService =
+                        p.is_service === true ||
+                        p.item_nature === "SERVICE" ||
+                        p.item_class === "SERVICE";
+                      const low = stockKnown && !isService && stock <= 0;
                           const catLabel =
                             lang === "ar"
                               ? p.category?.name_ar || p.category?.name
@@ -3340,7 +3359,7 @@ function POSPage() {
                                           : "bg-muted/70 text-foreground"
                                   }`}
                                 >
-                                  {!stockKnown && p.is_service !== true
+                                  {!stockKnown && !isService
                                     ? lang === "ar"
                                       ? "جارٍ التحقق…"
                                       : "Checking…"
@@ -4179,17 +4198,21 @@ function POSPage() {
             unitLabel || (lang === "ar" ? "حبة" : "unit"),
           );
           const decompText = formatDecomposed(decompSegments, lang);
+          const isService =
+            p.is_service === true ||
+            p.item_nature === "SERVICE" ||
+            p.item_class === "SERVICE";
           return {
             id: p.id,
             name: lang === "ar" && p.name_ar ? p.name_ar : p.name,
             meta: p.barcode || p.sku || null,
             value: money(saleUom.sale_price),
             sub:
-              (!warehouseId || stockLoadedWarehouseId !== warehouseId) && p.is_service !== true
+              (!warehouseId || stockLoadedWarehouseId !== warehouseId) && !isService
                 ? lang === "ar"
                   ? "جارٍ التحقق من المخزون…"
                   : "Checking stock…"
-                : p.is_service !== true && stock <= 0
+                : !isService && stock <= 0
                   ? allowNegativeSales
                     ? lang === "ar"
                       ? "نفد — البيع بالسالب مسموح"

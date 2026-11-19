@@ -410,58 +410,62 @@ export async function createPurchaseInner(
     }
   }
 
-  const now = new Date();
-  // 1. إثبات الفاتورة كاملة في دفتر المورد (دائن = إجمالي الفاتورة)
-  await insertSupplierLedgerEntry(tx, {
-    supplierId: input.supplierId,
-    entryType: "INVOICE",
-    debit: 0,
-    credit: total,
-    referenceType: "purchase_invoice",
-    referenceId: invoiceId,
-    dueDate: null,
-    occurredAt: now,
-    createdBy: userId,
-    sourceKey: `purchase_invoice:${invoiceId}`,
-    note: `فاتورة مشتريات رقم ${invoiceNumber}`,
-  });
-
-  // 2. إثبات تسوية السلفة المقدمة إن وجدت (مدين = السلفة المطبقة)
-  if (appliedAdvance > 0) {
+  // للمورد الحقيقي فقط: إثبات حركات الذمم في دفتر المورد ومزامنة الرصيد.
+  // المورد النقدي للنظام (isSystem) مشترياته نقدية دائمًا ورصيده دائمًا صفر ولا يحمل ذممًا.
+  if (!supplier.isSystem) {
+    const now = new Date();
+    // 1. إثبات الفاتورة كاملة في دفتر المورد (دائن = إجمالي الفاتورة)
     await insertSupplierLedgerEntry(tx, {
       supplierId: input.supplierId,
-      entryType: "ADVANCE_SETTLEMENT",
-      debit: appliedAdvance,
-      credit: 0,
+      entryType: "INVOICE",
+      debit: 0,
+      credit: total,
       referenceType: "purchase_invoice",
       referenceId: invoiceId,
       dueDate: null,
       occurredAt: now,
       createdBy: userId,
-      sourceKey: `purchase_advance:${invoiceId}`,
-      note: `تسوية سلفة سابقة على فاتورة شراء رقم ${invoiceNumber}`,
+      sourceKey: `purchase_invoice:${invoiceId}`,
+      note: `فاتورة مشتريات رقم ${invoiceNumber}`,
     });
-  }
 
-  // 3. إثبات السداد النقدي/البنكي إن وُجد (مدين = المسدد فعلياً)
-  if (paidCash > 0) {
-    await insertSupplierLedgerEntry(tx, {
-      supplierId: input.supplierId,
-      entryType: "PAYMENT",
-      debit: paidCash,
-      credit: 0,
-      referenceType: "purchase_invoice",
-      referenceId: invoiceId,
-      dueDate: null,
-      occurredAt: now,
-      createdBy: userId,
-      sourceKey: `purchase_payment:${invoiceId}`,
-      note: `سداد عند الشراء — فاتورة رقم ${invoiceNumber}`,
-    });
-  }
+    // 2. إثبات تسوية السلفة المقدمة إن وجدت (مدين = السلفة المطبقة)
+    if (appliedAdvance > 0) {
+      await insertSupplierLedgerEntry(tx, {
+        supplierId: input.supplierId,
+        entryType: "ADVANCE_SETTLEMENT",
+        debit: appliedAdvance,
+        credit: 0,
+        referenceType: "purchase_invoice",
+        referenceId: invoiceId,
+        dueDate: null,
+        occurredAt: now,
+        createdBy: userId,
+        sourceKey: `purchase_advance:${invoiceId}`,
+        note: `تسوية سلفة سابقة على فاتورة شراء رقم ${invoiceNumber}`,
+      });
+    }
 
-  // مزامنة رصيد المورد المخزن مع حركات الدفتر بدقة تامة
-  await recalculateSupplierBalance(tx, input.supplierId, `فاتورة مشتريات ${invoiceNumber}`);
+    // 3. إثبات السداد النقدي/البنكي إن وُجد (مدين = المسدد فعلياً)
+    if (paidCash > 0) {
+      await insertSupplierLedgerEntry(tx, {
+        supplierId: input.supplierId,
+        entryType: "PAYMENT",
+        debit: paidCash,
+        credit: 0,
+        referenceType: "purchase_invoice",
+        referenceId: invoiceId,
+        dueDate: null,
+        occurredAt: now,
+        createdBy: userId,
+        sourceKey: `purchase_payment:${invoiceId}`,
+        note: `سداد عند الشراء — فاتورة رقم ${invoiceNumber}`,
+      });
+    }
+
+    // مزامنة رصيد المورد المخزن مع حركات الدفتر بدقة تامة
+    await recalculateSupplierBalance(tx, input.supplierId, `فاتورة مشتريات ${invoiceNumber}`);
+  }
 
   await insertAudit(tx, {
     actorId: userId,

@@ -93,7 +93,9 @@ export function QuantityStepper({
       return;
     }
     let next = parsed;
-    if (ceiling != null && Number.isFinite(ceiling) && next > ceiling) next = ceiling;
+    if (ceiling != null && Number.isFinite(ceiling) && ceiling >= effectiveMin && next > ceiling) {
+      next = ceiling;
+    }
     onCommit(next);
     setText(String(next));
   }
@@ -158,7 +160,7 @@ export function QuantityStepper({
         disabled={disabled}
         onClick={() => {
           const next = cleanAdd(value, effectiveStep);
-          if (!unbounded && ceiling != null && next > ceiling) return;
+          if (!unbounded && ceiling != null && ceiling >= effectiveMin && next > ceiling) return;
           onCommit(next);
         }}
         aria-label="increase"
