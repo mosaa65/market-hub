@@ -12,7 +12,7 @@
 import { useMemo } from "react";
 import type { OpeningLineDraft } from "@/lib/opening-balances";
 
-const DEBIT_NATURED = ["RECEIVABLE", "CASH", "BANK", "ASSET"];
+const DEBIT_NATURED = ["RECEIVABLE", "CASH", "BANK", "ASSET", "STOCK"];
 
 export function computeDraftTotals(lines: OpeningLineDraft[]) {
   let debit = 0;

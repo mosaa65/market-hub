@@ -10,7 +10,7 @@
  *     تغييره من نفس مكوّن اختيار القيد المستخدم في السجل.
  *   - أن الأقسام التي لا تخصّ شاشةً ما غير موجودة أصلاً في قائمتها.
  */
-import { Users, Truck, Wallet, Landmark, Building2, Scale, Coins, BookOpen } from "lucide-react";
+import { Users, Truck, Wallet, Landmark, Building2, Scale, Coins, BookOpen, Package } from "lucide-react";
 
 import type { OpeningSection } from "@/lib/opening-balances";
 
@@ -107,6 +107,7 @@ export const OPENING_ENTRY_SCREENS = OPENING_KIND_ENTRIES.filter(
 /* --------------------------------- الأيقونات --------------------------------- */
 
 export const OPENING_SECTION_ICONS: Record<OpeningSection, React.ReactNode> = {
+  STOCK: <Package className="size-3.5" />,
   RECEIVABLE: <Users className="size-3.5" />,
   PAYABLE: <Truck className="size-3.5" />,
   CASH: <Wallet className="size-3.5" />,

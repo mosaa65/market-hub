@@ -13,7 +13,7 @@ import { AuthorizationError, BusinessRuleError } from "@/server/shared/errors/do
 import type { ServerSession } from "@/server/shared/auth/session";
 import { withTransaction } from "@/server/shared/db/transaction";
 import { hasRole } from "@/server/domains/identity/infrastructure/identity.repository";
-import { applyCostMovement, postStockDelta } from "./engine";
+import { postStockDelta } from "./engine";
 import {
   createJournalEntryInner,
   reverseJournalEntryInner,
@@ -229,10 +229,20 @@ function validateOpeningLine(l: OpeningLineInput): void {
     throw new BusinessRuleError(`Unknown opening section: ${l.section}`);
   }
   if (l.section === "STOCK") {
-    // أرصدة المنتجات الافتتاحية أُزيلت من النظام كلياً — لا تُقبل بستوك هنا.
-    throw new BusinessRuleError(
-      "Stock opening balances are no longer supported; opening entries are limited to receivables, payables, cash, bank, assets, liabilities and capital",
-    );
+    if (!l.productId) {
+      throw new BusinessRuleError("Stock opening line requires a product");
+    }
+    if (!l.warehouseId) {
+      throw new BusinessRuleError("Stock opening line requires a warehouse");
+    }
+    const qty = Number(l.quantity ?? 0);
+    if (qty <= 0) {
+      throw new BusinessRuleError("Stock opening line requires a quantity greater than zero");
+    }
+    const cost = Number(l.unitCost ?? 0);
+    if (cost < 0) {
+      throw new BusinessRuleError("Stock opening line unit cost cannot be negative");
+    }
   }
   const amount = l.amount ?? 0;
   if (amount <= 0) {
@@ -489,10 +499,39 @@ export async function postOpeningBalanceInner(
     const description = (l.description as string) ?? "";
     const memo = `رصيد افتتاحي — ${description}`;
     if (section === "STOCK") {
-      // أرصدة المنتجات الافتتاحية أُزيلت — لا حركات مخزون ولا تحديث تكلفة صنف هنا.
-      throw new BusinessRuleError(
-        `Stock opening lines are no longer supported (document ${doc.documentNumber})`,
-      );
+      const qty = Number(l.quantity ?? 0);
+      const unitCost = Number(l.unit_cost ?? 0);
+      const prodId = l.product_id as string;
+      const whId = l.warehouse_id as string;
+      if (!prodId || !whId || qty <= 0) {
+        throw new BusinessRuleError(
+          `Invalid stock opening line in document ${doc.documentNumber}`,
+        );
+      }
+
+      await postStockDelta(tx, {
+        productId: prodId,
+        warehouseId: whId,
+        signedQty: qty,
+        unitCost: unitCost,
+        movementKind: "OPENING",
+        movementTypeLegacy: "opening",
+        sourceType: "opening_balance",
+        sourceId: documentId,
+        note: `رصيد افتتاحي ${doc.documentNumber}`,
+        ownerType: "COMPANY",
+        ownerId: null,
+        actorId: userId,
+      });
+
+      const defaultStockAcct = "1311";
+      jl.push({
+        account_code: (l.ledger_account_code as string) ?? defaultStockAcct,
+        ...(l.side === "CREDIT" ? { credit: roundN(amount, 2) } : { debit: roundN(amount, 2) }),
+        partner_type: "warehouse",
+        partner_id: whId,
+        memo,
+      });
     } else if (section === "RECEIVABLE") {
       const isDebit = l.side !== "CREDIT";
       const debitVal = isDebit ? amount : 0;
@@ -770,10 +809,27 @@ export async function reverseOpeningBalanceInner(
     const section = l.section as string;
     const amount = Number(l.amount);
     if (section === "STOCK") {
-      // أرصدة المنتجات الافتتاحية أُزيلت — لا يوجد ما يُخصم من المخزون عند العكس.
-      throw new BusinessRuleError(
-        `Stock opening lines are no longer supported (document ${doc.documentNumber})`,
-      );
+      const qty = Number(l.quantity ?? 0);
+      const unitCost = Number(l.unit_cost ?? 0);
+      const prodId = l.product_id as string;
+      const whId = l.warehouse_id as string;
+
+      if (prodId && whId && qty > 0) {
+        await postStockDelta(tx, {
+          productId: prodId,
+          warehouseId: whId,
+          signedQty: -qty,
+          unitCost: unitCost,
+          movementKind: "OPENING",
+          movementTypeLegacy: "opening",
+          sourceType: "opening_balance_reversal",
+          sourceId: newId,
+          note: `عكس رصيد افتتاحي ${doc.documentNumber}`,
+          ownerType: "COMPANY",
+          ownerId: null,
+          actorId: userId,
+        });
+      }
     } else if (section === "RECEIVABLE") {
       const isDebit = l.side !== "CREDIT";
       const revDebit = isDebit ? 0 : amount;

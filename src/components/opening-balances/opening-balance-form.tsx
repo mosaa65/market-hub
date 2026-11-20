@@ -27,6 +27,7 @@ import {
   FileText,
   AlertCircle,
   ClipboardCheck,
+  Package,
 } from "lucide-react";
 
 import { useI18n } from "@/lib/i18n";
@@ -34,9 +35,13 @@ import { getCompanyCurrencySymbol } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/ui/amount-input";
+import { QuantityInput } from "@/components/ui/quantity-input";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
+import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
+import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
+import { ProductPicker, type ProductPickerItem } from "@/components/products/product-picker";
 import {
   MillingPanel,
   MillingSectionTitle,
@@ -51,6 +56,8 @@ import {
   fetchCashboxes,
   fetchCustomers,
   fetchSuppliers,
+  fetchStockWarehouses,
+  fetchStockableItems,
   OPENING_SECTIONS,
   type OpeningLineDraft,
   type OpeningSection,
@@ -65,6 +72,14 @@ const SECTION_CONFIGS: {
   defaultSide: "DEBIT" | "CREDIT";
   defaultAccountCode: string;
 }[] = [
+  {
+    value: "STOCK",
+    labelAr: "بضاعة المخزون",
+    labelEn: "Stock / Inventory",
+    icon: Package,
+    defaultSide: "DEBIT",
+    defaultAccountCode: "1311",
+  },
   {
     value: "RECEIVABLE",
     labelAr: "ذمم العملاء",
@@ -170,6 +185,14 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     queryKey: ["opening_accounts_list"],
     queryFn: fetchAccounts,
   });
+  const warehousesQuery = useQuery({
+    queryKey: ["opening_warehouses_list"],
+    queryFn: fetchStockWarehouses,
+  });
+  const stockItemsQuery = useQuery({
+    queryKey: ["opening_stock_items_list"],
+    queryFn: fetchStockableItems,
+  });
 
   const customerOptions: PartyOption[] = useMemo(
     () => (customersQuery.data ?? []).filter((c) => !c.is_system),
@@ -183,8 +206,32 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   const bankOptions = useMemo(() => bankAccountsQuery.data ?? [], [bankAccountsQuery.data]);
   const allAccounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
 
+  const warehouseOptions = useMemo(
+    () =>
+      (warehousesQuery.data ?? []).map((w) => ({
+        id: w.id,
+        name: w.name_ar || w.name,
+        code: w.code ?? undefined,
+        isDefault: w.is_default,
+      })),
+    [warehousesQuery.data],
+  );
+
+  const productPickerItems = useMemo<ProductPickerItem[]>(
+    () =>
+      (stockItemsQuery.data ?? []).map((item) => ({
+        id: item.id,
+        nameAr: item.name_ar || item.name,
+        name: item.name,
+        sku: item.sku,
+        item_class: item.item_class,
+        price: item.cost_price ?? null,
+      })),
+    [stockItemsQuery.data],
+  );
+
   /* ── حالة إدخال السطر الجاري ── */
-  const [section, setSection] = useState<OpeningSection>("RECEIVABLE");
+  const [section, setSection] = useState<OpeningSection>("STOCK");
   const [side, setSide] = useState<"DEBIT" | "CREDIT">("DEBIT");
   const [amount, setAmount] = useState<number | null>(null);
   const [lineDescription, setLineDescription] = useState("");
@@ -193,7 +240,20 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   const [selectedCashboxId, setSelectedCashboxId] = useState("");
   const [selectedBankAccountId, setSelectedBankAccountId] = useState("");
   const [selectedAccountCode, setSelectedAccountCode] = useState("");
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [stockQuantity, setStockQuantity] = useState<number | null>(null);
+  const [stockUnitCost, setStockUnitCost] = useState<number | null>(null);
+  const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  // تحديث المستودع الافتراضي عند توفر البيانات
+  useEffect(() => {
+    if (!selectedWarehouseId && warehouseOptions.length > 0) {
+      const def = warehouseOptions.find((w) => w.isDefault) ?? warehouseOptions[0];
+      setSelectedWarehouseId(def.id);
+    }
+  }, [warehouseOptions, selectedWarehouseId]);
 
   // تحديث الصندوق الافتراضي عند توفر البيانات
   useEffect(() => {
@@ -244,6 +304,63 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   /* ── إضافة سطر جديد ── */
   const handleAddLine = () => {
     setLocalError(null);
+
+    if (section === "STOCK") {
+      if (!selectedWarehouseId) {
+        setLocalError(isAr ? "يرجى اختيار المستودع أولاً." : "Please select warehouse");
+        return;
+      }
+      if (!selectedProductId) {
+        setLocalError(isAr ? "يرجى اختيار المنتج أو الصنف." : "Please select product");
+        return;
+      }
+      const qty = Number(stockQuantity) || 0;
+      if (qty <= 0) {
+        setLocalError(
+          isAr
+            ? "يرجى إدخال كمية صحيحة أكبر من الصفر."
+            : "Quantity must be greater than 0",
+        );
+        return;
+      }
+      const cost = Number(stockUnitCost) ?? 0;
+      if (cost < 0) {
+        setLocalError(
+          isAr ? "سعر التكلفة لا يمكن أن يكون سالباً." : "Cost price cannot be negative",
+        );
+        return;
+      }
+
+      const totalAmount = Math.round(qty * cost * 100) / 100;
+      const prod = (stockItemsQuery.data ?? []).find((p) => p.id === selectedProductId);
+      const wh = warehouseOptions.find((w) => w.id === selectedWarehouseId);
+      const prodName = prod?.name_ar || prod?.name || "صنف مخزون";
+      const whName = wh?.name || "المستودع";
+      const unitName = prod?.unit?.name_ar || prod?.unit?.short_name || "وحدة";
+      const autoDesc = `مخزون افتتاحي: ${prodName} (${qty} ${unitName}) في ${whName}`;
+
+      addLine({
+        section: "STOCK",
+        side: "DEBIT",
+        description: lineDescription.trim() || autoDesc,
+        amount: totalAmount,
+        product_id: selectedProductId,
+        warehouse_id: selectedWarehouseId,
+        quantity: qty,
+        unit_cost: cost,
+        ledger_account_code: prod?.item_class === "FINISHED_GOOD" ? "1313" : "1311",
+      });
+
+      setSelectedProductId("");
+      setStockQuantity(null);
+      setStockUnitCost(null);
+      setLineDescription("");
+      toast.success(
+        isAr ? `تمت إضافة الصنف (${prodName}) إلى مسودة القيد.` : "Stock line added to draft",
+      );
+      return;
+    }
+
     const amt = Number(amount) || 0;
     if (amt <= 0) {
       setLocalError(isAr ? "يرجى إدخال مبلغ صحيح أكبر من الصفر." : "Amount must be greater than 0");
@@ -325,7 +442,12 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     let title = line.description;
     let sub = "";
 
-    if (line.customer_id) {
+    if (line.section === "STOCK" && line.product_id) {
+      const prod = (stockItemsQuery.data ?? []).find((p) => p.id === line.product_id);
+      const wh = warehouseOptions.find((w) => w.id === line.warehouse_id);
+      if (prod) title = prod.name_ar || prod.name;
+      sub = `${isAr ? "مستودع" : "Warehouse"}: ${wh?.name || "—"} | ${isAr ? "الكمية" : "Qty"}: ${fmtNum(Number(line.quantity || 0))} | ${isAr ? "سعر التكلفة" : "Cost"}: ${fmtNum(Number(line.unit_cost || 0))} ${currencySymbol}`;
+    } else if (line.customer_id) {
       const c = customerOptions.find((x) => x.id === line.customer_id);
       if (c) title = c.name;
       sub = isAr ? "ذمم عملاء (حـ/ 1211)" : "Receivables (1211)";
@@ -463,6 +585,96 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
               </div>
 
               {/* الحقل الخاص بالطرف أو الحساب المالي */}
+              {section === "STOCK" && (
+                <div className="space-y-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "المستودع المستهدف *" : "Target Warehouse *"}
+                      </label>
+                      <WarehousePicker
+                        options={warehouseOptions}
+                        value={selectedWarehouseId}
+                        onChange={setSelectedWarehouseId}
+                        lang={lang}
+                        onAddNew={() => setQuickWarehouseOpen(true)}
+                        className="h-10 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "المنتج / الصنف *" : "Product / Item *"}
+                      </label>
+                      <ProductPicker
+                        items={productPickerItems}
+                        value={selectedProductId}
+                        onChange={(item) => {
+                          setSelectedProductId(item.id);
+                          if (item.price != null && (stockUnitCost == null || stockUnitCost === 0)) {
+                            setStockUnitCost(item.price);
+                          }
+                        }}
+                        placeholder={isAr ? "اختر الصنف من المخزون..." : "Select product..."}
+                        className="h-10 text-xs font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:items-end">
+                    <div className="col-span-1">
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "الكمية الافتتاحية *" : "Quantity *"}
+                      </label>
+                      <QuantityInput
+                        value={stockQuantity}
+                        onValueChange={setStockQuantity}
+                        placeholder="0.00"
+                        className="h-9.5 text-xs font-bold"
+                      />
+                    </div>
+
+                    <div className="col-span-1">
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "سعر تكلفة الشراء *" : "Cost Price *"}
+                      </label>
+                      <AmountInput
+                        value={stockUnitCost}
+                        onValueChange={setStockUnitCost}
+                        placeholder="0.00"
+                        className="h-9.5 text-xs font-bold"
+                      />
+                    </div>
+
+                    <div className="col-span-1">
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "إجمالي التكلفة" : "Total Cost"}
+                      </label>
+                      <div className="flex h-9.5 items-center justify-between rounded-xl border border-border/80 bg-muted/40 px-3 text-xs font-black text-foreground">
+                        <span>
+                          {fmtNum(
+                            Math.round(((stockQuantity ?? 0) * (stockUnitCost ?? 0)) * 100) / 100,
+                          )}
+                        </span>
+                        <span className="text-[10px] font-bold text-muted-foreground">
+                          {currencySymbol}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="col-span-1">
+                      <Button
+                        type="button"
+                        onClick={handleAddLine}
+                        className="h-9.5 w-full gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-xs hover:opacity-95"
+                      >
+                        <Plus className="size-3.5" />
+                        {isAr ? "إضافة الصنف" : "Add Product"}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {section === "RECEIVABLE" && (
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
@@ -581,63 +793,65 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                 </div>
               )}
 
-              {/* سطر المبلغ والاتجاه وزر الإضافة */}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:items-end">
-                <div className="col-span-1">
-                  <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                    {isAr ? "طبيعة الرصيد *" : "Side *"}
-                  </label>
-                  <div className="flex rounded-xl border border-border bg-muted/40 p-0.5">
-                    <button
+              {/* سطر المبلغ والاتجاه وزر الإضافة للأقسام المالية والطرفية */}
+              {section !== "STOCK" && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:items-end">
+                  <div className="col-span-1">
+                    <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                      {isAr ? "طبيعة الرصيد *" : "Side *"}
+                    </label>
+                    <div className="flex rounded-xl border border-border bg-muted/40 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setSide("DEBIT")}
+                        className={cn(
+                          "flex-1 rounded-lg py-1.5 text-xs font-bold transition",
+                          side === "DEBIT"
+                            ? "bg-emerald-600 text-white shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {isAr ? "مدين" : "Debit"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSide("CREDIT")}
+                        className={cn(
+                          "flex-1 rounded-lg py-1.5 text-xs font-bold transition",
+                          side === "CREDIT"
+                            ? "bg-sky-600 text-white shadow-xs"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {isAr ? "دائن" : "Credit"}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="col-span-1 sm:col-span-2">
+                    <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                      {isAr ? "المبلغ الافتتاحي *" : "Amount *"}
+                    </label>
+                    <AmountInput
+                      value={amount}
+                      onValueChange={setAmount}
+                      placeholder="0.00"
+                      className="h-9.5 text-xs font-bold"
+                    />
+                  </div>
+
+                  <div className="col-span-2 sm:col-span-1">
+                    <Button
                       type="button"
-                      onClick={() => setSide("DEBIT")}
-                      className={cn(
-                        "flex-1 rounded-lg py-1.5 text-xs font-bold transition",
-                        side === "DEBIT"
-                          ? "bg-emerald-600 text-white shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
+                      onClick={handleAddLine}
+                      className="h-9.5 w-full gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-xs hover:opacity-95"
                     >
-                      {isAr ? "مدين" : "Debit"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSide("CREDIT")}
-                      className={cn(
-                        "flex-1 rounded-lg py-1.5 text-xs font-bold transition",
-                        side === "CREDIT"
-                          ? "bg-sky-600 text-white shadow-xs"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {isAr ? "دائن" : "Credit"}
-                    </button>
+                      <Plus className="size-3.5" />
+                      {isAr ? "إضافة للقيد" : "Add Line"}
+                    </Button>
                   </div>
                 </div>
-
-                <div className="col-span-1 sm:col-span-2">
-                  <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                    {isAr ? "المبلغ الافتتاحي *" : "Amount *"}
-                  </label>
-                  <AmountInput
-                    value={amount}
-                    onValueChange={setAmount}
-                    placeholder="0.00"
-                    className="h-9.5 text-xs font-bold"
-                  />
-                </div>
-
-                <div className="col-span-2 sm:col-span-1">
-                  <Button
-                    type="button"
-                    onClick={handleAddLine}
-                    className="h-9.5 w-full gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-xs hover:opacity-95"
-                  >
-                    <Plus className="size-3.5" />
-                    {isAr ? "إضافة للقيد" : "Add Line"}
-                  </Button>
-                </div>
-              </div>
+              )}
 
               {/* بيان السطر الاختياري */}
               <div>
@@ -712,7 +926,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                     const isDebit =
                       line.side === "DEBIT" ||
                       (!line.side &&
-                        ["RECEIVABLE", "CASH", "BANK", "ASSET"].includes(line.section));
+                        ["RECEIVABLE", "CASH", "BANK", "ASSET", "STOCK"].includes(line.section));
                     return (
                       <div
                         key={idx}
@@ -947,6 +1161,15 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
           </div>
         </div>
       </div>
+
+      <WarehouseFormDialog
+        open={quickWarehouseOpen}
+        onClose={() => setQuickWarehouseOpen(false)}
+        onSaved={(wh) => {
+          setSelectedWarehouseId(wh.id);
+          void warehousesQuery.refetch();
+        }}
+      />
     </div>
   );
 }
