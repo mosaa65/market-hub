@@ -32,7 +32,13 @@ import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-p
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { ExpenseStatusBadge, ExpensePaymentBadge } from "./expense-status-badge";
 import { useExpenseDetail, useExpenseLookups, useExpenseMutations } from "@/hooks/use-expenses";
-import { isOverdue, paymentProgress, parseAmount, today } from "@/lib/expenses/query-keys";
+import {
+  isOverdue,
+  paymentProgress,
+  parseAmount,
+  roundMoney,
+  today,
+} from "@/lib/expenses/query-keys";
 import type { ExpenseApproval, ExpenseDetail } from "@/lib/expenses/types";
 import {
   AlertTriangle,
@@ -537,6 +543,14 @@ export function ExpenseDetailDrawer({
             busy={mutations.isBusy}
             financialAccounts={lookups.data?.financial_accounts}
             onSubmit={async (values) => {
+              /**
+               * المفتاح يُولد مرة واحدة لكل فتحة نافذة، لكنه يجب أن يتبع المبلغ أيضاً:
+               * فشل شبكة بعد اعتماد الدفعة يُعيدها بنفس المفتاح (لا تكرار)، وتعديل المبلغ
+               * في المحاولة نفسها يحصل على مفتاح جديد، وإلا رفض الخادم «نفس المفتاح بمبلغ
+               * مختلف» ولم يستطع المستخدم تصحيح مبلغه. بعد نجاح السداد يُغلق النافذة ويُولَّد
+               * مفتاح جديد عند فتحها تالياً، فلا يُبتلع دفعة تالية شرعية.
+               */
+              const payKeyForAmount = `pay:${entry.id}:${payAttemptKey}:${roundMoney(values.amount)}`;
               await run(() => {
                 if (entry.status === "APPROVED") {
                   return mutations.post.mutateAsync({
@@ -569,7 +583,7 @@ export function ExpenseDetailDrawer({
                    * مفتاح الدفعة يُصدر مرة واحدة لكل نافذة دفع؛ إعادة الإرسال
                    * بعد خطأ شبكة تحمل نفس المفتاح فلا تُسجَّل دفعة مزدوجة.
                    */
-                  idempotencyKey: `pay:${entry.id}:${payAttemptKey}`,
+                  idempotencyKey: payKeyForAmount,
                 });
               });
               setPayOpen(false);

@@ -31,8 +31,8 @@ const DAILY_GROUPS: GroupDefinition[] = [
   },
   {
     key: "production",
-    titleAr: "الإنتاج والتصنيع",
-    titleEn: "Production & Manufacturing",
+    titleAr: "الإنتاج",
+    titleEn: "Production",
     styleCategory: "production",
     matches: (entry) => entry.category === "production",
   },

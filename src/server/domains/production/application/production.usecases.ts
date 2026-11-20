@@ -216,6 +216,17 @@ export async function completeProductionOrderInner(
   if (!Array.isArray(expenses) || !Array.isArray(losses)) {
     throw new BusinessRuleError("بيانات المصروفات أو الفاقد غير صحيحة");
   }
+  /*
+   * تشغيلة تعيد إنتاج الصنف نفسه المستخدم كمدخل تُنتج حركة مخزون لا يمكن عكسها
+   * بأمان. القاعدة موجودة في عقد الترحيل (orderReproducesOwnInput) — نطبقها هنا
+   * أيضاً حتى لا يمررها أي مناد آخر غير الواجهة.
+   */
+  const materialProductIds = new Set(input.materials.map((material) => material.product_id));
+  if (input.outputs.some((output) => materialProductIds.has(output.product_id))) {
+    throw new BusinessRuleError(
+      "الناتج لا يمكن أن يكون الصنف نفسه المستخدم كمادة في التشغيلة نفسها",
+    );
+  }
 
   const order = await lockProductionOrder(tx, input.orderId);
   if (!order) throw new BusinessRuleError("تشغيلة الإنتاج غير موجودة");
@@ -237,14 +248,24 @@ export async function completeProductionOrderInner(
 
   for (const m of input.materials) {
     const product = await lockProductForShare(tx, m.product_id);
-    if (!product || product.itemClass === null || product.itemNature === "SERVICE") {
-      throw new BusinessRuleError(`المادة ${m.product_id} لا تدار كمخزون مملوك للمنشأة`);
+    /*
+     * نفس سياسة complete_production_order (9918): الخام والتعبئة المخزنيان فقط؛
+     * لا منتج تام ولا ناتج جانبي ولا صنف أمانة. الواجهة تُصفّي نفس المجموعة، لكن
+     * الخادم هو الحكم — بقاء السياسة هنا مختلفة كان يسمح بإدخال منتج تام كمادة.
+     */
+    if (
+      !product ||
+      product.itemClass === null ||
+      !["RAW_MATERIAL", "PACKAGING"].includes(product.itemClass) ||
+      product.itemNature === "SERVICE" ||
+      (await itemEffectivePolicy(tx, product.id)) !== "TRACKED"
+    ) {
+      throw new BusinessRuleError(
+        "المادة يجب أن تكون خاماً أو تعبئة مخزنية متتبعة للشركة؛ لا تقبل منتجاً تاماً أو صنفاً غير مخزني",
+      );
     }
-    if (["SERVICE", "NON_STOCK_ITEM"].includes(product.itemClass ?? "")) {
-      throw new BusinessRuleError(`المادة ${m.product_id} لا تدار كمخزون مملوك للمنشأة`);
-    }
-    if ((await itemEffectivePolicy(tx, product.id)) !== "TRACKED") {
-      throw new BusinessRuleError(`المادة ${m.product_id} لا تدار كمخزون مملوك للمنشأة`);
+    if (product.isCustodyItem === true || product.inventoryPolicy === "CUSTOMER_OWNED") {
+      throw new BusinessRuleError("مادة الأمر لا يمكن أن تكون صنف أمانة مملوكاً للعميل");
     }
     if (product.tracking === "SERIAL") {
       throw new BusinessRuleError(
@@ -306,7 +327,7 @@ export async function completeProductionOrderInner(
         if (
           preventExpired &&
           batch.expiryDate !== null &&
-          new Date(batch.expiryDate) <= new Date(order.productionDate)
+          new Date(batch.expiryDate) <= new Date()
         ) {
           throw new BusinessRuleError(`لا يمكن صرف دفعة منتهية الصلاحية: ${batch.batchNumber}`);
         }
@@ -500,6 +521,11 @@ export async function completeProductionOrderInner(
 
   let normalLossMass = 0;
   let abnormalLossMass = 0;
+  let materialLossMass = 0;
+  /* كل الأصناف التي أُصرفت فعلاً في هذه التشغيلة — لفحص الفاقد على المادة. */
+  const consumedMaterialIds = new Set<string>(
+    input.materials.map((material) => material.product_id),
+  );
   for (const l of losses) {
     let resolvedUomId = l.uom_id ?? null;
     let resolvedQty = l.quantity;
@@ -513,6 +539,17 @@ export async function completeProductionOrderInner(
       const lossBaseQty = await productionQuantityInBase(tx, lossProduct.id, l.quantity, null);
       const convertedMass = await productionMassInKg(tx, lossProduct.id, lossBaseQty);
       const fallbackKgUnit = await resolveKgUnitId();
+      /*
+       * صنف الفاقد إما ناتج من هذه التشغيلة أو مادة صُرفت فيها — لا صنف من خارجها
+       * (كان يسمح بأي صنف فيجد الأثر كتلاً لا تدخل ولا تخرج من هذه التشغيلة).
+       */
+      const isOutputOfRun = input.outputs.some((output) => output.product_id === lossProduct.id);
+      const isMaterialOfRun = consumedMaterialIds.has(lossProduct.id);
+      if (!isOutputOfRun && !isMaterialOfRun) {
+        throw new BusinessRuleError(
+          `صنف الفاقد ${lossProduct.nameAr ?? lossProduct.id} يجب أن يكون أحد نواتج هذه التشغيلة أو موادها المصروفة`,
+        );
+      }
       if (convertedMass === null || convertedMass <= 0 || !fallbackKgUnit) {
         throw new BusinessRuleError(
           `الصنف ${lossProduct.nameAr ?? lossProduct.id} ليس له مكافئ كتلي (كجم)؛ سجّل الفاقد بوحدة الكتلة مباشرة`,
@@ -521,6 +558,8 @@ export async function completeProductionOrderInner(
       resolvedUomId = fallbackKgUnit;
       resolvedQty = roundN(convertedMass, 6);
       mass = roundN(convertedMass, 6);
+      // فاقد على المادة الخام يُدخل في ميزان الكتلة ولا يُحمّل على النواتج.
+      if (isMaterialOfRun && !isOutputOfRun) materialLossMass += mass;
     } else {
       if (!resolvedUomId)
         throw new BusinessRuleError("وحدة الفاقد يجب أن تكون وحدة كتلة معرفة مثل كجم أو جرام");
@@ -559,17 +598,24 @@ export async function completeProductionOrderInner(
   for (const o of input.outputs) {
     outputIndex += 1;
     const product = await lockProductForShare(tx, o.product_id);
+    /*
+     * الناتج تام مخزني (لا يشترط قابلية البيع)، أو ناتج جانبي مخزني قابل للبيع:
+     * الناتج الجانبي بلا سعر بيع لا تُعطى تكلفته صحيحة في مسار البيع.
+     */
     if (
       !product ||
       product.itemClass === null ||
       !["FINISHED_GOOD", "BY_PRODUCT"].includes(product.itemClass) ||
       product.itemNature === "SERVICE" ||
       (await itemEffectivePolicy(tx, product.id)) !== "TRACKED" ||
-      product.isSellable !== true
+      (product.itemClass === "BY_PRODUCT" && product.isSellable !== true)
     ) {
       throw new BusinessRuleError(
-        "الناتج يجب أن يكون منتجاً تاماً أو ناتجاً جانبياً مملوكاً ومخزونياً ومتاحاً للبيع",
+        "الناتج يجب أن يكون منتجاً تاماً مخزنياً أو ناتجاً جانبياً مخزنياً قابلاً للبيع",
       );
+    }
+    if (product.isCustodyItem === true || product.inventoryPolicy === "CUSTOMER_OWNED") {
+      throw new BusinessRuleError("ناتج التشغيلة لا يمكن أن يكون صنف أمانة مملوكاً للعميل");
     }
     if (product.tracking === "SERIAL") {
       throw new BusinessRuleError("لا يدعم مسار الإنتاج حالياً تتبع الناتج التسلسلي");
@@ -611,7 +657,7 @@ export async function completeProductionOrderInner(
 
   // ── ميزان الكتلة (013 حرفيًا) ──
   if (inputMassComplete && outputMassComplete && totalInputMass > 0) {
-    const expectedMass = totalOutputMass + normalLossMass + abnormalLossMass;
+    const expectedMass = totalOutputMass + normalLossMass + abnormalLossMass + materialLossMass;
     if (Math.abs(totalInputMass - expectedMass) > 0.01) {
       throw new BusinessRuleError(
         `ميزان الكتلة غير متزن: مواد خام ${roundN(totalInputMass, 3)} كجم مقابل نواتج وفاقد ${roundN(expectedMass, 3)} كجم`,
@@ -621,6 +667,12 @@ export async function completeProductionOrderInner(
   if (abnormalLossMass > 0 && (!inputMassComplete || totalInputMass <= 0)) {
     throw new BusinessRuleError("يجب تعريف مكافئ كتلي للمواد الخام قبل تحميل الفاقد غير الطبيعي");
   }
+  /*
+   * الفاقد غير الطبيعي يُحمّل على النواتج بنسبة كتلته من كتلة المدخلات. إذا سُجّل
+   * الفاقد على المادة الخام نفسها فإن تلك الكتلة داخلة أصلاً في totalInputMass،
+   * فيجب استثناؤها وإلا تجاوزت النسبة 100% وحُمّل أكثر من WIP.
+   */
+  const lossBaseMass = Math.max(roundN(totalInputMass - materialLossMass, 6), 0);
 
   const totalWip = roundN(totalMaterialCost + totalConversionCost, 2);
   if (totalWip <= 0) {
@@ -643,10 +695,10 @@ export async function completeProductionOrderInner(
   }
   let abnormalCost = 0;
   if (abnormalLossMass > 0) {
-    if (abnormalLossMass > totalInputMass) {
-      throw new BusinessRuleError("الفاقد غير الطبيعي يتجاوز كتلة المواد الخام");
+    if (abnormalLossMass > lossBaseMass) {
+      throw new BusinessRuleError("الفاقد غير الطبيعي يتجاوز كتلة المواد الخام القابلة للتحميل");
     }
-    abnormalCost = roundN((totalWip * abnormalLossMass) / totalInputMass, 2);
+    abnormalCost = lossBaseMass > 0 ? roundN((totalWip * abnormalLossMass) / lossBaseMass, 2) : 0;
   }
 
   // ── توزيع التكلفة على المخرجات (وزن: قيمة البيع التقديرية/وحدة أساس) ──
@@ -1901,7 +1953,11 @@ export async function productionOrderCostDetail(
         total_cost: order.totalCost,
         output_cost: order.outputCost,
         abnormal_loss_cost: order.abnormalLossCost,
-        reversed_at: order.completedAt && order.status === "REVERSED" ? true : undefined,
+        /*
+         * للقراءة فقط: JSON يُخزّن التاريخ كنص، والنوع في الواجهة يحتمل
+         * null (سابقاً كانت علامة عكس مشتقة من completedAt).
+         */
+        reversed_at: order.status === "REVERSED" ? (order.completedAt as string | null) : null,
         reversal_reason: null,
         completed_at: order.completedAt,
         notes: order.notes,

@@ -113,7 +113,6 @@ export interface ProductionOrderSummary {
   reversed_at: string | null;
   reversal_reason: string | null;
 }
-
 export async function loadProductionLookups() {
   const [warehouses, centers, products, units, productUoms, inventory, costLayers] =
     await Promise.all([

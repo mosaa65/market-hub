@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+﻿﻿import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Boxes, Calculator, FileText, Scale, Wrench } from "lucide-react";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
@@ -15,11 +15,19 @@ import { cn } from "@/lib/utils";
  * لا تحسب أي تكلفة هنا؛ كل رقم معروض مصدره الخادم:
  *   • مصادر التكلفة: المواد + المصروفات المؤهلة المحمّلة (بحسابها وأساسها).
  *   • التوزيع: نصيب كل ناتج من التكلفة المشتركة ووزن التوزيع (قيمة بيع/وحدة أساس).
- *   • الفاقد: الطبيعي يظل تكلفة الناتج، وغير الطبيعي إلى 5921 (أو 5911 كبديل).
+ *   • الفاقد: الطبيعي يظل تكلفة الناتج، وغير الطبيعي إلى 5911 (فروق التكلفة) كما يفعل المحرك.
  *   • القيود: صرف المواد، تحميل المصروف، إقفال WIP.
  *   • المصروفات المستبعدة مع سبب الاستبعاد.
  */
 type TabKey = "sources" | "distribution" | "losses" | "journals";
+
+/** سجل الإنتاج يُجلب عبر دالة خادم، والمفاتيح تأتي camelCase مع كائنات متداخلة. */
+type DrawerMaterial = ProductionOrderCostDetail["materials"][number];
+type DrawerOutput = ProductionOrderCostDetail["outputs"][number];
+type DrawerLoss = ProductionOrderCostDetail["losses"][number];
+type DrawerCostSource = ProductionOrderCostDetail["cost_sources"][number];
+
+const pick = (source: any, key: string) => source?.[key];
 
 export function ProductionCostDetailDrawer({
   order,
@@ -38,6 +46,48 @@ export function ProductionCostDetailDrawer({
   });
 
   const detail: ProductionOrderCostDetail | undefined = query.data;
+  /*
+   * تفاصيل التكلفة تُبنى على الخادم بالكامل: الأسماء camelCase (productionOrderCostDetail)
+   * أو snake_case (JSON الأدمن/القاعدة). قراءة مباشرة بـ `header.material_cost` تعطي
+   * undefined فتُعرض كل المبالغ صفراً. نقرأ المفتاحين معاً، والقيمة المالية واحدة.
+   */
+  const detailView = useMemo((): {
+    header: {
+      order_number: string;
+      material_cost: number | string | null | undefined;
+      conversion_cost: number | string | null | undefined;
+      total_cost: number | string | null | undefined;
+      output_cost: number | string | null | undefined;
+      abnormal_loss_cost: number | string | null | undefined;
+    };
+    materials: DrawerMaterial[];
+    cost_sources: DrawerCostSource[];
+    outputs: DrawerOutput[];
+    losses: DrawerLoss[];
+    journals: ProductionOrderCostDetail["journals"];
+    excluded_expenses: ProductionOrderCostDetail["excluded_expenses"];
+    summary: ProductionOrderCostDetail["summary"];
+  } | null => {
+    if (!detail) return null;
+    const header: any = detail.order;
+    return {
+      header: {
+        order_number: pick(header, "order_number") ?? pick(header, "orderNumber") ?? "",
+        material_cost: pick(header, "material_cost") ?? pick(header, "materialCost"),
+        conversion_cost: pick(header, "conversion_cost") ?? pick(header, "conversionCost"),
+        total_cost: pick(header, "total_cost") ?? pick(header, "totalCost"),
+        output_cost: pick(header, "output_cost") ?? pick(header, "outputCost"),
+        abnormal_loss_cost: pick(header, "abnormal_loss_cost") ?? pick(header, "abnormalLossCost"),
+      },
+      materials: (detail.materials ?? []) as DrawerMaterial[],
+      cost_sources: (detail.cost_sources ?? []) as DrawerCostSource[],
+      outputs: (detail.outputs ?? []) as DrawerOutput[],
+      losses: (detail.losses ?? []) as DrawerLoss[],
+      journals: detail.journals ?? [],
+      excluded_expenses: detail.excluded_expenses ?? [],
+      summary: detail.summary ?? ({} as ProductionOrderCostDetail["summary"]),
+    };
+  }, [detail]);
   const money = (value: number | string | null | undefined) =>
     new Intl.NumberFormat("ar-YE", { maximumFractionDigits: 2 }).format(Number(value) || 0);
   const qty = (value: number | string | null | undefined) =>
@@ -45,8 +95,8 @@ export function ProductionCostDetailDrawer({
 
   /** مجموعة الحقائق المعروضة أعلى النافذة — كل قيمة من الخادم. */
   const totals = useMemo(() => {
-    if (!detail) return null;
-    const { order: header, summary } = detail;
+    if (!detailView) return null;
+    const { header, summary } = detailView;
     const materials = Number(header.material_cost) || 0;
     const conversion = Number(header.conversion_cost) || 0;
     const wip = Number(header.total_cost) || 0;
@@ -60,6 +110,12 @@ export function ProductionCostDetailDrawer({
         : Number(summary.rounding_variance);
     return {
       materials,
+      // مجموع سطور المواد كما يعرضها الجدول (لا رأس الرقم المخزّن) — كان الفرق
+      // السالب للفاقد الطبيعي يبدو كخطأ في التذييل.
+      materialLines: (detailView.materials as any[]).reduce(
+        (sum, m) => sum + Number(m.total_cost ?? m.totalCost ?? 0),
+        0,
+      ),
       conversion,
       wip,
       outputs,
@@ -70,7 +126,7 @@ export function ProductionCostDetailDrawer({
       wipCredit: Number(summary?.wip_credit) || 0,
       conversionAllocated: Number(summary?.conversion_from_expenses) || 0,
     };
-  }, [detail]);
+  }, [detailView]);
 
   const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
     { key: "sources", label: "مصادر التكلفة", icon: <Wrench className="size-4" /> },
@@ -83,7 +139,7 @@ export function ProductionCostDetailDrawer({
     <VortexDrawerDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`تفاصيل تكلفة التشغيلة ${order?.order_number ?? ""}`}
+      title={`تفاصيل تكلفة التشغيلة ${detailView?.header.order_number || order?.order_number || ""}`}
       subtitle="مصادر التكلفة، توزيعها على المخرجات، الفاقد، والقيود المرتبطة."
       icon={<Calculator className="size-5" />}
       size="lg"
@@ -96,7 +152,7 @@ export function ProductionCostDetailDrawer({
         <div className="m-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           تعذر تحميل تفاصيل التكلفة. {String(query.error)}
         </div>
-      ) : !detail || !totals ? (
+      ) : !detailView || !totals ? (
         <div className="p-10 text-center text-sm text-muted-foreground">
           لا توجد تفاصيل لهذه التشغيلة.
         </div>
@@ -136,7 +192,7 @@ export function ProductionCostDetailDrawer({
           {tab === "sources" && (
             <div className="space-y-4">
               <Section title="المواد المصروفة" icon={<Boxes className="size-4" />}>
-                {detail.materials.length === 0 ? (
+                {detailView.materials.length === 0 ? (
                   <EmptyRow text="لا توجد مواد مسجلة." />
                 ) : (
                   <Table
@@ -148,38 +204,52 @@ export function ProductionCostDetailDrawer({
                       "تكلفة الوحدة",
                       "التكلفة",
                     ]}
-                    rows={detail.materials.map((m) => [
-                      m.product_name ?? m.product_id,
-                      `${qty(m.entered_quantity)} ${m.entered_uom ?? ""}`.trim(),
-                      `${qty(m.base_quantity)} ${m.base_uom ?? ""}`.trim(),
-                      m.mass_kg === null ? "—" : qty(m.mass_kg),
-                      money(m.unit_cost),
-                      money(m.total_cost),
-                    ])}
-                    footer={["الإجمالي", "", "", "", "", money(totals.materials)]}
+                    rows={detailView.materials.map((raw) => {
+                      const m = raw as any;
+                      // الخادم يعيد camelCase؛ ندعم snake_case أيضاً إن وصل مدفوعاً من القاعدة.
+                      const enteredQty = m.entered_quantity ?? m.enteredQuantity;
+                      const enteredUom = m.entered_uom ?? m.enteredUom;
+                      const baseQty = m.base_quantity ?? m.baseQuantity;
+                      const baseUom = m.base_uom ?? m.baseUom;
+                      const mass = m.mass_kg ?? m.massKg;
+                      const totalCost = Number(m.total_cost ?? m.totalCost ?? 0);
+                      return [
+                        m.product_name ?? m.productName ?? m.product_id ?? m.productId ?? "—",
+                        `${qty(enteredQty)} ${enteredUom ?? ""}`.trim(),
+                        `${qty(baseQty)} ${baseUom ?? ""}`.trim(),
+                        mass == null ? "—" : qty(mass),
+                        money(m.unit_cost ?? m.unitCost),
+                        // آخر عمود يطابق مجموع الصفوف بالضبط فلا يظهر فرق وهمي في التذييل.
+                        money(totalCost),
+                      ];
+                    })}
+                    footer={["الإجمالي", "", "", "", "", money(totals.materialLines)]}
                   />
                 )}
               </Section>
 
               <Section title="مصروفات التحويل المحمّلة" icon={<Wrench className="size-4" />}>
-                {detail.cost_sources.length === 0 ? (
+                {detailView.cost_sources.length === 0 ? (
                   <EmptyRow text="لم يُحمَّل أي مصروف على هذه التشغيلة." />
                 ) : (
                   <Table
                     head={["المرجع", "التصنيف", "الحساب", "المبلغ", "أساس التوزيع"]}
-                    rows={detail.cost_sources.map((s) => [
-                      `${s.reference ?? "—"} · ${formatFormalDate(s.expense_date)}`,
-                      s.category ?? "—",
-                      s.expense_account_code,
-                      money(s.amount),
-                      s.allocation_basis,
-                    ])}
+                    rows={detailView.cost_sources.map((raw) => {
+                      const s = raw as any;
+                      return [
+                        `${s.reference ?? "—"} · ${formatFormalDate(s.expense_date ?? s.expenseDate)}`,
+                        s.category ?? "—",
+                        s.expense_account_code ?? s.expenseAccountCode ?? "—",
+                        money(s.amount),
+                        s.allocation_basis ?? s.allocationBasis ?? "—",
+                      ];
+                    })}
                     footer={["الإجمالي", "", "", money(totals.conversionAllocated), ""]}
                   />
                 )}
               </Section>
 
-              {detail.excluded_expenses.length > 0 && (
+              {detailView.excluded_expenses.length > 0 && (
                 <Section
                   title="مصروفات لم تُحمَّل"
                   icon={<AlertTriangle className="size-4 text-amber-600" />}
@@ -187,15 +257,18 @@ export function ProductionCostDetailDrawer({
                 >
                   <Table
                     head={["المرجع", "التصنيف", "الصافي", "الضريبة", "السبب"]}
-                    rows={detail.excluded_expenses.map((e) => [
-                      `${e.reference ?? "—"} · ${formatFormalDate(e.expense_date)}`,
-                      e.category ?? "—",
-                      money(e.net_amount),
-                      e.tax_recoverable
-                        ? `${money(e.tax_amount)} (قابلة للاسترداد)`
-                        : money(e.tax_amount),
-                      e.reason ?? "—",
-                    ])}
+                    rows={detailView.excluded_expenses.map((raw) => {
+                      const e = raw as any;
+                      return [
+                        `${e.reference ?? "—"} · ${formatFormalDate(e.expense_date ?? e.expenseDate)}`,
+                        e.category ?? "—",
+                        money(e.net_amount ?? e.netAmount),
+                        (e.tax_recoverable ?? e.taxRecoverable)
+                          ? `${money(e.tax_amount ?? e.taxAmount)} (قابلة للاسترداد)`
+                          : money(e.tax_amount ?? e.taxAmount),
+                        e.reason ?? "—",
+                      ];
+                    })}
                   />
                 </Section>
               )}
@@ -208,7 +281,7 @@ export function ProductionCostDetailDrawer({
               icon={<Boxes className="size-4" />}
               note="الأساس: قيمة البيع التقديرية لوحدة الأساس (RELATIVE_SALES_VALUE)."
             >
-              {detail.outputs.length === 0 ? (
+              {detailView.outputs.length === 0 ? (
                 <EmptyRow text="لا توجد مخرجات." />
               ) : (
                 <Table
@@ -222,23 +295,36 @@ export function ProductionCostDetailDrawer({
                     "التكلفة الفعلية",
                     "تكلفة الوحدة",
                   ]}
-                  rows={detail.outputs.map((o) => [
-                    `${o.product_name ?? o.product_id}${o.item_class === "BY_PRODUCT" ? " (ناتج جانبي)" : ""}`,
-                    `${qty(o.base_quantity)} ${o.base_uom ?? ""}`.trim(),
-                    o.mass_kg === null ? "—" : qty(o.mass_kg),
-                    money(o.allocation_value_per_base),
-                    money(o.allocation_weight),
-                    money(o.allocated_cost),
-                    money(o.actual_stock_cost),
-                    money(o.unit_cost),
-                  ])}
+                  rows={detailView.outputs.map((raw) => {
+                    const o = raw as any;
+                    const itemClass = o.item_class ?? o.itemClass;
+                    return [
+                      `${o.product_name ?? o.productName ?? o.product_id ?? o.productId}${
+                        itemClass === "BY_PRODUCT" ? " (ناتج جانبي)" : ""
+                      }`,
+                      `${qty(o.base_quantity ?? o.baseQuantity)} ${o.base_uom ?? o.baseUom ?? ""}`.trim(),
+                      (o.mass_kg ?? o.massKg) == null ? "—" : qty(o.mass_kg ?? o.massKg),
+                      money(o.allocation_value_per_base ?? o.allocationValuePerBase),
+                      money(o.allocation_weight ?? o.allocationWeight),
+                      money(o.allocated_cost ?? o.allocatedCost),
+                      money(o.actual_stock_cost ?? o.actualStockCost),
+                      money(o.unit_cost ?? o.unitCost),
+                    ];
+                  })}
                   footer={[
                     "الإجمالي",
                     "",
                     "",
                     "",
                     "",
-                    money(detail.outputs.reduce((s, o) => s + Number(o.allocated_cost || 0), 0)),
+                    money(
+                      detailView.outputs.reduce(
+                        (sum, raw) =>
+                          sum +
+                          Number((raw as any).allocated_cost ?? (raw as any).allocatedCost ?? 0),
+                        0,
+                      ),
+                    ),
                     money(totals.outputs),
                     "",
                   ]}
@@ -266,20 +352,23 @@ export function ProductionCostDetailDrawer({
             <Section
               title="الفاقد الإنتاجي"
               icon={<Scale className="size-4" />}
-              note="الطبيعي يبقى ضمن تكلفة النواتج، وغير الطبيعي يُحمَّل على حساب الفاقد والتلف (5921)."
+              note="الطبيعي يبقى ضمن تكلفة النواتج، وغير الطبيعي يُحمَّل على حساب فروق التكلفة (5911) — كما يفعل محرك الترحيل."
             >
-              {detail.losses.length === 0 ? (
+              {detailView.losses.length === 0 ? (
                 <EmptyRow text="لم يُسجل فاقد لهذه التشغيلة." />
               ) : (
                 <Table
                   head={["النوع", "الكمية", "الكتلة (كجم)", "التكلفة المحمّلة", "السبب"]}
-                  rows={detail.losses.map((l) => [
-                    l.loss_type === "ABNORMAL" ? "غير طبيعي" : "طبيعي",
-                    `${qty(l.quantity)} ${l.uom ?? ""}`.trim(),
-                    qty(l.mass_kg),
-                    money(l.charged_cost),
-                    l.reason,
-                  ])}
+                  rows={detailView.losses.map((raw) => {
+                    const l = raw as any;
+                    return [
+                      (l.loss_type ?? l.lossType) === "ABNORMAL" ? "غير طبيعي" : "طبيعي",
+                      `${qty(l.quantity)} ${l.uom ?? ""}`.trim(),
+                      qty(l.mass_kg ?? l.massKg),
+                      money(l.charged_cost ?? l.chargedCost),
+                      l.reason,
+                    ];
+                  })}
                   footer={["الإجمالي", "", "", money(totals.abnormal), ""]}
                 />
               )}
@@ -289,22 +378,26 @@ export function ProductionCostDetailDrawer({
           {tab === "journals" && (
             <div className="space-y-4">
               <Section title="القيود المرتبطة" icon={<FileText className="size-4" />}>
-                {detail.journals.length === 0 ? (
+                {detailView.journals.length === 0 ? (
                   <EmptyRow text="لا توجد قيود مرتبطة." />
                 ) : (
                   <Table
                     head={["رقم القيد", "التاريخ", "النوع", "الحالة", "البيان"]}
-                    rows={detail.journals.map((j) => [
-                      j.entry_number,
-                      formatFormalDate(j.entry_date),
-                      j.source_type === "production_completion"
-                        ? "إقفال الإنتاج"
-                        : j.source_type === "production_material_issue"
-                          ? "صرف مواد"
-                          : "تحميل مصروف",
-                      j.status,
-                      j.memo,
-                    ])}
+                    rows={detailView.journals.map((raw) => {
+                      const j = raw as any;
+                      const sourceType = j.source_type ?? j.sourceType;
+                      return [
+                        j.entry_number ?? j.entryNumber,
+                        formatFormalDate(j.entry_date ?? j.entryDate),
+                        sourceType === "production_completion"
+                          ? "إقفال الإنتاج"
+                          : sourceType === "production_material_issue"
+                            ? "صرف مواد"
+                            : "تحميل مصروف",
+                        j.status,
+                        j.memo,
+                      ];
+                    })}
                   />
                 )}
               </Section>

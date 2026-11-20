@@ -1121,12 +1121,12 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "production",
     path: "/production",
-    titleAr: "الإنتاج والتصنيع",
-    titleEn: "Production & Manufacturing",
+    titleAr: "تشغيلة الإنتاج",
+    titleEn: "Production Run",
     descriptionAr:
-      "تصنيع منتجات المنشأة وتسجيل صرف المواد والتكاليف والنواتج — وحدة عامة لأي نشاط لا للمطاحن فقط",
+      "إنشاء تشغيلة تنقل تكلفة المواد وتكاليف التحويل المؤهلة إلى مخزون المنتجات الناتجة — وحدة عامة لأي نشاط لا للمطاحن فقط",
     descriptionEn:
-      "Create production runs with material issues, production costs and finished outputs",
+      "Create a production run that moves material and allocated conversion cost into finished-output inventory",
     keywords: withSynonyms(
       ["إنتاج", "تصنيع", "تشغيلات", "manufacture", "production"],
       SEARCH_SYNONYMS.milling,

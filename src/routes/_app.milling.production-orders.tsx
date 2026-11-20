@@ -1004,7 +1004,15 @@ export function ProductionOrderHistoryPage() {
                       ariaLabel={isRtl ? "تفاصيل التكلفة" : "Cost Details"}
                       icon={<Calculator className="size-4 text-primary" />}
                       round
-                      onClick={() => setCostOrder(order)}
+                      onClick={() => {
+                        if (order.status === "POSTED") setCostOrder(order);
+                        else
+                          toast.info(
+                            isRtl
+                              ? "تفاصيل التكلفة متاحة بعد ترحيل التشغيلة"
+                              : "Cost detail is available after the run is posted",
+                          );
+                      }}
                     />
                     {canReverse && order.status === "POSTED" && (
                       <IconButton

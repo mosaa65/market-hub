@@ -166,7 +166,7 @@ export function routeCategoryLabel(category: string, isAr: boolean): string {
     procurement: ["المشتريات والتوريد", "Purchases & Supply"],
     finance: ["المالية", "Finance"],
     expenses: ["المصروفات", "Expenses"],
-    production: ["الإنتاج والتصنيع", "Production & Manufacturing"],
+    production: ["الإنتاج", "Production"],
     milling: ["المطحنة", "Milling"],
     vouchers: ["سندات القبض والصرف", "Receipt & Payment Vouchers"],
     treasury: ["الصناديق والخزينة", "Treasury"],

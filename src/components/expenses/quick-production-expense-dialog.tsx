@@ -256,7 +256,7 @@ export function QuickProductionExpenseDialog({
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
                 {ar
-                  ? `تسجيل وصرف مباشر على مركز «${costCenterName || "الإنتاج"}» دون مغادرة الصفحة.`
+                  ? `تسجيل وصرف مباشر على مركز «${costCenterName || "التشغيلة"}» دون مغادرة الصفحة.`
                   : "Quick expense disbursement allocated directly to this production run."}
               </DialogDescription>
             </div>
@@ -419,8 +419,8 @@ export function QuickProductionExpenseDialog({
             {eligibleCategories.length === 0 && !lookups.isLoading && (
               <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
                 {ar
-                  ? "لا توجد بنود مصروفات مؤهلة للإنتاج حالياً. فعّل «مؤهل للإنتاج» في إعدادات المصروفات."
-                  : "No production-eligible categories. Enable eligibility in expense setup."}
+                  ? "لا توجد بنود مصروفات مؤهلة للتحميل على التشغيلات حالياً. من إعداد المصروفات اختر «محصور بالتشغيلة» لبند مرتبط بحساب 5xxx — ولا تُؤهل بنداً عاماً كاملاً (رواتب/إيجار) بل بنداً جزئياً."
+                  : "No production-eligible categories. In expense setup, set a 5xxx-linked item to “Allocated to runs” (use a partial item for shared costs)."}
               </p>
             )}
           </div>

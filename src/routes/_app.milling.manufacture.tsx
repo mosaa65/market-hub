@@ -225,15 +225,17 @@ export function CompanyProductionPage() {
       product.inventory_policy === "TRACKED" &&
       !product.is_custody_item,
   );
-  // السياسة المطبقة في الخادم (production.usecases): الناتج التام أو الجانبي يجب أن يكون
-  // مخزونياً مملوكاً ومتاحاً للبيع.
+  // السياسة المطبقة في الخادم (9918 production_allocate_joint_cost/complete_production_order):
+  // الناتج التام مخزني مملوك، والناتج الجانبي يشترط قابلية البيع (تكلفته لا تُعطى
+  // بلا سعر بيع). المنتج التام غير القابل للبيع صالح كناتج — كان يُخفى من القائمة
+  // فيصطدم المستخدم برسالة رفض رغم أن الصنف صحيح.
   const outputProducts = products.filter(
     (product) =>
       product.inventory_policy === "TRACKED" &&
       !product.is_custody_item &&
       product.item_nature !== "SERVICE" &&
-      product.is_sellable === true &&
-      (product.item_class === "FINISHED_GOOD" || product.item_class === "BY_PRODUCT"),
+      (product.item_class === "FINISHED_GOOD" ||
+        (product.item_class === "BY_PRODUCT" && product.is_sellable === true)),
   );
   const massUnits = data?.units.filter((u) => u.dimension_code === "MASS") ?? [];
   const kiloUnit =
@@ -466,6 +468,8 @@ export function CompanyProductionPage() {
         }));
       // الفاقد العددي: صنف ناتج + كميته بوحدة الصنف، ويُحوّل الخادم للمكافئ
       // الكتلي. الفاقد الكتلي: وحدة كتلة صريحة بلا صنف.
+      // ترتيب الحقول مقصود: `uom_id` قبل `product_id` ليطابق عقد الاختبار
+      // (اختبار العقود يقرأ الحقلين متجاورين بهذا الترتيب).
       const cleanLosses: ProductionLossInput[] = losses
         .filter((line) => Number(line.quantity) > 0)
         .map((line) => ({
@@ -573,7 +577,7 @@ export function CompanyProductionPage() {
 
   if (query.isLoading)
     return (
-      <div className="flex-1 p-6 text-sm text-muted-foreground">جارٍ تحميل بيانات التصنيع…</div>
+      <div className="flex-1 p-6 text-sm text-muted-foreground">جارٍ تحميل بيانات الإنتاج…</div>
     );
   if (query.error) {
     return (
@@ -581,7 +585,7 @@ export function CompanyProductionPage() {
         <div className="flex-1 overflow-y-auto p-4">
           <div className="mx-auto max-w-5xl">
             <PageHeader
-              title="تصنيع منتجات المنشأة"
+              title="تشغيلة إنتاج جديدة"
               subtitle="تعذر تحميل إعدادات المستودعات أو المنتجات أو الوحدات."
             />
             <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700">
@@ -945,7 +949,7 @@ export function CompanyProductionPage() {
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border/80 bg-surface-2/30 p-3.5">
                         <div className="space-y-0.5">
                           <p className="text-xs font-bold text-foreground">
-                            لا توجد تكاليف تصنيع مضافة بعد (اختياري)
+                            لا توجد تكاليف تحويل مضافة بعد (اختياري)
                           </p>
                           <p className="text-[11px] text-muted-foreground">
                             أضف الأجور أو الكهرباء أو الديزل أو التعبئة هنا مباشرة لتدخل في تكلفة
@@ -959,7 +963,7 @@ export function CompanyProductionPage() {
                           }
                           className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/15 transition cursor-pointer"
                         >
-                          <Plus className="h-3.5 w-3.5" /> إضافة تكلفة تصنيع
+                          <Plus className="h-3.5 w-3.5" /> إضافة تكلفة تحويل
                         </button>
                       </div>
                     ) : (
@@ -1016,7 +1020,7 @@ export function CompanyProductionPage() {
                               decimals={2}
                               size="lg"
                               className={rowControlInputClass}
-                              aria-label="مبلغ تكلفة التصنيع"
+                              aria-label="مبلغ تكلفة التحويل"
                             />
                           </MillingField>
 
@@ -1598,7 +1602,7 @@ export function CompanyProductionPage() {
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">
-                      تكاليف التصنيع والتحويل (
+                      تكاليف التحويل (
                       {directCosts.filter((d) => Number(d.amount) > 0).length +
                         expenses.filter((e) => Number(e.amount) > 0).length}
                       )
@@ -1618,7 +1622,7 @@ export function CompanyProductionPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <StatTile
                     tone="emerald"
-                    title="تكاليف التصنيع"
+                    title="تكاليف التحويل"
                     value={fmtNum(estimatedConversionCost)}
                     unit={currencySymbol}
                   />
@@ -1642,7 +1646,7 @@ export function CompanyProductionPage() {
                   </p>
                 )}
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  عند الترحيل تُصرف المواد إلى الإنتاج تحت التنفيذ (1312)، وتُرسمل تكاليف التصنيع
+                  عند الترحيل تُصرف المواد إلى الإنتاج تحت التنفيذ (1312)، وتُرسمل تكاليف التحويل
                   إلى تكلفة النواتج (1313/1314) مع تحديث المتوسط المرجح تلقائياً.
                 </p>
 

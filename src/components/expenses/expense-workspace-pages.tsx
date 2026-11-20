@@ -638,6 +638,40 @@ export function ExpenseGuidePage() {
       </GuideSection>
       <GuideSection
         title={
+          isAr ? "مصروفات الإنتاج وكيف تُرسمل على الناتج" : "Production costs and capitalisation"
+        }
+      >
+        <p>
+          {isAr
+            ? "الإنتاج لا يحتاج مركز تكلفة خاصاً: كل تشغيل تُحمَّل على مركز التكلفة الذي تختاره، ويجب أن يحمل المصروف المحمَّل نفس المركز. ما تحتاجه فعلاً هو بنود مصروف مرتبطة بحساب 5xxx في دليل الحسابات."
+            : "Production does not need its own cost center: a run is charged to the center it selects, and an allocated expense must carry the same center. What you need is expense items mapped to 5xxx ledger accounts."}
+        </p>
+        <p>
+          {isAr
+            ? "في إعداد المصروفات اجعل البند «محصور بالتشغيلة»: يُحمَّل الجزء الذي تختاره على 1312 ثم إلى مخزون النواتج (1313/1314). أما «مصروف فترة» فلا يُرسمل أبداً."
+            : "In expense setup set the item to “Allocated to runs”: the portion you assign is capitalised to 1312 and then to output inventory (1313/1314). “Period expense” is never capitalised."}
+        </p>
+        <p className="rounded-lg bg-muted/50 p-3 font-medium">
+          {isAr
+            ? "لا تؤهل بنداً عاماً كاملاً (رواتب وأجور، إيجارات) — أنشئ بنداً جزئياً مثل «حصة الإنتاج من الإيجارات» حتى لا تُرسمل رواتب الإدارة والبيع في المخزون."
+            : "Never mark a fully shared item (wages, rent) allocateable — create a partial item such as “Production share of rent” so admin and sales costs are not capitalised into stock."}
+        </p>
+        <Link
+          to="/expenses/setup"
+          search={{
+            section: "categories",
+            create: false,
+            costCenterId: undefined,
+            categoryId: undefined,
+          }}
+          className="inline-flex items-center font-semibold text-primary hover:underline"
+        >
+          {isAr ? "فتح إعداد تصنيفات المصروفات" : "Open expense categories setup"}
+          <ArrowUpRight className="ms-1 size-4" />
+        </Link>
+      </GuideSection>
+      <GuideSection
+        title={
           isAr ? "سعر تكلفة صنف الخدمة: تقديري أم فعلي؟" : "Service-item cost: estimate or actual?"
         }
       >
