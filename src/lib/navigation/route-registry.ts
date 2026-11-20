@@ -145,11 +145,19 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: SALES,
     i18nKey: "nav.sales",
   },
-  /*
-   * /sales-invoice مُخفية مؤقتاً بقرار صاحب العمل (2026-10-13):
-   * الفاتورة الجديدة تُنشأ من نقطة البيع (/pos) أو شاشات المطحنة، والشاشة
-   * القديمة لم تُحذف حفاظاً على التوافق — تُعاد عند طلبها صراحة.
-   */
+  {
+    id: "sales-invoice",
+    path: "/sales-invoice/new",
+    titleAr: "إنشاء فاتورة مبيعات",
+    titleEn: "Create Sales Invoice",
+    descriptionAr: "إدخال وإنشاء فاتورة بيع جديدة",
+    descriptionEn: "Create and enter a new sales invoice",
+    keywords: ["فاتورة", "مبيعات", "إنشاء", "إدخال", "sales", "invoice", "new sale"],
+    category: "sales",
+    moduleId: "core",
+    requiredRoles: SALES,
+    i18nKey: "nav.sales_invoice",
+  },
   {
     id: "sales-returns",
     path: "/sales-returns",
@@ -618,6 +626,19 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "purchases",
     requiredRoles: STOCK,
     i18nKey: "nav.purchases",
+  },
+  {
+    id: "purchase-invoice",
+    path: "/purchase-invoice",
+    titleAr: "إنشاء فاتورة مشتريات",
+    titleEn: "Create Purchase Invoice",
+    descriptionAr: "إدخال فاتورة شراء جديدة وتوريد البضائع",
+    descriptionEn: "Create and enter a new purchase invoice & stock-in",
+    keywords: ["شراء", "مشتريات", "توريد", "فاتورة شراء", "إنشاء", "purchases", "purchase invoice"],
+    category: "procurement",
+    moduleId: "purchases",
+    requiredRoles: STOCK,
+    i18nKey: "nav.purchase_invoice",
   },
   {
     id: "suppliers",

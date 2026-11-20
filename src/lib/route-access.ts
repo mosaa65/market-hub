@@ -34,6 +34,7 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/pos": { allowedRoles: ["owner", "manager", "cashier"] },
   "/sales": { allowedRoles: SALES },
   "/sales-invoice": { allowedRoles: SALES },
+  "/sales-invoice/new": { allowedRoles: SALES },
   "/sales-returns": { allowedRoles: SALES },
   "/returns": { allowedRoles: SALES },
   "/customers": { allowedRoles: SALES },
