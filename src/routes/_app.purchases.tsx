@@ -104,6 +104,7 @@ interface Invoice {
   total: number;
   paid: number;
   payment_method: string;
+  supplier_id?: string | null;
   created_at: string;
   note?: string | null;
   cashbox_id?: string | null;
@@ -207,7 +208,7 @@ function PurchasesPage() {
       const { data, error } = await supabase
         .from("purchase_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,suppliers(name,phone),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,suppliers(name,phone),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .limit(200);
@@ -1622,9 +1623,7 @@ function PurchasesPage() {
             open={Boolean(landedCostInvoice)}
             onOpenChange={(op) => !op && setLandedCostInvoice(null)}
             preselectedInvoiceId={landedCostInvoice.id}
-            preselectedSupplierId={
-              landedCostInvoice.suppliers ? (landedCostInvoice as any).supplier_id : undefined
-            }
+            preselectedSupplierId={landedCostInvoice.supplier_id || undefined}
             onSuccess={() => {
               setLandedCostInvoice(null);
               void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });

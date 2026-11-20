@@ -3,7 +3,7 @@
  * مصمم بنمط VortexDrawerDialog الفاخر المعتمد مع تبويبات ذكية ومعاينة تفاعلية.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Truck,
   Plus,
@@ -87,29 +87,29 @@ export function LandedCostVoucherDialog({
   const [isCalculating, setIsCalculating] = useState(false);
   const [previewResult, setPreviewResult] = useState<SplitEngineResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const loadRunIdRef = useRef(0);
 
   // جلب البيانات عند الفتح
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const runId = ++loadRunIdRef.current;
     setLoadingCandidates(true);
     void (async () => {
       try {
+        const [{ supabase }] = await Promise.all([import("@/integrations/supabase/client")]);
         const res = await getLandedCostCandidatesFn({
-          data: {
-            supplierId: filterSupplierId || undefined,
-          },
+          data: { supplierId: filterSupplierId || undefined },
         });
-        if (cancelled) return;
+        if (cancelled || runId !== loadRunIdRef.current) return;
         setCandidateInvoices(res.invoices);
         setCostTypes(res.costTypes);
 
-        const { supabase } = await import("@/integrations/supabase/client");
         const { data: sups } = await supabase
           .from("suppliers")
           .select("id, name, is_system")
           .order("name");
-        if (cancelled) return;
+        if (cancelled || runId !== loadRunIdRef.current) return;
         setSuppliers(sups ?? []);
 
         if (preselectedInvoiceId) {
@@ -118,17 +118,21 @@ export function LandedCostVoucherDialog({
           );
         }
       } catch (e: any) {
-        toast.error(
-          e?.message || (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"),
-        );
+        if (!cancelled) {
+          toast.error(
+            e?.message ||
+              (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"),
+          );
+        }
       } finally {
-        if (!cancelled) setLoadingCandidates(false);
+        if (!cancelled && runId === loadRunIdRef.current) setLoadingCandidates(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, isRtl, filterSupplierId, preselectedInvoiceId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, filterSupplierId, preselectedInvoiceId]);
 
   const addCostItem = () => {
     setCostItems((prev) => [
