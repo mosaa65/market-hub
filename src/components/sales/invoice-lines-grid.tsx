@@ -210,18 +210,10 @@ export function InvoiceLinesGrid({
               <th className="px-3 py-2.5 text-start">
                 {isRtl ? "الصنف والبيان" : "Item & Details"}
               </th>
-              <th className="w-24 px-2 py-2.5 text-center">
-                {isRtl ? "الوحدة" : "Unit"}
-              </th>
-              <th className="w-28 px-2 py-2.5 text-center">
-                {isRtl ? "الكمية" : "Quantity"}
-              </th>
-              <th className="w-32 px-2 py-2.5 text-end">
-                {isRtl ? "سعر البيع" : "Sale Price"}
-              </th>
-              <th className="w-32 px-3 py-2.5 text-end">
-                {isRtl ? "الإجمالي" : "Total"}
-              </th>
+              <th className="w-24 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
+              <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Quantity"}</th>
+              <th className="w-32 px-2 py-2.5 text-end">{isRtl ? "سعر البيع" : "Sale Price"}</th>
+              <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
           </thead>
@@ -324,7 +316,6 @@ export function InvoiceLinesGrid({
                         )}
                         min={0}
                         value={line.quantity === "" ? null : Number(line.quantity)}
-                        unit={line.uomLabel || undefined}
                         onValueChange={(v) =>
                           onUpdate(index, { quantity: v == null ? "" : String(v) })
                         }
@@ -333,8 +324,8 @@ export function InvoiceLinesGrid({
                           e.currentTarget.select();
                         }}
                         onKeyDown={(e) => handleKeyDown(e, index, "qty")}
-                        className="h-8 rounded-lg border-border/70 bg-surface text-center [direction:ltr]"
-                        containerClassName="[&_input]:h-8"
+                        className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
+                        containerClassName="[&_input]:h-8 [&_input]:text-center"
                         aria-label={
                           isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`
                         }
