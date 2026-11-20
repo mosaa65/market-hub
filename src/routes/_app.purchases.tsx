@@ -31,6 +31,7 @@ import {
   RefreshCw,
   FileText,
   AlertCircle,
+  Truck,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -74,6 +75,7 @@ import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { useRealtimeTable } from "@/lib/realtime";
+import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-voucher-dialog";
 
 export const Route = createFileRoute("/_app/purchases")({
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
