@@ -358,25 +358,61 @@ function ProductsPage() {
       // Keep the catalogue read deliberately small and independent from optional
       // presentation metadata. A failed embed must never make valid products
       // disappear from the grid.
-      const { data: page, error: productError } = await (supabase.from("products") as any)
-        .select(
-          "id, name, name_ar, sku, barcode, sale_price, cost_price, tax_rate, min_stock, package_type_id, package_weight_kg, is_active, category_id, brand_id, unit_id, base_uom_id, sales_uom_id, purchase_uom_id, item_nature, item_class, inventory_policy, tracking, costing_method, batch_dispatch_strategy, is_sellable, is_purchasable",
-        )
-        // أصناف أمانات المطحنة تُدار من واجهتها المستقلة، وليست ضمن كتالوج الشركة.
-        .eq("is_custody_item", false)
-        // `created_at` alone is not a total order: two products inserted in the
-        // same millisecond (a bulk import, a sync) have no defined relative
-        // order, so the database may return them differently for page 1 and
-        // page 2 — duplicating one row and dropping another. `id` is the
-        // tie-breaker that makes the ordering stable across pages.
+      //
+      // مسارات متدرجة للتوافق مع أعمدة قاعدة البيانات (مشابه لنقطة البيع):
+      // غياب عمود حديث مثل package_type_id أو batch_dispatch_strategy أو
+      // is_custody_item يجب ألا يحجب المنتجات عن الظهور في الكتالوج.
+      const fullCols =
+        "id, name, name_ar, sku, barcode, sale_price, cost_price, tax_rate, min_stock, package_type_id, package_weight_kg, is_active, category_id, brand_id, unit_id, base_uom_id, sales_uom_id, purchase_uom_id, item_nature, item_class, inventory_policy, tracking, costing_method, batch_dispatch_strategy, is_sellable, is_purchasable";
+      const compatCols =
+        "id, name, name_ar, sku, barcode, sale_price, cost_price, tax_rate, min_stock, package_weight_kg, is_active, category_id, brand_id, unit_id, item_nature, item_class, inventory_policy, tracking, is_sellable";
+      const legacyCols =
+        "id, name, name_ar, sku, barcode, sale_price, cost_price, tax_rate, min_stock, is_active, category_id, brand_id, unit_id";
+
+      let page: any[] | null = null;
+      let productError: any = null;
+
+      // 1. الاستعلام الكامل مع استبعاد أصناف أمانات المطحنة (مع قبول NULL للصفوف القديمة)
+      ({ data: page, error: productError } = await (supabase.from("products") as any)
+        .select(fullCols)
+        .or("is_custody_item.eq.false,is_custody_item.is.null")
         .order("created_at", { ascending: false })
         .order("id", { ascending: false })
-        .range(from, to);
+        .range(from, to));
+
+      // 2. مسار بديل متوافق مع أعمدة نقطة البيع إذا نقصت أعمدة الوحدات/التكلفة الحديثة
+      if (productError) {
+        console.warn(
+          "[products] تعذر الاستعلام الكامل؛ جارٍ استخدام التوافق الموسّع:",
+          productError.message,
+        );
+        ({ data: page, error: productError } = await (supabase.from("products") as any)
+          .select(compatCols)
+          .or("is_custody_item.eq.false,is_custody_item.is.null")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, to));
+      }
+
+      // 3. مسار بديل أساسي لأقدم بنية جدول (بدون أعمدة التصنيف الصناعي أو created_at)
+      if (productError) {
+        console.warn(
+          "[products] تعذر التوافق الموسّع؛ جارٍ استخدام الأعمدة الأساسية:",
+          productError.message,
+        );
+        ({ data: page, error: productError } = await (supabase.from("products") as any)
+          .select(legacyCols)
+          .order("name", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to));
+      }
 
       if (productError) throw productError;
 
-      const baseRows = ((page as ProductBaseRow[] | null) ?? []).map((product) => ({
+      const baseRows = ((page as Partial<ProductBaseRow>[] | null) ?? []).map((product) => ({
         ...product,
+        package_type_id: product.package_type_id ?? null,
+        package_weight_kg: product.package_weight_kg ?? null,
         shelf_location: null,
         origin_id: null,
         quality_grade_id: null,
@@ -465,12 +501,18 @@ function ProductsPage() {
   const { data: productCount } = useQuery({
     queryKey: productKeys.count(),
     queryFn: async () => {
-      const { count, error: countError } = await (supabase.from("products") as any)
+      let { count, error: countError } = await (supabase.from("products") as any)
         .select("id", {
           count: "exact",
           head: true,
         })
-        .eq("is_custody_item", false);
+        .or("is_custody_item.eq.false,is_custody_item.is.null");
+      if (countError) {
+        ({ count, error: countError } = await (supabase.from("products") as any).select("id", {
+          count: "exact",
+          head: true,
+        }));
+      }
       if (countError) throw countError;
       return count ?? 0;
     },
@@ -863,6 +905,11 @@ function ProductsPage() {
           ? "حدث خطأ أثناء تحميل المنتجات. حاول مرة أخرى."
           : "An error occurred while loading products. Please try again."}
       </p>
+      {(error as Error | null)?.message && (
+        <p className="max-w-md font-mono text-[11px] text-destructive/80" dir="ltr">
+          {(error as Error).message}
+        </p>
+      )}
       <Button size="sm" variant="outline" onClick={() => void refetch()}>
         {lang === "ar" ? "إعادة المحاولة" : "Retry"}
       </Button>
