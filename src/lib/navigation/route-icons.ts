@@ -90,7 +90,6 @@ const ICONS: Record<string, LucideIcon> = {
   batches: CalendarClock,
   "purchase-pos": ShoppingBag,
   purchases: ShoppingBag,
-  "purchases-landed-costs": Truck,
   suppliers: Building2,
   "purchase-returns": RotateCcw,
   "opening-balances": Scale,

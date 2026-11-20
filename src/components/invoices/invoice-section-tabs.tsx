@@ -72,14 +72,6 @@ export function InvoiceSectionTabs({
             <FilePlus2 className="size-4" />
             {createLabel}
           </Link>
-          <Link
-            to="/purchases/landed-costs"
-            aria-current={active === "landed-costs" ? "page" : undefined}
-            className={`inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition sm:flex-none sm:px-4 ${active === "landed-costs" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:bg-background/60 hover:text-foreground"}`}
-          >
-            <span className="font-mono text-sm">🚚</span>
-            {ar ? "تكاليف المشتريات (الشحن)" : "Landed Costs"}
-          </Link>
         </>
       )}
     </nav>
