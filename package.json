@@ -8,7 +8,7 @@
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-react-hook-imports.mjs src",
     "check:payment-unification": "node scripts/check-payment-unification.mjs",
     "verify:payments": "node scripts/check-payment-unification.mjs && npx tsx src/lib/payments/__tests__/payment-methods.test.ts && npx tsx src/lib/payments/__tests__/payment-rules.test.ts",
     "db:build": "node supabase/database/_build/build.mjs",

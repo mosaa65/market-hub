@@ -4,7 +4,7 @@ import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
 import { ModuleGuard, useModules } from "@/lib/modules";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -79,6 +79,14 @@ import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-vouc
 
 export const Route = createFileRoute("/_app/purchases")({
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
+  // روابط قديمة كانت تفتح تكاليف المشتريات كـ ?landedCosts=true وتقع على قائمة
+  // الفواتير بدل صفحة التكاليف. نحوّلها إلى المسار الحقيقي.
+  validateSearch: (search: Record<string, unknown>) => ({
+    landedCosts: search.landedCosts === true || search.landedCosts === "true" ? true : undefined,
+  }),
+  beforeLoad: ({ search }) => {
+    if (search.landedCosts) throw redirect({ to: "/purchases/landed-costs", replace: true });
+  },
   component: () => (
     <ModuleGuard moduleId="purchases">
       <PurchasesPage />
