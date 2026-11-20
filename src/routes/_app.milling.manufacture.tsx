@@ -550,6 +550,12 @@ export function CompanyProductionPage() {
     materials.every((line) => line.productId && Number(line.quantity) > 0) &&
     outputs.length > 0 &&
     outputs.every((line) => line.productId && Number(line.quantity) > 0) &&
+    // الخادم يرفض تشغيلة تعيد إنتاج الصنف نفسه المستخدم كمدخل (وعكسها مستحيل) —
+    // نمنعه في الواجهة قبل صرف أي مخزون.
+    !materials.some(
+      (material) =>
+        material.productId && outputs.some((output) => output.productId === material.productId),
+    ) &&
     directCostsValid &&
     allocatedExpensesValid &&
     losses.every(
@@ -558,6 +564,12 @@ export function CompanyProductionPage() {
         (Boolean(line.uomId || line.productId) && line.reason.trim().length >= 3),
     ),
   );
+  const selfReferencingMaterial = materials.find(
+    (material) =>
+      material.productId && outputs.some((output) => output.productId === material.productId),
+  );
+  const selfReferencingName =
+    products.find((p) => p.id === selfReferencingMaterial?.productId)?.name_ar ?? "";
 
   if (query.isLoading)
     return (
@@ -601,7 +613,7 @@ export function CompanyProductionPage() {
       >
         <div className="shrink-0 [&>div]:mb-0">
           <PageHeader
-            title="التصنيع والإنتاج"
+            title="تشغيلة إنتاج جديدة"
             subtitle="أنشئ تشغيلة تنقل تكلفة المواد والتكاليف الصناعية المؤهلة إلى مخزون المنتجات الناتجة."
             actions={
               <div className="flex flex-wrap gap-2">
@@ -884,8 +896,8 @@ export function CompanyProductionPage() {
             <MillingPanel>
               <MillingSectionTitle
                 icon={<Coins className="h-4 w-4" />}
-                title="تكاليف التصنيع والإنتاج"
-                subtitle="أدخل بنود التكلفة مباشرةً (أجور، كهرباء، ديزل، تعبئة، صيانة) وتُضاف تلقائياً لتكلفة المنتج عند الترحيل."
+                title="التكاليف الصناعية (التحويل)"
+                subtitle="أجور وإيجار طاقة وصيانة مرتبطة بهذه التشغيلة فقط — تُرسمل إلى تكلفة النواتج وتوزع بالنسب."
                 action={
                   <div className="flex flex-wrap items-center gap-2">
                     {canDirectPostCosts && (
@@ -1623,6 +1635,12 @@ export function CompanyProductionPage() {
               </div>
 
               <div className="shrink-0 space-y-2.5 border-t border-border/60 bg-surface-1/95 p-3">
+                {selfReferencingMaterial && (
+                  <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-2.5 text-[11px] font-semibold leading-5 text-rose-700 dark:text-rose-300">
+                    «{selfReferencingName}» مستخدم كمادة مصروفة وناتج في نفس التشغيلة. اختر مادة خام
+                    أخرى أو أزل الناتج — تشغيلة تعيد إنتاج الصنف نفسه لا تُرحَّل ولا تُعكس.
+                  </p>
+                )}
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   عند الترحيل تُصرف المواد إلى الإنتاج تحت التنفيذ (1312)، وتُرسمل تكاليف التصنيع
                   إلى تكلفة النواتج (1313/1314) مع تحديث المتوسط المرجح تلقائياً.

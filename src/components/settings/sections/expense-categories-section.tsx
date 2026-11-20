@@ -16,7 +16,13 @@ import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -148,6 +154,18 @@ export function ExpenseCategoriesSection({
     },
   });
 
+  /**
+   * ربط قيد المادة/التحويلية بالدليل الحسابي لا يكفي لتغطية تكلفة مشتركة مثل
+   * «رواتب وأجور» أو «إيجارات»: البند المشترك يجب أن يبقى جزئياً ويحمّل على التشغيلة
+   * ما يخصها فقط. لذلك نختم البند بين ثلاثة حالات بدل مفتاح ثنائي يدفع المستخدم
+   * إلى تأهيل البند العام كاملاً (فترسمل كل رواتب الإدارة والبيع).
+   */
+  const eligibilityMode = (cat: ExpenseCategory) =>
+    cat.production_cost_eligible ? "partial" : "none";
+  const applyEligibilityMode = (cat: ExpenseCategory, mode: string) => {
+    eligibility.mutate({ id: cat.id, eligible: mode === "partial" });
+  };
+
   const setActive = useMutation({
     mutationFn: async (category: ExpenseCategory) => {
       await saveExpenseCategoryFn({
@@ -212,8 +230,8 @@ export function ExpenseCategoriesSection({
             </CardTitle>
             <CardDescription className="mt-1">
               {isAr
-                ? "إدارة بنود المصروفات وربطها التلقائي بحسابات شجرة المصروفات (5xxx) وأهليتها لتكاليف الإنتاج."
-                : "Manage expense items, their chart of accounts mappings (5xxx), and production eligibility."}
+                ? "اربط كل بند بمصروف 5xxx في دليل الحسابات. «محصور بالتشغيلة» يعني أن البند يمكن تحميل جزء منه على تشغيلة — لا تُؤهل الرواتب والإيجار العامة كاملة، بل أنشئ لها بنداً جزئياً."
+                : "Map each item to a 5xxx expense account. “Allocated to runs” lets only the portion assigned to a run be capitalised into output inventory."}
             </CardDescription>
           </div>
 
@@ -276,7 +294,7 @@ export function ExpenseCategoriesSection({
                       {isAr ? "الحساب المحاسبي التابع له" : "Ledger Account"}
                     </th>
                     <th className="px-4 py-3 text-center">
-                      {isAr ? "أهلية الإنتاج" : "Production Cost"}
+                      {isAr ? "تكلفة التشغيلة (التحويل)" : "Production cost"}
                     </th>
                     <th className="px-4 py-3 text-center">{isAr ? "الحالة" : "Status"}</th>
                     {canEdit && (
@@ -316,27 +334,31 @@ export function ExpenseCategoriesSection({
                           )}
                         </td>
 
-                        {/* أهلية تكاليف الإنتاج */}
+                        {/* ربط البند بدليل الحسابات وأثره على تكلفة التشغيلة */}
                         <td className="px-4 py-3 text-center">
                           {canEdit && cat.is_active ? (
-                            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                              <Switch
-                                checked={cat.production_cost_eligible}
-                                disabled={eligibility.isPending || !cat.account_id}
-                                onCheckedChange={(eligible) =>
-                                  eligibility.mutate({ id: cat.id, eligible })
+                            <Select
+                              value={eligibilityMode(cat)}
+                              onValueChange={(mode) => applyEligibilityMode(cat, mode)}
+                              disabled={eligibility.isPending || !cat.account_id}
+                            >
+                              <SelectTrigger
+                                className="mx-auto h-8 w-[150px] rounded-lg text-[11px] font-semibold"
+                                aria-label={
+                                  isAr ? "ربط البند بتكلفة التشغيلة" : "Production cost link"
                                 }
-                              />
-                              <span className="text-[10px] text-muted-foreground">
-                                {cat.production_cost_eligible
-                                  ? isAr
-                                    ? "مؤهل"
-                                    : "Eligible"
-                                  : isAr
-                                    ? "غير مؤهل"
-                                    : "Not eligible"}
-                              </span>
-                            </label>
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">
+                                  {isAr ? "مصروف فترة — لا يُرسمل" : "Period expense"}
+                                </SelectItem>
+                                <SelectItem value="partial">
+                                  {isAr ? "محصور بالتشغيلة (جزئي)" : "Allocated to runs"}
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
                           ) : (
                             <span className="text-[11px] text-muted-foreground">
                               {cat.production_cost_eligible ? "✓" : "—"}

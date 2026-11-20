@@ -75,13 +75,13 @@ export function CostCenterPicker({
   };
 
   const { pinned, regular } = useMemo(() => {
-    const isProd = (opt: CostCenterOption) =>
-      opt.code?.trim().toUpperCase() === "PROD" ||
+    const isServiceCenter = (opt: CostCenterOption) =>
+      opt.code?.trim().toUpperCase() === "MILLING-SERVICE" ||
       [opt.name, opt.name_ar].some((n) =>
-        ["production", "الإنتاج", "الانتاج"].includes(n?.trim().toLocaleLowerCase("ar") ?? ""),
+        ["خدمة الطحن", "milling service"].includes(n?.trim().toLocaleLowerCase("ar") ?? ""),
       );
-    const pinnedOptions = options.filter(isProd);
-    const rest = options.filter((opt) => !isProd(opt));
+    const pinnedOptions = options.filter(isServiceCenter);
+    const rest = options.filter((opt) => !isServiceCenter(opt));
     return { pinned: pinnedOptions, regular: rest };
   }, [options]);
 
@@ -178,12 +178,12 @@ export function CostCenterPicker({
           </span>
         </div>
 
-        {/* المركز المثبت (الإنتاج) إن وجد */}
+        {/* مركز خدمة الطحن المثبت إن وجد */}
         {pinned.length > 0 && (
           <div className="border-b border-border/70 bg-gradient-to-b from-primary/[0.08] to-transparent p-1.5">
             <div className="mb-1 flex items-center gap-1 px-1.5 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
               <Sparkles className="size-3" />
-              {isArabic ? "مركز الإنتاج الموصى به" : "Recommended Production Center"}
+              {isArabic ? "مركز خدمة الطحن" : "Milling Service Center"}
             </div>
             {pinned.map((option) => {
               const active = value === option.id;
@@ -328,7 +328,7 @@ export function QuickCostCenterDialog({
             إضافة مركز تكلفة جديد
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            أدخل بيانات مركز التكلفة ليتم ربطه مباشرة بالتشغيلة ومصروفات الإنتاج.
+            أدخل بيانات مركز التكلفة ليُستخدم فورًا في المصروفات والتشغيلة.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSave} className="space-y-3.5 py-2">

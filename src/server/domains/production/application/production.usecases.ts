@@ -374,16 +374,23 @@ export async function completeProductionOrderInner(
     totalMaterialCost += movement.totalCost;
   }
 
-  // ── قيد صرف المواد: مدين WIP، دائن حسابات المخزون ──
+  // ── قيد صرف المواد: مدين WIP فعلية، دائن حسابات المخزون ──
   if (totalMaterialCost > 0) {
+    const materialGroups = await materialAccountTotals(tx, order.id, "total_cost", "materials");
+    const materialGroupsTotal = roundN(
+      materialGroups.reduce((sum, group) => sum + group.amount, 0),
+      2,
+    );
     const lines: Array<{ account_code: string; debit?: number; credit?: number; memo: string }> = [
       {
         account_code: "1312",
-        debit: roundN(totalMaterialCost, 2),
+        // المدين من مجاميع الحركات نفسها لا من قيمة مستقلة: كان فرق التقريب
+        // في الأسطر يجعل قيد صرف المواد غير متوازن ويفشل الترحيل.
+        debit: materialGroupsTotal > 0 ? materialGroupsTotal : roundN(totalMaterialCost, 2),
         memo: `مواد مصروفة للتشغيلة ${order.orderNumber}`,
       },
     ];
-    for (const g of await materialAccountTotals(tx, order.id, "total_cost", "materials")) {
+    for (const g of materialGroups) {
       lines.push({
         account_code: g.code,
         credit: g.amount,
@@ -619,6 +626,21 @@ export async function completeProductionOrderInner(
   if (totalWip <= 0) {
     throw new BusinessRuleError("لا يمكن إقفال تشغيلة بلا تكلفة مواد أو تحويل مسجلة");
   }
+  /*
+   * وزن التوزيع = قيمة بيع تقديرية/وحدة أساس. ناتج بلا سعر بيع وبلا تكلفة سابقة
+   * كان يُعطى وزن 1 فيسحب نصيباً من التكلفة بلا أساس اقتصادي؛ نرفضه صراحة
+   * إلا إذا كان الناتج الوحيد (فلا حاجة لوزن أصلاً).
+   */
+  if (outputCount > 1) {
+    const missingPrice = (await listOutputsWithTracking(tx, order.id)).some(
+      (o) => o.allocationValuePerBase <= 0,
+    );
+    if (missingPrice) {
+      throw new BusinessRuleError(
+        "أدخل سعر بيع تقديرياً (أو تكلفة) لكل ناتج لتوزيع تكلفة التشغيل بالنسب",
+      );
+    }
+  }
   let abnormalCost = 0;
   if (abnormalLossMass > 0) {
     if (abnormalLossMass > totalInputMass) {
@@ -627,31 +649,31 @@ export async function completeProductionOrderInner(
     abnormalCost = roundN((totalWip * abnormalLossMass) / totalInputMass, 2);
   }
 
-  // ── توزيع التكلفة على المخرجات (قيمة البيع التقديرية) ──
-  if (outputCount > 1) {
-    const outputs = await listOutputsWithTracking(tx, order.id);
-    if (outputs.some((o) => o.allocationValuePerBase <= 0)) {
-      throw new BusinessRuleError(
-        "أدخل قيمة بيع تقديرية لوحدة الأساس لكل ناتج لتوزيع تكلفة التشغيل",
-      );
-    }
-  }
-  let remainingWip = roundN(totalWip - abnormalCost, 2);
+  // ── توزيع التكلفة على المخرجات (وزن: قيمة البيع التقديرية/وحدة أساس) ──
   const outputsForAllocation = await listOutputsWithTracking(tx, order.id);
+  const totalAllocationWeight = outputsForAllocation.reduce(
+    (sum, o) => sum + o.baseQuantity * o.allocationValuePerBase,
+    0,
+  );
+  let remainingWip = roundN(totalWip - abnormalCost, 2);
   for (let i = 0; i < outputsForAllocation.length; i++) {
     const o = outputsForAllocation[i];
     let allocated: number;
-    if (i === outputCount - 1) {
+    if (outputCount === 1 || i === outputsForAllocation.length - 1) {
+      // آخر سطر يمتص فرق التقريب حتى لا يبقى رصيد في WIP.
       allocated = remainingWip;
-    } else if (outputCount === 1) {
-      allocated = remainingWip;
-    } else {
+    } else if (totalAllocationWeight > 0) {
       const weight = o.baseQuantity * o.allocationValuePerBase;
-      const totalWeight = outputsForAllocation.reduce(
-        (s, x) => s + x.baseQuantity * x.allocationValuePerBase,
-        0,
-      );
-      allocated = roundN(((totalWip - abnormalCost) * weight) / totalWeight, 2);
+      allocated = roundN(((totalWip - abnormalCost) * weight) / totalAllocationWeight, 2);
+    } else {
+      // ناتج واحد بلا سعر بيع: توزيع بالكمية بدل الرمي على السطر الأخير.
+      const totalQty = outputsForAllocation.reduce((s, x) => s + x.baseQuantity, 0);
+      allocated =
+        totalQty > 0
+          ? roundN(((totalWip - abnormalCost) * o.baseQuantity) / totalQty, 2)
+          : i === 0
+            ? remainingWip
+            : 0;
     }
     await updateOutputAllocation(tx, {
       outputId: o.id,
@@ -887,16 +909,18 @@ export async function createAndPostProductionOrderInner(
         ],
       })) as { id: string; version: number };
 
+      // الحقل الصحيح هو expectedVersion: استخدام `version` سابقاً كان خطأ أنواع
+      // ولذلك فحص الإصدار لم يكن يُنفّذ إطلاقاً في المسار المدمج ويدخل Expense المباشر محاسبياً.
       const approved = (await decideExpenseInner(tx, session, {
         entryId: created.id,
         approve: true,
-        version: created.version,
+        expectedVersion: created.version,
         reason: `تكلفة تصنيع مباشرة للتشغيلة ${order.orderNumber}`,
       })) as { id: string; version: number };
 
       await postExpenseInner(tx, session, {
         entryId: created.id,
-        version: approved.version,
+        expectedVersion: approved.version,
         payNow,
         paymentMethod,
         paymentMethodId: dc.payment_method_id ?? paymentMethod,
