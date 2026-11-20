@@ -487,6 +487,7 @@ export const MODE_VARIANTS: Record<ModeVariantId, ModeVariantDefinition> = {
 };
 
 export const MODE_VARIANT_STORAGE_KEY = "vortex_mode_variant";
+export const DEFAULT_MODE_VARIANT: ModeVariantId = "porcelain";
 
 /** قراءة الدرجة المحفوظة من التخزين المحلي مع التحقق من الصحة.
  *  الافتراضي أصبح «أبيض بورسلان فاخر» — والدافئ الأصلي يبقى خياراً متاحاً. */
@@ -511,9 +512,9 @@ export function applyModeVariant(variantId: ModeVariantId): void {
   for (const def of Object.values(MODE_VARIANTS)) {
     if (def.cssClass) root.classList.remove(def.cssClass);
   }
-  const def = MODE_VARIANTS[variantId] || MODE_VARIANTS.default;
+  const def = MODE_VARIANTS[variantId] || MODE_VARIANTS[DEFAULT_MODE_VARIANT];
   if (def.cssClass) root.classList.add(def.cssClass);
-  root.dataset.modeVariant = variantId;
+  root.dataset.modeVariant = variantId in MODE_VARIANTS ? variantId : DEFAULT_MODE_VARIANT;
 }
 
 /** تحويل Hex إلى RGB عادي */
@@ -688,7 +689,7 @@ export function serializeUserThemePreferences(prefs: UserThemePreferences): stri
     accentTheme: prefs.accentTheme,
     customColor: prefs.customColor,
     colorArchive: prefs.colorArchive,
-    modeVariant: prefs.modeVariant || "default",
+    modeVariant: prefs.modeVariant || DEFAULT_MODE_VARIANT,
     fontTheme: prefs.fontTheme || "ibm-plex",
     updatedAt: prefs.updatedAt || Date.now(),
   });
