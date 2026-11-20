@@ -216,7 +216,7 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
         type="decimal"
         dir="ltr"
         value={text}
-        suffix={suffix ?? unit}
+        suffix={suffix}
         // الرقم بخط مالي واضح ومرن دون التصاق
         className={cn(
           "text-center font-semibold tabular-nums tracking-tight transition-all duration-150",
