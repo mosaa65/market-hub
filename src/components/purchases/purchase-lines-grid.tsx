@@ -302,7 +302,6 @@ export function PurchaseLinesGrid({
                       )}
                       min={0}
                       value={line.quantity === "" ? null : Number(line.quantity)}
-                      unit={line.uomLabel || undefined}
                       onValueChange={(v) =>
                         onUpdate(index, { quantity: v == null ? "" : String(v) })
                       }
@@ -311,8 +310,8 @@ export function PurchaseLinesGrid({
                         e.currentTarget.select();
                       }}
                       onKeyDown={(e) => handleKeyDown(e, index, "qty")}
-                      className="h-8 rounded-lg border-border/70 bg-surface text-center [direction:ltr]"
-                      containerClassName="[&_input]:h-8"
+                      className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [text-align:center] [direction:ltr]"
+                      containerClassName="[&_input]:h-8 [&_input]:text-center"
                       aria-label={
                         isRtl ? `كمية البند ${index + 1}` : `Quantity of line ${index + 1}`
                       }

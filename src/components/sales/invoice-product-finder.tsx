@@ -75,13 +75,23 @@ export function InvoiceProductFinder({
   const listRef = React.useRef<HTMLUListElement | null>(null);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
-  /** تُفتح النتائج عند الكتابة فقط — لا قائمة مفتوحة دائمة تشتّت المستخدم. */
+  /** تُفتح النتائج عند الكتابة أو التركيز لتسهيل البحث والاختيار السريع. */
   const [open, setOpen] = React.useState(false);
+  const [visibleLimit, setVisibleLimit] = React.useState(limit);
   const { currencySymbol } = useCompanyCurrency();
 
-  const results = React.useMemo(
-    () => filterProducts(products, query, limit),
+  const allMatches = React.useMemo(
+    () => filterProducts(products, query, products.length || limit),
     [products, query, limit],
+  );
+
+  React.useEffect(() => {
+    setVisibleLimit(limit);
+  }, [query, limit, open]);
+
+  const results = React.useMemo(
+    () => allMatches.slice(0, visibleLimit),
+    [allMatches, visibleLimit],
   );
 
   // إبقاء التحديد داخل النطاق بعد كل تغيير في النتائج
@@ -90,6 +100,15 @@ export function InvoiceProductFinder({
       current >= results.length ? Math.max(0, results.length - 1) : current,
     );
   }, [results.length]);
+
+  // إبقاء العنصر المحدد ظاهرًا داخل القائمة عند التنقل بالأسهم
+  React.useEffect(() => {
+    if (!open) return;
+    const node = listRef.current?.querySelector<HTMLElement>(
+      `[data-option-index="${activeIndex}"]`,
+    );
+    node?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open, results.length]);
 
   const optionId = (index: number) => `invoice-product-option-${index}`;
 
@@ -115,7 +134,13 @@ export function InvoiceProductFinder({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) setOpen(true);
-      setActiveIndex((i) => Math.min(i + 1, Math.max(0, results.length - 1)));
+      setActiveIndex((i) => {
+        const next = Math.min(i + 1, Math.max(0, allMatches.length - 1));
+        if (next >= visibleLimit - 4 && visibleLimit < allMatches.length) {
+          setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
+        }
+        return Math.min(next, Math.max(0, allMatches.length - 1));
+      });
       return;
     }
     if (event.key === "ArrowUp") {
@@ -191,7 +216,7 @@ export function InvoiceProductFinder({
         />
         {query && (
           <span className="hidden shrink-0 rounded-md border border-border/60 bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
-            {toSystemDigits(results.length)} / {toSystemDigits(limit)}
+            {toSystemDigits(results.length)} / {toSystemDigits(allMatches.length)}
           </span>
         )}
         <kbd className="hidden shrink-0 items-center gap-0.5 rounded-md border border-border/70 bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
@@ -201,7 +226,10 @@ export function InvoiceProductFinder({
       </div>
 
       {open && (
-        <div className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl">
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl"
+        >
           {results.length === 0 ? (
             <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
               <Package className="size-5 text-muted-foreground/50" />
@@ -218,7 +246,17 @@ export function InvoiceProductFinder({
               id="invoice-product-results"
               role="listbox"
               aria-label={isRtl ? "نتائج البحث" : "Search results"}
-              className="max-h-[min(22rem,50dvh)] overflow-y-auto p-1.5 custom-scrollbar"
+              onWheel={(e) => e.stopPropagation()}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (
+                  visibleLimit < allMatches.length &&
+                  el.scrollTop + el.clientHeight >= el.scrollHeight - 48
+                ) {
+                  setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
+                }
+              }}
+              className="max-h-[min(22rem,50dvh)] overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
             >
               {results.map((product, index) => {
                 const active = index === activeIndex;
@@ -227,6 +265,7 @@ export function InvoiceProductFinder({
                   <li
                     key={product.id}
                     id={optionId(index)}
+                    data-option-index={index}
                     role="option"
                     aria-selected={active}
                     tabIndex={0}

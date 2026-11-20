@@ -217,9 +217,10 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
         dir="ltr"
         value={text}
         suffix={suffix}
-        // الرقم بخط مالي واضح ومرن دون التصاق
+        // الرقم بخط مالي واضح ومتمركز في المنتصف مع حشو أفقي متوازن
         className={cn(
-          "text-center font-semibold tabular-nums tracking-tight transition-all duration-150",
+          !suffix && !props.prefixText && !props.icon && "px-2",
+          "text-center [text-align:center] [direction:ltr] font-semibold tabular-nums tracking-tight transition-all duration-150",
           className,
         )}
         containerClassName={containerClassName}

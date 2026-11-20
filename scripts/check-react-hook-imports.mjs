@@ -42,23 +42,45 @@ for (const root of targets) {
 
     // Collect names from `import ... from "react"` statements.
     const importRe = /import\s+([^;]*?)\s+from\s+["']react["']/g;
+    let hasReactNamespace = false;
     let m;
     while ((m = importRe.exec(code))) {
       const spec = m[1] ?? "";
+      if (/\*\s+as\s+React\b/.test(spec) || /^React(?:\s*,|$)/.test(spec.trim())) {
+        hasReactNamespace = true;
+      }
       const braces = spec.match(/\{([\s\S]*?)\}/);
       if (braces) {
         for (const part of braces[1].split(",")) {
-          const name = part.split(/\s+as\s+/).pop()?.trim();
+          const name = part
+            .split(/\s+as\s+/)
+            .pop()
+            ?.trim();
           if (name) imported.add(name);
         }
       }
-      const def = spec.replace(/\{[\s\S]*?\}/, "").replace(/,/g, " ").trim();
+      const def = spec
+        .replace(/\{[\s\S]*?\}/, "")
+        .replace(/,/g, " ")
+        .trim();
       if (def && !def.startsWith("*")) imported.add(def);
+    }
+
+    if (!hasReactNamespace) {
+      const reactRuntimeRe =
+        /\bReact\.(use[A-Z]\w*|createElement|forwardRef|memo|Fragment|lazy|Suspense|startTransition|createContext|Children|cloneElement|isValidElement)\b/g;
+      const runtimeMatch = reactRuntimeRe.exec(code);
+      if (runtimeMatch) {
+        const lineNo = code.slice(0, runtimeMatch.index).split("\n").length;
+        problems.push(
+          `${file}:${lineNo}  ${runtimeMatch[0]} is used at runtime without importing React from "react"`,
+        );
+      }
     }
 
     for (const hook of HOOKS) {
       if (imported.has(hook)) continue;
-      // `React.useRef(…)` / `hooks.useRef(…)` is fine — the namespace is imported.
+      // `React.useRef(…)` / `hooks.useRef(…)` is fine only when the namespace is imported.
       const memberRe = new RegExp(`[\\w$]+\\.${hook}\\s*\\(`);
       if (memberRe.test(code)) continue;
       // Only call position counts. TypeScript generics (`useState<T>`) are
