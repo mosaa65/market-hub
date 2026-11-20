@@ -140,7 +140,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     key: "customers",
     titleAr: "العملاء والتحصيل",
     titleEn: "Customers & Collections",
-    styleCategory: "sales",
+    styleCategory: "customers",
     matches: (entry) =>
       ["customers", "debts", "payments", "statement-customers", "reports-customers"].includes(
         entry.id,
@@ -166,7 +166,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     key: "suppliers",
     titleAr: "الموردون",
     titleEn: "Suppliers",
-    styleCategory: "procurement",
+    styleCategory: "suppliers",
     matches: (entry) =>
       [
         "suppliers",

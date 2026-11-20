@@ -36,6 +36,8 @@ export type RouteCategory =
   | "production"
   | "milling"
   | "vouchers"
+  | "customers"
+  | "suppliers"
   | "admin"
   | "settings";
 
