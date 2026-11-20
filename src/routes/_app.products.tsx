@@ -2739,6 +2739,14 @@ function ProductDialog({
   const [alternateUoms, setAlternateUoms] = useState<ProductUomDraft[]>([]);
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   const productUomSchemaQuery = useQuery({
     queryKey: ["product-uom-schema-ready"],
     staleTime: 5 * 60 * 1000,
@@ -3503,7 +3511,7 @@ function ProductDialog({
         </header>
 
         <form id="product-form" onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
                 <span className="flex items-center gap-2">

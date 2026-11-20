@@ -271,8 +271,8 @@ export const FieldInput = React.forwardRef<HTMLInputElement, FieldInputProps>(
               fieldSizeClass[size],
               fieldSurfaceClass,
               isNumeric && "tabular-nums",
-              // Digits read LTR without flipping the field's own direction.
-              isNumeric && "[unicode-bidi:plaintext]",
+              // Digits read LTR without flipping the field's own direction when dir isn't explicitly LTR.
+              isNumeric && props.dir !== "ltr" && "[unicode-bidi:plaintext]",
               (resolvedIcon || prefixText) && "ps-10",
               peClass,
               className,

@@ -518,8 +518,8 @@ export function SalesInvoiceComposer() {
   const isCashParty = Boolean(selectedCustomer?.is_system);
 
   // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة في السداد النقدي / الفوري
-  const prevSalesTotalRef = React.useRef(total);
-  React.useEffect(() => {
+  const prevSalesTotalRef = useRef(total);
+  useEffect(() => {
     const isCredit = getPaymentMethodDefinition(paymentMethod)?.isCreditTerm;
     if (isCredit) {
       if (paid !== "0") setPaid("0");

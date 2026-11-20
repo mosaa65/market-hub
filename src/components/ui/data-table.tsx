@@ -327,30 +327,40 @@ export function DataTable<T>({
   }, [loadingMore]);
 
   React.useEffect(() => {
-    if (!infinite || !hasMore) return;
+    if (!infinite || !hasMore || showSkeleton) return;
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
 
-    const root = scrollRef.current;
+    const rootEl = scrollRef.current;
+    const rootStyle = rootEl ? getComputedStyle(rootEl).overflowY : "";
+    const hasOwnVerticalScroll =
+      rootEl != null &&
+      (rootStyle === "auto" || rootStyle === "scroll") &&
+      rootEl.scrollHeight > rootEl.clientHeight + 2;
+
+    const triggerIfReady = () => {
+      if (loadingMoreRef.current || loadMoreLatchRef.current) return;
+      const loadMore = onLoadMoreRef.current;
+      if (!loadMore) return;
+      loadMoreLatchRef.current = true;
+      loadMore();
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (!entries[0]?.isIntersecting) return;
-        if (loadingMoreRef.current || loadMoreLatchRef.current) return;
-        const loadMore = onLoadMoreRef.current;
-        if (!loadMore) return;
-        loadMoreLatchRef.current = true;
-        loadMore();
+        triggerIfReady();
       },
       // Begin loading slightly before the user actually reaches the bottom.
       {
-        root: root && root.scrollHeight > root.clientHeight ? root : null,
+        root: hasOwnVerticalScroll ? rootEl : null,
         rootMargin: "480px 0px",
       },
     );
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [infinite, hasMore]);
+  }, [infinite, hasMore, showSkeleton, loadingMore, displayRows.length]);
 
   const loadedCount = displayRows.length;
 
