@@ -130,7 +130,7 @@ export async function createProductionOrderInner(
   return insertProductionOrder(tx, {
     orderNumber,
     warehouseId: input.warehouseId,
-    costCenterId: input.costCenterId,
+    costCenterId: input.costCenterId ?? null,
     productionDate,
     notes: input.notes ?? null,
     createdBy: userId,
