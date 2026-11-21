@@ -340,6 +340,7 @@ export interface CreateExpenseInput {
   reference?: string | null;
   submit?: boolean;
   idempotency_key?: string;
+  costing_scope?: "MANUFACTURING";
 }
 
 /** Every write in the module, in one hook, sharing one invalidation policy. */
@@ -379,6 +380,7 @@ export function useExpenseMutations() {
           idempotencyKey: input.idempotency_key || null,
           reference: input.reference || null,
           submit: input.submit ?? false,
+          costingScope: input.costing_scope,
         },
       });
       return (res as unknown as { entry: ExpenseEntry }).entry;

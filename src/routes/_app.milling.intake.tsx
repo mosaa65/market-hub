@@ -610,6 +610,18 @@ function MillingIntakePage() {
       } else if (e.altKey && (e.key === "2" || e.code === "Digit2")) {
         e.preventDefault();
         handleSetFullCredit();
+      } else if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const isInput =
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable);
+        if (!isInput) {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -672,6 +684,11 @@ function MillingIntakePage() {
                       label={lang === "ar" ? "العميل" : "Customer"}
                       emptyLabel={lang === "ar" ? "اختر العميل…" : "Select customer…"}
                       kind="customer"
+                      autoFocus
+                      onSelectForward={() => {
+                        searchInputRef.current?.focus();
+                        searchInputRef.current?.select();
+                      }}
                       className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
                     />
                     <button
@@ -701,6 +718,7 @@ function MillingIntakePage() {
                       value={warehouseId}
                       onChange={setWarehouseId}
                       lang={lang}
+                      dataFormNav={false}
                       onAddNew={() => setQuickWarehouseOpen(true)}
                       className="h-10 min-w-0 flex-1 rounded-2xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
                     />
@@ -826,7 +844,11 @@ function MillingIntakePage() {
                   >
                     <X className="size-3.5" />
                   </button>
-                ) : null}
+                ) : (
+                  <kbd className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 rounded border border-border/80 bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-2xs">
+                    /
+                  </kbd>
+                )}
               </div>
 
               {/* القائمة المنسدلة لنتائج البحث التسامحي */}
@@ -1060,8 +1082,11 @@ function MillingIntakePage() {
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") {
                                     e.preventDefault();
-                                    searchInputRef.current?.focus();
-                                    searchInputRef.current?.select();
+                                    const paidEl = document.getElementById("intake-paid");
+                                    if (paidEl) {
+                                      paidEl.focus();
+                                      (paidEl as HTMLInputElement).select?.();
+                                    }
                                   }
                                 }}
                                 placeholder="0.00"

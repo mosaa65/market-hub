@@ -907,7 +907,9 @@ export function CompanyProductionPage() {
                             لا توجد تكاليف مباشرة مضافة بعد (اختياري)
                           </p>
                           <p className="text-[11px] text-muted-foreground">
-                            أضف مبلغًا مباشرًا يمكن ربطه بهذه التشغيلة فقط، مثل أجرة عامل خاص بها أو وقود مقاس لها أو مواد تعبئة غير مخزنية. لا تضف المصاريف المشتركة أو المواد المصروفة من المخزون هنا.
+                            أضف مبلغًا مباشرًا يمكن ربطه بهذه التشغيلة فقط، مثل أجرة عامل خاص بها أو
+                            وقود مقاس لها أو مواد تعبئة غير مخزنية. لا تضف المصاريف المشتركة أو
+                            المواد المصروفة من المخزون هنا.
                           </p>
                         </div>
                         <button
@@ -1060,49 +1062,56 @@ export function CompanyProductionPage() {
                   </div>
                 )}
 
-                {canAllocateExpenses && expenseSources.some(
-                  (source) => !expenses.some((line) => line.expenseLineId === source.expense_line_id),
-                ) && (
-                  <div className="space-y-2 rounded-xl border border-border/60 bg-surface-2/20 p-3">
-                    <p className="text-xs font-bold text-foreground">تكاليف مباشرة مسجلة مسبقًا</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      تظهر هنا التكاليف المباشرة غير المربوطة بتشغيلة. أضف القيمة كاملة إذا كانت تخص هذه التشغيلة.
-                    </p>
-                    {expenseSources
-                      .filter((source) => !expenses.some((line) => line.expenseLineId === source.expense_line_id))
-                      .map((source) => (
-                        <div
-                          key={source.expense_line_id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/70 px-3 py-2 text-xs"
-                        >
-                          <span className="min-w-0 truncate font-medium">
-                            {source.account_name_ar || source.category_name} · {source.reference}
-                          </span>
-                          <span className="font-bold tabular-nums">
-                            {fmtNum(Number(source.available_amount))} {currencySymbol}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpenses((current) => [
-                                ...current,
-                                {
-                                  expenseLineId: source.expense_line_id,
-                                  amount: String(source.available_amount),
-                                  basis: "تحميل مباشر على التشغيلة",
-                                  note: "",
-                                },
-                              ])
-                            }
-                            className="rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5 font-semibold text-primary hover:bg-primary/15"
+                {canAllocateExpenses &&
+                  expenseSources.some(
+                    (source) =>
+                      !expenses.some((line) => line.expenseLineId === source.expense_line_id),
+                  ) && (
+                    <div className="space-y-2 rounded-xl border border-border/60 bg-surface-2/20 p-3">
+                      <p className="text-xs font-bold text-foreground">
+                        تكاليف مباشرة مسجلة مسبقًا
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        تظهر هنا التكاليف المباشرة غير المربوطة بتشغيلة. أضف القيمة كاملة إذا كانت
+                        تخص هذه التشغيلة.
+                      </p>
+                      {expenseSources
+                        .filter(
+                          (source) =>
+                            !expenses.some((line) => line.expenseLineId === source.expense_line_id),
+                        )
+                        .map((source) => (
+                          <div
+                            key={source.expense_line_id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-background/70 px-3 py-2 text-xs"
                           >
-                            إضافة للتشغيلة
-                          </button>
-                        </div>
-                      ))}
-                  </div>
-                )}
-
+                            <span className="min-w-0 truncate font-medium">
+                              {source.account_name_ar || source.category_name} · {source.reference}
+                            </span>
+                            <span className="font-bold tabular-nums">
+                              {fmtNum(Number(source.available_amount))} {currencySymbol}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpenses((current) => [
+                                  ...current,
+                                  {
+                                    expenseLineId: source.expense_line_id,
+                                    amount: String(source.available_amount),
+                                    basis: "تحميل مباشر على التشغيلة",
+                                    note: "",
+                                  },
+                                ])
+                              }
+                              className="rounded-lg border border-primary/25 bg-primary/10 px-2.5 py-1.5 font-semibold text-primary hover:bg-primary/15"
+                            >
+                              إضافة للتشغيلة
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
               </div>
             </MillingPanel>
 
@@ -1471,7 +1480,6 @@ export function CompanyProductionPage() {
             void qc.invalidateQueries({ queryKey: ["company-production"] });
           }}
         />
-
       </div>
     </ModuleGuard>
   );

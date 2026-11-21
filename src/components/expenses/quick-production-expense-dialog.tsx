@@ -171,6 +171,7 @@ export function QuickProductionExpenseDialog({
         submit: !canDirectApproveAndPost,
         tax_mode: "NONE",
         tax_recoverable: false,
+        costing_scope: "MANUFACTURING",
         idempotency_key: reqKey,
         silent: true,
         lines: [
@@ -432,7 +433,11 @@ export function QuickProductionExpenseDialog({
             <MillingInput
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={ar ? "مثال: أجرة عامل خاص بالتشغيلة، وقود مقاس لها..." : "e.g. Dedicated labor, measured fuel..."}
+              placeholder={
+                ar
+                  ? "مثال: أجرة عامل خاص بالتشغيلة، وقود مقاس لها..."
+                  : "e.g. Dedicated labor, measured fuel..."
+              }
             />
           </MillingField>
 

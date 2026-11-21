@@ -792,7 +792,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/milling/intake" ||
     pathname.startsWith("/milling/intake") ||
     pathname === "/milling/milling" ||
-    pathname.startsWith("/milling/milling");
+    pathname.startsWith("/milling/milling") ||
+    pathname === "/milling/delivery" ||
+    pathname.startsWith("/milling/delivery");
   const isSettingsRoute = pathname === "/settings";
 
   const [paletteOpen, setPaletteOpen] = useState(false);

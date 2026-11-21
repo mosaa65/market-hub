@@ -142,14 +142,15 @@ export function ExpenseCreatePage({
   const enteredAmount = lineGross(primaryLine) ?? 0;
 
   const availableCategories = useMemo(() => {
-    const categories = (lookups.data?.categories ?? []).filter(
-      (category) =>
-        category.account_costing_scope == null ||
-        category.account_costing_scope === "GENERAL" ||
-        category.id === primaryLine.category_id,
-    ).sort(
-      (a, b) => Number(Boolean(b.account_id)) - Number(Boolean(a.account_id)),
-    );
+    const categories = (lookups.data?.categories ?? [])
+      .filter(
+        (category) =>
+          category.account_costing_scope == null ||
+          category.account_costing_scope === "GENERAL" ||
+          category.account_costing_scope === "MILLING_SERVICE" ||
+          category.id === primaryLine.category_id,
+      )
+      .sort((a, b) => Number(Boolean(b.account_id)) - Number(Boolean(a.account_id)));
     const seen = new Set<string>();
     const result: typeof categories = [];
     for (const category of categories) {

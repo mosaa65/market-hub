@@ -245,14 +245,15 @@ export function ExpenseFormDialog({
     const existingCategoryIds = new Set(
       (editing?.lines ?? []).map((line) => line.category_id).filter(Boolean),
     );
-    const categories = (lookups?.categories ?? []).filter(
-      (category) =>
-        category.account_costing_scope == null ||
-        category.account_costing_scope === "GENERAL" ||
-        existingCategoryIds.has(category.id),
-    ).sort(
-      (a, b) => Number(Boolean(b.account_id)) - Number(Boolean(a.account_id)),
-    );
+    const categories = (lookups?.categories ?? [])
+      .filter(
+        (category) =>
+          category.account_costing_scope == null ||
+          category.account_costing_scope === "GENERAL" ||
+          category.account_costing_scope === "MILLING_SERVICE" ||
+          existingCategoryIds.has(category.id),
+      )
+      .sort((a, b) => Number(Boolean(b.account_id)) - Number(Boolean(a.account_id)));
     const seen = new Set<string>();
     const result: typeof categories = [];
     for (const category of categories) {

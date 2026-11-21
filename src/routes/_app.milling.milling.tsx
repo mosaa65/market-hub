@@ -1,7 +1,7 @@
 /**
  * /milling/milling — شاشة الطحن والتشغيل (كاونتر الطحن ونقطة المعالجة الموحدة).
  *
- * اختيار العميل والمستودع → صرف الحبوب المستهلكة من رصيد أمانات العميل
+ * اختيار العميل والمستودع → بحث وصرف الحبوب المستهلكة من رصيد أمانات العميل
  * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
  * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
@@ -25,7 +25,6 @@ import {
   X,
   Phone,
   StickyNote,
-  Percent,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ModuleGuard } from "@/lib/modules";
@@ -34,9 +33,7 @@ import {
   custodyMillingMulti,
   fetchCustodyBalances,
   fetchOutputItems,
-  fetchGrainTypes,
   capacityKgOf,
-  type CustodyLine,
   type ProductOption,
 } from "@/lib/milling";
 import { fmtNum } from "@/components/milling/milling-ui";
@@ -86,17 +83,27 @@ function MillingMillPage() {
   // أسطر الحبوب المستهلكة من رصيد العميل
   const [grains, setGrains] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
 
+  // شريط البحث عن أمانات حبوب العميل
+  const [grainSearchQuery, setGrainSearchQuery] = useState("");
+  const [grainSearchOpen, setGrainSearchOpen] = useState(false);
+  const [grainSearchHighlightIndex, setGrainSearchHighlightIndex] = useState(0);
+
   // أسطر النواتج المستخرجة المعبأة
   const [outputs, setOutputs] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
   const [quickOutputOpen, setQuickOutputOpen] = useState(false);
 
-  // شريط البحث عن النواتج (مثل كاونتر الاستلام وفاتورة المشتريات)
+  // شريط البحث عن النواتج
   const [outputSearchQuery, setOutputSearchQuery] = useState("");
   const [outputSearchOpen, setOutputSearchOpen] = useState(false);
   const [outputSearchHighlightIndex, setOutputSearchHighlightIndex] = useState(0);
 
+  // مراجع عناصر الإدخال للتحكم التام بالكيبورد
+  const grainSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const grainSearchDropdownRef = useRef<HTMLDivElement | null>(null);
   const outputSearchInputRef = useRef<HTMLInputElement | null>(null);
   const outputSearchDropdownRef = useRef<HTMLDivElement | null>(null);
+  const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+
   const grainBagsInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
   const grainKgInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
   const outputBagsInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
@@ -166,19 +173,19 @@ function MillingMillPage() {
     [balances.data],
   );
 
-  // أرصدة النواتج الجاهزة للتسليم
-  const readyOutputBalances = useMemo(
-    () =>
-      (balances.data ?? []).filter(
-        (b) => b.item_class !== "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
-      ),
-    [balances.data],
-  );
-
   const selectedCustomer = useMemo(
     () => (customers.data ?? []).find((c) => c.id === customerId),
     [customers.data, customerId],
   );
+
+  // تصفية أمانات الحبوب للبحث التسامحي
+  const filteredGrainBalances = useMemo(() => {
+    const q = grainSearchQuery.trim();
+    if (!q) return grainBalances;
+    return grainBalances.filter((b) =>
+      fuzzyMatch(`${b.name_ar || ""} ${b.sku || ""}`, q),
+    );
+  }, [grainBalances, grainSearchQuery]);
 
   // تصفية أصناف النواتج للبحث التسامحي
   const filteredOutputs = useMemo(() => {
@@ -190,14 +197,23 @@ function MillingMillPage() {
     );
   }, [outputItems.data, outputSearchQuery]);
 
-  // إغلاق قائمة البحث عند النقر خارجها
+  // إغلاق قوائم البحث عند النقر خارجها
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
+      const target = e.target as Node;
+      if (
+        grainSearchDropdownRef.current &&
+        !grainSearchDropdownRef.current.contains(target) &&
+        grainSearchInputRef.current &&
+        !grainSearchInputRef.current.contains(target)
+      ) {
+        setGrainSearchOpen(false);
+      }
       if (
         outputSearchDropdownRef.current &&
-        !outputSearchDropdownRef.current.contains(e.target as Node) &&
+        !outputSearchDropdownRef.current.contains(target) &&
         outputSearchInputRef.current &&
-        !outputSearchInputRef.current.contains(e.target as Node)
+        !outputSearchInputRef.current.contains(target)
       ) {
         setOutputSearchOpen(false);
       }
@@ -206,17 +222,51 @@ function MillingMillPage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // اختصار المفتاح / للانتقال السريع لشريط البحث
+  useEffect(() => {
+    function handleSlashKey(e: KeyboardEvent) {
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const isInput =
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable);
+        if (!isInput) {
+          e.preventDefault();
+          if (grains.length === 0 && customerId && warehouseId) {
+            grainSearchInputRef.current?.focus();
+            grainSearchInputRef.current?.select();
+          } else {
+            outputSearchInputRef.current?.focus();
+            outputSearchInputRef.current?.select();
+          }
+        }
+      }
+    }
+    window.addEventListener("keydown", handleSlashKey);
+    return () => window.removeEventListener("keydown", handleSlashKey);
+  }, [grains.length, customerId, warehouseId]);
+
   // ── دوال الحبوب المستهلكة ──
   function handleAddGrain(itemId: string) {
     const existingIdx = grains.findIndex((g) => g.itemId === itemId);
     if (existingIdx >= 0) {
+      setGrainSearchQuery("");
+      setGrainSearchOpen(false);
       grainBagsInputRefs.current.get(existingIdx)?.focus();
       return;
     }
     const newIdx = grains.length;
     setGrains((prev) => [...prev, { itemId, bags: "", kg: "" }]);
+    setGrainSearchQuery("");
+    setGrainSearchOpen(false);
     setTimeout(() => {
-      grainBagsInputRefs.current.get(newIdx)?.focus();
+      const el = grainBagsInputRefs.current.get(newIdx);
+      if (el) {
+        el.focus();
+        el.select();
+      }
     }, 60);
   }
 
@@ -405,7 +455,9 @@ function MillingMillPage() {
     setLossKg("");
     setLossBags("");
     setNotes("");
+    setGrainSearchQuery("");
     setOutputSearchQuery("");
+    grainSearchInputRef.current?.focus();
   }
 
   // اختصار Ctrl+Enter للحفظ السريع
@@ -478,6 +530,11 @@ function MillingMillPage() {
                         setCustomerId(nextId);
                         setGrains([]);
                       }}
+                      autoFocus
+                      onSelectForward={() => {
+                        grainSearchInputRef.current?.focus();
+                        grainSearchInputRef.current?.select();
+                      }}
                       lang={lang}
                       label={lang === "ar" ? "العميل" : "Customer"}
                       emptyLabel={lang === "ar" ? "اختر العميل…" : "Select customer…"}
@@ -511,6 +568,7 @@ function MillingMillPage() {
                       value={warehouseId}
                       onChange={setWarehouseId}
                       lang={lang}
+                      dataFormNav={false}
                       onAddNew={() => setQuickWarehouseOpen(true)}
                       className="h-10 min-w-0 flex-1 rounded-2xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
                     />
@@ -583,24 +641,165 @@ function MillingMillPage() {
                   </div>
                 ) : (
                   <>
+                    {/* شريط البحث في أمانات حبوب العميل */}
+                    <div className="relative">
+                      <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-muted-foreground">
+                        <Search className="size-4" />
+                      </div>
+                      <input
+                        ref={grainSearchInputRef}
+                        type="text"
+                        value={grainSearchQuery}
+                        onFocus={() => setGrainSearchOpen(true)}
+                        onChange={(e) => {
+                          setGrainSearchQuery(e.target.value);
+                          setGrainSearchOpen(true);
+                          setGrainSearchHighlightIndex(0);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "ArrowDown") {
+                            e.preventDefault();
+                            if (!grainSearchOpen) setGrainSearchOpen(true);
+                            setGrainSearchHighlightIndex((prev) =>
+                              Math.min(prev + 1, Math.max(0, filteredGrainBalances.length - 1)),
+                            );
+                          } else if (e.key === "ArrowUp") {
+                            e.preventDefault();
+                            setGrainSearchHighlightIndex((prev) => Math.max(prev - 1, 0));
+                          } else if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (filteredGrainBalances[grainSearchHighlightIndex]) {
+                              handleAddGrain(
+                                filteredGrainBalances[grainSearchHighlightIndex].item_id,
+                              );
+                            }
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setGrainSearchOpen(false);
+                          }
+                        }}
+                        placeholder="ابحث في أمانات حبوب العميل (اسم، كود، رصيد) أو اضغط Enter للإضافة…"
+                        className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-amber-500/50 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                      />
+                      {grainSearchQuery ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGrainSearchQuery("");
+                            grainSearchInputRef.current?.focus();
+                          }}
+                          className="absolute inset-y-0 end-0 flex items-center pe-3 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      ) : (
+                        <kbd className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 rounded border border-border/80 bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-2xs">
+                          /
+                        </kbd>
+                      )}
+                    </div>
+
+                    {/* قائمة نتائج البحث التسامحي لأمانات الحبوب */}
+                    {grainSearchOpen && (
+                      <div
+                        ref={grainSearchDropdownRef}
+                        className="relative z-50 max-h-56 overflow-y-auto rounded-xl border border-border/80 bg-popover p-1 shadow-xl animate-in fade-in-50"
+                      >
+                        {filteredGrainBalances.length === 0 ? (
+                          <div className="p-3 text-center text-xs font-semibold text-muted-foreground">
+                            لا توجد أمانات حبوب مطابقة للبحث
+                          </div>
+                        ) : (
+                          <div className="space-y-0.5">
+                            {filteredGrainBalances.map((b, idx) => {
+                              const isHighlighted = idx === grainSearchHighlightIndex;
+                              const isAdded = grains.some((g) => g.itemId === b.item_id);
+                              return (
+                                <button
+                                  key={b.item_id}
+                                  type="button"
+                                  onMouseEnter={() => setGrainSearchHighlightIndex(idx)}
+                                  onClick={() => handleAddGrain(b.item_id)}
+                                  className={cn(
+                                    "flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-xs transition cursor-pointer",
+                                    isHighlighted
+                                      ? "bg-amber-500 text-white font-semibold"
+                                      : "hover:bg-muted text-foreground",
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Wheat
+                                      className={cn(
+                                        "size-3.5 shrink-0",
+                                        isHighlighted ? "text-white" : "text-amber-500",
+                                      )}
+                                    />
+                                    <span className="truncate font-bold">{b.name_ar}</span>
+                                    {b.sku && (
+                                      <span
+                                        className={cn(
+                                          "font-mono text-[10px] px-1.5 py-0.5 rounded",
+                                          isHighlighted
+                                            ? "bg-white/20 text-white"
+                                            : "bg-muted text-muted-foreground",
+                                        )}
+                                      >
+                                        {b.sku}
+                                      </span>
+                                    )}
+                                    {isAdded && (
+                                      <span
+                                        className={cn(
+                                          "text-[9px] px-1.5 py-0.2 rounded font-bold",
+                                          isHighlighted
+                                            ? "bg-white/30 text-white"
+                                            : "bg-primary/10 text-primary",
+                                        )}
+                                      >
+                                        مضاف
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span
+                                      className={cn(
+                                        "text-[10px] font-bold px-2 py-0.5 rounded-full",
+                                        isHighlighted
+                                          ? "bg-white/20 text-white"
+                                          : "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                                      )}
+                                    >
+                                      المتاح: {fmtNum(b.bags_balance)} كيس ({fmtNum(b.kg_balance)} كجم)
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        "text-[10px]",
+                                        isHighlighted ? "text-white/80" : "text-muted-foreground",
+                                      )}
+                                    >
+                                      Enter للإضافة ↵
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* شريط الأصناف المتاحة للعميل كأزرار سريعة */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-muted-foreground">
-                        أصناف الحبوب المتاحة:
-                      </span>
-                      {grainBalances.map((b) => {
-                        const isAdded = grains.some((g) => g.itemId === b.item_id);
-                        return (
+                    {grains.length === 0 && !grainSearchQuery && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="text-[11px] font-semibold text-muted-foreground">
+                          أصناف الحبوب المتاحة:
+                        </span>
+                        {grainBalances.slice(0, 5).map((b) => (
                           <button
                             key={b.item_id}
                             type="button"
                             onClick={() => handleAddGrain(b.item_id)}
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition active:scale-95 cursor-pointer",
-                              isAdded
-                                ? "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-200"
-                                : "border-border/80 bg-background text-foreground hover:border-amber-500/50 hover:bg-amber-500/10",
-                            )}
+                            className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground transition hover:border-amber-500/50 hover:bg-amber-500/10 active:scale-95 cursor-pointer"
                           >
                             <Plus className="size-2.5 text-amber-600" />
                             <span>{b.name_ar}</span>
@@ -608,9 +807,9 @@ function MillingMillPage() {
                               ({fmtNum(b.bags_balance)} كيس)
                             </span>
                           </button>
-                        );
-                      })}
-                    </div>
+                        ))}
+                      </div>
+                    )}
 
                     {/* قائمة بنود الحبوب المستهلكة */}
                     {grains.length > 0 ? (
@@ -693,7 +892,7 @@ function MillingMillPage() {
                                   </div>
                                 </div>
 
-                                {/* حقل الوزن بالكجم */}
+                                {/* حقل الوزن بالكجم — Enter ينقل مباشرة إلى بحث النواتج */}
                                 <div className="flex-1 sm:max-w-[125px]">
                                   <div className="relative">
                                     <input
@@ -713,6 +912,7 @@ function MillingMillPage() {
                                         if (e.key === "Enter") {
                                           e.preventDefault();
                                           outputSearchInputRef.current?.focus();
+                                          outputSearchInputRef.current?.select();
                                         }
                                       }}
                                       placeholder="0.00"
@@ -755,7 +955,7 @@ function MillingMillPage() {
                       </div>
                     ) : (
                       <div className="rounded-xl border border-dashed border-border/70 p-3 text-center text-xs text-muted-foreground">
-                        انقر على أحد أصناف الحبوب المتاحة أعلاه لإضافته لدفعة الطحن الحالية.
+                        ابحث أعلاه أو انقر على أحد أصناف الحبوب المتاحة لإضافته لدفعة الطحن الحالية.
                       </div>
                     )}
                   </>
@@ -825,7 +1025,11 @@ function MillingMillPage() {
                     >
                       <X className="size-3.5" />
                     </button>
-                  ) : null}
+                  ) : (
+                    <kbd className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 rounded border border-border/80 bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground shadow-2xs">
+                      /
+                    </kbd>
+                  )}
                 </div>
 
                 {/* القائمة المنسدلة لنتائج بحث النواتج */}
@@ -1033,7 +1237,7 @@ function MillingMillPage() {
                               </div>
                             </div>
 
-                            {/* حقل وزن الناتج بالكجم */}
+                            {/* حقل وزن الناتج بالكجم — Enter ينقل مباشرة إلى زر الطحن النهائي */}
                             <div className="flex-1 sm:max-w-[135px]">
                               <div className="relative">
                                 <input
@@ -1052,8 +1256,7 @@ function MillingMillPage() {
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter") {
                                       e.preventDefault();
-                                      outputSearchInputRef.current?.focus();
-                                      outputSearchInputRef.current?.select();
+                                      submitButtonRef.current?.focus();
                                     }
                                   }}
                                   placeholder="0.00"
@@ -1406,6 +1609,7 @@ function MillingMillPage() {
               {/* زر اعتماد وحفظ عملية الطحن */}
               <div className="pt-0.5">
                 <button
+                  ref={submitButtonRef}
                   type="button"
                   data-form-nav
                   disabled={!canSubmit || submit.isPending}
@@ -1468,13 +1672,24 @@ function MillingMillPage() {
         <CustomerFormDialog
           open={newCustomerOpen}
           onClose={() => setNewCustomerOpen(false)}
-          hint="سيتم اختيار العميل تلقائياً فور حفظه لتنفيذ الطحن."
+          hint={
+            lang === "ar"
+              ? "سيتم اختيار العميل تلقائياً فور حفظه لتنفيذ الطحن."
+              : "Customer will be selected automatically."
+          }
           onSaved={(newCust) => {
             void qc.invalidateQueries({ queryKey: ["milling", "customers"] });
             setCustomerId(newCust.id);
             setGrains([]);
             setNewCustomerOpen(false);
-            toast.success(`تمت إضافة واختيار العميل: ${newCust.name}`);
+            toast.success(
+              lang === "ar"
+                ? `تمت إضافة واختيار العميل: ${newCust.name}`
+                : `Customer selected: ${newCust.name}`,
+            );
+            setTimeout(() => {
+              grainSearchInputRef.current?.focus();
+            }, 100);
           }}
         />
       </div>

@@ -27,7 +27,8 @@ const root = resolve(here, "../../../..");
 const read = (...parts) => readFileSync(join(root, ...parts), "utf8").replace(/\r\n/g, "\n");
 
 const M9917 = "supabase/migrations_legacy/9917_phase2_production_unification_and_costing.sql";
-const M9923 = "supabase/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
+const M9923 =
+  "supabase/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
 const M9906 = "supabase/migrations_legacy/9906_company_production_orders_and_costing.sql";
 const M43 = "supabase/migrations_legacy/43_audit_remediation_delivery_blockers.sql";
 const M48 = "supabase/migrations_legacy/48_convert_stock_unit_count.sql";
@@ -37,6 +38,7 @@ const CUSTODY = "src/lib/milling/custody.ts";
 const DRAWER = "src/components/production/production-cost-detail-drawer.tsx";
 const HISTORY = "src/routes/_app.milling.production-orders.tsx";
 const MANUFACTURE = "src/routes/_app.milling.manufacture.tsx";
+const MILLING_PERFORMANCE = "src/routes/_app.milling.performance.tsx";
 const TYPES = "src/integrations/supabase/types.ts";
 const PHASE1 = "src/lib/expenses/__tests__/phase1-accounting-fixes.test.mjs";
 
@@ -101,7 +103,11 @@ test("smart_manufacture يحوّل كميات المدخل والنواتج إل
     /public\.production_quantity_in_base\([^)]*r\.qty[\s\S]{0,40}uom_id\)/,
     "كل ناتج يُحوَّل إلى وحدة أساسه قبل التقييم والتوزيع",
   );
-  assert.match(body, /signed_qty[\s\S]{0,40}-v_grain_base_qty/, "الصرف يُسجل بوحدة الأساس المحوّلة");
+  assert.match(
+    body,
+    /signed_qty[\s\S]{0,40}-v_grain_base_qty/,
+    "الصرف يُسجل بوحدة الأساس المحوّلة",
+  );
   assert.match(body, /signed_qty[\s\S]{0,20}v_base/, "الاستلام يُسجل بوحدة الأساس المحوّلة");
 });
 
@@ -318,7 +324,11 @@ test("عقد production_order_cost_detail محفوظ في مصدره (9917)", ()
   );
   assert.match(prodLib, /productionOrderCostDetailFn/);
   assert.match(drawer, /loadProductionOrderCostDetail/);
-  assert.match(drawer, /m\.total_cost \?\? m\.totalCost \?\? 0|totals\.materials/, "الواجهة تعرض القيم القادمة من الخادم");
+  assert.match(
+    drawer,
+    /m\.total_cost \?\? m\.totalCost \?\? 0|totals\.materials/,
+    "الواجهة تعرض القيم القادمة من الخادم",
+  );
 });
 
 test("صفحة سجل الإنتاج تفتح تفاصيل التكلفة من كل سطر", () => {
@@ -516,10 +526,30 @@ test("عقود المرحلة الأولى لا تزال مفصله من هذا 
 
 /* ── 8. الواجهة: معلومات التكلفة تعرض دون كسر التدفق ─────────────────────── */
 
-test("نموذج التصنيع يعرض المتاح والمحمَّل سابقاً ويقسّم الفاقد لوحدة الصنف", () => {
-  assert.match(manufacture, /المتاح \$\{fmtNum\(Number\(source\.available_amount\)\)\}/);
-  assert.match(manufacture, /محمّل سابقاً/);
+test("نموذج التصنيع يضيف كامل المتاح من التكلفة المباشرة فقط", () => {
+  assert.match(manufacture, /amount: String\(source\.available_amount\)/);
+  assert.match(manufacture, /أضف القيمة كاملة/);
+  assert.match(manufacture, /\["5251", "5252", "5253"\]/);
+  assert.doesNotMatch(manufacture, /كتلة التشغيلة|ساعات تشغيل الماكينة|عدد الوحدات الناتجة/);
   assert.match(manufacture, /uom_id: line\.uomId \|\| null/);
+});
+
+test("نموذج المصروف يسمح بنطاق الطحن ويستبعد التصنيع، وتقرير الطحن يصفّي بالنطاق", () => {
+  const expenseForm = read("src/components/expenses/expense-form.tsx");
+  const millingPerformance = read(MILLING_PERFORMANCE);
+  const expenseLifecycle = read(
+    "src/server/domains/expenses/application/expense-lifecycle.usecases.ts",
+  );
+  const expenseRepository = read(
+    "src/server/domains/expenses/infrastructure/expense-lifecycle.repository.ts",
+  );
+  assert.match(expenseForm, /category\.account_costing_scope === "MILLING_SERVICE"/);
+  assert.match(expenseForm, /category\.account_costing_scope === "GENERAL"/);
+  assert.doesNotMatch(expenseForm, /category\.account_costing_scope === "MANUFACTURING"/);
+  assert.match(millingPerformance, /costing_scope !== "MILLING_SERVICE"/);
+  assert.match(expenseLifecycle, /costingScope\?: "MANUFACTURING"/);
+  assert.match(expenseRepository, /allowedAccountCodes/);
+  assert.match(expenseRepository, /allowedScopes\.has/);
 });
 
 test("ProductionLossInput يقبل حقل product_id و mass_kg الاختياريين", () => {

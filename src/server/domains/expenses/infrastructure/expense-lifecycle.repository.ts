@@ -251,7 +251,8 @@ export async function writeExpenseLines(
     entryId: string;
     lines: unknown;
     taxMode: string;
-    allowedCostingScope?: "GENERAL" | "MANUFACTURING" | "MILLING_SERVICE";
+    allowedCostingScopes?: Array<"GENERAL" | "MANUFACTURING" | "MILLING_SERVICE">;
+    allowedAccountCodes?: string[];
     allowedCategoryIds?: string[];
   },
 ): Promise<{ total: number; count: number }> {
@@ -271,21 +272,30 @@ export async function writeExpenseLines(
     const { rows: scopedCategories } = await tx.query<{
       id: string;
       costing_scope: string | null;
+      account_code: string | null;
     }>(
-      `SELECT c.id::text AS id, a.costing_scope
+      `SELECT c.id::text AS id, a.costing_scope, a.code::text AS account_code
          FROM public.expense_categories c
          LEFT JOIN public.accounts a ON a.id = c.account_id
         WHERE c.id = ANY($1::uuid[])`,
       [categoryIds],
     );
     const allowedIds = new Set(args.allowedCategoryIds ?? []);
-    const allowedScope = args.allowedCostingScope ?? "GENERAL";
-    const forbidden = scopedCategories.some(
-      (category) =>
-        (category.costing_scope ?? "GENERAL") !== allowedScope && !allowedIds.has(category.id),
-    );
+    const allowedScopes = new Set(args.allowedCostingScopes ?? ["GENERAL", "MILLING_SERVICE"]);
+    const allowedAccountCodes = args.allowedAccountCodes ? new Set(args.allowedAccountCodes) : null;
+    const forbidden = scopedCategories.some((category) => {
+      const legacyCategory = allowedIds.has(category.id);
+      const scopeIsAllowed = allowedScopes.has(
+        (category.costing_scope ?? "GENERAL") as "GENERAL" | "MANUFACTURING" | "MILLING_SERVICE",
+      );
+      const accountIsAllowed =
+        !allowedAccountCodes || allowedAccountCodes.has(category.account_code ?? "");
+      return !legacyCategory && (!scopeIsAllowed || !accountIsAllowed);
+    });
     if (forbidden) {
-      throw new Error("Expense category belongs to a different activity; choose a matching category");
+      throw new Error(
+        "Expense category belongs to a different activity; choose a matching category",
+      );
     }
   }
 

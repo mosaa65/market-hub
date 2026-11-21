@@ -450,11 +450,7 @@ export async function completeProductionOrderInner(
       );
     }
     const sourceCostCenterId = line.costCenterId ?? entry.costCenterId;
-    if (
-      sourceCostCenterId &&
-      order.costCenterId &&
-      sourceCostCenterId !== order.costCenterId
-    ) {
+    if (sourceCostCenterId && order.costCenterId && sourceCostCenterId !== order.costCenterId) {
       throw new BusinessRuleError("مركز تكلفة المصروف لا يطابق مركز تكلفة التشغيلة");
     }
     const lineCost = roundN(e.amount, 2);
@@ -943,29 +939,37 @@ export async function createAndPostProductionOrderInner(
       const paymentMethod = (dc.payment_method ?? "cash").trim() || "cash";
       const payNow = paymentMethod !== "credit";
 
-      const created = (await createExpenseInner(tx, session, {
-        expenseDate: order.productionDate,
-        entryType: "DIRECT",
-        payeeType: "NONE",
-        warehouseId: order.warehouseId,
-        costCenterId: order.costCenterId,
-        description: lineDesc,
-        note: dc.note?.trim() || null,
-        taxMode: "NONE",
-        taxRecoverable: false,
-        submit: true,
-        lines: [
-          {
-            category_id: dc.category_id,
-            description: lineDesc,
-            quantity: 1,
-            unit_price: amount,
-            tax_rate: 0,
-            cost_center_id: order.costCenterId,
-            note: dc.note?.trim() || null,
-          },
-        ],
-      }, { allowedCostingScope: "MANUFACTURING" })) as { id: string; version: number };
+      const created = (await createExpenseInner(
+        tx,
+        session,
+        {
+          expenseDate: order.productionDate,
+          entryType: "DIRECT",
+          payeeType: "NONE",
+          warehouseId: order.warehouseId,
+          costCenterId: order.costCenterId,
+          description: lineDesc,
+          note: dc.note?.trim() || null,
+          taxMode: "NONE",
+          taxRecoverable: false,
+          submit: true,
+          lines: [
+            {
+              category_id: dc.category_id,
+              description: lineDesc,
+              quantity: 1,
+              unit_price: amount,
+              tax_rate: 0,
+              cost_center_id: order.costCenterId,
+              note: dc.note?.trim() || null,
+            },
+          ],
+        },
+        {
+          allowedCostingScopes: ["MANUFACTURING"],
+          allowedAccountCodes: ["5251", "5252", "5253"],
+        },
+      )) as { id: string; version: number };
 
       // الحقل الصحيح هو expectedVersion: استخدام `version` سابقاً كان خطأ أنواع
       // ولذلك فحص الإصدار لم يكن يُنفّذ إطلاقاً في المسار المدمج ويدخل Expense المباشر محاسبياً.
