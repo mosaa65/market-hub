@@ -539,6 +539,7 @@ export const OPENING_SECTIONS = [
   "STOCK",
   "RECEIVABLE",
   "PAYABLE",
+  "CURRENT_ASSET",
   "CASH",
   "BANK",
   "ASSET",
@@ -547,7 +548,9 @@ export const OPENING_SECTIONS = [
 ] as const;
 
 export function sectionSide(section: string): "DEBIT" | "CREDIT" {
-  return ["STOCK", "RECEIVABLE", "CASH", "BANK", "ASSET"].includes(section) ? "DEBIT" : "CREDIT";
+  return ["STOCK", "RECEIVABLE", "CURRENT_ASSET", "CASH", "BANK", "ASSET"].includes(section)
+    ? "DEBIT"
+    : "CREDIT";
 }
 
 export interface OpeningLineInput {

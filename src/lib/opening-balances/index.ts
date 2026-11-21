@@ -17,6 +17,7 @@ export type OpeningSection =
   | "STOCK"
   | "RECEIVABLE"
   | "PAYABLE"
+  | "CURRENT_ASSET"
   | "CASH"
   | "BANK"
   | "ASSET"
@@ -48,6 +49,14 @@ export const OPENING_SECTIONS: {
     needsRef: "customer",
     needsQty: false,
     defaultAccountCode: "1211",
+  },
+  {
+    value: "CURRENT_ASSET",
+    label: "أصول متداولة (مدين)",
+    hint: "نقدية وبنوك ومحافظ ومصروفات مقدمة وإيرادات مستحقة وضريبة مشتريات (حـ/ 1101، 1111، 1231، 1316، 1511)",
+    needsRef: null,
+    needsQty: false,
+    defaultAccountCode: "1101",
   },
   {
     value: "CASH",

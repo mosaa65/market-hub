@@ -97,20 +97,12 @@ const SECTION_CONFIGS: {
     defaultAccountCode: "2111",
   },
   {
-    value: "CASH",
-    labelAr: "الصناديق النقدية",
-    labelEn: "Cash",
-    icon: Wallet,
+    value: "CURRENT_ASSET",
+    labelAr: "الأصول المتداولة",
+    labelEn: "Current Assets",
+    icon: Coins,
     defaultSide: "DEBIT",
     defaultAccountCode: "1101",
-  },
-  {
-    value: "BANK",
-    labelAr: "البنوك والمحافظ",
-    labelEn: "Banks & Wallets",
-    icon: Landmark,
-    defaultSide: "DEBIT",
-    defaultAccountCode: "1111",
   },
   {
     value: "ASSET",
@@ -132,7 +124,7 @@ const SECTION_CONFIGS: {
     value: "CAPITAL",
     labelAr: "حقوق الملكية ورأس المال",
     labelEn: "Capital / Equity",
-    icon: Coins,
+    icon: Sparkles,
     defaultSide: "CREDIT",
     defaultAccountCode: "3111",
   },
@@ -217,19 +209,6 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     [warehousesQuery.data],
   );
 
-  const productPickerItems = useMemo<ProductPickerItem[]>(
-    () =>
-      (stockItemsQuery.data ?? []).map((item) => ({
-        id: item.id,
-        nameAr: item.name_ar || item.name,
-        name: item.name,
-        sku: item.sku,
-        item_class: item.item_class,
-        price: item.cost_price ?? null,
-      })),
-    [stockItemsQuery.data],
-  );
-
   /* ── حالة إدخال السطر الجاري ── */
   const [section, setSection] = useState<OpeningSection>("STOCK");
   const [side, setSide] = useState<"DEBIT" | "CREDIT">("DEBIT");
@@ -242,10 +221,30 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   const [selectedAccountCode, setSelectedAccountCode] = useState("");
   const [selectedWarehouseId, setSelectedWarehouseId] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
+  const [stockClassFilter, setStockClassFilter] = useState<
+    "ALL" | "RAW_MATERIAL" | "FINISHED_GOOD"
+  >("ALL");
   const [stockQuantity, setStockQuantity] = useState<number | null>(null);
   const [stockUnitCost, setStockUnitCost] = useState<number | null>(null);
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const productPickerItems = useMemo<ProductPickerItem[]>(() => {
+    let raw = stockItemsQuery.data ?? [];
+    if (stockClassFilter === "RAW_MATERIAL") {
+      raw = raw.filter((item) => item.item_class === "RAW_MATERIAL");
+    } else if (stockClassFilter === "FINISHED_GOOD") {
+      raw = raw.filter((item) => item.item_class === "FINISHED_GOOD");
+    }
+    return raw.map((item) => ({
+      id: item.id,
+      nameAr: item.name_ar || item.name,
+      name: item.name,
+      sku: item.sku,
+      item_class: item.item_class,
+      price: item.cost_price ?? null,
+    }));
+  }, [stockItemsQuery.data, stockClassFilter]);
 
   // تحديث المستودع الافتراضي عند توفر البيانات
   useEffect(() => {
@@ -270,19 +269,34 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     }
   }, [bankOptions, selectedBankAccountId]);
 
-  // تصفية الحسابات المناسبة لكل قسم
+  // تصفية الحسابات المناسبة لكل قسم بدقة ومطابقة لمحاسبة التكاليف والأصول
   const filteredAccounts = useMemo(() => {
+    if (section === "CURRENT_ASSET") {
+      // الأصول المتداولة: نقدية بالصندوق (1101)، بنوك ومحافظ (1111، 1131)، إيرادات مستحقة القبض (1231)،
+      // ضريبة القيمة المضافة على المشتريات (1316)، مصروفات مدفوعة مقدماً (1511)، ومصروفات مؤجلة (1512).
+      const currentAssetCodes = ["1101", "1111", "1131", "1231", "1316", "1511", "1512"];
+      return allAccounts.filter(
+        (a) =>
+          currentAssetCodes.includes(a.code) ||
+          (a.code.startsWith("11") && a.code !== "1132") ||
+          (a.code.startsWith("15") && a.account_type === "ASSET"),
+      );
+    }
     if (section === "ASSET") {
-      return allAccounts.filter((a) => a.code.startsWith("14") || a.code.startsWith("1"));
+      // الأصول الثابتة فقط: آلات ومعدات، مركبات ووسائل نقل، أثاث ومعدات مكتبية (حسابات 14xx postable).
+      // تم استبعاد النقدية، البنوك، المخزون، وسلف الموردين، والذمم، والإيرادات والمصروفات المقدمة كلياً.
+      return allAccounts.filter(
+        (a) => a.code.startsWith("14") && a.code !== "1491",
+      );
     }
     if (section === "LIABILITY") {
-      return allAccounts.filter((a) => a.code.startsWith("2"));
+      // الالتزامات والقروض — مع استبعاد ذمم الموردين 2111 وأمانات العملاء 2121 لأن لها قسماً مخصصاً
+      return allAccounts.filter(
+        (a) => a.code.startsWith("2") && a.code !== "2111" && a.code !== "2121",
+      );
     }
     if (section === "CAPITAL") {
       return allAccounts.filter((a) => a.code.startsWith("3"));
-    }
-    if (section === "BANK") {
-      return allAccounts.filter((a) => a.code.startsWith("111") || a.code.startsWith("113"));
     }
     return allAccounts;
   }, [allAccounts, section]);
@@ -339,6 +353,11 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const unitName = prod?.unit?.name_ar || prod?.unit?.short_name || "وحدة";
       const autoDesc = `مخزون افتتاحي: ${prodName} (${qty} ${unitName}) في ${whName}`;
 
+      let stockAcct = "1311";
+      if (prod?.item_class === "FINISHED_GOOD") stockAcct = "1313";
+      else if (prod?.item_class === "BY_PRODUCT") stockAcct = "1314";
+      else if (prod?.item_class === "PACKAGING") stockAcct = "1315";
+
       addLine({
         section: "STOCK",
         side: "DEBIT",
@@ -348,7 +367,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
         warehouse_id: selectedWarehouseId,
         quantity: qty,
         unit_cost: cost,
-        ledger_account_code: prod?.item_class === "FINISHED_GOOD" ? "1313" : "1311",
+        ledger_account_code: stockAcct,
       });
 
       setSelectedProductId("");
@@ -373,8 +392,39 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     let bankAccountId: string | null = null;
     let accountCode = selectedAccountCode || currentConfig.defaultAccountCode;
     let fallbackDesc = "";
+    let actualSection: OpeningSection = section;
 
-    if (section === "RECEIVABLE") {
+    if (section === "CURRENT_ASSET") {
+      const code = selectedAccountCode || "1101";
+      if (code === "1101") {
+        if (!selectedCashboxId) {
+          setLocalError(isAr ? "يرجى اختيار الصندوق النقدي." : "Please select a cashbox");
+          return;
+        }
+        cashboxId = selectedCashboxId;
+        const cb = cashboxOptions.find((x) => x.id === selectedCashboxId);
+        fallbackDesc = cb?.name_ar ? `رصيد صندوق: ${cb.name_ar}` : "رصيد نقدية بالصندوق";
+        accountCode = "1101";
+        actualSection = "CASH";
+      } else if (code === "1111" || code === "1131") {
+        if (!selectedBankAccountId) {
+          setLocalError(
+            isAr ? "يرجى اختيار الحساب البنكي / المحفظة." : "Please select bank / wallet",
+          );
+          return;
+        }
+        bankAccountId = selectedBankAccountId;
+        const bk = bankOptions.find((x) => x.id === selectedBankAccountId);
+        fallbackDesc = bk?.name_ar ? `رصيد بنك/محفظة: ${bk.name_ar}` : "رصيد بنكي افتتاحـي";
+        accountCode = code;
+        actualSection = "BANK";
+      } else {
+        const acc = allAccounts.find((x) => x.code === code);
+        fallbackDesc = acc?.name_ar ? `رصيد ${acc.name_ar}` : `رصيد حساب (${code})`;
+        accountCode = code;
+        actualSection = "ASSET";
+      }
+    } else if (section === "RECEIVABLE") {
       if (!selectedCustomerId) {
         setLocalError(isAr ? "يرجى اختيار العميل." : "Please select a customer");
         return;
@@ -383,6 +433,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const c = customerOptions.find((x) => x.id === selectedCustomerId);
       fallbackDesc = c?.name ? `رصيد افتتاحي: ${c.name}` : "رصيد افتتاحي عميل";
       accountCode = "1211";
+      actualSection = "RECEIVABLE";
     } else if (section === "PAYABLE") {
       if (!selectedSupplierId) {
         setLocalError(isAr ? "يرجى اختيار المورد." : "Please select a supplier");
@@ -392,22 +443,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const s = supplierOptions.find((x) => x.id === selectedSupplierId);
       fallbackDesc = s?.name ? `رصيد افتتاحي: ${s.name}` : "رصيد افتتاحي مورد";
       accountCode = "2111";
-    } else if (section === "CASH") {
-      if (!selectedCashboxId) {
-        setLocalError(isAr ? "يرجى اختيار الصندوق." : "Please select a cashbox");
-        return;
-      }
-      cashboxId = selectedCashboxId;
-      const cb = cashboxOptions.find((x) => x.id === selectedCashboxId);
-      fallbackDesc = cb?.name_ar ? `رصيد صندوق: ${cb.name_ar}` : "رصيد نقدية بالصندوق";
-      accountCode = "1101";
-    } else if (section === "BANK") {
-      bankAccountId = selectedBankAccountId || null;
-      const bk = bankOptions.find((x) => x.id === selectedBankAccountId);
-      fallbackDesc = bk?.name_ar ? `رصيد بنك/محفظة: ${bk.name_ar}` : "رصيد بنكي افتتاحـي";
-      if (!accountCode || !accountCode.startsWith("11")) {
-        accountCode = "1111";
-      }
+      actualSection = "PAYABLE";
     } else {
       // ASSET, LIABILITY, CAPITAL
       if (!accountCode) {
@@ -416,12 +452,13 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       }
       const acc = allAccounts.find((x) => x.code === accountCode);
       fallbackDesc = acc?.name_ar ? `رصيد ${acc.name_ar}` : `رصيد حساب (${accountCode})`;
+      actualSection = section;
     }
 
     const finalDescription = lineDescription.trim() || fallbackDesc;
 
     addLine({
-      section,
+      section: actualSection,
       side,
       description: finalDescription,
       amount: amt,
@@ -455,20 +492,42 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const s = supplierOptions.find((x) => x.id === line.supplier_id);
       if (s) title = s.name;
       sub = isAr ? "ذمم موردين (حـ/ 2111)" : "Payables (2111)";
-    } else if (line.cashbox_id) {
+    } else if (line.cashbox_id || line.ledger_account_code === "1101") {
       const cb = cashboxOptions.find((x) => x.id === line.cashbox_id);
       if (cb) title = cb.name_ar;
-      sub = isAr ? "صندوق نقدي (حـ/ 1101)" : "Cashbox (1101)";
-    } else if (line.bank_account_id) {
+      sub = isAr ? "أصل متداول — صندوق نقدي (حـ/ 1101)" : "Current Asset — Cashbox (1101)";
+    } else if (
+      line.bank_account_id ||
+      line.ledger_account_code === "1111" ||
+      line.ledger_account_code === "1131"
+    ) {
       const bk = bankOptions.find((x) => x.id === line.bank_account_id);
       if (bk) title = bk.name_ar;
       sub = isAr
-        ? `حساب بنكي (${line.ledger_account_code ?? "1111"})`
-        : `Bank (${line.ledger_account_code ?? "1111"})`;
+        ? `أصل متداول — بنك/محفظة (${line.ledger_account_code ?? "1111"})`
+        : `Current Asset — Bank/Wallet (${line.ledger_account_code ?? "1111"})`;
     } else if (line.ledger_account_code) {
       const acc = allAccounts.find((x) => x.code === line.ledger_account_code);
       if (acc) title = `${acc.name_ar} (${acc.code})`;
-      sub = isAr ? "حساب أستاذ عام" : "General Ledger";
+      if (["1231", "1316", "1511", "1512"].includes(line.ledger_account_code)) {
+        sub = isAr
+          ? `أصل متداول (${line.ledger_account_code})`
+          : `Current Asset (${line.ledger_account_code})`;
+      } else if (line.ledger_account_code.startsWith("14")) {
+        sub = isAr
+          ? `أصل ثابت (${line.ledger_account_code})`
+          : `Fixed Asset (${line.ledger_account_code})`;
+      } else if (line.ledger_account_code.startsWith("2")) {
+        sub = isAr
+          ? `التزام (${line.ledger_account_code})`
+          : `Liability (${line.ledger_account_code})`;
+      } else if (line.ledger_account_code.startsWith("3")) {
+        sub = isAr
+          ? `حقوق ملكية (${line.ledger_account_code})`
+          : `Equity (${line.ledger_account_code})`;
+      } else {
+        sub = isAr ? "حساب أستاذ عام" : "General Ledger";
+      }
     }
 
     return { title, sub };
@@ -587,6 +646,60 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
               {/* الحقل الخاص بالطرف أو الحساب المالي */}
               {section === "STOCK" && (
                 <div className="space-y-3">
+                  {/* فلتر نوع المخزون: أولي أم تام */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/80 bg-surface px-3 py-2">
+                    <span className="text-[11px] font-bold text-muted-foreground">
+                      {isAr ? "نوع الصنف المخزني:" : "Stock Item Type:"}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockClassFilter("ALL");
+                          setSelectedProductId("");
+                        }}
+                        className={cn(
+                          "rounded-xl px-2.5 py-1 text-xs font-bold transition",
+                          stockClassFilter === "ALL"
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        {isAr ? "الكل" : "All"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockClassFilter("RAW_MATERIAL");
+                          setSelectedProductId("");
+                        }}
+                        className={cn(
+                          "rounded-xl px-2.5 py-1 text-xs font-bold transition",
+                          stockClassFilter === "RAW_MATERIAL"
+                            ? "bg-amber-600 text-white shadow-xs"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        {isAr ? "مواد أولية (حبوب خام)" : "Raw Materials"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStockClassFilter("FINISHED_GOOD");
+                          setSelectedProductId("");
+                        }}
+                        className={cn(
+                          "rounded-xl px-2.5 py-1 text-xs font-bold transition",
+                          stockClassFilter === "FINISHED_GOOD"
+                            ? "bg-emerald-600 text-white shadow-xs"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        {isAr ? "منتجات تامة (نواتج)" : "Finished Goods"}
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
@@ -614,7 +727,19 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                             setStockUnitCost(item.price);
                           }
                         }}
-                        placeholder={isAr ? "اختر الصنف من المخزون..." : "Select product..."}
+                        placeholder={
+                          stockClassFilter === "RAW_MATERIAL"
+                            ? isAr
+                              ? "اختر صنف الحبوب / المادة الأولية..."
+                              : "Select raw material..."
+                            : stockClassFilter === "FINISHED_GOOD"
+                              ? isAr
+                                ? "اختر صنف المنتج التام..."
+                                : "Select finished good..."
+                              : isAr
+                                ? "اختر الصنف من المخزون..."
+                                : "Select product..."
+                        }
                         className="h-10 text-xs font-bold"
                       />
                     </div>
@@ -711,58 +836,20 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                 </div>
               )}
 
-              {section === "CASH" && (
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                    {isAr ? "الصندوق النقدي *" : "Cashbox *"}
-                  </label>
-                  <select
-                    value={selectedCashboxId}
-                    onChange={(e) => setSelectedCashboxId(e.target.value)}
-                    className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
-                  >
-                    {cashboxOptions.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name_ar} {c.is_default ? (isAr ? "(الافتراضي)" : "(Default)") : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {section === "BANK" && (
-                <div className="grid gap-2.5 sm:grid-cols-2">
+              {section === "CURRENT_ASSET" && (
+                <div className="space-y-3">
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                      {isAr ? "الحساب البنكي / المحفظة *" : "Bank / Wallet *"}
+                      {isAr ? "حساب الأصل المتداول *" : "Current Asset Account *"}
                     </label>
                     <select
-                      value={selectedBankAccountId}
-                      onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                      value={selectedAccountCode || "1101"}
+                      onChange={(e) => {
+                        setSelectedAccountCode(e.target.value);
+                        setLocalError(null);
+                      }}
                       className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
                     >
-                      {bankOptions.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name_ar} {b.bank_name ? `— ${b.bank_name}` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                      {isAr ? "حساب الأستاذ العام *" : "GL Account *"}
-                    </label>
-                    <select
-                      value={selectedAccountCode}
-                      onChange={(e) => setSelectedAccountCode(e.target.value)}
-                      className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
-                    >
-                      <option value="1111">
-                        {isAr ? "1111 — بنوك وحسابات جارية" : "1111 — Banks"}
-                      </option>
-                      <option value="1131">
-                        {isAr ? "1131 — محافظ إلكترونية" : "1131 — Electronic Wallets"}
-                      </option>
                       {filteredAccounts.map((a) => (
                         <option key={a.id} value={a.code}>
                           {a.code} — {a.name_ar}
@@ -770,13 +857,63 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                       ))}
                     </select>
                   </div>
+
+                  {/* الصندوق النقدي عند اختيار 1101 */}
+                  {(selectedAccountCode === "1101" || !selectedAccountCode) && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "الصندوق النقدي المرتبط *" : "Linked Cashbox *"}
+                      </label>
+                      <select
+                        value={selectedCashboxId}
+                        onChange={(e) => setSelectedCashboxId(e.target.value)}
+                        className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
+                      >
+                        {cashboxOptions.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name_ar} {c.is_default ? (isAr ? "(الافتراضي)" : "(Default)") : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {/* الحساب البنكي / المحفظة عند اختيار 1111 أو 1131 */}
+                  {(selectedAccountCode === "1111" || selectedAccountCode === "1131") && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "الحساب البنكي / المحفظة المرتبطة *" : "Linked Bank / Wallet *"}
+                      </label>
+                      <select
+                        value={selectedBankAccountId}
+                        onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                        className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
+                      >
+                        {bankOptions.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name_ar} {b.bank_name ? `— ${b.bank_name}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
               )}
 
               {["ASSET", "LIABILITY", "CAPITAL"].includes(section) && (
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                    {isAr ? "حساب الأستاذ العام *" : "GL Account *"}
+                    {section === "ASSET"
+                      ? isAr
+                        ? "حساب الأصول الثابتة *"
+                        : "Fixed Asset Account *"
+                      : section === "LIABILITY"
+                        ? isAr
+                          ? "حساب الالتزام أو القرض *"
+                          : "Liability Account *"
+                        : isAr
+                          ? "حساب حقوق الملكية ورأس المال *"
+                          : "Capital / Equity Account *"}
                   </label>
                   <select
                     value={selectedAccountCode}
@@ -926,7 +1063,14 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                     const isDebit =
                       line.side === "DEBIT" ||
                       (!line.side &&
-                        ["RECEIVABLE", "CASH", "BANK", "ASSET", "STOCK"].includes(line.section));
+                        [
+                          "RECEIVABLE",
+                          "CASH",
+                          "BANK",
+                          "ASSET",
+                          "STOCK",
+                          "CURRENT_ASSET",
+                        ].includes(line.section));
                     return (
                       <div
                         key={idx}

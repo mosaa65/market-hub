@@ -35,7 +35,7 @@ export const PARTY_ROLE_BY_SECTION: Partial<Record<OpeningSection, OpeningPartyR
 /** الأقسام التي تظهر في كل شاشة إنشاء — وبالترتيب نفسه. */
 export const SCREEN_SECTIONS: Record<"parties" | "treasury" | "equity", OpeningSection[]> = {
   parties: ["RECEIVABLE", "PAYABLE"],
-  treasury: ["CASH", "BANK"],
+  treasury: ["CURRENT_ASSET", "CASH", "BANK"],
   equity: ["ASSET", "LIABILITY", "CAPITAL"],
 };
 
@@ -110,6 +110,7 @@ export const OPENING_SECTION_ICONS: Record<OpeningSection, React.ReactNode> = {
   STOCK: <Package className="size-3.5" />,
   RECEIVABLE: <Users className="size-3.5" />,
   PAYABLE: <Truck className="size-3.5" />,
+  CURRENT_ASSET: <Coins className="size-3.5" />,
   CASH: <Wallet className="size-3.5" />,
   BANK: <Landmark className="size-3.5" />,
   ASSET: <Building2 className="size-3.5" />,

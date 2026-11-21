@@ -664,11 +664,13 @@ export async function postOpeningBalanceInner(
       const fallback =
         section === "ASSET"
           ? "1411"
-          : section === "LIABILITY"
-            ? "2111"
-            : section === "CAPITAL"
-              ? "3111"
-              : null;
+          : section === "CURRENT_ASSET"
+            ? "1101"
+            : section === "LIABILITY"
+              ? "2211"
+              : section === "CAPITAL"
+                ? "3111"
+                : null;
       const account = (l.ledger_account_code as string) ?? fallback;
       if (!account) {
         throw new BusinessRuleError(`No ledger account mapping for ${section}`);
