@@ -499,6 +499,7 @@ const SidebarContents = memo(function SidebarContents({
             preferences.mode === "explorer" || collapsed ? true : isSectionOpen(sectionKey);
           const GroupIcon = routeIcon(groupIcons[sec.key] ?? sec.entries[0]?.id ?? "dashboard");
           const isGroupActive = activeGroupKey === sectionKey;
+          const catStyle = getSidebarStyle(sec.styleCategory ?? sec.key, sec.key, preferences);
           return (
             <div key={sectionKey}>
               {preferences.mode === "explorer" ? null : !collapsed ? (
@@ -579,7 +580,7 @@ const SidebarContents = memo(function SidebarContents({
                       : isAr
                         ? it.titleAr
                         : it.titleEn;
-                  const catStyle = getSidebarStyle(sec.styleCategory, sec.key, preferences);
+                  const catStyle = getSidebarStyle(sec.styleCategory ?? sec.key, sec.key, preferences);
 
                   return (
                     <li key={it.id} className="relative">
