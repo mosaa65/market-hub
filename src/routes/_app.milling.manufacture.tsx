@@ -157,7 +157,7 @@ export function CompanyProductionPage() {
   // تصنيفات تكاليف الإنتاج المؤهلة مرتبة ومزالة التكرار
   const eligibleCostCategories = useMemo(() => {
     const raw = (expenseLookups.data?.categories ?? [])
-      .filter((c) => c.is_active && c.production_cost_eligible && c.account_id)
+      .filter((c) => c.is_active && c.account_costing_scope === "MANUFACTURING" && c.account_id)
       .sort((a, b) => (a.account_code || "").localeCompare(b.account_code || ""));
 
     const seen = new Set<string>();
@@ -194,21 +194,7 @@ export function CompanyProductionPage() {
     if (!data) return;
     if (!warehouseId)
       setWarehouseId(data.warehouses.find((w) => w.is_default)?.id ?? data.warehouses[0]?.id ?? "");
-    if (!costCenterId) {
-      const productionCenter = data.centers.find(
-        (center) =>
-          center.code?.trim().toUpperCase() === "PROD" ||
-          [center.name, center.name_ar].some((name) =>
-            ["production", "الإنتاج", "الانتاج"].includes(
-              name?.trim().toLocaleLowerCase("ar") ?? "",
-            ),
-          ),
-      );
-      setCostCenterId(
-        productionCenter?.id ?? (data.centers.length === 1 ? data.centers[0].id : ""),
-      );
-    }
-  }, [data, warehouseId, costCenterId]);
+  }, [data, warehouseId]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -392,7 +378,7 @@ export function CompanyProductionPage() {
   const expenseSources = useMemo(() => {
     const raw = (expenseData?.expenseSources ?? []).filter(
       (source) =>
-        source.cost_center_id === costCenterId &&
+        (!costCenterId || !source.cost_center_id || source.cost_center_id === costCenterId) &&
         Number(source.available_amount) > 0 &&
         (!productionDate || source.expense_date <= productionDate),
     );
@@ -406,8 +392,9 @@ export function CompanyProductionPage() {
   const canAllocateExpenses = expenseData?.canAllocateExpenses ?? false;
   const expenseSourcesError = expenseData?.expenseSourcesError ?? null;
   const selectedCostCenter = data?.centers.find((center) => center.id === costCenterId);
-  const selectedCostCenterLabel =
-    selectedCostCenter?.name_ar || selectedCostCenter?.name || "مركز التكلفة المحدد";
+  const selectedCostCenterLabel = selectedCostCenter
+    ? selectedCostCenter.name_ar || selectedCostCenter.name
+    : undefined;
 
   const directCostsTotal = directCosts.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
   const allocatedExpensesTotal = expenses.reduce(
@@ -483,7 +470,7 @@ export function CompanyProductionPage() {
 
       return createAndPostProductionOrder({
         warehouse_id: warehouseId,
-        cost_center_id: costCenterId,
+        cost_center_id: costCenterId || null,
         production_date: productionDate,
         notes: notes.trim() || null,
         materials: cleanMaterials,
@@ -549,7 +536,6 @@ export function CompanyProductionPage() {
 
   const formValid = Boolean(
     warehouseId &&
-    costCenterId &&
     productionDate &&
     materials.length > 0 &&
     materials.every((line) => line.productId && Number(line.quantity) > 0) &&
@@ -919,7 +905,7 @@ export function CompanyProductionPage() {
                         <Plus className="h-4 w-4" /> إضافة بند تكلفة
                       </button>
                     )}
-                    {!canDirectPostCosts && costCenterId && (
+                    {!canDirectPostCosts && (
                       <button
                         type="button"
                         onClick={() => setQuickExpenseOpen(true)}
@@ -933,7 +919,7 @@ export function CompanyProductionPage() {
                         type="button"
                         onClick={autoAllocateAllExpenses}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition cursor-pointer"
-                        title="تحميل كل المصروفات المرحّلة المسبقة لهذا المركز تلقائياً"
+                        title="تحميل كل مصروفات التصنيع المرحلة والمتاحة تلقائياً"
                       >
                         <Sparkles className="h-3.5 w-3.5" /> تحميل مصروفات سابقة (
                         {expenseSources.length})
@@ -1534,7 +1520,7 @@ export function CompanyProductionPage() {
                     </div>
                   </MillingField>
 
-                  <MillingField label="مركز التكلفة *">
+                  <MillingField label="مركز تكلفة (اختياري)">
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <CostCenterPicker
                         options={(data?.centers ?? []).map((c) => ({
@@ -1665,7 +1651,9 @@ export function CompanyProductionPage() {
           onExpenseAdded={async (createdEntryId, amount) => {
             const res = await expenseSourcesQuery.refetch();
             const freshSources = (res.data?.expenseSources ?? []).filter(
-              (s) => s.cost_center_id === costCenterId && Number(s.available_amount) > 0,
+              (s) =>
+                (!costCenterId || !s.cost_center_id || s.cost_center_id === costCenterId) &&
+                Number(s.available_amount) > 0,
             );
             const matched = createdEntryId
               ? freshSources.find((s) => s.expense_entry_id === createdEntryId)

@@ -99,7 +99,7 @@ export async function createProductionOrderInner(
   session: ServerSession,
   input: {
     warehouseId: string;
-    costCenterId: string;
+    costCenterId?: string | null;
     productionDate?: string | null;
     notes?: string | null;
   },
@@ -117,13 +117,13 @@ export async function createProductionOrderInner(
   const productionDate = input.productionDate
     ? toDateString(input.productionDate)
     : toDateString(new Date());
-  if (!input.warehouseId || !input.costCenterId || !productionDate) {
-    throw new BusinessRuleError("المستودع ومركز التكلفة وتاريخ الإنتاج مطلوبة");
+  if (!input.warehouseId || !productionDate) {
+    throw new BusinessRuleError("المستودع وتاريخ الإنتاج مطلوبان");
   }
   if (!(await activeWarehouseExists(tx, input.warehouseId))) {
     throw new BusinessRuleError("المستودع غير نشط أو غير موجود");
   }
-  if (!(await activeCostCenterExists(tx, input.costCenterId))) {
+  if (input.costCenterId && !(await activeCostCenterExists(tx, input.costCenterId))) {
     throw new BusinessRuleError("مركز التكلفة غير نشط أو غير موجود");
   }
   const orderNumber = await nextProductionOrderNumber(tx, productionDate);
@@ -449,7 +449,12 @@ export async function completeProductionOrderInner(
         `تاريخ المصروف ${entry.expenseDate} بعد تاريخ التشغيلة ${order.productionDate}`,
       );
     }
-    if ((line.costCenterId ?? entry.costCenterId) !== order.costCenterId) {
+    const sourceCostCenterId = line.costCenterId ?? entry.costCenterId;
+    if (
+      sourceCostCenterId &&
+      order.costCenterId &&
+      sourceCostCenterId !== order.costCenterId
+    ) {
       throw new BusinessRuleError("مركز تكلفة المصروف لا يطابق مركز تكلفة التشغيلة");
     }
     const lineCost = roundN(e.amount, 2);
@@ -877,7 +882,7 @@ export async function createAndPostProductionOrderInner(
   session: ServerSession,
   input: {
     warehouseId: string;
-    costCenterId: string;
+    costCenterId?: string | null;
     productionDate?: string | null;
     notes?: string | null;
     materials: ProductionMaterialPayload[];
@@ -919,7 +924,7 @@ export async function createAndPostProductionOrderInner(
            JOIN public.accounts a ON a.id = c.account_id
           WHERE c.id = $1::uuid
             AND c.is_active = true
-            AND c.production_cost_eligible = true
+            AND a.costing_scope = 'MANUFACTURING'
             AND a.account_type::text = 'EXPENSE'
             AND a.is_active = true
             AND a.is_postable = true
@@ -1721,9 +1726,9 @@ export async function productionCostSources(session: ServerSession): Promise<unk
          FROM public.expense_lines l
          JOIN public.expense_entries e ON e.id = l.entry_id
          JOIN public.expense_categories c
-           ON c.id = l.category_id AND c.production_cost_eligible AND c.is_active
+           ON c.id = l.category_id AND c.is_active
          JOIN public.accounts a ON a.id = c.account_id AND a.account_type::text = 'EXPENSE'
-           AND a.is_active AND a.is_postable
+           AND a.is_active AND a.is_postable AND a.costing_scope = 'MANUFACTURING'
          LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
           AND public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable) > 0
@@ -1893,13 +1898,17 @@ export async function productionOrderCostDetail(
                 coalesce(c.name_ar, c.name) AS category,
                 l.net_amount::text, l.tax_amount::text,
                 coalesce(e.tax_recoverable, false) AS tax_recoverable,
-                (coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid) AS cost_center_matches,
-                coalesce(c.production_cost_eligible, false) AS category_eligible,
+                ($2::uuid IS NULL OR coalesce(l.cost_center_id, e.cost_center_id) IS NULL
+                  OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid) AS cost_center_matches,
+                (a.costing_scope = 'MANUFACTURING') AS category_eligible,
                 CASE
-                  WHEN coalesce(c.production_cost_eligible, false) IS NOT TRUE THEN 'تصنيف غير مؤهل للرسملة'
+                  WHEN a.costing_scope IS DISTINCT FROM 'MANUFACTURING' THEN 'حساب غير مخصص لتكاليف التصنيع'
                   WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحّل'
                   WHEN e.expense_date > $3::date THEN 'تاريخ المصروف بعد تاريخ التشغيلة'
-                  WHEN coalesce(l.cost_center_id, e.cost_center_id) IS DISTINCT FROM $2::uuid THEN 'مركز تكلفة مختلف'
+                  WHEN $2::uuid IS NOT NULL
+                    AND coalesce(l.cost_center_id, e.cost_center_id) IS NOT NULL
+                    AND coalesce(l.cost_center_id, e.cost_center_id) <> $2::uuid
+                    THEN 'مركز تكلفة مختلف'
                   WHEN l.net_amount <= 0 THEN 'صافي السطر غير موجب'
                   WHEN NOT EXISTS (SELECT 1 FROM public.production_order_cost_allocations x
                                     WHERE x.expense_line_id = l.id)
@@ -1912,8 +1921,11 @@ export async function productionOrderCostDetail(
            FROM public.expense_lines l
            JOIN public.expense_entries e ON e.id = l.entry_id
            LEFT JOIN public.expense_categories c ON c.id = l.category_id
+           LEFT JOIN public.accounts a ON a.id = c.account_id
           WHERE e.expense_date <= $3::date
-            AND (coalesce(c.production_cost_eligible, false) IS FALSE
+            AND (a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+                 OR $2::uuid IS NULL
+                 OR coalesce(l.cost_center_id, e.cost_center_id) IS NULL
                  OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid)
           ORDER BY e.expense_date DESC, e.reference`,
         [order.id, order.costCenterId, toDateString(order.productionDate)],

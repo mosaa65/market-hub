@@ -520,8 +520,8 @@ export async function expenseLookups(tx: PoolClient, includeArchived: boolean): 
                  'id', c.id, 'name', c.name, 'name_ar', c.name_ar,
                  'is_active', c.is_active, 'sort_order', c.sort_order,
                  'usage_count', coalesce(u.cnt, 0),
-                 'production_cost_eligible', c.production_cost_eligible,
-                 'account_id', c.account_id, 'account_code', a.code, 'account_name', a.name_ar, 'account_name_ar', a.name_ar
+                 'account_id', c.account_id, 'account_code', a.code, 'account_name', a.name_ar,
+                 'account_name_ar', a.name_ar, 'account_costing_scope', a.costing_scope
                ) ORDER BY c.sort_order, c.name)
         FROM public.expense_categories c
         LEFT JOIN public.accounts a ON a.id = c.account_id
@@ -604,7 +604,10 @@ export async function millingServiceCostReport(
               count(DISTINCT e.id)::text AS document_count
          FROM public.expense_lines l
          JOIN public.expense_entries e ON e.id = l.entry_id
+         LEFT JOIN public.expense_categories c ON c.id = l.category_id
+         LEFT JOIN public.accounts a ON a.id = c.account_id
         WHERE coalesce(l.cost_center_id, e.cost_center_id) = $3::uuid
+          AND a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
           AND e.status = ANY (ARRAY['POSTED','PARTIALLY_PAID','PAID','CLOSED']::public.expense_status[])
           AND ($1::date IS NULL OR e.expense_date >= $1::date)
           AND ($2::date IS NULL OR e.expense_date <= $2::date)

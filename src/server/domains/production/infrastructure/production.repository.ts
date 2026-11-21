@@ -108,7 +108,7 @@ export interface ProductionOrderRow {
   id: string;
   orderNumber: string;
   warehouseId: string;
-  costCenterId: string;
+  costCenterId: string | null;
   productionDate: string;
   status: string;
   materialCost: number;
@@ -172,7 +172,7 @@ function mapOrder(r: RawOrder | undefined): ProductionOrderRow | null {
     id: String(r.id),
     orderNumber: String(r.order_number),
     warehouseId: String(r.warehouse_id),
-    costCenterId: String(r.cost_center_id),
+    costCenterId: (r.cost_center_id as string | null) ?? null,
     productionDate: toDateString(r.production_date),
     status: String(r.status),
     materialCost: Number(r.material_cost ?? 0),
@@ -279,7 +279,7 @@ export async function insertProductionOrder(
   a: {
     orderNumber: string;
     warehouseId: string;
-    costCenterId: string;
+    costCenterId: string | null;
     productionDate: string;
     notes: string | null;
     createdBy: string;
@@ -586,7 +586,7 @@ export async function productionExpenseLineAvailable(
      ) alloc ON true
     WHERE el.id = $1::uuid
       AND ec.is_active
-      AND ec.production_cost_eligible
+      AND a.costing_scope = 'MANUFACTURING'
       AND a.is_active
       AND a.is_postable
       AND a.account_type::text = 'EXPENSE'`,
@@ -607,7 +607,7 @@ export async function insertCostAllocation(
     orderId: string;
     expenseLineId: string;
     expenseEntryId: string;
-    costCenterId: string;
+    costCenterId: string | null;
     expenseAccountCode: string;
     amount: number;
     allocationBasis: string;

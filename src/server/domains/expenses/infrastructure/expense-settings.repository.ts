@@ -4,7 +4,7 @@
  *   expense_category_management، expense_category_postable_accounts،
  *   expense_ledger_account_management، save_expense_category،
  *   delete_expense_category، set_expense_category_account،
- *   set_expense_ledger_account، set_production_expense_category_eligibility،
+ *   set_expense_ledger_account،
  *   expense_approval_rule_management، save_expense_approval_rule،
  *   delete_expense_approval_rule.
  *
@@ -22,10 +22,10 @@ export interface ExpenseCategoryManagementRow {
   name_ar: string | null;
   notes: string | null;
   is_active: boolean;
-  production_cost_eligible: boolean;
   account_id: string | null;
   account_code: string | null;
   account_name_ar: string | null;
+  account_costing_scope: string | null;
 }
 
 export async function expenseCategoryManagement(
@@ -33,8 +33,9 @@ export async function expenseCategoryManagement(
 ): Promise<ExpenseCategoryManagementRow[]> {
   const { rows } = await tx.query<ExpenseCategoryManagementRow>(
     `SELECT c.id::text AS id, c.name, c.name_ar, c.notes, c.is_active,
-            c.production_cost_eligible, c.account_id::text AS account_id,
-            a.code::text AS account_code, a.name_ar AS account_name_ar
+            c.account_id::text AS account_id,
+            a.code::text AS account_code, a.name_ar AS account_name_ar,
+            a.costing_scope AS account_costing_scope
        FROM public.expense_categories c
        LEFT JOIN public.accounts a ON a.id = c.account_id
       ORDER BY c.sort_order, c.name`,
@@ -131,7 +132,6 @@ export interface ExpenseCategoryRow {
   name_ar: string | null;
   notes: string | null;
   is_active: boolean;
-  production_cost_eligible: boolean;
   account_id: string | null;
   sort_order: number;
 }
@@ -163,7 +163,7 @@ export async function saveExpenseCategory(
                $5::uuid,
                coalesce($6, true))
        RETURNING id::text AS id, name, name_ar, notes, is_active,
-                 production_cost_eligible, account_id::text AS account_id, sort_order`,
+                 account_id::text AS account_id, sort_order`,
       [
         name,
         input.nameAr ?? null,
@@ -203,7 +203,7 @@ export async function saveExpenseCategory(
             is_active  = coalesce($6, is_active)
       WHERE id = $1::uuid
       RETURNING id::text AS id, name, name_ar, notes, is_active,
-                production_cost_eligible, account_id::text AS account_id, sort_order`,
+                account_id::text AS account_id, sort_order`,
     [
       input.id,
       name,
@@ -238,7 +238,7 @@ export async function deleteExpenseCategory(
     const { rows } = await tx.query<ExpenseCategoryRow>(
       `UPDATE public.expense_categories SET is_active = false WHERE id = $1::uuid
        RETURNING id::text AS id, name, name_ar, notes, is_active,
-                 production_cost_eligible, account_id::text AS account_id, sort_order`,
+                 account_id::text AS account_id, sort_order`,
       [categoryId],
     );
     await insertAudit(tx, actor, "expense.category.archived", "expense_category", categoryId, {
@@ -251,7 +251,7 @@ export async function deleteExpenseCategory(
   const { rows } = await tx.query<ExpenseCategoryRow>(
     `DELETE FROM public.expense_categories WHERE id = $1::uuid
      RETURNING id::text AS id, name, name_ar, notes, is_active,
-               production_cost_eligible, account_id::text AS account_id, sort_order`,
+               account_id::text AS account_id, sort_order`,
     [categoryId],
   );
   if (!rows[0]) {
@@ -301,12 +301,10 @@ export async function setExpenseCategoryAccount(
 
   const { rows } = await tx.query<ExpenseCategoryRow>(
     `UPDATE public.expense_categories
-        SET account_id = $2::uuid,
-            production_cost_eligible = CASE WHEN $2::uuid IS NULL THEN false
-                                            ELSE production_cost_eligible END
+        SET account_id = $2::uuid
       WHERE id = $1::uuid
       RETURNING id::text AS id, name, name_ar, notes, is_active,
-                production_cost_eligible, account_id::text AS account_id, sort_order`,
+                account_id::text AS account_id, sort_order`,
     [categoryId, accountId],
   );
   if (!rows[0]) {
@@ -316,59 +314,8 @@ export async function setExpenseCategoryAccount(
   await insertAudit(tx, actor, "expense.category.account_changed", "expense_category", categoryId, {
     account_id: accountId,
     account_code: accountCode,
-    production_cost_eligible: rows[0].production_cost_eligible,
   });
   return rows[0];
-}
-
-export async function setProductionExpenseCategoryEligibility(
-  tx: PoolClient,
-  actor: string,
-  categoryId: string | null,
-  eligible: boolean | null,
-): Promise<boolean> {
-  if (!categoryId || eligible === null || eligible === undefined) {
-    throw Object.assign(new Error("اختر تصنيف المصروف وحالة الأهلية"), { code: "22023" });
-  }
-
-  const { rows } = await tx.query<{
-    name: string | null;
-    account_type: string | null;
-    is_active: boolean | null;
-    is_postable: boolean | null;
-  }>(
-    `SELECT coalesce(c.name_ar, c.name) AS name, a.account_type::text AS account_type,
-            a.is_active, a.is_postable
-       FROM public.expense_categories c
-       LEFT JOIN public.accounts a ON a.id = c.account_id
-      WHERE c.id = $1::uuid
-      FOR UPDATE OF c`,
-    [categoryId],
-  );
-  const row = rows[0];
-  if (!row) {
-    throw Object.assign(new Error("تصنيف المصروف غير موجود"), { code: "P0002" });
-  }
-  if (
-    eligible &&
-    (row.account_type !== "EXPENSE" || row.is_active !== true || row.is_postable !== true)
-  ) {
-    throw new Error("اربط التصنيف بحساب مصروف نشط وقابل للترحيل قبل تأهيله للإنتاج");
-  }
-
-  await tx.query(
-    "UPDATE public.expense_categories SET production_cost_eligible = $2 WHERE id = $1::uuid",
-    [categoryId, eligible],
-  );
-  await insertAudit(
-    tx,
-    actor,
-    "expense.category.production_eligibility_changed",
-    "expense_category",
-    categoryId,
-    { name: row.name, production_cost_eligible: eligible },
-  );
-  return eligible;
 }
 
 /* ────────────────────────── ledger-role writes ─────────────────────── */

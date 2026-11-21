@@ -1616,7 +1616,7 @@ function PurchasesPage() {
             onOpenChange={(op) => !op && setLandedCostInvoice(null)}
             preselectedInvoiceId={landedCostInvoice.id}
             preselectedSupplierId={landedCostInvoice.supplier_id || undefined}
-            preselectedInvoice={landedCostInvoice}
+            preselectedInvoice={landedCostInvoice as any}
             onSuccess={() => {
               setLandedCostInvoice(null);
               void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });

@@ -25,7 +25,7 @@ import { cn } from "@/lib/utils";
 interface QuickProductionExpenseDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  costCenterId: string;
+  costCenterId?: string | null;
   costCenterName?: string;
   warehouseId?: string;
   defaultDate?: string;
@@ -63,10 +63,10 @@ export function QuickProductionExpenseDialog({
   const [catOpen, setCatOpen] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
 
-  // تصنيفات مؤهلة للإنتاج ومركز التكلفة مع إزالة التكرار وإعطاء الأولوية للحساب الرسمي
+  // حسابات التصنيع فقط، مع إزالة التكرار وإعطاء الأولوية للحساب الرسمي
   const eligibleCategories = useMemo(() => {
     const raw = (lookups.data?.categories ?? [])
-      .filter((c) => c.is_active && c.production_cost_eligible && c.account_id)
+      .filter((c) => c.is_active && c.account_costing_scope === "MANUFACTURING" && c.account_id)
       .sort((a, b) => (b.usage_count || 0) - (a.usage_count || 0));
 
     const seen = new Set<string>();
@@ -147,7 +147,7 @@ export function QuickProductionExpenseDialog({
   };
 
   const handleSaveAndAllocate = async () => {
-    if (!isValid || !costCenterId) {
+    if (!isValid) {
       toast.error(ar ? "يرجى ملء جميع الحقول المطلوبة" : "Please fill in all required fields");
       return;
     }
@@ -158,13 +158,13 @@ export function QuickProductionExpenseDialog({
       const reqKey = globalThis.crypto?.randomUUID?.() ?? `prod-exp-${Date.now()}`;
 
       const effectiveDate = defaultDate || today();
-      // 1. إنشاء المصروف مسنداً لمركز التكلفة مباشرة
+      // 1. إنشاء المصروف وربطه بمركز التحليل اختياريًا
       const created = await mutations.create.mutateAsync({
         expense_date: effectiveDate,
         entry_type: "DIRECT",
         payee_type: "NONE",
         warehouse_id: warehouseId || null,
-        cost_center_id: costCenterId,
+        cost_center_id: costCenterId || null,
         description: description.trim(),
         submit: !canDirectApproveAndPost,
         tax_mode: "NONE",
@@ -178,7 +178,7 @@ export function QuickProductionExpenseDialog({
             quantity: 1,
             unit_price: lineAmount,
             tax_rate: 0,
-            cost_center_id: costCenterId,
+            cost_center_id: costCenterId || null,
           },
         ],
       });
@@ -256,7 +256,7 @@ export function QuickProductionExpenseDialog({
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
                 {ar
-                  ? `تسجيل وصرف مباشر على مركز «${costCenterName || "التشغيلة"}» دون مغادرة الصفحة.`
+                  ? `تسجيل وصرف مباشر لتكلفة ${costCenterName ? `مركز «${costCenterName}»` : "التشغيلة"} دون مغادرة الصفحة.`
                   : "Quick expense disbursement allocated directly to this production run."}
               </DialogDescription>
             </div>
@@ -419,8 +419,8 @@ export function QuickProductionExpenseDialog({
             {eligibleCategories.length === 0 && !lookups.isLoading && (
               <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
                 {ar
-                  ? "لا توجد بنود مصروفات مؤهلة للتحميل على التشغيلات حالياً. من إعداد المصروفات اختر «محصور بالتشغيلة» لبند مرتبط بحساب 5xxx — ولا تُؤهل بنداً عاماً كاملاً (رواتب/إيجار) بل بنداً جزئياً."
-                  : "No production-eligible categories. In expense setup, set a 5xxx-linked item to “Allocated to runs” (use a partial item for shared costs)."}
+                  ? "لا توجد بنود مرتبطة بحسابات التصنيع حالياً. أضف بند مصروف واربطه بحساب مرحّل تحت 5250 في دليل الحسابات."
+                  : "No items are mapped to manufacturing accounts. Add an expense item linked to a postable account under 5250 in the chart."}
               </p>
             )}
           </div>

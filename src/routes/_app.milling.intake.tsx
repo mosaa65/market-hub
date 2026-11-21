@@ -569,38 +569,69 @@ function MillingIntakePage() {
     setDiscount("");
   }
 
+  // اختصارات لوحة المفاتيح: Ctrl+Enter للحفظ، Alt+1 لسداد كامل، Alt+2 لتقييد آجل
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey && e.key === "Enter") {
+        e.preventDefault();
+        if (canSubmit && !submit.isPending) {
+          submit.mutate();
+        }
+      } else if (e.altKey && (e.key === "1" || e.code === "Digit1")) {
+        e.preventDefault();
+        handlePayFull();
+      } else if (e.altKey && (e.key === "2" || e.code === "Digit2")) {
+        e.preventDefault();
+        handleSetFullCredit();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [canSubmit, submit.isPending, grandTotal]);
+
   return (
     <ModuleGuard moduleId="milling_operations">
-      <div ref={formScopeRef} data-form-nav-scope className="mx-auto max-w-7xl space-y-4 p-4">
-        {/* شريط العنوان الرسمي */}
-        <PageHeader
-          title="استلام الحبوب وخدمات الطحن"
-          subtitle="استلام عدة أنواع حبوب في سند واحد مع فاتورة أجور رسمية على العملية كلها."
-          actions={
-            <Link
-              to="/milling/records"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted"
-            >
-              <FileText className="size-4 text-primary" />
-              <span>سجلات الاستلام والتسليم</span>
-            </Link>
-          }
-        />
+      <div ref={formScopeRef} data-form-nav-scope className="mx-auto max-w-7xl p-2 sm:p-3">
+        {/* ─── الكاونتر الرئيسي: شبكة الاستلام (يمين) + السلة الثابتة (يسار) ─── */}
+        <div className="grid gap-3 lg:grid-cols-12 lg:items-start">
+          {/* الجانب الأيمن: استلام الحبوب وبيانات العميل والمستودع (7 أعمدة) */}
+          <div className="lg:col-span-7 flex flex-col rounded-xl border border-border/80 bg-card shadow-xs overflow-hidden">
+            {/* ترويسة بطاقة استلام الحبوب */}
+            <div className="flex items-center justify-between border-b border-border/70 px-4 py-3 bg-muted/20 shrink-0">
+              <div className="flex items-center gap-2">
+                <Scale className="size-4 text-primary" />
+                <h3 className="text-sm font-bold text-foreground">بيانات استلام حبوب العميل</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {grainItems.data && grainItems.data.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickGrainDialogOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>صنف حبوب جديد</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetCounter}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
+                  title="تفريغ الحقول وبدء سند جديد"
+                >
+                  <RefreshCw className="size-3" />
+                  <span className="hidden sm:inline">عملية جديدة</span>
+                </button>
+              </div>
+            </div>
 
-        {/* الكاونتر الرئيسي: شبكة استلام وحبوب (يمين) + سلة فواتير ودفع كاشير (يسار) */}
-        <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-          {/* الجانب الأيمن: بيانات الاستلام وحبوب العميل (7 أعمدة) */}
-          <MillingPanel className="lg:col-span-7">
-            <MillingSectionTitle
-              icon={<Scale className="h-4 w-4" />}
-              title="بيانات استلام حبوب العميل"
-              subtitle="تسجيل أنواع الحبوب والأكياس والوزن الفعلي بدقة."
-            />
-
-            <div className="space-y-4 p-4">
-              {/* العميل والمستودع جنباً إلى جنب بتصميم متناسق وأنيق */}
+            <div className="p-3.5 space-y-4">
+              {/* العميل والمستودع جنباً إلى جنب بتصميمهما الأصلي الأنيق */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <MillingField label="العميل صاحب الحبوب *">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                    العميل صاحب الحبوب *
+                  </label>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <PartyPicker
                       options={customers.data ?? []}
@@ -622,9 +653,12 @@ function MillingIntakePage() {
                       <UserPlus className="h-4 w-4" />
                     </button>
                   </div>
-                </MillingField>
+                </div>
 
-                <MillingField label="المستودع / المخزن *">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                    المستودع / المخزن *
+                  </label>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <WarehousePicker
                       options={(warehouses.data ?? []).map((w) => ({
@@ -649,7 +683,7 @@ function MillingIntakePage() {
                       <Plus className="h-4 w-4" />
                     </button>
                   </div>
-                </MillingField>
+                </div>
               </div>
 
               {/* بطاقة معلومات العميل المختار (هاتف ورصيد حالي) */}
@@ -660,18 +694,19 @@ function MillingIntakePage() {
                     {selectedCustomer.phone && (
                       <span className="flex items-center gap-1 text-muted-foreground">
                         <Phone className="h-3 w-3 text-muted-foreground" />
-                        <Mono className="[direction:ltr]">{selectedCustomer.phone}</Mono>
+                        <span dir="ltr">{selectedCustomer.phone}</span>
                       </span>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-muted-foreground">رصيد الحساب المالي:</span>
                     <span
-                      className={`font-bold tabular-nums ${
+                      className={cn(
+                        "font-bold tabular-nums",
                         Number(selectedCustomer.balance ?? 0) > 0
                           ? "text-rose-600 dark:text-rose-400"
-                          : "text-emerald-600 dark:text-emerald-400"
-                      }`}
+                          : "text-emerald-600 dark:text-emerald-400",
+                      )}
                     >
                       {fmtNum(Math.abs(Number(selectedCustomer.balance ?? 0)))} {currencySymbol}
                       {Number(selectedCustomer.balance ?? 0) > 0 ? " (عليه)" : " (له/خالص)"}
@@ -680,127 +715,198 @@ function MillingIntakePage() {
                 </div>
               )}
 
-              {/* أسطر الحبوب المستلمة — المحرّر الموحّد المشترك مع الطحن والتسليم */}
-              <div className="space-y-2.5 rounded-2xl border border-border/80 bg-surface-2/30 p-3">
-                {/*
-                  لا زر «إضافة نوع حبوب» هنا: زر الإضافة موجود فوق عند اختيار
-                  المستودع، وتكراره في ترويسة القسم كان يعطي نفس الإجراء
-                  باسمين مختلفين في شاشة واحدة. يبقى زر واحد فقط، ويظهر
-                  زر «أضف أول نوع» أدناه حين لا توجد أصناف إطلاقًا.
-                */}
-                <div className="min-w-0">
-                  <h4 className="text-xs font-bold text-foreground">أنواع الحبوب المستلمة</h4>
-                  <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    سطر لكل نوع حبوب: اختر الصنف، ثم عدد الأكياس، والوزن الفعلي من الميزان.
-                  </p>
+              {/* جدول / أسطر الحبوب المستلمة بتصميم بسيط وواضح */}
+              <div className="space-y-2">
+                {/* ترويسة الأعمدة للشاشات المتوسطة والكبيرة */}
+                <div className="hidden md:grid grid-cols-12 gap-2 px-2 text-[11px] font-bold text-muted-foreground">
+                  <div className="col-span-5">نوع الحبوب المستلمة</div>
+                  <div className="col-span-3 text-center">عدد الأكياس</div>
+                  <div className="col-span-3 text-center">الوزن الفعلي (كجم)</div>
+                  <div className="col-span-1 text-center">حذف</div>
                 </div>
 
                 {grainItems.data && grainItems.data.length === 0 ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs">
                     <span className="font-semibold text-amber-700 dark:text-amber-300">
-                      لا توجد أصناف حبوب مهيأة بعد — أضف واحدًا لتستطيع الاستلام.
+                      لا توجد أصناف حبوب مهيأة بعد في النظام.
                     </span>
                     <button
                       type="button"
                       onClick={() => setQuickGrainDialogOpen(true)}
-                      className="rounded-lg bg-amber-500 px-2 py-1 font-bold text-white hover:bg-amber-600"
+                      className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-600 cursor-pointer"
                     >
                       أضف أول نوع
                     </button>
                   </div>
                 ) : null}
 
-                <ProductLinesEditor
-                  lines={lines.map((l) => ({
-                    itemId: l.itemId,
-                    bags: Number(l.bags) || 0,
-                    kg: Number(l.kg) || 0,
-                  }))}
-                  onChange={(index, patch) => {
-                    // الشاشة تعمل بنصوص لأن الحقول تُفرَّغ بيضاء؛ التصحيح هنا
-                    // إلى `ProductLineValue` ثم تُعاد إلى نصوص الحقل.
-                    if (patch.bags !== undefined) setLineBags(index, String(patch.bags));
-                    if (patch.kg !== undefined) setLineKg(index, String(patch.kg));
-                    if (patch.itemId !== undefined) setLineItem(index, patch.itemId);
-                  }}
-                  onAdd={addLine}
-                  onRemove={removeLine}
-                  items={(grainItems.data ?? []).map((g: ProductOption) => ({
-                    id: g.id,
-                    nameAr: g.name_ar || g.name,
-                    sku: g.sku,
-                    item_class: g.item_class,
-                    package_weight_kg: g.package_weight_kg,
-                  }))}
-                  classes={["RAW_MATERIAL"]}
-                  pickerLoading={grainItems.isLoading}
-                  placeholder="اختر نوع الحبوب المستلمة…"
-                  bagsLabel="عدد الأكياس"
-                  kgLabel="الوزن الفعلي (كجم)"
-                  addLabel="إضافة نوع حبوب آخر"
-                  ariaLabel="الحبوب المستلمة"
-                />
+                {/* قائمة أسطر الحبوب */}
+                <div className="space-y-2">
+                  {lines.map((line, idx) => {
+                    const selectedItem = (grainItems.data ?? []).find(
+                      (g: ProductOption) => g.id === line.itemId,
+                    );
+                    return (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center rounded-lg border border-border/80 bg-background p-2 transition hover:border-primary/40 focus-within:border-primary/50"
+                      >
+                        {/* عمود الصنف */}
+                        <div className="md:col-span-5 min-w-0">
+                          <label className="block md:hidden text-[10px] font-bold text-muted-foreground mb-1">
+                            الصنف
+                          </label>
+                          <ProductPicker
+                            value={line.itemId}
+                            items={(grainItems.data ?? []).map((g: ProductOption) => ({
+                              id: g.id,
+                              nameAr: g.name_ar || g.name,
+                              sku: g.sku,
+                              item_class: g.item_class,
+                              package_weight_kg: g.package_weight_kg
+                                ? Number(g.package_weight_kg)
+                                : null,
+                            }))}
+                            classes={["RAW_MATERIAL"]}
+                            loading={grainItems.isLoading}
+                            onChange={(item) => setLineItem(idx, item.id)}
+                            placeholder="اختر نوع الحبوب…"
+                            className="h-9 w-full rounded-lg border border-border bg-background text-xs"
+                          />
+                          {selectedItem?.package_weight_kg ? (
+                            <span className="block mt-0.5 text-[10px] text-muted-foreground">
+                              سعة العبوة: {selectedItem.package_weight_kg} كجم
+                            </span>
+                          ) : null}
+                        </div>
 
-                {/* شريط إجماليات الاستلام */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 p-3 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span>
-                      أنواع الحبوب:{" "}
+                        {/* عمود الأكياس */}
+                        <div className="md:col-span-3">
+                          <label className="block md:hidden text-[10px] font-bold text-muted-foreground mb-1">
+                            عدد الأكياس
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              data-form-nav
+                              value={line.bags}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/[^0-9]/g, "");
+                                setLineBags(idx, val);
+                              }}
+                              placeholder="0"
+                              className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
+                            />
+                            <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                              كيس
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* عمود الوزن بالكجم */}
+                        <div className="md:col-span-3">
+                          <label className="block md:hidden text-[10px] font-bold text-muted-foreground mb-1">
+                            الوزن الفعلي (كجم)
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              data-form-nav
+                              value={line.kg}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/[^0-9.]/g, "");
+                                setLineKg(idx, val);
+                              }}
+                              placeholder="0.00"
+                              className="h-9 w-full rounded-lg border border-border bg-background px-2.5 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
+                            />
+                            <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                              كجم
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* زر حذف السطر */}
+                        <div className="md:col-span-1 flex justify-end md:justify-center">
+                          <button
+                            type="button"
+                            onClick={() => removeLine(idx)}
+                            disabled={lines.length === 1 && !line.itemId && !line.bags && !line.kg}
+                            title="حذف هذا السطر"
+                            className="grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive active:scale-95 disabled:pointer-events-none disabled:opacity-25 cursor-pointer"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* زر إضافة سطر جديد */}
+                <button
+                  type="button"
+                  data-form-nav
+                  onClick={addLine}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/80 bg-muted/20 py-2 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-muted/40 active:scale-[0.995] cursor-pointer"
+                >
+                  <Plus className="size-3.5 text-primary" />
+                  <span>إضافة نوع حبوب آخر</span>
+                </button>
+
+                {/* شريط الإجماليات المصغر للاستلام */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/30 px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <span className="text-muted-foreground">
+                      الأصناف:{" "}
                       <strong className="text-foreground">
                         {lines.filter((l) => l.itemId).length}
                       </strong>
                     </span>
                     <span>•</span>
-                    <span>
-                      إجمالي الأكياس:{" "}
-                      <strong className="text-foreground">{fmtNum(totalBags)}</strong>
+                    <span className="text-muted-foreground">
+                      الأكياس:{" "}
+                      <strong className="text-foreground">{fmtNum(totalBags)}</strong> كيس
                     </span>
                     <span>•</span>
-                    <span>
-                      إجمالي الوزن: <strong className="text-foreground">{fmtNum(totalKg)}</strong>{" "}
-                      كجم
+                    <span className="text-muted-foreground">
+                      الوزن الإجمالي:{" "}
+                      <strong className="text-foreground">{fmtNum(totalKg)}</strong> كجم
                     </span>
                   </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    أجور الطحن تُحتسب على إجمالي الأكياس للعملية كلها
-                  </span>
                 </div>
               </div>
 
               {/* ملاحظات الاستلام */}
-              <MillingField
-                label="ملاحظات الاستلام"
-                hint="اختيارية — أي تفاصيل أو ملاحظات خاصة بالدفعة المستلمة."
-              >
-                <MillingInput
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-muted-foreground">
+                  ملاحظات الاستلام (اختياري)
+                </label>
+                <input
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="مثال: دفعة حبوب خام — تفريغ مستعجل"
+                  placeholder="أي تفاصيل أو ملاحظات خاصة بالدفعة المستلمة…"
+                  className="h-9 w-full rounded-lg border border-border bg-background px-3 text-xs text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
                 />
-              </MillingField>
+              </div>
 
-              {/* رصيد حبوب العميل المتبقي في هذا المخزن */}
-              {customerId && warehouseId && (
-                <div className="rounded-xl border border-border/80 bg-muted/30 p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-foreground">
-                      رصيد الحبوب الحالي للعميل في هذا المستودع:
+              {/* رصيد حبوب العميل في هذا المستودع إن وجد */}
+              {customerId &&
+                warehouseId &&
+                (balances.data ?? []).some((b) => b.bags_balance > 0 || b.kg_balance > 0) && (
+                  <div className="rounded-lg border border-border/70 bg-muted/20 p-2.5 space-y-1.5">
+                    <span className="text-[11px] font-bold text-muted-foreground block">
+                      رصيد حبوب العميل الحالي في هذا المستودع:
                     </span>
-                    <span className="text-[11px] text-muted-foreground">مشتق من حركات السجل</span>
-                  </div>
-                  {(balances.data ?? []).filter((b) => b.bags_balance > 0 || b.kg_balance > 0)
-                    .length === 0 ? (
-                    <p className="text-xs text-muted-foreground italic">
-                      لا يوجد رصيد سابق للعميل حالياً (أول استلام).
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {(balances.data ?? [])
                         .filter((b) => b.bags_balance > 0 || b.kg_balance > 0)
                         .map((b) => (
                           <div
                             key={b.item_id}
-                            className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-xs"
+                            className="inline-flex items-center gap-1.5 rounded-md border border-border/80 bg-background px-2 py-0.5 text-xs"
                           >
                             <span className="font-semibold text-foreground">{b.name_ar}:</span>
                             <span className="font-bold text-primary">
@@ -812,121 +918,99 @@ function MillingIntakePage() {
                           </div>
                         ))}
                     </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
             </div>
-          </MillingPanel>
+          </div>
 
-          {/* الجانب الأيسر: سلة الفاتورة والدفع بنمط الكاشير ونقطة البيع (POS) */}
-          <MillingPanel className="lg:col-span-5 flex flex-col justify-between lg:sticky lg:top-4 lg:h-[calc(100dvh-6rem)] lg:self-start">
-            <div className="flex min-h-0 flex-1 flex-col">
-              <MillingSectionTitle
-                icon={<ReceiptText className="h-4 w-4" />}
-                title="سلة الخدمة والحساب المالي"
-                subtitle="فاتورة مبيعات وأجور رسمية بنمط نقطة البيع (POS)."
-                action={
-                  <span className="rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                    كاونتر فوري
-                  </span>
-                }
-              />
+          {/* ─── الجانب الأيسر: السلة الثابتة وأجور الخدمة والدفع (5 أعمدة) ─── */}
+          <div className="lg:col-span-5 lg:sticky lg:top-2 lg:h-[calc(100dvh-5.5rem)] flex flex-col justify-between rounded-xl border border-border/80 bg-card shadow-xs overflow-hidden">
+            {/* ترويسة السلة */}
+            <div className="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5 bg-muted/20 shrink-0">
+              <div className="flex items-center gap-2">
+                <ReceiptText className="size-4 text-primary" />
+                <h3 className="text-xs font-bold text-foreground">سلة الخدمة والأجور</h3>
+              </div>
+              <span className="rounded-md border border-border/80 bg-background px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                الفوترة: لكل {billingUnitLabel}
+              </span>
+            </div>
 
-              {/* جسم السلة: بطاقة بند الخدمة المعتمد (بدل أصناف المنتجات) */}
-              <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3.5">
-                <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 dark:border-primary/30 dark:bg-primary/[0.08]">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                        <Sparkles className="h-4 w-4" />
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-semibold text-muted-foreground block">
-                          بند الخدمة المعتمد:
-                        </span>
-                        <span className="text-sm font-bold text-foreground">
-                          {serviceItem.data?.name_ar || serviceItem.data?.name || "أجور طحن وتجهيز"}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                      أجور تشغيل
+            {/* جسم السلة القابل للتمرير إن زاد المحتوى */}
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+              {/* بطاقة بند أجور الخدمة */}
+              <div className="rounded-lg border border-border/80 bg-muted/20 p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="size-4 text-primary" />
+                    <span className="text-xs font-bold text-foreground">
+                      {serviceItem.data?.name_ar || serviceItem.data?.name || "أجور طحن وتجهيز"}
                     </span>
                   </div>
-
-                  {/*
-                    حقلان فقط: أجرة الوحدة، والإجمالي.
-
-                    كان فيهما تكرار مرّتين: `hint` الحقل الأول يقول «سعر الخدمة
-                    لكل …» بينما العنوان نفسه يقولها، و`hint` الثاني يعيد كتابة
-                    ضرب «الكمية × السعر» كاملة تحت المبلغ؛ ثم يظهر نفس الضرب
-                    ثالث مرة في شريط «حسبة الخدمة». أرقام الحقل وقيمه المكررة
-                    لا تضيف معلومة، بل تدفع المحتوى للأسفل.
-                  */}
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <MillingField label={`أجر الطحن لكل ${billingUnitLabel}`}>
-                      <AmountInput
-                        min={0}
-                        showInWords={false}
-                        placeholder="1000"
-                        aria-label={`أجر الطحن لكل ${billingUnitLabel}`}
-                        value={feePerUnit === "" ? null : Number(feePerUnit)}
-                        onValueChange={(v) => {
-                          setFeePerUnit(v == null ? "" : String(v));
-                          setServicePrice("");
-                        }}
-                        className="font-bold"
-                      />
-                    </MillingField>
-
-                    <MillingField label="إجمالي أجور الخدمة">
-                      <AmountInput
-                        min={0}
-                        showInWords={false}
-                        placeholder="0.00"
-                        aria-label="إجمالي أجور الخدمة"
-                        value={currentSubtotal === 0 ? null : currentSubtotal}
-                        onValueChange={(v) => setServicePrice(v == null ? "" : String(v))}
-                        className="font-black text-amber-600 dark:text-amber-400"
-                      />
-                    </MillingField>
-                  </div>
-                  {Number(serviceItem.data?.sale_price) <= 0 && !feePerUnit ? (
-                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                      لم يُحدد سعر بيع للخدمة؛ أدخل الأجرة لكل {billingUnitLabel} قبل إصدار
-                      الفاتورة.
-                    </p>
-                  ) : null}
-
-                  <p className="text-[11px] leading-5 text-muted-foreground">
-                    التكلفة المرجعية للصنف:{" "}
-                    {Number(serviceItem.data?.cost_price) > 0
-                      ? `${fmtNum(Number(serviceItem.data?.cost_price))} ${currencySymbol} / ${billingUnitLabel}`
-                      : "غير محددة"}
-                    . التكلفة الفعلية تُحسب من المصروفات المرحلة على مركز خدمة الطحن.
-                    {!serviceUnit.recognized
-                      ? " تحقق من أن وحدة صنف الخدمة الأساسية هي كيس أو كجم حتى تتطابق التكلفة المرجعية مع وحدة الفوترة."
-                      : ""}
-                  </p>
+                  <span className="text-[11px] text-muted-foreground">
+                    الكمية: <strong className="text-foreground">{fmtNum(billedQuantity)}</strong>{" "}
+                    {billingUnitLabel}
+                  </span>
                 </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      الأجر لكل {billingUnitLabel}
+                    </label>
+                    <AmountInput
+                      min={0}
+                      showInWords={false}
+                      placeholder="0"
+                      aria-label={`أجر الطحن لكل ${billingUnitLabel}`}
+                      value={feePerUnit === "" ? null : Number(feePerUnit)}
+                      onValueChange={(v) => {
+                        setFeePerUnit(v == null ? "" : String(v));
+                        setServicePrice("");
+                      }}
+                      className="h-9 font-bold rounded-lg border-border bg-background text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
+                      إجمالي أجور الخدمة
+                    </label>
+                    <AmountInput
+                      min={0}
+                      showInWords={false}
+                      placeholder="0.00"
+                      aria-label="إجمالي أجور الخدمة"
+                      value={currentSubtotal === 0 ? null : currentSubtotal}
+                      onValueChange={(v) => setServicePrice(v == null ? "" : String(v))}
+                      className="h-9 font-bold text-primary rounded-lg border-border bg-background text-sm"
+                    />
+                  </div>
+                </div>
+
+                {Number(serviceItem.data?.sale_price) <= 0 && !feePerUnit ? (
+                  <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    لم يُحدد سعر بيع مسبق للخدمة؛ أدخل الأجرة لكل {billingUnitLabel}.
+                  </p>
+                ) : null}
               </div>
             </div>
 
-            {/* أسفل السلة: طريقة الدفع، المدفوع، الملاحظة، والإجماليات بنمط سلة نقطة البيع (POS) المعتمدة */}
-            <div className="shrink-0 space-y-2.5 border-t border-border/70 bg-surface/95 p-3.5 pt-2.5">
-              {/* ─── صف طريقة الدفع والمبلغ المدفوع ─── */}
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:items-start">
-                <div className="col-span-1 sm:col-span-2">
+            {/* الجزء السفلي المثبت في السلة: الدفع والإجماليات وزر الاعتماد */}
+            <div className="shrink-0 space-y-2 border-t border-border/80 bg-card p-3">
+              {/* صف طريقة الدفع والمبلغ المدفوع */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="sm:col-span-2">
                   <div className="mb-1 flex items-center justify-between">
-                    <span className="text-[10px] font-semibold text-muted-foreground">
+                    <span className="text-[11px] font-semibold text-muted-foreground">
                       طريقة الدفع
                     </span>
-                    <div className="flex items-center gap-1 text-[10px]">
+                    <div className="flex items-center gap-1.5 text-[11px]">
                       <button
                         type="button"
                         tabIndex={-1}
                         onClick={handlePayFull}
-                        className="font-bold text-emerald-600 hover:underline"
+                        className="font-bold text-emerald-600 hover:underline cursor-pointer"
                         title="سداد كامل نقداً — Alt+1"
                       >
                         سداد كامل
@@ -936,7 +1020,7 @@ function MillingIntakePage() {
                         type="button"
                         tabIndex={-1}
                         onClick={handleSetFullCredit}
-                        className="font-bold text-purple-600 hover:underline"
+                        className="font-bold text-purple-600 hover:underline cursor-pointer"
                         title="تقييد آجل بالكامل — Alt+2"
                       >
                         آجل
@@ -970,79 +1054,66 @@ function MillingIntakePage() {
                   />
                 </div>
 
-                <div className="col-span-1">
-                  <PosLabeledField
-                    label="المبلغ المدفوع"
-                    icon={<Wallet className="size-3" />}
-                    emphasis
-                  >
-                    <AmountInput
-                      id="intake-paid"
-                      value={isCredit ? null : paid === "" ? null : Number(paid)}
-                      onValueChange={(v) => {
-                        setPaidAuto(false);
-                        setPaid(v == null ? "" : String(v));
-                      }}
-                      min={0}
-                      showInWords={false}
-                      disabled={isCredit}
-                      data-form-nav
-                      placeholder={isCredit ? "0.00 (آجل)" : "المدفوع"}
-                      className={cn(
-                        POS_FIELD_EMPHASIS_CLASS,
-                        isCredit && "cursor-not-allowed opacity-60",
-                        isOverpaid && "border-destructive text-destructive",
-                      )}
-                    />
-                  </PosLabeledField>
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+                    المدفوع
+                  </label>
+                  <AmountInput
+                    id="intake-paid"
+                    value={isCredit ? null : paid === "" ? null : Number(paid)}
+                    onValueChange={(v) => {
+                      setPaidAuto(false);
+                      setPaid(v == null ? "" : String(v));
+                    }}
+                    min={0}
+                    showInWords={false}
+                    disabled={isCredit}
+                    data-form-nav
+                    placeholder={isCredit ? "0.00 (آجل)" : "المدفوع"}
+                    className={cn(
+                      "h-9 rounded-lg border-border bg-background text-sm font-bold",
+                      isCredit && "cursor-not-allowed opacity-60",
+                      isOverpaid && "border-destructive text-destructive",
+                    )}
+                  />
                 </div>
               </div>
 
+              {/* ملاحظات وخصم إضافي (قابل للطي لتوفير المساحة) */}
               <div>
                 <button
                   type="button"
                   onClick={() => setShowAdditionalFields((visible) => !visible)}
                   aria-expanded={showAdditionalFields}
-                  className="flex w-full items-center justify-between rounded-xl px-2 py-1 text-[10px] font-semibold text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  className="flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition hover:bg-muted/40 cursor-pointer"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Sparkles className="size-3 text-primary" />
-                    ملاحظة وخصم اختياري
+                    <StickyNote className="size-3 text-muted-foreground" />
+                    <span>ملاحظة على الفاتورة أو خصم</span>
                   </span>
                   {notes.trim() || (Number(discount) || 0) > 0 ? (
-                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[9px] font-bold text-primary">
+                    <span className="rounded-full bg-primary/10 px-2 py-0.2 text-[9px] font-bold text-primary">
                       مُدخل
                     </span>
                   ) : (
-                    <span className="text-primary">
+                    <span className="text-primary text-[10px]">
                       {showAdditionalFields ? "إخفاء ▲" : "إظهار ▼"}
                     </span>
                   )}
                 </button>
                 {showAdditionalFields && (
-                  <div className="mt-1 flex animate-in fade-in items-end gap-1.5 duration-200">
-                    <PosLabeledField
-                      label="الملاحظة على الفاتورة"
-                      icon={<StickyNote className="size-3" />}
-                      htmlFor="intake-note"
-                      className="flex-1"
-                    >
+                  <div className="mt-1.5 grid grid-cols-3 gap-2 animate-in fade-in">
+                    <div className="col-span-2">
                       <input
                         id="intake-note"
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         data-form-nav
                         placeholder="ملاحظة على الفاتورة (اختياري)…"
-                        className={POS_FIELD_CLASS}
+                        className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary"
                       />
-                    </PosLabeledField>
-
-                    <PosLabeledField
-                      label="الخصم الممنوح"
-                      icon={<Percent className="size-3" />}
-                      htmlFor="intake-discount"
-                      className="w-28 shrink-0"
-                    >
+                    </div>
+                    <div>
                       <AmountInput
                         id="intake-discount"
                         value={discount === "" ? null : Number(discount)}
@@ -1050,25 +1121,25 @@ function MillingIntakePage() {
                         min={0}
                         showInWords={false}
                         data-form-nav
-                        placeholder="0.00"
+                        placeholder="الخصم 0.00"
                         className={cn(
-                          POS_FIELD_CLASS,
+                          "h-8 rounded-lg border-border bg-background text-xs",
                           discountInvalid && "border-rose-500 text-rose-600",
                         )}
                       />
-                    </PosLabeledField>
+                    </div>
                   </div>
                 )}
               </div>
 
               {discountInvalid && (
-                <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium leading-relaxed text-rose-700 dark:text-rose-300">
+                <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium text-rose-700 dark:text-rose-300">
                   <AlertCircle className="mt-0.5 size-3 shrink-0" />
                   يجب أن يبقى صافي أجرة الخدمة أكبر من صفر بعد الخصم.
                 </p>
               )}
 
-              {/* ─── بطاقة الإجماليات بنمط POS Totals Card ─── */}
+              {/* بطاقة الإجماليات بنمط POS Totals Card */}
               <PosTotalsCard
                 countLabel="الأكياس المستلمة"
                 count={totalBags}
@@ -1115,9 +1186,9 @@ function MillingIntakePage() {
                 total={`${fmtNum(grandTotal)} ${currencySymbol}`}
               />
 
-              {/* تنبيهات السداد أو خطأ الزيادة */}
+              {/* تنبيه زيادة المبلغ المدفوع */}
               {isOverpaid && (
-                <div className="flex items-center gap-1.5 rounded-xl border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
+                <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>
                     المبلغ المدفوع ({fmtNum(currentPaid)}) أكبر من صافي الفاتورة (
@@ -1127,11 +1198,11 @@ function MillingIntakePage() {
               )}
 
               {remainingDue > 0 && (
-                <div className="flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                   <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                   {selectedCustomer ? (
                     <span className="truncate">
-                      سيُسجل المتبقي ({fmtNum(remainingDue)} {currencySymbol}) كدين آجل على:{" "}
+                      المتبقي ({fmtNum(remainingDue)} {currencySymbol}) كدين آجل على:{" "}
                       <strong>{selectedCustomer.name}</strong>
                     </span>
                   ) : (
@@ -1139,16 +1210,18 @@ function MillingIntakePage() {
                   )}
                 </div>
               )}
-              <div className="pt-2">
+
+              {/* زر اعتماد الاستلام وإصدار الفاتورة */}
+              <div className="pt-1">
                 <button
                   type="button"
                   data-form-nav
                   disabled={!canSubmit || submit.isPending}
                   onClick={() => submit.mutate()}
                   className={cn(
-                    "flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-md transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50",
+                    "flex h-11 w-full items-center justify-center gap-2 rounded-lg text-sm font-bold shadow-xs transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
                     remainingDue === 0
-                      ? "bg-primary text-primary-foreground shadow-primary/20 hover:opacity-95"
+                      ? "bg-primary text-primary-foreground hover:opacity-95"
                       : "bg-amber-600 hover:bg-amber-700 text-white",
                   )}
                 >
@@ -1160,30 +1233,16 @@ function MillingIntakePage() {
                   ) : (
                     <>
                       <CheckCircle2 className="h-5 w-5" />
-                      <span>تسجيل الاستلام وإصدار الفاتورة الرسمية</span>
+                      <span>تسجيل الاستلام وإصدار الفاتورة</span>
                       <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
                         Ctrl+↵
                       </kbd>
                     </>
                   )}
                 </button>
-                <p className="mt-1.5 flex items-center justify-center gap-2 text-[9px] text-muted-foreground">
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">Alt+1</kbd>
-                    سداد كامل
-                  </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">Alt+2</kbd>
-                    آجل
-                  </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <kbd className="rounded border border-border/70 bg-surface px-1">Ctrl+↵</kbd>
-                    إصدار
-                  </span>
-                </p>
               </div>
             </div>
-          </MillingPanel>
+          </div>
         </div>
 
         {/* سند سريع بعد الحفظ — مناسب للعملاء الذين لا يستخدمون الفواتير */}

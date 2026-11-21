@@ -37,7 +37,6 @@ import {
   expenseCategoryAccountsFn,
   saveExpenseCategoryFn,
   setExpenseCategoryAccountFn,
-  setProductionExpenseEligibilityFn,
 } from "@/functions/expenses/expense-settings";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { cn } from "@/lib/utils";
@@ -48,8 +47,8 @@ interface ExpenseCategory {
   name_ar: string | null;
   notes: string | null;
   is_active: boolean;
-  production_cost_eligible: boolean;
   account_id: string | null;
+  account_costing_scope: string | null;
 }
 
 interface ExpenseAccount {
@@ -134,38 +133,6 @@ export function ExpenseCategoriesSection({
     },
   });
 
-  const eligibility = useMutation({
-    mutationFn: async (input: { id: string; eligible: boolean }) => {
-      await setProductionExpenseEligibilityFn({
-        data: { categoryId: input.id, eligible: input.eligible },
-      });
-    },
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["expense-category-management"] }),
-        client.invalidateQueries({ queryKey: ["company-production"] }),
-        client.invalidateQueries({ queryKey: expenseKeys.lookups() }),
-      ]);
-    },
-    onError: (error: any) => {
-      toast.error(
-        error?.message || (isAr ? "تعذر تحديث أهلية البند" : "Could not update eligibility"),
-      );
-    },
-  });
-
-  /**
-   * ربط قيد المادة/التحويلية بالدليل الحسابي لا يكفي لتغطية تكلفة مشتركة مثل
-   * «رواتب وأجور» أو «إيجارات»: البند المشترك يجب أن يبقى جزئياً ويحمّل على التشغيلة
-   * ما يخصها فقط. لذلك نختم البند بين ثلاثة حالات بدل مفتاح ثنائي يدفع المستخدم
-   * إلى تأهيل البند العام كاملاً (فترسمل كل رواتب الإدارة والبيع).
-   */
-  const eligibilityMode = (cat: ExpenseCategory) =>
-    cat.production_cost_eligible ? "partial" : "none";
-  const applyEligibilityMode = (cat: ExpenseCategory, mode: string) => {
-    eligibility.mutate({ id: cat.id, eligible: mode === "partial" });
-  };
-
   const setActive = useMutation({
     mutationFn: async (category: ExpenseCategory) => {
       await saveExpenseCategoryFn({
@@ -230,8 +197,8 @@ export function ExpenseCategoriesSection({
             </CardTitle>
             <CardDescription className="mt-1">
               {isAr
-                ? "اربط كل بند بمصروف 5xxx في دليل الحسابات. «محصور بالتشغيلة» يعني أن البند يمكن تحميل جزء منه على تشغيلة — لا تُؤهل الرواتب والإيجار العامة كاملة، بل أنشئ لها بنداً جزئياً."
-                : "Map each item to a 5xxx expense account. “Allocated to runs” lets only the portion assigned to a run be capitalised into output inventory."}
+                ? "اربط كل بند بحساب مرحّل في دليل الحسابات. حسابات التصنيع وخدمة الطحن منفصلة في الدليل وتحدد مسار التكلفة تلقائيًا."
+                : "Map each item to a postable account. Separate manufacturing and milling service accounts in the chart determine the cost flow."}
             </CardDescription>
           </div>
 
@@ -293,9 +260,6 @@ export function ExpenseCategoriesSection({
                     <th className="px-4 py-3 text-start">
                       {isAr ? "الحساب المحاسبي التابع له" : "Ledger Account"}
                     </th>
-                    <th className="px-4 py-3 text-center">
-                      {isAr ? "تكلفة التشغيلة (التحويل)" : "Production cost"}
-                    </th>
                     <th className="px-4 py-3 text-center">{isAr ? "الحالة" : "Status"}</th>
                     {canEdit && (
                       <th className="px-4 py-3 text-end">{isAr ? "الإجراءات" : "Actions"}</th>
@@ -325,43 +289,21 @@ export function ExpenseCategoriesSection({
                             <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-mono font-semibold text-primary">
                               <Landmark className="size-3" />
                               {matchedAcc.code} · {matchedAcc.name_ar || matchedAcc.code}
+                              {cat.account_costing_scope === "MANUFACTURING" && (
+                                <span className="ms-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[9px] text-emerald-700 dark:text-emerald-300">
+                                  {isAr ? "تصنيع" : "Manufacturing"}
+                                </span>
+                              )}
+                              {cat.account_costing_scope === "MILLING_SERVICE" && (
+                                <span className="ms-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-300">
+                                  {isAr ? "خدمة طحن" : "Milling service"}
+                                </span>
+                              )}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
                               <AlertTriangle className="size-3" />
                               {isAr ? "غير مربوط بحساب" : "Unmapped"}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* ربط البند بدليل الحسابات وأثره على تكلفة التشغيلة */}
-                        <td className="px-4 py-3 text-center">
-                          {canEdit && cat.is_active ? (
-                            <Select
-                              value={eligibilityMode(cat)}
-                              onValueChange={(mode) => applyEligibilityMode(cat, mode)}
-                              disabled={eligibility.isPending || !cat.account_id}
-                            >
-                              <SelectTrigger
-                                className="mx-auto h-8 w-[150px] rounded-lg text-[11px] font-semibold"
-                                aria-label={
-                                  isAr ? "ربط البند بتكلفة التشغيلة" : "Production cost link"
-                                }
-                              >
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="none">
-                                  {isAr ? "مصروف فترة — لا يُرسمل" : "Period expense"}
-                                </SelectItem>
-                                <SelectItem value="partial">
-                                  {isAr ? "محصور بالتشغيلة (جزئي)" : "Allocated to runs"}
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">
-                              {cat.production_cost_eligible ? "✓" : "—"}
                             </span>
                           )}
                         </td>

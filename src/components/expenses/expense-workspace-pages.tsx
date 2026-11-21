@@ -643,13 +643,13 @@ export function ExpenseGuidePage() {
       >
         <p>
           {isAr
-            ? "الإنتاج لا يحتاج مركز تكلفة خاصاً: كل تشغيل تُحمَّل على مركز التكلفة الذي تختاره، ويجب أن يحمل المصروف المحمَّل نفس المركز. ما تحتاجه فعلاً هو بنود مصروف مرتبطة بحساب 5xxx في دليل الحسابات."
-            : "Production does not need its own cost center: a run is charged to the center it selects, and an allocated expense must carry the same center. What you need is expense items mapped to 5xxx ledger accounts."}
+            ? "أمر الإنتاج نفسه هو وعاء التكلفة، لذلك لا يلزم مركز تكلفة لإنشائه. تُحمّل عليه فقط المصروفات المرتبطة بحسابات التصنيع تحت 5250 في دليل الحسابات. مركز التكلفة اختياري للتقارير أو توزيع المصاريف المشتركة."
+            : "The production order is the cost object, so it does not require a cost center. Only expenses mapped to manufacturing accounts under 5250 can be allocated. Cost centers are optional for shared cost analysis."}
         </p>
         <p>
           {isAr
-            ? "في إعداد المصروفات اجعل البند «محصور بالتشغيلة»: يُحمَّل الجزء الذي تختاره على 1312 ثم إلى مخزون النواتج (1313/1314). أما «مصروف فترة» فلا يُرسمل أبداً."
-            : "In expense setup set the item to “Allocated to runs”: the portion you assign is capitalised to 1312 and then to output inventory (1313/1314). “Period expense” is never capitalised."}
+            ? "لا يوجد إعداد أهلية على بند المصروف. الحساب المرتبط به هو الذي يحدد المسار: حسابات التصنيع تُعرض للتخصيص على التشغيلة، بينما الحسابات العامة وحسابات خدمة الطحن تبقى خارجها."
+            : "Expense items no longer have a capitalisation switch. Their linked account determines the flow: manufacturing accounts appear for production allocation, while general and milling service accounts stay separate."}
         </p>
         <p className="rounded-lg bg-muted/50 p-3 font-medium">
           {isAr
