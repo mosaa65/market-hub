@@ -1,0 +1,369 @@
+/**
+ * حوار «استرداد رصيد العميل» — سحب نقدي أو تحويلي من رصيد العميل الدائن.
+ *
+ * لماذا هذا الحوار موجود:
+ * كان الرصيد الدائن للعميل (دفعة مقدمة أو فائض سداد) لا يمكن إخراجه إطلاقاً:
+ *   • «تحصيل» يسجّل الدائن أيضاً فيزيد الرصيد بدل أن ينقصه.
+ *   • «دفعة مقدمة» تزيده حتماً.
+ *   • بيع آجل يُسوّى تلقائياً من الرصيد الدائن في نقطة البيع، لكن العميل الذي
+ *     يريد **نقده** لا يشتري كان محتجزاً.
+ * هذا الحوار يقفل الفجوة: استرداد بمبلغ لا يتجاوز الرصيد الدائن الفعلي من الدفتر،
+ * مقابل صندوق أو بنك — وهو العكس المحاسبي لقيد التحصيل.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { ArrowDownToLine, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { AmountInput } from "@/components/commerce/amount-input";
+import { useI18n } from "@/lib/i18n";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { parseAmount, roundMoney, today } from "@/lib/expenses/query-keys";
+import { refundCustomerCreditFn } from "@/functions/treasury/refund-customer-credit";
+import { supabase } from "@/integrations/supabase/client";
+
+interface TreasuryVesselOption {
+  id: string;
+  name: string;
+  account_code?: string | null;
+}
+
+/**
+ * خزائن الصرف المتاحة. نقرأ الصندوق/البنك الفعليين حتى لا يُصدر القيد دائناً
+ * على حساب وهمي. إن تعذّرت القراءة لا نمنع الحوار؛ الخادم يعيّن الوعاء الافتراضي.
+ */
+function useRefundVessels(enabled: boolean) {
+  return useQuery({
+    queryKey: ["customer-refund-vessels"],
+    enabled,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const db = supabase as any;
+      const [cashboxes, banks] = await Promise.all([
+        db
+          .from("cashboxes")
+          .select("id,name_ar,name_en,is_default,is_active")
+          .eq("is_active", true)
+          .order("is_default", { ascending: false }),
+        db
+          .from("company_bank_accounts")
+          .select("id,name_ar,bank_name,is_default,is_active")
+          .eq("is_active", true)
+          .order("is_default", { ascending: false }),
+      ]);
+      const cash: TreasuryVesselOption[] = (cashboxes.data ?? []).map((row: any) => ({
+        id: row.id,
+        name: row.name_ar || row.name_en || row.id,
+      }));
+      const bank: TreasuryVesselOption[] = (banks.data ?? []).map((row: any) => ({
+        id: row.id,
+        name: row.name_ar || row.bank_name || row.id,
+      }));
+      return { cash, bank };
+    },
+  });
+}
+
+export function CustomerRefundDialog({
+  open,
+  onOpenChange,
+  customerId,
+  customerName,
+  creditBalance,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  customerId: string;
+  customerName: string;
+  /** الرصيد الدائن المتاح (موجب). الصفر يعني لا يُفتح الحوار. */
+  creditBalance: number;
+}) {
+  const { lang } = useI18n();
+  const isAr = lang === "ar";
+  const qc = useQueryClient();
+  const { currencySymbol } = useCompanyCurrency();
+  const vessels = useRefundVessels(open);
+
+  const [amountStr, setAmountStr] = useState("");
+  const [method, setMethod] = useState<"cash" | "bank_transfer">("cash");
+  const [vesselId, setVesselId] = useState("");
+  const [date, setDate] = useState(today());
+  const [note, setNote] = useState("");
+
+  const available = Math.max(0, roundMoney(Number(creditBalance) || 0));
+
+  useEffect(() => {
+    if (!open) return;
+    // نملأ كامل الرصيد الدائن افتراضياً — الخيار الغالب هو سحب كل ما له.
+    setAmountStr(available > 0 ? String(available) : "");
+    setMethod("cash");
+    setVesselId("");
+    setDate(today());
+    setNote("");
+  }, [open, available]);
+
+  const options = useMemo(
+    () => (method === "cash" ? (vessels.data?.cash ?? []) : (vessels.data?.bank ?? [])),
+    [method, vessels.data],
+  );
+  useEffect(() => {
+    if (!open) return;
+    // وعاء واحد متاح يُختار تلقائياً، وإلا يُترك للمستخدم.
+    // المعتمد على `options` المذكور في المسوغات هو طوله لا محتواه، والطول يتبع
+    // للطريقة والبيانات.
+    setVesselId(options.length === 1 ? options[0].id : "");
+  }, [open, method, options]);
+
+  const parsed = parseAmount(amountStr);
+  const amount = parsed.ok ? roundMoney(parsed.value) : 0;
+  const exceeds = amount > available + 0.005;
+  const valid = amount > 0 && !exceeds && Boolean(date);
+
+  const refund = useMutation({
+    mutationFn: async () =>
+      refundCustomerCreditFn({
+        data: {
+          customerId,
+          amount,
+          paymentMethod: method,
+          paymentMethodId: method,
+          cashboxId: method === "cash" ? vesselId || null : null,
+          bankAccountId: method === "bank_transfer" ? vesselId || null : null,
+          paymentDate: date,
+          notes: note.trim() || null,
+        },
+      }),
+    onSuccess: async (res) => {
+      toast.success(
+        isAr
+          ? `تم استرداد ${amount} ${currencySymbol} للعميل — إيصال ${res.receiptNumber}`
+          : `Refunded ${amount} to the customer — receipt ${res.receiptNumber}`,
+      );
+      onOpenChange(false);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["customer-statements"] }),
+        qc.invalidateQueries({ queryKey: ["customers"] }),
+        qc.invalidateQueries({ queryKey: ["customer"] }),
+        qc.invalidateQueries({ queryKey: ["customer-payments"] }),
+        qc.invalidateQueries({ queryKey: ["debts"] }),
+        qc.invalidateQueries({ queryKey: ["treasury"] }),
+        qc.invalidateQueries({ queryKey: ["inventory"] }),
+      ]);
+    },
+    onError: (error: any) => {
+      const raw = String(error?.message ?? error ?? "");
+      toast.error(
+        raw.includes("لا يوجد رصيد دائن")
+          ? isAr
+            ? "لا يوجد رصيد دائن قابل للاسترداد لهذا العميل"
+            : "This customer has no refundable credit balance"
+          : raw.includes("يتجاوز الرصيد")
+            ? isAr
+              ? "المبلغ يتجاوز الرصيد الدائن المتاح"
+              : "Amount exceeds the available credit balance"
+            : raw || (isAr ? "تعذر الاسترداد" : "Refund failed"),
+      );
+    },
+  });
+
+  const summary = useMemo(
+    () => [
+      {
+        label: isAr ? "الرصيد الدائن المتاح" : "Available credit",
+        value: `${available.toLocaleString(isAr ? "ar" : "en-US", { maximumFractionDigits: 2 })} ${currencySymbol}`,
+      },
+      {
+        label: isAr ? "المتبقي بعد الاسترداد" : "Remaining after refund",
+        value: `${Math.max(0, roundMoney(available - amount)).toLocaleString(
+          isAr ? "ar" : "en-US",
+          { maximumFractionDigits: 2 },
+        )} ${currencySymbol}`,
+      },
+    ],
+    [available, amount, currencySymbol, isAr],
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md rounded-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base font-bold">
+            <span className="grid size-9 place-items-center rounded-xl bg-amber-500/15 text-amber-600">
+              <ArrowDownToLine className="size-5" />
+            </span>
+            {isAr ? "استرداد رصيد العميل" : "Refund customer credit"}
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            {isAr
+              ? `سحب مبلغ من رصيد «${customerName}» الدائن نقداً أو تحويلاً. يُخصم من رصيده ويُصرف من الصندوق أو البنك.`
+              : `Pay out part of ${customerName}'s credit balance from the cashbox or bank.`}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 py-1">
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-surface-2/40 p-2.5 text-[11px]">
+            {summary.map((item) => (
+              <div key={item.label}>
+                <p className="font-semibold text-muted-foreground">{item.label}</p>
+                <p className="mt-0.5 font-bold tabular-nums text-foreground">{item.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="refund-amount" className="text-xs font-bold">
+              {isAr ? "المبلغ المسترد *" : "Refund amount *"}
+            </Label>
+            <AmountInput
+              id="refund-amount"
+              label={isAr ? "المبلغ المسترد" : "Refund amount"}
+              value={amountStr}
+              onValueChange={setAmountStr}
+              placeholder="0.00"
+              dir="ltr"
+              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-lg font-bold"
+            />
+            {exceeds && (
+              <p className="text-[11px] font-semibold text-rose-600">
+                {isAr
+                  ? "المبلغ يتجاوز الرصيد الدائن المتاح"
+                  : "Amount exceeds the available credit"}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs font-bold">
+              {isAr ? "طريقة الصرف *" : "Payout method *"}
+            </Label>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { key: "cash", label: isAr ? "نقداً من الصندوق" : "Cash" },
+                  { key: "bank_transfer", label: isAr ? "تحويل بنكي" : "Bank transfer" },
+                ] as const
+              ).map((choice) => (
+                <button
+                  key={choice.key}
+                  type="button"
+                  onClick={() => setMethod(choice.key)}
+                  className={
+                    method === choice.key
+                      ? "rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-bold text-primary"
+                      : "rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
+                  }
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="flex items-center gap-1.5 text-xs font-bold">
+              <Wallet className="size-3.5 text-muted-foreground" />
+              {method === "cash"
+                ? isAr
+                  ? "الصندوق"
+                  : "Cashbox"
+                : isAr
+                  ? "الحساب البنكي"
+                  : "Bank account"}
+            </Label>
+            <select
+              value={vesselId}
+              onChange={(event) => setVesselId(event.target.value)}
+              className="h-10 w-full rounded-xl border border-input bg-background px-3 text-xs font-semibold"
+            >
+              <option value="">
+                {vessels.isLoading
+                  ? isAr
+                    ? "جارٍ التحميل…"
+                    : "Loading…"
+                  : isAr
+                    ? "الوعاء الافتراضي"
+                    : "Default vessel"}
+              </option>
+              {options.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+            {!vessels.isLoading && options.length === 0 && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                {isAr
+                  ? "لا يوجد صندوق/بنك نشط مطابق؛ سيُستخدم الوعاء الافتراضي في الخادم."
+                  : "No active vessel found; the server default will be used."}
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-date" className="text-xs font-bold">
+                {isAr ? "التاريخ *" : "Date *"}
+              </Label>
+              <Input
+                id="refund-date"
+                type="date"
+                value={date}
+                max={today()}
+                onChange={(event) => setDate(event.target.value)}
+                className="h-10 rounded-xl text-xs"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-note" className="text-xs font-bold">
+                {isAr ? "ملاحظة" : "Note"}
+              </Label>
+              <Input
+                id="refund-note"
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                placeholder={isAr ? "اختياري" : "Optional"}
+                className="h-10 rounded-xl text-xs"
+              />
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            disabled={refund.isPending}
+            className="rounded-xl text-xs"
+          >
+            {isAr ? "إلغاء" : "Cancel"}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => refund.mutate()}
+            disabled={!valid || refund.isPending}
+            className="rounded-xl text-xs font-bold"
+          >
+            {refund.isPending
+              ? isAr
+                ? "جارٍ الاسترداد…"
+                : "Refunding…"
+              : isAr
+                ? "تأكيد الاسترداد"
+                : "Confirm refund"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

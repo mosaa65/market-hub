@@ -544,7 +544,11 @@ export async function readExpenseEntry(
   };
 }
 
-/** production_expense_line_available حرفيًا (013): sql STABLE security definer. */
+/**
+ * احسب الجزء القابل للتحميل من بند المصروف مباشرةً داخل معاملة الإنتاج.
+ * لا نعتمد على دالة مساعدة قد لا تكون موجودة في قواعد البيانات التي لم تطبق
+ * ترحيلها التاريخي؛ أضفنا أيضًا تعريفًا متوافقًا في ترحيل الاستعادة.
+ */
 export async function productionExpenseLineAvailable(
   tx: PoolClient,
   expenseLineId: string,
@@ -560,8 +564,32 @@ export async function productionExpenseLineAvailable(
     available_amount: string | number;
     expense_account_code: string;
   }>(
-    `SELECT r.eligible_amount, r.allocated_amount, r.available_amount, r.expense_account_code
-       FROM public.production_expense_line_available($1::uuid) r`,
+    `SELECT
+       round(el.net_amount + CASE WHEN ee.tax_recoverable THEN 0 ELSE el.tax_amount END, 2) AS eligible_amount,
+       coalesce(alloc.allocated_amount, 0)::numeric AS allocated_amount,
+       greatest(
+         round(el.net_amount + CASE WHEN ee.tax_recoverable THEN 0 ELSE el.tax_amount END, 2)
+           - coalesce(alloc.allocated_amount, 0),
+         0
+       )::numeric AS available_amount,
+       a.code AS expense_account_code
+     FROM public.expense_lines el
+     JOIN public.expense_entries ee ON ee.id = el.entry_id
+     JOIN public.expense_categories ec ON ec.id = el.category_id
+     JOIN public.accounts a ON a.id = ec.account_id
+     LEFT JOIN LATERAL (
+       SELECT sum(pa.amount) AS allocated_amount
+         FROM public.production_order_cost_allocations pa
+         JOIN public.production_orders po ON po.id = pa.production_order_id
+        WHERE pa.expense_line_id = el.id
+          AND po.status <> 'REVERSED'
+     ) alloc ON true
+    WHERE el.id = $1::uuid
+      AND ec.is_active
+      AND ec.production_cost_eligible
+      AND a.is_active
+      AND a.is_postable
+      AND a.account_type::text = 'EXPENSE'`,
     [expenseLineId],
   );
   if (!rows[0]) return null;

@@ -124,9 +124,11 @@ export async function recordCustomerPaymentInner(
   const customerBalance = await customerBalanceLock(tx, input.customerId);
   if (customerBalance === null) throw new BusinessRuleError("Customer is unavailable");
 
-  // رصيد الدفتر يُحسب للعرض/التسوية فقط — شرط سقف السداد أصبح على الفواتير
-  // (مطابقًا للدالة الأصلية في القاعدة)، لأن تطابقه مع الدفتر غير مضمون
-  // وكان يمنع سدادات صحيحة عند أي انحراف تاريخي بينه وبين الفواتير.
+  /*
+   * رصيد الدفتر مطلوب الآن لسقف التحصيل أيضاً: المتاح للتحصيل = متبقي الفواتير +
+   * الرصيد الدائن القابل للاستهلاك. بدون ذلك كان عميل عنده رصيد دائن يُمنع من
+   * تحصيل فاتورته رغم أن ماله يستحق الخصم.
+   */
   const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
 
   const vessel = await resolveSettlementVessel(tx, {
@@ -159,12 +161,19 @@ export async function recordCustomerPaymentInner(
       throw new BusinessRuleError("Invoice has no outstanding balance");
     }
   } else {
-    // نفس قاعدة الدالة الأصلية (ومسار الدفع المجزأ): المقبوض لا يتجاوز مجموع
-    // المتبقي على فواتير العميل غير المسددة. زيادة عن ذلك تصبح دفعة مقدمة.
+    /*
+     * المقبوض لا يتجاوز المتاح للتحصيل = متبقي الفواتير + رصيد دائن قابل للاستهلاك.
+     * كان السقف متعلقاً بـ outstanding وحده، فعميل عنده رصيد دائن (دفعة مقدمة)
+     * لا يستطيع تحصيل فاتورته — ورسالة «يتجاوز المتبقي» تُظهر أن ماله غير موجود.
+     * الزيادة عن متبقي الفواتير تُسوَّى من الرصيد الدائن أولاً (وهى المطابقة
+     * لما يفهمه المستخدم: عندي فلوس فاخصمها)، ثم تُصبح دفعة مقدمة قابلة للاسترداد.
+     */
     const outstanding = await customerOutstandingOnInvoices(tx, input.customerId);
-    if (outstanding > 0 && amount > outstanding + 0.001) {
+    const credit = roundN(Math.max(0, -ledgerBalance), 2);
+    const collectible = roundN(outstanding + credit, 2);
+    if (collectible > 0 && amount > collectible + 0.001) {
       throw new BusinessRuleError(
-        `Payment exceeds the customer outstanding balance (${outstanding.toFixed(2)})`,
+        `التحصيل (${amount.toFixed(2)}) يتجاوز المتبقي على الفواتير (${outstanding.toFixed(2)}) والرصيد الدائن (${credit.toFixed(2)})`,
       );
     }
   }
@@ -380,12 +389,14 @@ export async function recordCustomerPaymentSplitsInner(
       throw new BusinessRuleError("Invoice has no outstanding balance");
     }
   } else {
-    // نفس منطق الدالة الأصلية في القاعدة: المقبوض لا يتجاوز مجموع المتبقي
-    // على فواتير العميل غير المسددة (لا شرط على رصيد الدفتر).
+    // نفس المعادلة في المسار المجزأ: متبقي الفواتير + الرصيد الدائن المتاح.
     const outstanding = await customerOutstandingOnInvoices(tx, input.customerId);
-    if (outstanding > 0 && total > outstanding + 0.001) {
+    const ledgerBalanceForSplit = await customerLedgerBalance(tx, input.customerId);
+    const creditForSplit = roundN(Math.max(0, -ledgerBalanceForSplit), 2);
+    const collectible = roundN(outstanding + creditForSplit, 2);
+    if (collectible > 0 && total > collectible + 0.001) {
       throw new BusinessRuleError(
-        `Payment exceeds the customer outstanding balance (${outstanding.toFixed(2)})`,
+        `التحصيل (${total.toFixed(2)}) يتجاوز المتبقي على الفواتير (${outstanding.toFixed(2)}) والرصيد الدائن (${creditForSplit.toFixed(2)})`,
       );
     }
   }
@@ -933,6 +944,198 @@ export async function recordSupplierPaymentInner(
   });
 
   return { paymentId, voucherNumber, journalEntryId: journalId, newBalance };
+}
+
+/**
+ * استرداد رصيد دائن لعميل — «سحب» العميل لماله المدفوع مقدماً.
+ *
+ * كان هذا المسار غائباً تماماً: يمكن للعميل تكوين رصيد دائن (دفعة مقدمة أو
+ * استعلامات)، ولا توجد أي طريقة لإخراجه نقداً أو تحويلاً — فيبقى المال حبيس
+ * حساب العميل، وكل محاولة «تحصيل» تزيد الرصيد الدائن بدل أن تُنقصه.
+ *
+ * الحساب: مدين 2121 (ذمة/سلفة للعميل) بالمبلغ، دائن وعاء الصرف (صندوق/بنك).
+ * هذا هو عكس قيد التحصيل (Dr صندوق / Cr 1211) لأن الأثر عكسي تماماً.
+ *
+ * الضوابط: المبلغ لا يتجاوز الرصيد الدائن الفعلي من الدفتر، ولا يُسمح
+ * باسترداد يجعل العميل مديناً (ذلك بيع أو سلفة، لا استرداد) — تشتري آجلاً
+ * عبر نقطة البيع وتحاسبه تلقائياً على رصيده الدائن.
+ */
+export async function refundCustomerCreditInner(
+  tx: PoolClient,
+  session: ServerSession,
+  input: {
+    customerId: string;
+    amount: number;
+    paymentMethod?: string | null;
+    paymentMethodId?: string | null;
+    cashboxId?: string | null;
+    bankAccountId?: string | null;
+    accountCode?: string | null;
+    paymentDate?: string | null;
+    notes?: string | null;
+  },
+): Promise<{ refundId: string; receiptNumber: string; newBalance: number }> {
+  const userId = session.userId;
+  if (!input.customerId) throw new BusinessRuleError("Customer ID is required");
+  if (!(input.amount > 0)) {
+    throw new BusinessRuleError("Refund amount must be greater than zero");
+  }
+
+  await assertPaymentRole(tx, session);
+
+  const active = await customerActive(tx, input.customerId);
+  if (!active) throw new BusinessRuleError("العميل غير موجود أو غير نشط");
+
+  // اقفل صف العميل قبل قراءة الرصيد حتى لا ينجح استردادان متزامنان للمبلغ نفسه.
+  const lockedBalance = await customerBalanceLock(tx, input.customerId);
+  if (lockedBalance === null) throw new BusinessRuleError("العميل غير موجود أو غير نشط");
+
+  // رصيد الدفتر هو المصدر: المدين (موجب) يزيد ما على العميل، الدائن (سالب) ما له.
+  const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
+  const availableCredit = roundN(Math.max(0, -ledgerBalance), 2);
+  const amount = roundN(input.amount, 2);
+  if (availableCredit <= 0) {
+    throw new BusinessRuleError("لا يوجد رصيد دائن لهذا العميل قابل للاسترداد");
+  }
+  if (amount > availableCredit + 0.005) {
+    throw new BusinessRuleError(
+      `المبلغ المطلوب ${amount} يتجاوز الرصيد الدائن المتاح ${availableCredit}`,
+    );
+  }
+
+  // وعاء الصرف: نقداً أو تحويلاً — «آجل» ليس وسيلة استرداد.
+  const rawMethod = (input.paymentMethod ?? input.paymentMethodId ?? "cash").trim() || "cash";
+  const normalizedLookup = ["bank", "transfer", "card"].includes(rawMethod.toLowerCase())
+    ? "bank_transfer"
+    : rawMethod;
+  const canonicalMethod = await resolveWritablePaymentMethod(
+    tx,
+    normalizedLookup,
+    "customer_collection",
+    false,
+  );
+  if (canonicalMethod === "credit") {
+    throw new BusinessRuleError("الاسترداد لا يقبل «آجل» — اختر صندوقاً أو حساباً بنكياً");
+  }
+
+  const vessel = await resolveSettlementVessel(tx, {
+    method: canonicalMethod,
+    paymentMethodId: input.paymentMethodId ?? normalizedLookup,
+    cashboxId: input.cashboxId ?? null,
+    bankAccountId: input.bankAccountId ?? null,
+  });
+
+  const account =
+    (input.accountCode?.trim() || null) ??
+    (await resolveDocumentSettlementAccount(
+      tx,
+      canonicalMethod,
+      vessel.cashboxId,
+      vessel.bankAccountId,
+      normalizedLookup,
+    )) ??
+    (await paymentMethodLedgerAccount(tx, canonicalMethod)) ??
+    (canonicalMethod === "bank_transfer" ? "1111" : "1101");
+
+  const paymentDate = input.paymentDate ?? (await businessToday(tx));
+  if (paymentDate > (await businessToday(tx))) {
+    throw new BusinessRuleError(`A refund cannot be dated in the future (${paymentDate})`);
+  }
+  const receiptNumber = await nextCustomerReceiptNumber(tx);
+  const note = input.notes?.trim() || `استرداد رصيد دائن ${receiptNumber}`;
+
+  /*
+   * الصف يُسجّل في customer_payments ليظهر في سجل العميل وفي الخزينة، ويتميّز
+   * بمبلغه المرجعي. الدفتر يحمل قيداً من نوع 'refund' (غير مسموح في قيد
+   * customer_ledger) — لذلك نكتب 'credit' مع بيان صريح، ويبقى الأثر محسوباً
+   * لأن القيد في الدفتر دائن (سالب).
+   */
+  const refundId = await insertCustomerPayment(tx, {
+    customerId: input.customerId,
+    invoiceId: null,
+    amount,
+    paymentMethod: canonicalMethod,
+    paymentDate,
+    note,
+    createdBy: userId,
+    cashboxId: vessel.cashboxId,
+    bankAccountId: vessel.bankAccountId,
+    paymentMethodId: input.paymentMethodId ?? normalizedLookup,
+    paymentReference: receiptNumber,
+  });
+
+  await insertCustomerLedgerPayment(tx, {
+    customerId: input.customerId,
+    credit: amount,
+    referenceId: refundId,
+    occurredAt: new Date(`${paymentDate}T00:00:00Z`),
+    createdBy: userId,
+    sourceKey: `customer_refund:${refundId}`,
+    note: `${note} — استرداد نقدي للعميل`,
+    entryType: "credit",
+  });
+
+  const journalId = await createJournalEntry(tx, {
+    memo: `استرداد رصيد دائن للعميل (${receiptNumber})`,
+    entryDate: paymentDate,
+    sourceType: "customer_refund",
+    sourceId: refundId,
+    actorId: userId,
+    lines: [
+      {
+        account_code: "2121",
+        debit: amount,
+        memo: `استرداد رصيد دائن للعميل ${receiptNumber}`,
+        partner_type: "customer",
+        partner_id: input.customerId,
+      },
+      {
+        account_code: account,
+        credit: amount,
+        memo: `صرف نقدي من ${canonicalMethod === "bank_transfer" ? "البنك" : "الصندوق"}`,
+      },
+    ],
+  });
+
+  await recalculateCustomerBalance(
+    tx,
+    input.customerId,
+    `استرداد رصيد — ${refundId}`,
+    "document_repost",
+  );
+  // إعادة الاحتساب تُرجع unknown؛ نقرأ الرصيد المخزَّن المحدَّث من صف العميل.
+  const { rows: balanceRows } = await tx.query<{ balance: string | null }>(
+    "SELECT balance::text FROM public.customers WHERE id = $1::uuid",
+    [input.customerId],
+  );
+  const newBalance = Number(balanceRows[0]?.balance ?? 0);
+
+  await insertAudit(tx, {
+    actorId: userId,
+    action: "customer_refund.recorded",
+    entityType: "customer_payment",
+    entityId: refundId,
+    payload: {
+      receipt_number: receiptNumber,
+      customer_id: input.customerId,
+      amount,
+      account_code: account,
+      payment_method: canonicalMethod,
+      cashbox_id: vessel.cashboxId,
+      bank_account_id: vessel.bankAccountId,
+      new_balance: newBalance,
+      journal_entry_id: journalId,
+    },
+  });
+
+  return { refundId, receiptNumber, newBalance };
+}
+
+export function refundCustomerCredit(
+  session: ServerSession,
+  input: Parameters<typeof refundCustomerCreditInner>[2],
+) {
+  return withTreasuryTransaction((tx) => refundCustomerCreditInner(tx, session, input));
 }
 
 export function recordSupplierPayment(

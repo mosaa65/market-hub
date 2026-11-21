@@ -36,6 +36,7 @@ import { QuantityInput } from "@/components/ui/quantity-input";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
+import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
 import { useExpenseLookups } from "@/hooks/use-expenses";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -973,34 +974,24 @@ export function CompanyProductionPage() {
                           className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[1.8fr_1fr_1.4fr_1.2fr_auto]"
                         >
                           <MillingField label="بند التكلفة / الحساب">
-                            <MillingSelect
+                            <ExpenseCategoryPicker
+                              categories={eligibleCostCategories}
                               value={line.categoryId}
-                              onChange={(event) =>
+                              onChange={(value) =>
                                 setDirectCosts((current) =>
                                   current.map((item, i) =>
-                                    i === index
-                                      ? { ...item, categoryId: event.target.value }
-                                      : item,
+                                    i === index ? { ...item, categoryId: value } : item,
                                   ),
                                 )
                               }
-                              className={rowSelectClass}
-                            >
-                              <option value="">اختر بند التكلفة…</option>
-                              {eligibleCostCategories.map((cat) => {
-                                const official =
-                                  cat.account_name_ar?.trim() ||
-                                  cat.account_name?.trim() ||
-                                  cat.name_ar ||
-                                  cat.name;
-                                return (
-                                  <option key={cat.id} value={cat.id}>
-                                    {cat.account_code ? `${cat.account_code} · ` : ""}
-                                    {official}
-                                  </option>
-                                );
-                              })}
-                            </MillingSelect>
+                              lang="ar"
+                              label="بند التكلفة / الحساب"
+                              emptyLabel="اختر بند التكلفة…"
+                              className="w-full"
+                              loading={expenseLookups.isLoading}
+                              error={expenseLookups.isError}
+                              onRetry={() => void expenseLookups.refetch()}
+                            />
                           </MillingField>
 
                           <MillingField label="المبلغ">
