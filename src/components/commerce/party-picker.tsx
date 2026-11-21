@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { Check, ChevronDown, ShoppingBag, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,9 @@ interface PartyPickerProps {
   emptyLabel?: string;
   className?: string;
   kind: "customer" | "supplier";
+  autoFocus?: boolean;
+  onSelectForward?: () => void;
+  id?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -108,6 +111,9 @@ export function PartyPicker({
   emptyLabel,
   className = "",
   kind,
+  autoFocus = false,
+  onSelectForward,
+  id,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -116,6 +122,16 @@ export function PartyPicker({
   const selected = options.find((option) => option.id === value);
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
   const PartyIcon = kind === "customer" ? UserRound : Truck;
+
+  useEffect(() => {
+    if (autoFocus && triggerRef.current) {
+      const timer = setTimeout(() => {
+        triggerRef.current?.focus();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [autoFocus]);
+
   // A system cash party is the explicit counterpart for the blank/walk-in
   // choice. Showing both creates two entries that perform the same role.
   const showEmptyItem = Boolean(emptyLabel && !options.some((option) => option.is_system));
@@ -139,6 +155,12 @@ export function PartyPicker({
   const select = (nextValue: string) => {
     onChange(nextValue);
     setOpen(false);
+    if (onSelectForward) {
+      setTimeout(() => {
+        onSelectForward();
+      }, 60);
+      return;
+    }
     /*
      * نقل التركيز إلى الحقل التالي (طريقة الدفع) فور الاختيار
      */
@@ -157,6 +179,7 @@ export function PartyPicker({
       <PopoverTrigger asChild>
         <Button
           ref={triggerRef}
+          id={id}
           type="button"
           variant="outline"
           role="combobox"
@@ -166,6 +189,10 @@ export function PartyPicker({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
+              if (onSelectForward && selected) {
+                onSelectForward();
+                return;
+              }
               if (selected) {
                 moveFieldFocus(e.currentTarget, "next");
               } else {

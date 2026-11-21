@@ -31,6 +31,7 @@ interface WarehousePickerProps {
   disabled?: boolean;
   onAddNew?: () => void;
   compactOnSmall?: boolean;
+  dataFormNav?: boolean;
 }
 
 export function WarehousePicker({
@@ -44,6 +45,7 @@ export function WarehousePicker({
   disabled = false,
   onAddNew,
   compactOnSmall = false,
+  dataFormNav = true,
 }: WarehousePickerProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -79,7 +81,8 @@ export function WarehousePicker({
           role="combobox"
           aria-label={defaultLabel}
           aria-expanded={open}
-          data-form-nav
+          {...(dataFormNav ? { "data-form-nav": true } : {})}
+          tabIndex={dataFormNav ? 0 : -1}
           onKeyDown={(e) => {
             if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(e.key)) {
               e.preventDefault();

@@ -247,12 +247,48 @@ export async function findIdempotentEntry(
 /** expense_write_lines حرفيًا: حذف السطور وإعادة حسابها (INCLUSIVE/EXCLUSIVE/NONE). */
 export async function writeExpenseLines(
   tx: PoolClient,
-  args: { entryId: string; lines: unknown; taxMode: string },
+  args: {
+    entryId: string;
+    lines: unknown;
+    taxMode: string;
+    allowedCostingScope?: "GENERAL" | "MANUFACTURING" | "MILLING_SERVICE";
+    allowedCategoryIds?: string[];
+  },
 ): Promise<{ total: number; count: number }> {
   const raw = args.lines;
   if (!Array.isArray(raw) || raw.length === 0) {
     throw new Error("At least one expense line is required");
   }
+
+  const categoryIds = Array.from(
+    new Set(
+      (raw as Array<Record<string, unknown>>)
+        .map((line) => (typeof line.category_id === "string" ? line.category_id : ""))
+        .filter(Boolean),
+    ),
+  );
+  if (categoryIds.length > 0) {
+    const { rows: scopedCategories } = await tx.query<{
+      id: string;
+      costing_scope: string | null;
+    }>(
+      `SELECT c.id::text AS id, a.costing_scope
+         FROM public.expense_categories c
+         LEFT JOIN public.accounts a ON a.id = c.account_id
+        WHERE c.id = ANY($1::uuid[])`,
+      [categoryIds],
+    );
+    const allowedIds = new Set(args.allowedCategoryIds ?? []);
+    const allowedScope = args.allowedCostingScope ?? "GENERAL";
+    const forbidden = scopedCategories.some(
+      (category) =>
+        (category.costing_scope ?? "GENERAL") !== allowedScope && !allowedIds.has(category.id),
+    );
+    if (forbidden) {
+      throw new Error("Expense category belongs to a different activity; choose a matching category");
+    }
+  }
+
   await tx.query("DELETE FROM public.expense_lines WHERE entry_id = $1::uuid", [args.entryId]);
 
   let total = 0;

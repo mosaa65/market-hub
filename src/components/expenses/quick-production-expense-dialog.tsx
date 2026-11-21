@@ -25,8 +25,6 @@ import { cn } from "@/lib/utils";
 interface QuickProductionExpenseDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  costCenterId?: string | null;
-  costCenterName?: string;
   warehouseId?: string;
   defaultDate?: string;
   onExpenseAdded?: (expenseEntryId?: string, amount?: number) => void | Promise<void>;
@@ -35,8 +33,6 @@ interface QuickProductionExpenseDialogProps {
 export function QuickProductionExpenseDialog({
   open,
   onOpenChange,
-  costCenterId,
-  costCenterName,
   warehouseId,
   defaultDate,
   onExpenseAdded,
@@ -66,7 +62,13 @@ export function QuickProductionExpenseDialog({
   // حسابات التصنيع فقط، مع إزالة التكرار وإعطاء الأولوية للحساب الرسمي
   const eligibleCategories = useMemo(() => {
     const raw = (lookups.data?.categories ?? [])
-      .filter((c) => c.is_active && c.account_costing_scope === "MANUFACTURING" && c.account_id)
+      .filter(
+        (c) =>
+          c.is_active &&
+          c.account_costing_scope === "MANUFACTURING" &&
+          ["5251", "5252", "5253"].includes(c.account_code ?? "") &&
+          c.account_id,
+      )
       .sort((a, b) => (b.usage_count || 0) - (a.usage_count || 0));
 
     const seen = new Set<string>();
@@ -158,13 +160,13 @@ export function QuickProductionExpenseDialog({
       const reqKey = globalThis.crypto?.randomUUID?.() ?? `prod-exp-${Date.now()}`;
 
       const effectiveDate = defaultDate || today();
-      // 1. إنشاء المصروف وربطه بمركز التحليل اختياريًا
+      // 1. إنشاء تكلفة قابلة للإسناد المباشر إلى التشغيلة
       const created = await mutations.create.mutateAsync({
         expense_date: effectiveDate,
         entry_type: "DIRECT",
         payee_type: "NONE",
         warehouse_id: warehouseId || null,
-        cost_center_id: costCenterId || null,
+        cost_center_id: null,
         description: description.trim(),
         submit: !canDirectApproveAndPost,
         tax_mode: "NONE",
@@ -178,7 +180,7 @@ export function QuickProductionExpenseDialog({
             quantity: 1,
             unit_price: lineAmount,
             tax_rate: 0,
-            cost_center_id: costCenterId || null,
+            cost_center_id: null,
           },
         ],
       });
@@ -256,7 +258,7 @@ export function QuickProductionExpenseDialog({
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
                 {ar
-                  ? `تسجيل وصرف مباشر لتكلفة ${costCenterName ? `مركز «${costCenterName}»` : "التشغيلة"} دون مغادرة الصفحة.`
+                  ? "تسجيل وصرف تكلفة مباشرة للتشغيلة دون مغادرة الصفحة. المصروفات العامة لا تُضاف هنا."
                   : "Quick expense disbursement allocated directly to this production run."}
               </DialogDescription>
             </div>
@@ -419,8 +421,8 @@ export function QuickProductionExpenseDialog({
             {eligibleCategories.length === 0 && !lookups.isLoading && (
               <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
                 {ar
-                  ? "لا توجد بنود مرتبطة بحسابات التصنيع حالياً. أضف بند مصروف واربطه بحساب مرحّل تحت 5250 في دليل الحسابات."
-                  : "No items are mapped to manufacturing accounts. Add an expense item linked to a postable account under 5250 in the chart."}
+                  ? "لا توجد حسابات تكلفة مباشرة جاهزة. تأكد من تطبيق تحديث دليل الحسابات ووجود حسابات الإنتاج المباشرة."
+                  : "No direct production cost accounts are ready. Apply the chart update and confirm the production cost accounts are available."}
               </p>
             )}
           </div>
@@ -430,7 +432,7 @@ export function QuickProductionExpenseDialog({
             <MillingInput
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={ar ? "مثال: أجور عمالة التشغيل، وقود طحن..." : "e.g. Labor, fuel..."}
+              placeholder={ar ? "مثال: أجرة عامل خاص بالتشغيلة، وقود مقاس لها..." : "e.g. Dedicated labor, measured fuel..."}
             />
           </MillingField>
 

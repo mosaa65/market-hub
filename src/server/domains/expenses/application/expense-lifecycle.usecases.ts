@@ -116,6 +116,7 @@ export async function createExpenseInner(
   tx: PoolClient,
   session: ServerSession,
   input: CreateExpenseInput,
+  options: { allowedCostingScope?: "GENERAL" | "MANUFACTURING" | "MILLING_SERVICE" } = {},
 ): Promise<EntryJson> {
   const userId = session.userId;
   await assertCapability(tx, session, "expense.create");
@@ -205,6 +206,7 @@ export async function createExpenseInner(
     entryId,
     lines: input.lines,
     taxMode: input.taxMode ?? "NONE",
+    allowedCostingScope: options.allowedCostingScope ?? "GENERAL",
   });
   await updateExpenseEntryTotals(tx, { entryId, total, lineCount: count });
   const { expenseLogAction } = await import("../infrastructure/expenses.repository");
@@ -278,10 +280,18 @@ export async function updateExpenseInner(
     taxMode,
   });
 
+  const { rows: existingCategories } = await tx.query<{ category_id: string | null }>(
+    "SELECT category_id::text FROM public.expense_lines WHERE entry_id = $1::uuid",
+    [input.entryId],
+  );
   const { total, count } = await writeExpenseLines(tx, {
     entryId: input.entryId,
     lines: input.lines,
     taxMode,
+    allowedCostingScope: "GENERAL",
+    allowedCategoryIds: existingCategories
+      .map((line) => line.category_id)
+      .filter((id): id is string => Boolean(id)),
   });
   await updateExpenseEntryTotals(tx, { entryId: input.entryId, total, lineCount: count });
 

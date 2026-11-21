@@ -586,7 +586,8 @@ export async function productionExpenseLineAvailable(
      ) alloc ON true
     WHERE el.id = $1::uuid
       AND ec.is_active
-      AND a.costing_scope = 'MANUFACTURING'
+       AND a.costing_scope = 'MANUFACTURING'
+       AND a.code IN ('5251', '5252', '5253')
       AND a.is_active
       AND a.is_postable
       AND a.account_type::text = 'EXPENSE'`,

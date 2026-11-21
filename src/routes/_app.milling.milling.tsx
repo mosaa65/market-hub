@@ -1,16 +1,15 @@
 /**
- * /milling/milling — شاشة الطحن والتشغيل الفاخرة.
+ * /milling/milling — شاشة الطحن والتشغيل (كاونتر الطحن ونقطة المعالجة الموحدة).
  *
- * اختيار رصيد حبوب العميل → إمكانية طحن دفعة جزئية والإبقاء على دفعة (لا تُعد فاقداً)
- * → إدخال النواتج المستخرجة بدقة العبوات (50، 25، 10 كجم) → حقل مخصص للفاقد الفعلي
- * مع مطابقة الحبوب المطحونة والنواتج والفاقد لمنع الأخطاء في البيانات.
+ * اختيار العميل والمستودع → صرف الحبوب المستهلكة من رصيد أمانات العميل
+ * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
+ * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import {
   Cog,
-  ArrowLeft,
   UserPlus,
   Plus,
   Trash2,
@@ -20,13 +19,15 @@ import {
   AlertCircle,
   Sparkles,
   RefreshCw,
-  Check,
   Package,
   Layers,
-  ArrowRight,
+  Search,
+  X,
+  Phone,
+  StickyNote,
+  Percent,
 } from "lucide-react";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/page-header";
 import { ModuleGuard } from "@/lib/modules";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -37,24 +38,8 @@ import {
   capacityKgOf,
   type CustodyLine,
   type ProductOption,
-  type GrainType,
 } from "@/lib/milling";
-
-import {
-  MillingPanel,
-  MillingSectionTitle,
-  MillingField,
-  MillingInput,
-  MillingSelect,
-  MillingTextarea,
-  MillingEmpty,
-  Mono,
-  fmtNum,
-} from "@/components/milling/milling-ui";
-import { QuantityInput } from "@/components/ui/quantity-input";
-import { ProductPicker } from "@/components/products/product-picker";
-import { ProductLinesEditor } from "@/components/products/product-lines-editor";
-import { QuickAddButton } from "@/components/ui/quick-add-button";
+import { fmtNum } from "@/components/milling/milling-ui";
 import { QuickProductDialog } from "@/components/milling/quick-product-dialog";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
@@ -62,9 +47,12 @@ import { useI18n } from "@/lib/i18n";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { fuzzyMatch } from "@/lib/fuzzy-search";
+import { cn } from "@/lib/utils";
+import { getCompanyCurrencySymbol } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/milling/milling")({
-  head: () => ({ meta: [{ title: "عمليات الطحن ونواتج الحبوب — فورتكس ERP" }] }),
+  head: () => ({ meta: [{ title: "تشغيل الطحن ونواتج الحبوب — فورتكس ERP" }] }),
   component: MillingMillPage,
 });
 
@@ -87,23 +75,40 @@ function MillingMillPage() {
   const formScopeRef = useFormNavigationScope<HTMLDivElement>();
   const qc = useQueryClient();
   const { lang } = useI18n();
+  const currencySymbol = useMemo(() => getCompanyCurrencySymbol(), []);
+
+  // الحقول الأساسية
   const [customerId, setCustomerId] = useState("");
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
   const [warehouseId, setWarehouseId] = useState("");
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
-  const [grains, setGrains] = useState<CustodyLine[]>([{ itemId: "", bags: 0, kg: 0 }]);
-  const [outputs, setOutputs] = useState<CustodyLine[]>([{ itemId: "", bags: 0, kg: 0 }]);
-  /** نافذة إضافة ناتج جديد — تُركَّب على `document.body` فتعلو الكاونتر. */
+
+  // أسطر الحبوب المستهلكة من رصيد العميل
+  const [grains, setGrains] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
+
+  // أسطر النواتج المستخرجة المعبأة
+  const [outputs, setOutputs] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
   const [quickOutputOpen, setQuickOutputOpen] = useState(false);
 
-  // حقل الفاقد التشغيلي الفعلي أثناء الطحن — وزن فيزيائي يدوي فقط (V2: بلا سعات)
+  // شريط البحث عن النواتج (مثل كاونتر الاستلام وفاتورة المشتريات)
+  const [outputSearchQuery, setOutputSearchQuery] = useState("");
+  const [outputSearchOpen, setOutputSearchOpen] = useState(false);
+  const [outputSearchHighlightIndex, setOutputSearchHighlightIndex] = useState(0);
+
+  const outputSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const outputSearchDropdownRef = useRef<HTMLDivElement | null>(null);
+  const grainBagsInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
+  const grainKgInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
+  const outputBagsInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
+  const outputKgInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
+
+  // حقل الفاقد التشغيلي الفعلي أثناء الطحن
   const [lossKg, setLossKg] = useState("");
   const [lossBags, setLossBags] = useState("");
   const [notes, setNotes] = useState("");
+  const [showNotes, setShowNotes] = useState(false);
 
-  // E6/M5: نوع الحبة المرجعي (grain_types) — يعبّئ الفاقد والنواتج الافتراضية
-  const [grainTypeId, setGrainTypeId] = useState("");
-
+  // استعلام العملاء
   const customers = useQuery({
     queryKey: ["milling", "customers"],
     queryFn: async () => {
@@ -117,6 +122,7 @@ function MillingMillPage() {
     },
   });
 
+  // استعلام المستودعات
   const warehouses = useQuery({
     queryKey: ["milling", "warehouses"],
     queryFn: async () => {
@@ -130,7 +136,7 @@ function MillingMillPage() {
     },
   });
 
-  // المستودع الافتراضي
+  // تحديد المستودع الافتراضي تلقائياً
   useEffect(() => {
     if (warehouseId) return;
     const list = warehouses.data ?? [];
@@ -138,218 +144,205 @@ function MillingMillPage() {
     if (preferred) setWarehouseId(preferred.id);
   }, [warehouses.data, warehouseId]);
 
+  // كتالوج أصناف النواتج (دقيق، نخالة، سميد…)
   const outputItems = useQuery({
     queryKey: ["milling", "output-items"],
     queryFn: fetchOutputItems,
   });
 
-  // E6/M5: الأنواع المرجعية للحبوب — قائمة مستقلة عن كتالوج الشراء
-  const grainTypes = useQuery({
-    queryKey: ["milling", "grain-types"],
-    queryFn: fetchGrainTypes,
-  });
-
+  // أرصدة أمانات العميل
   const balances = useQuery({
     queryKey: ["milling", "balances", customerId, warehouseId],
     queryFn: () => fetchCustodyBalances(customerId || undefined, warehouseId || undefined),
     enabled: Boolean(customerId && warehouseId),
   });
 
-  // أرصدة الحبوب الخام فقط
-  const grainBalances = (balances.data ?? []).filter(
-    (b) => b.item_class === "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
+  // أرصدة الحبوب الخام المودعة للعميل في هذا المستودع
+  const grainBalances = useMemo(
+    () =>
+      (balances.data ?? []).filter(
+        (b) => b.item_class === "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
+      ),
+    [balances.data],
   );
-  // أرصدة النواتج الجاهزة للتسليم (E9) — كل غير الحبوب الخام
-  const readyOutputBalances = (balances.data ?? []).filter(
-    (b) => b.item_class !== "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
-  );
-  const selectedCustomer = (customers.data ?? []).find((c) => c.id === customerId);
 
-  // ── أدوات أسطر الحبوب المطحونة (تعدد الأصناف في عملية واحدة) ──
-  // ── أدوات أسطر الحبوب المطحونة مع الحساب التلقائي الذكي للوزن ──
-  function changeGrainItem(idx: number, itemId: string) {
-    setGrains((g) =>
-      g.map((l, i) => {
-        if (i !== idx) return l;
-        const b = grainBalances.find((x) => x.item_id === itemId);
+  // أرصدة النواتج الجاهزة للتسليم
+  const readyOutputBalances = useMemo(
+    () =>
+      (balances.data ?? []).filter(
+        (b) => b.item_class !== "RAW_MATERIAL" && (b.bags_balance > 0 || b.kg_balance > 0),
+      ),
+    [balances.data],
+  );
+
+  const selectedCustomer = useMemo(
+    () => (customers.data ?? []).find((c) => c.id === customerId),
+    [customers.data, customerId],
+  );
+
+  // تصفية أصناف النواتج للبحث التسامحي
+  const filteredOutputs = useMemo(() => {
+    const items = outputItems.data ?? [];
+    const q = outputSearchQuery.trim();
+    if (!q) return items;
+    return items.filter((item) =>
+      fuzzyMatch(`${item.name_ar || ""} ${item.name || ""} ${item.sku || ""}`, q),
+    );
+  }, [outputItems.data, outputSearchQuery]);
+
+  // إغلاق قائمة البحث عند النقر خارجها
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (
+        outputSearchDropdownRef.current &&
+        !outputSearchDropdownRef.current.contains(e.target as Node) &&
+        outputSearchInputRef.current &&
+        !outputSearchInputRef.current.contains(e.target as Node)
+      ) {
+        setOutputSearchOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // ── دوال الحبوب المستهلكة ──
+  function handleAddGrain(itemId: string) {
+    const existingIdx = grains.findIndex((g) => g.itemId === itemId);
+    if (existingIdx >= 0) {
+      grainBagsInputRefs.current.get(existingIdx)?.focus();
+      return;
+    }
+    const newIdx = grains.length;
+    setGrains((prev) => [...prev, { itemId, bags: "", kg: "" }]);
+    setTimeout(() => {
+      grainBagsInputRefs.current.get(newIdx)?.focus();
+    }, 60);
+  }
+
+  function handleRemoveGrain(idx: number) {
+    setGrains((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function setGrainBags(idx: number, v: string) {
+    const b = Number(v) || 0;
+    setGrains((current) =>
+      current.map((line, i) => {
+        if (i !== idx) return line;
+        const bal = grainBalances.find((x) => x.item_id === line.itemId);
         const unitWeight =
-          b && Number(b.bags_balance) > 0
-            ? Number(b.kg_balance) / Number(b.bags_balance)
-            : capacityKgOf(b as any) || 0;
+          bal && Number(bal.bags_balance) > 0
+            ? Number(bal.kg_balance) / Number(bal.bags_balance)
+            : capacityKgOf(bal as any) || 0;
         const autoKg =
-          l.bags > 0 && unitWeight > 0 ? Math.round(l.bags * unitWeight * 100) / 100 : l.kg;
-        return { ...l, itemId, kg: autoKg };
+          b > 0 && unitWeight > 0 ? String(Math.round(b * unitWeight * 100) / 100) : line.kg;
+        return { ...line, bags: v, kg: autoKg };
       }),
     );
   }
 
-  function changeGrainBags(idx: number, bags: number) {
-    setGrains((g) =>
-      g.map((l, i) => {
-        if (i !== idx) return l;
-        const b = grainBalances.find((x) => x.item_id === l.itemId);
-        const unitWeight =
-          b && Number(b.bags_balance) > 0
-            ? Number(b.kg_balance) / Number(b.bags_balance)
-            : capacityKgOf(b as any) || 0;
-        const autoKg =
-          bags > 0 && unitWeight > 0
-            ? Math.round(bags * unitWeight * 100) / 100
-            : bags === 0
-              ? 0
-              : l.kg;
-        return { ...l, bags, kg: autoKg };
-      }),
+  function setGrainKg(idx: number, v: string) {
+    setGrains((current) =>
+      current.map((line, i) => (i === idx ? { ...line, kg: v } : line)),
     );
   }
 
-  function changeGrainKg(idx: number, kg: number) {
-    setGrains((g) => g.map((l, i) => (i !== idx ? l : { ...l, kg })));
-  }
-
-  function addGrainLine() {
-    setGrains((g) => [...g, { itemId: "", bags: 0, kg: 0 }]);
-  }
-
-  function removeGrainLine(idx: number) {
-    setGrains((g) => (g.length > 1 ? g.filter((_, i) => i !== idx) : g));
-  }
-
-  /** طحن كامل رصيد سطر محدد */
   function handleMillAllForLine(idx: number) {
     const line = grains[idx];
-    if (!line.itemId) return;
+    if (!line?.itemId) return;
     const b = grainBalances.find((x) => x.item_id === line.itemId);
     if (!b) return;
-    setGrains((g) =>
-      g.map((l, i) =>
-        i !== idx ? l : { ...l, bags: Number(b.bags_balance), kg: Number(b.kg_balance) },
+    setGrains((current) =>
+      current.map((l, i) =>
+        i !== idx ? l : { ...l, bags: String(b.bags_balance), kg: String(b.kg_balance) },
       ),
     );
   }
 
-  // E6/M5: النوع المرجعي المختار
-  const selectedGrainType = useMemo(
-    () => (grainTypes.data ?? []).find((t) => t.id === grainTypeId) ?? null,
-    [grainTypes.data, grainTypeId],
-  );
-
-  /**
-   * E6/M5: تغيير نوع الحبة المرجعي.
-   * يعبّئ تلقائياً:
-   *  - الفاقد الافتراضي = الوزن المطحون × نسبة الفاقد الافتراضية للنوع
-   *  - سطور النواتج الافتراضية (لمنتجات موجودة في كتالوج النواتج)، كلٍّ بنسبته
-   * كل القيم تبقى قابلة للتعديل يدوياً بعد التعبئة (طبيعة كل طرقة حجر).
-   */
-  function changeGrainType(id: string) {
-    setGrainTypeId(id);
-    const type = (grainTypes.data ?? []).find((t) => t.id === id);
-    if (!type) return;
-
-    const milledKg = grains.reduce((s, g) => s + (Number(g.kg) || 0), 0);
-
-    // 1) الفاقد الافتراضي من نسبة النوع (بوحدة كجم من المطحون)
-    if (type.default_loss_rate_pct > 0 && milledKg > 0) {
-      setLossKg(String(Math.round(((milledKg * type.default_loss_rate_pct) / 100) * 100) / 100));
-    }
-
-    // 2) النواتج الافتراضية: أطابق نسب النوع مع أصناف النواتج الفعلية بالاسم
-    const map = type.default_output_map ?? [];
-    if (map.length > 0) {
-      const outputsPool = outputItems.data ?? [];
-      const prefilled = map
-        .map((g) => {
-          const match =
-            (g.product_id && outputsPool.find((p) => p.id === g.product_id)) ||
-            outputsPool.find(
-              (p) =>
-                (p.name_ar && g.label && p.name_ar.includes(g.label)) ||
-                (p.name && g.label && p.name.toLowerCase().includes(g.label.toLowerCase())),
-            );
-          if (!match) return null;
-          const kg = milledKg > 0 ? Math.round(((milledKg * g.ratio) / 100) * 100) / 100 : 0;
-          const cap = capacityKgOf(match) || 0;
-          const bags = cap > 0 && kg > 0 ? Math.round(kg / cap) : 0;
-          return { itemId: match.id, bags, kg };
-        })
-        .filter((l): l is CustodyLine => l !== null);
-      if (prefilled.length > 0) setOutputs(prefilled);
-    }
+  // ── دوال النواتج المستخرجة ──
+  function handlePickOutput(output: ProductOption) {
+    const newIdx = outputs.length;
+    setOutputs((prev) => [...prev, { itemId: output.id, bags: "", kg: "" }]);
+    setOutputSearchQuery("");
+    setOutputSearchOpen(false);
+    setTimeout(() => {
+      const el = outputBagsInputRefs.current.get(newIdx);
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    }, 60);
   }
 
-  // تغيير سطر الناتج — مع احتساب تلقائي للوزن من سعة العبوة (أكياس × سعة)
-  function changeLineItem(idx: number, itemId: string) {
-    setOutputs((o) =>
-      o.map((l, i) => {
-        if (i !== idx) return l;
-        const item = (outputItems.data ?? []).find((p: ProductOption) => p.id === itemId);
-        const cap = capacityKgOf(item) || 0;
-        const autoKg = l.bags > 0 && cap > 0 ? Math.round(l.bags * cap * 100) / 100 : l.kg;
-        return { ...l, itemId, kg: autoKg };
+  function handleRemoveOutput(idx: number) {
+    setOutputs((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function setOutputBags(idx: number, v: string) {
+    const b = Number(v) || 0;
+    setOutputs((current) =>
+      current.map((line, i) => {
+        if (i !== idx) return line;
+        const item = (outputItems.data ?? []).find((p: ProductOption) => p.id === line.itemId);
+        const cap = capacityKgOf(item) || Number(item?.package_weight_kg) || 0;
+        const autoKg = b > 0 && cap > 0 ? String(Math.round(b * cap * 100) / 100) : line.kg;
+        return { ...line, bags: v, kg: autoKg };
       }),
     );
   }
 
-  function changeLineBags(idx: number, bags: number) {
-    setOutputs((o) =>
-      o.map((l, i) => {
-        if (i !== idx) return l;
-        const item = (outputItems.data ?? []).find((p: ProductOption) => p.id === l.itemId);
-        const cap = capacityKgOf(item) || 0;
-        const autoKg =
-          bags > 0 && cap > 0 ? Math.round(bags * cap * 100) / 100 : bags === 0 ? 0 : l.kg;
-        return { ...l, bags, kg: autoKg };
-      }),
+  function setOutputKg(idx: number, v: string) {
+    setOutputs((current) =>
+      current.map((line, i) => (i === idx ? { ...line, kg: v } : line)),
     );
   }
 
-  function changeLineKg(idx: number, kg: number) {
-    setOutputs((o) => o.map((l, i) => (i !== idx ? l : { ...l, kg })));
-  }
-
-  // الفاقد: احتساب تلقائي ذكي
+  // ── الفاقد والمطابقة ──
   function handleLossBagsChange(v: string) {
     setLossBags(v);
     const b = Number(v) || 0;
     if (b > 0 && (!lossKg || Number(lossKg) === 0)) {
-      const milledKg = grains.reduce((s, g) => s + (Number(g.kg) || 0), 0);
-      const milledBags = grains.reduce((s, g) => s + (Number(g.bags) || 0), 0);
-      const avgBag = milledBags > 0 ? milledKg / milledBags : 50;
+      const avgBag = currentMilledBags > 0 ? currentMilledKg / currentMilledBags : 50;
       setLossKg(String(Math.round(b * avgBag * 100) / 100));
     }
   }
 
-  /** زر ذكي: تعبئة الفاقد التشغيلي تلقائياً من الفارق غير الموزون لمطابقة 100% */
   function handleAutoFillLossFromDiscrepancy() {
     const unallocated = Math.max(0, currentMilledKg - totalProducedKg);
     setLossKg(String(Math.round(unallocated * 100) / 100));
   }
 
-  // الحسابات الرياضية للمطابقة والتحقق — الإجماليات عبر كل أسطر الحبوب
-  const currentMilledKg = grains.reduce((s, g) => s + (Number(g.kg) || 0), 0);
-  const currentMilledBags = grains.reduce((s, g) => s + (Number(g.bags) || 0), 0);
+  // الحسابات الرياضية للمطابقة
+  const currentMilledKg = useMemo(
+    () => grains.reduce((s, g) => s + (Number(g.kg) || 0), 0),
+    [grains],
+  );
+  const currentMilledBags = useMemo(
+    () => grains.reduce((s, g) => s + (Number(g.bags) || 0), 0),
+    [grains],
+  );
 
-  const totalProducedKg = useMemo(() => {
-    return outputs.reduce((sum, o) => sum + (Number(o.kg) || 0), 0);
-  }, [outputs]);
-
-  const totalProducedBags = useMemo(() => {
-    return outputs.reduce((sum, o) => sum + (Number(o.bags) || 0), 0);
-  }, [outputs]);
+  const totalProducedKg = useMemo(
+    () => outputs.reduce((sum, o) => sum + (Number(o.kg) || 0), 0),
+    [outputs],
+  );
+  const totalProducedBags = useMemo(
+    () => outputs.reduce((sum, o) => sum + (Number(o.bags) || 0), 0),
+    [outputs],
+  );
 
   const actualLossKg = Number(lossKg) || 0;
   const totalOutputsWithLossKg = totalProducedKg + actualLossKg;
   const discrepancyKg = Math.round((currentMilledKg - totalOutputsWithLossKg) * 1000) / 1000;
-  /**
-   * E8: المطابقة «تامة» فقط عند صفر فرق حقيقي. الفروق داخل ربع كيلو
-   * تعبئة تُعرض كـ«مطابقة بتقريب» — رسالة صادقة بلا تضليل، ولا تُدخل
-   * كفاقد مقيّد تلقائياً.
-   */
   const FILL_TOLERANCE_KG = 0.25;
-  const isExactMatch = discrepancyKg === 0;
-  const isRoundedMatch = !isExactMatch && Math.abs(discrepancyKg) <= FILL_TOLERANCE_KG;
+  const isExactMatch = currentMilledKg > 0 && discrepancyKg === 0;
+  const isRoundedMatch =
+    !isExactMatch && currentMilledKg > 0 && Math.abs(discrepancyKg) <= FILL_TOLERANCE_KG;
 
-  // نتحقق من مجموع السطور لكل صنف، حتى لا يتجاوز تكرار الصنف الرصيد المتاح.
+  const extractionRate =
+    currentMilledKg > 0 ? Math.round((totalProducedKg / currentMilledKg) * 1000) / 10 : 0;
+
+  // التحقق من عدم تجاوز رصيد العميل المتاح
   const overGrainLine = grains.find((g, idx) => {
     if (!g.itemId) return false;
     const b = grainBalances.find((x) => x.item_id === g.itemId);
@@ -359,16 +352,18 @@ function MillingMillPage() {
     const totalKg = sameItem.reduce((sum, line) => sum + (Number(line.kg) || 0), 0);
     return (
       idx === grains.findIndex((candidate) => candidate.itemId === g.itemId) &&
-      (totalBags > b.bags_balance || totalKg > b.kg_balance)
+      (totalBags > Number(b.bags_balance) || totalKg > Number(b.kg_balance))
     );
   });
+
   const canSubmit = Boolean(
     customerId &&
-    warehouseId &&
-    !overGrainLine &&
-    grains.some((g) => g.itemId && (g.bags > 0 || g.kg > 0)) &&
-    outputs.some((o) => o.itemId && (o.bags > 0 || o.kg > 0)),
+      warehouseId &&
+      !overGrainLine &&
+      grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
+      outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)),
   );
+
   const submit = useMutation({
     mutationFn: () => {
       const lossNote = actualLossKg > 0 ? `[فاقد تشغيلي مقيّد: ${actualLossKg} كجم]` : "";
@@ -376,8 +371,12 @@ function MillingMillPage() {
       return custodyMillingMulti({
         customerId,
         warehouseId,
-        grains: grains.filter((g) => g.itemId && (g.bags > 0 || g.kg > 0)),
-        outputs,
+        grains: grains
+          .filter((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0))
+          .map((g) => ({ itemId: g.itemId, bags: Number(g.bags) || 0, kg: Number(g.kg) || 0 })),
+        outputs: outputs
+          .filter((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0))
+          .map((o) => ({ itemId: o.itemId, bags: Number(o.bags) || 0, kg: Number(o.kg) || 0 })),
         notes: combinedNotes || undefined,
       });
     },
@@ -390,20 +389,38 @@ function MillingMillPage() {
       const docNumber = res.data ?? "";
       toast.success(
         docNumber
-          ? `تم تسجيل عملية الطحن بنجاح — مرجع داخلي ${docNumber}`
+          ? `تم تسجيل عملية الطحن بنجاح — مرجع تشغيل ${docNumber}`
           : "تم تسجيل عملية الطحن بنجاح.",
       );
 
-      setGrains([{ itemId: "", bags: 0, kg: 0 }]);
-      setOutputs([{ itemId: "", bags: 0, kg: 0 }]);
-      setLossKg("");
-      setLossBags("");
-      setNotes("");
-
+      handleResetCounter();
       void qc.invalidateQueries({ queryKey: ["milling"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "خطأ غير متوقع"),
   });
+
+  function handleResetCounter() {
+    setGrains([]);
+    setOutputs([]);
+    setLossKg("");
+    setLossBags("");
+    setNotes("");
+    setOutputSearchQuery("");
+  }
+
+  // اختصار Ctrl+Enter للحفظ السريع
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.ctrlKey && e.key === "Enter") {
+        e.preventDefault();
+        if (canSubmit && !submit.isPending) {
+          submit.mutate();
+        }
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [canSubmit, submit.isPending]);
 
   return (
     <ModuleGuard moduleId="milling_operations">
@@ -411,50 +428,55 @@ function MillingMillPage() {
         ref={formScopeRef}
         data-form-nav-scope
         dir="rtl"
-        className="mx-auto w-full max-w-[1480px] space-y-5 px-3 py-4 sm:px-5 lg:px-7"
+        className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-2.5 max-w-[1650px] w-full mx-auto"
       >
-        {/* واجهة تشغيل داخلية بلا إيحاءات إصدار فواتير أو سندات للعميل */}
-        <PageHeader
-          title="تشغيل الطحن"
-          subtitle="معالجة داخلية لحبوب العملاء: صرف الحبوب، تسجيل النواتج، ومراجعة الرصيد."
-          actions={
-            <div className="flex items-center gap-2">
-              <Link
-                to="/milling/delivery"
-                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90"
-              >
-                التسليم <ArrowLeft className="h-4 w-4" />
-              </Link>
-              <Link
-                to="/milling/customer-statement"
-                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-bold text-foreground shadow-sm transition hover:bg-muted"
-              >
-                كشف الحساب
-              </Link>
+        {/* ─── الكاونتر الرئيسي: شبكة التشغيل (يمين) + سلة الميزان والاعتماد (يسار) ─── */}
+        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-hidden">
+          {/* الجانب الأيمن: العميل والمستودع + الحبوب المستهلكة + النواتج المعبأة (7 أعمدة) */}
+          <div className="lg:col-span-7 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
+            {/* ترويسة بطاقة الطحن */}
+            <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
+              <div className="flex items-center gap-2">
+                <Cog className="size-4 text-primary animate-spin-slow" />
+                <h3 className="text-sm font-bold text-foreground">بيانات تشغيل ومعالجة الحبوب</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {outputItems.data && outputItems.data.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setQuickOutputOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                    <span>صنف ناتج جديد</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetCounter}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
+                  title="تفريغ الحقول وبدء عملية جديدة"
+                >
+                  <RefreshCw className="size-3" />
+                  <span className="hidden sm:inline">عملية جديدة</span>
+                </button>
+              </div>
             </div>
-          }
-        />
 
-        {/* مسار العمل: بيانات العملية أولاً، ثم الأرصدة المساعدة على الشاشات الواسعة */}
-        <div className="grid min-w-0 gap-5 xl:grid-cols-12">
-          <MillingPanel className="min-w-0 space-y-4 overflow-hidden xl:col-span-8">
-            <MillingSectionTitle
-              icon={<Cog className="h-4 w-4" />}
-              title="تسجيل عملية الطحن"
-              subtitle="طحن كامل أو جزئي (دفعة) مع تثبيت المتبقي باسم العميل"
-            />
-
-            <div className="space-y-4 p-4">
-              {/* العميل والمستودع جنباً إلى جنب بتصميم متناسق وأنيق */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <MillingField label="العميل *">
+            {/* العميل والمستودع بالأعلى بتصميمهما الأصلي الأنيق */}
+            <div className="shrink-0 p-3 pb-2.5 space-y-2 border-b border-border/60 bg-surface/50">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                    العميل صاحب الأمانة *
+                  </label>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <PartyPicker
                       options={customers.data ?? []}
                       value={customerId}
                       onChange={(nextId) => {
                         setCustomerId(nextId);
-                        setGrains([{ itemId: "", bags: 0, kg: 0 }]);
+                        setGrains([]);
                       }}
                       lang={lang}
                       label={lang === "ar" ? "العميل" : "Customer"}
@@ -472,9 +494,12 @@ function MillingMillPage() {
                       <UserPlus className="h-4 w-4" />
                     </button>
                   </div>
-                </MillingField>
+                </div>
 
-                <MillingField label="المستودع / المخزن *">
+                <div>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
+                    المستودع / المخزن *
+                  </label>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <WarehousePicker
                       options={(warehouses.data ?? []).map((w) => ({
@@ -499,427 +524,915 @@ function MillingMillPage() {
                       <Plus className="h-4 w-4" />
                     </button>
                   </div>
-                </MillingField>
+                </div>
               </div>
 
-              {/* أسطر الحبوب المطحونة — صنف مستقل لكل سطر من رصيد حبوب العميل */}
-              <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3.5 space-y-3">
+              {/* بطاقة معلومات العميل المختار */}
+              {selectedCustomer && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface-2/60 px-3 py-1.5 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-foreground">{selectedCustomer.name}</span>
+                    {selectedCustomer.phone && (
+                      <span className="flex items-center gap-1 text-muted-foreground">
+                        <Phone className="h-3 w-3 text-muted-foreground" />
+                        <span dir="ltr">{selectedCustomer.phone}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-muted-foreground">رصيد الحساب المالي:</span>
+                    <span
+                      className={cn(
+                        "font-bold tabular-nums",
+                        Number(selectedCustomer.balance ?? 0) > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-emerald-600 dark:text-emerald-400",
+                      )}
+                    >
+                      {fmtNum(Math.abs(Number(selectedCustomer.balance ?? 0)))} {currencySymbol}
+                      {Number(selectedCustomer.balance ?? 0) > 0 ? " (عليه)" : " (له/خالص)"}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* منطقة العمل القابلة للتمرير الداخلي: الحبوب المستهلكة + النواتج */}
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3.5">
+              {/* ─── 1. الحبوب المستهلكة من رصيد العميل ─── */}
+              <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="flex items-center gap-2 text-sm font-bold text-foreground">
-                    <Wheat className="h-4 w-4 text-amber-500" />
-                    <span>الحبوب المستهلكة</span>
-                  </h4>
-                  <span className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700 dark:text-amber-300">
+                  <div className="flex items-center gap-2">
+                    <Wheat className="size-4 text-amber-500" />
+                    <h4 className="text-xs font-bold text-foreground">
+                      الحبوب المأخوذة من رصيد العميل للطحن
+                    </h4>
+                  </div>
+                  <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
                     {fmtNum(currentMilledKg)} كجم · {fmtNum(currentMilledBags)} كيس
                   </span>
                 </div>
-                <ProductLinesEditor
-                  lines={grains.map((line) => ({
-                    itemId: line.itemId,
-                    bags: line.bags || 0,
-                    kg: line.kg || 0,
-                  }))}
-                  onChange={(index, patch) => {
-                    if (patch.itemId !== undefined) changeGrainItem(index, patch.itemId);
-                    if (patch.bags !== undefined) changeGrainBags(index, patch.bags);
-                    if (patch.kg !== undefined) changeGrainKg(index, patch.kg);
-                  }}
-                  onAdd={addGrainLine}
-                  onRemove={removeGrainLine}
-                  items={grainBalances.map((g) => ({
-                    id: g.item_id,
-                    nameAr: g.name_ar,
-                    sku: g.sku,
-                    item_class: g.item_class,
-                    balanceKg: g.kg_balance,
-                    balanceBags: g.bags_balance,
-                  }))}
-                  classes={["RAW_MATERIAL"]}
-                  placeholder="اختر صنف الحبوب من رصيد العميل…"
-                  bagsLabel="أكياس مطحونة"
-                  kgLabel="الوزن المطحون (كجم)"
-                  onFillAll={handleMillAllForLine}
-                  fillAllLabel="طحن الكل"
-                  addLabel="إضافة صنف حبوب"
-                  ariaLabel="الحبوب المستهلكة"
-                  metrics={(_index, line) => {
-                    const balance = line.itemId
-                      ? grainBalances.find((x) => x.item_id === line.itemId)
-                      : undefined;
-                    if (!balance) return [];
-                    const overBags = line.bags > balance.bags_balance;
-                    const overKg = line.kg > balance.kg_balance;
-                    return [
-                      {
-                        key: "available",
-                        label: "المتاح",
-                        value: balance.bags_balance,
-                        unit: "كيس",
-                        secondary: `(${fmtNum(balance.kg_balance)} كجم)`,
-                        isOver: overBags || overKg,
-                      },
-                      {
-                        key: "remaining",
-                        label: "المتبقي",
-                        value: Math.max(0, balance.bags_balance - line.bags),
-                        unit: "كيس",
-                        secondary: `(${fmtNum(Math.max(0, balance.kg_balance - line.kg))} كجم)`,
-                        tone: "primary",
-                      },
-                    ];
-                  }}
-                />
 
-                {/* شريط إجماليات الحبوب والنواتج */}
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 p-3 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span>
-                      حبوب مطحونة:{" "}
-                      <strong className="text-foreground">{fmtNum(currentMilledBags)}</strong> كيس (
-                      {fmtNum(currentMilledKg)} كجم)
-                    </span>
-                    <span>•</span>
-                    <span>
-                      إجمالي النواتج:{" "}
-                      <strong className="text-foreground">{fmtNum(totalProducedBags)}</strong> كيس (
-                      {fmtNum(totalProducedKg)} كجم)
-                    </span>
-                    <span>•</span>
-                    <span className="text-muted-foreground">
-                      الفاقد المقيّد: {fmtNum(actualLossKg)} كجم
-                    </span>
+                {!customerId || !warehouseId ? (
+                  <div className="rounded-xl border border-dashed border-border/70 p-4 text-center text-xs text-muted-foreground">
+                    اختر العميل والمستودع أولاً لعرض الحبوب المتاحة للطحن.
                   </div>
-                  <span
-                    className={`rounded-lg px-2 py-0.5 font-black tabular-nums ${
-                      discrepancyKg === 0
-                        ? "bg-emerald-500/10 text-emerald-600"
-                        : Math.abs(discrepancyKg) <= FILL_TOLERANCE_KG
-                          ? "bg-amber-500/10 text-amber-600"
-                          : "bg-rose-500/10 text-rose-600"
-                    }`}
-                  >
-                    فرق المطابقة: {discrepancyKg} كجم
-                  </span>
-                </div>
+                ) : grainBalances.length === 0 ? (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-center text-xs text-amber-700 dark:text-amber-300 font-semibold">
+                    لا توجد أمانات حبوب خام مودعة باسم هذا العميل في هذا المستودع.
+                  </div>
+                ) : (
+                  <>
+                    {/* شريط الأصناف المتاحة للعميل كأزرار سريعة */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        أصناف الحبوب المتاحة:
+                      </span>
+                      {grainBalances.map((b) => {
+                        const isAdded = grains.some((g) => g.itemId === b.item_id);
+                        return (
+                          <button
+                            key={b.item_id}
+                            type="button"
+                            onClick={() => handleAddGrain(b.item_id)}
+                            className={cn(
+                              "inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-semibold transition active:scale-95 cursor-pointer",
+                              isAdded
+                                ? "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-200"
+                                : "border-border/80 bg-background text-foreground hover:border-amber-500/50 hover:bg-amber-500/10",
+                            )}
+                          >
+                            <Plus className="size-2.5 text-amber-600" />
+                            <span>{b.name_ar}</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              ({fmtNum(b.bags_balance)} كيس)
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* قائمة بنود الحبوب المستهلكة */}
+                    {grains.length > 0 ? (
+                      <div className="space-y-2 pt-1">
+                        {grains.map((line, idx) => {
+                          const bal = grainBalances.find((x) => x.item_id === line.itemId);
+                          const itemName = bal?.name_ar || "صنف حبوب";
+                          const maxBags = Number(bal?.bags_balance) || 0;
+                          const maxKg = Number(bal?.kg_balance) || 0;
+                          const lineBagsNum = Number(line.bags) || 0;
+                          const lineKgNum = Number(line.kg) || 0;
+                          const isOver = lineBagsNum > maxBags || lineKgNum > maxKg;
+
+                          return (
+                            <div
+                              key={idx}
+                              className={cn(
+                                "group flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border p-2.5 transition-all shadow-2xs",
+                                isOver
+                                  ? "border-rose-500/60 bg-rose-500/[0.04]"
+                                  : "border-border/80 bg-card hover:border-amber-500/40 focus-within:border-amber-500/60",
+                              )}
+                            >
+                              {/* اسم الصنف والرصيد المتاح */}
+                              <div className="flex items-center gap-2.5 min-w-0 sm:w-5/12">
+                                <span className="grid size-6 shrink-0 place-items-center rounded-full bg-amber-500/15 text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                  {idx + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-xs text-foreground truncate">
+                                      {itemName}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
+                                    <span>
+                                      المتاح:{" "}
+                                      <strong className="text-foreground">{fmtNum(maxBags)}</strong>{" "}
+                                      كيس ({fmtNum(maxKg)} كجم)
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* حقول الإدخال: الأكياس، الوزن، وزر طحن الكل */}
+                              <div className="flex items-center gap-2 sm:w-7/12 sm:justify-end">
+                                {/* حقل الأكياس */}
+                                <div className="flex-1 sm:max-w-[110px]">
+                                  <div className="relative">
+                                    <input
+                                      ref={(el) => {
+                                        if (el) grainBagsInputRefs.current.set(idx, el);
+                                        else grainBagsInputRefs.current.delete(idx);
+                                      }}
+                                      type="text"
+                                      inputMode="numeric"
+                                      data-form-nav
+                                      value={line.bags}
+                                      onChange={(e) => {
+                                        const val = e.target.value.replace(/[^0-9]/g, "");
+                                        setGrainBags(idx, val);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          grainKgInputRefs.current.get(idx)?.focus();
+                                        }
+                                      }}
+                                      placeholder="0"
+                                      className={cn(
+                                        "h-9 w-full rounded-lg border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:ring-1",
+                                        isOver
+                                          ? "border-rose-500 text-rose-600 focus:ring-rose-500/20"
+                                          : "border-border focus:border-amber-500 focus:ring-amber-500/20",
+                                      )}
+                                    />
+                                    <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                                      كيس
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* حقل الوزن بالكجم */}
+                                <div className="flex-1 sm:max-w-[125px]">
+                                  <div className="relative">
+                                    <input
+                                      ref={(el) => {
+                                        if (el) grainKgInputRefs.current.set(idx, el);
+                                        else grainKgInputRefs.current.delete(idx);
+                                      }}
+                                      type="text"
+                                      inputMode="decimal"
+                                      data-form-nav
+                                      value={line.kg}
+                                      onChange={(e) => {
+                                        const val = e.target.value.replace(/[^0-9.]/g, "");
+                                        setGrainKg(idx, val);
+                                      }}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          outputSearchInputRef.current?.focus();
+                                        }
+                                      }}
+                                      placeholder="0.00"
+                                      className={cn(
+                                        "h-9 w-full rounded-lg border bg-background ps-2 pe-8 text-center text-sm font-bold text-foreground outline-none transition focus:ring-1",
+                                        isOver
+                                          ? "border-rose-500 text-rose-600 focus:ring-rose-500/20"
+                                          : "border-border focus:border-amber-500 focus:ring-amber-500/20",
+                                      )}
+                                    />
+                                    <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                                      كجم
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* زر طحن كامل الرصيد */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleMillAllForLine(idx)}
+                                  className="h-9 px-2 text-[11px] font-bold rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 active:scale-95 transition cursor-pointer shrink-0"
+                                  title="طحن كامل الكمية المتاحة من هذا الصنف"
+                                >
+                                  طحن الكل
+                                </button>
+
+                                {/* زر حذف السطر */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveGrain(idx)}
+                                  title="إلغاء هذا الصنف"
+                                  className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive active:scale-95 cursor-pointer"
+                                >
+                                  <Trash2 className="size-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-border/70 p-3 text-center text-xs text-muted-foreground">
+                        انقر على أحد أصناف الحبوب المتاحة أعلاه لإضافته لدفعة الطحن الحالية.
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
 
-              {/* النواتج المستخرجة */}
-              <div className="space-y-3 rounded-2xl border border-border/80 bg-surface-2/30 p-3">
+              {/* ─── 2. النواتج المستخرجة المعبأة (دقيق، نخالة، سميد…) ─── */}
+              <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h4 className="text-xs font-bold text-foreground">النواتج المستخرجة المعبأة</h4>
-                    <p className="text-[11px] text-muted-foreground">
-                      حدد الصنف، عدد الأكياس والوزن المستخرج (دقيق 50، 25، 10 كجم، نخالة، سميد…).
-                    </p>
+                  <div className="flex items-center gap-2">
+                    <Package className="size-4 text-emerald-600 dark:text-emerald-400" />
+                    <h4 className="text-xs font-bold text-foreground">
+                      النواتج المستخرجة المعبأة (دقيق، نخالة، سميد…)
+                    </h4>
                   </div>
-                  {/*
-                    إضافة ناتج من داخل الشاشة: زرّ دائريّ بأيقونة يفتح نافذة
-                    منبثقة فوق الكاونتر. قبل ذلك كان الطريق الوحيد مغادرة
-                    الكاونتر إلى «أصناف الحبوب» وترك المستند مفتوحًا تكتشف
-                    لاحقًا أنه فقد سياقه.
-                  */}
-                  <QuickAddButton
-                    label="إضافة صنف ناتج جديد"
-                    icon={Plus}
-                    tone="emerald"
-                    size="sm"
-                    onClick={() => setQuickOutputOpen(true)}
-                  />
+                  <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    {fmtNum(totalProducedKg)} كجم · {fmtNum(totalProducedBags)} كيس
+                  </span>
                 </div>
-                {outputItems.data && outputItems.data.length === 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 py-1.5 text-[11px]">
-                    <span className="font-semibold text-amber-700 dark:text-amber-300">
-                      لا توجد أصناف نواتج بعد — أضف واحدًا لتسجيل النواتج.
-                    </span>
+
+                {/* شريط البحث عن أصناف النواتج كفاتورة المشتريات */}
+                <div className="relative">
+                  <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-muted-foreground">
+                    <Search className="size-4" />
+                  </div>
+                  <input
+                    ref={outputSearchInputRef}
+                    type="text"
+                    value={outputSearchQuery}
+                    onFocus={() => setOutputSearchOpen(true)}
+                    onChange={(e) => {
+                      setOutputSearchQuery(e.target.value);
+                      setOutputSearchOpen(true);
+                      setOutputSearchHighlightIndex(0);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowDown") {
+                        e.preventDefault();
+                        if (!outputSearchOpen) setOutputSearchOpen(true);
+                        setOutputSearchHighlightIndex((prev) =>
+                          Math.min(prev + 1, Math.max(0, filteredOutputs.length - 1)),
+                        );
+                      } else if (e.key === "ArrowUp") {
+                        e.preventDefault();
+                        setOutputSearchHighlightIndex((prev) => Math.max(prev - 1, 0));
+                      } else if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (filteredOutputs[outputSearchHighlightIndex]) {
+                          handlePickOutput(filteredOutputs[outputSearchHighlightIndex]);
+                        }
+                      } else if (e.key === "Escape") {
+                        e.preventDefault();
+                        setOutputSearchOpen(false);
+                      }
+                    }}
+                    placeholder="ابحث عن صنف الناتج (دقيق، نخالة، سميد) أو اضغط Enter للإضافة…"
+                    className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-emerald-500/50 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                  />
+                  {outputSearchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOutputSearchQuery("");
+                        outputSearchInputRef.current?.focus();
+                      }}
+                      className="absolute inset-y-0 end-0 flex items-center pe-3 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      <X className="size-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+
+                {/* القائمة المنسدلة لنتائج بحث النواتج */}
+                {outputSearchOpen && (
+                  <div
+                    ref={outputSearchDropdownRef}
+                    className="relative z-50 max-h-56 overflow-y-auto rounded-xl border border-border/80 bg-popover p-1 shadow-xl animate-in fade-in-50"
+                  >
+                    {filteredOutputs.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center p-4 text-center">
+                        <Package className="size-6 text-muted-foreground/60 mb-1" />
+                        <p className="text-xs font-semibold text-muted-foreground">
+                          لا توجد أصناف نواتج مطابقة للبحث
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOutputSearchOpen(false);
+                            setQuickOutputOpen(true);
+                          }}
+                          className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600 hover:bg-emerald-500/20 cursor-pointer"
+                        >
+                          <Plus className="size-3.5" />
+                          <span>إضافة صنف ناتج جديد الآن</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {filteredOutputs.map((item, idx) => {
+                          const isHighlighted = idx === outputSearchHighlightIndex;
+                          const cap = capacityKgOf(item) || item.package_weight_kg;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onMouseEnter={() => setOutputSearchHighlightIndex(idx)}
+                              onClick={() => handlePickOutput(item)}
+                              className={cn(
+                                "flex w-full items-center justify-between rounded-lg px-3 py-2 text-start text-xs transition cursor-pointer",
+                                isHighlighted
+                                  ? "bg-emerald-600 text-white font-semibold"
+                                  : "hover:bg-muted text-foreground",
+                              )}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Package
+                                  className={cn(
+                                    "size-3.5 shrink-0",
+                                    isHighlighted ? "text-white" : "text-emerald-600",
+                                  )}
+                                />
+                                <span className="truncate font-bold">
+                                  {item.name_ar || item.name}
+                                </span>
+                                {item.sku && (
+                                  <span
+                                    className={cn(
+                                      "font-mono text-[10px] px-1.5 py-0.5 rounded",
+                                      isHighlighted
+                                        ? "bg-white/20 text-white"
+                                        : "bg-muted text-muted-foreground",
+                                    )}
+                                  >
+                                    {item.sku}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {cap ? (
+                                  <span
+                                    className={cn(
+                                      "text-[10px] font-semibold px-2 py-0.5 rounded-full",
+                                      isHighlighted
+                                        ? "bg-white/20 text-white"
+                                        : "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                                    )}
+                                  >
+                                    {cap} كجم / كيس
+                                  </span>
+                                ) : null}
+                                <span
+                                  className={cn(
+                                    "text-[10px]",
+                                    isHighlighted ? "text-white/80" : "text-muted-foreground",
+                                  )}
+                                >
+                                  Enter للإضافة ↵
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/*
-                  لا ترويسة أعمدة هنا: المحرّر الموحّد يعرض تسمية كل رقم فوقه
-                  داخل السطر نفسه. الترويسة الخارجية كانت تصف شبكة قديمة
-                  (صنف / أكياس / وزن / حذف) لم تعد موجودة.
-                */}
+                {/* أزرار سريعة للأصناف الشائعة */}
+                {outputs.length === 0 &&
+                  !outputSearchQuery &&
+                  (outputItems.data ?? []).length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        أصناف شائعة:
+                      </span>
+                      {(outputItems.data ?? []).slice(0, 5).map((p) => {
+                        const cap = capacityKgOf(p) || p.package_weight_kg;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handlePickOutput(p)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground transition hover:border-emerald-500/50 hover:bg-emerald-500/[0.04] active:scale-95 cursor-pointer"
+                          >
+                            <Plus className="size-2.5 text-emerald-600" />
+                            <span>{p.name_ar || p.name}</span>
+                            {cap ? (
+                              <span className="text-[9px] text-muted-foreground">({cap} كجم)</span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
-                <ProductLinesEditor
-                  lines={outputs.map((line) => ({
-                    itemId: line.itemId,
-                    bags: line.bags || 0,
-                    kg: line.kg || 0,
-                  }))}
-                  onChange={(index, patch) => {
-                    if (patch.itemId !== undefined) changeLineItem(index, patch.itemId);
-                    if (patch.bags !== undefined) changeLineBags(index, patch.bags);
-                    if (patch.kg !== undefined) changeLineKg(index, patch.kg);
-                  }}
-                  onAdd={() => setOutputs((o) => [...o, { itemId: "", bags: 0, kg: 0 }])}
-                  onRemove={(index) => setOutputs((o) => o.filter((_, i) => i !== index))}
-                  items={(outputItems.data ?? []).map((g: ProductOption) => ({
-                    id: g.id,
-                    nameAr: g.name_ar || g.name,
-                    sku: g.sku,
-                    item_class: g.item_class,
-                    package_weight_kg: g.package_weight_kg,
-                  }))}
-                  classes={["FINISHED_GOOD", "BY_PRODUCT"]}
-                  placeholder="اختر الناتج (دقيق / نخالة / سميد)…"
-                  bagsLabel="أكياس الناتج"
-                  kgLabel="وزن الناتج (كجم)"
-                  addLabel="إضافة سطر ناتج جديد"
-                  ariaLabel="النواتج المستخرجة"
-                />
+                {/* قائمة بنود النواتج المستخرجة */}
+                {outputs.length > 0 ? (
+                  <div className="space-y-2 pt-1">
+                    {/* ترويسة للشاشات الكبيرة */}
+                    <div className="hidden sm:flex items-center justify-between px-3 text-[11px] font-bold text-muted-foreground">
+                      <div className="w-5/12">صنف الناتج المعبأ</div>
+                      <div className="w-7/12 flex items-center justify-end gap-2">
+                        <div className="flex-1 max-w-[120px] text-center">أكياس الناتج</div>
+                        <div className="flex-1 max-w-[135px] text-center">الوزن الفعلي (كجم)</div>
+                        <div className="w-8 text-center">حذف</div>
+                      </div>
+                    </div>
+
+                    {outputs.map((line, idx) => {
+                      const selectedItem = (outputItems.data ?? []).find(
+                        (p: ProductOption) => p.id === line.itemId,
+                      );
+                      const itemName = selectedItem?.name_ar || selectedItem?.name || "صنف ناتج";
+                      const pkgCap = capacityKgOf(selectedItem) || selectedItem?.package_weight_kg;
+
+                      return (
+                        <div
+                          key={idx}
+                          className="group flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-border/80 bg-card p-2.5 transition-all hover:border-emerald-500/40 focus-within:border-emerald-500/60 focus-within:ring-1 focus-within:ring-emerald-500/20 shadow-2xs"
+                        >
+                          {/* اسم صنف الناتج */}
+                          <div className="flex items-center gap-2.5 min-w-0 sm:w-5/12">
+                            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500/10 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-xs text-foreground truncate">
+                                  {itemName}
+                                </span>
+                                {pkgCap ? (
+                                  <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                    {pkgCap} كجم/كيس
+                                  </span>
+                                ) : null}
+                              </div>
+                              {selectedItem?.sku && (
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                  كود: {selectedItem.sku}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* حقول الأكياس والوزن */}
+                          <div className="flex items-center gap-2 sm:w-7/12 sm:justify-end">
+                            {/* حقل أكياس الناتج */}
+                            <div className="flex-1 sm:max-w-[120px]">
+                              <div className="relative">
+                                <input
+                                  ref={(el) => {
+                                    if (el) outputBagsInputRefs.current.set(idx, el);
+                                    else outputBagsInputRefs.current.delete(idx);
+                                  }}
+                                  type="text"
+                                  inputMode="numeric"
+                                  data-form-nav
+                                  value={line.bags}
+                                  onChange={(e) => {
+                                    const val = e.target.value.replace(/[^0-9]/g, "");
+                                    setOutputBags(idx, val);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      outputKgInputRefs.current.get(idx)?.focus();
+                                    }
+                                  }}
+                                  placeholder="0"
+                                  className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
+                                />
+                                <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                                  كيس
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* حقل وزن الناتج بالكجم */}
+                            <div className="flex-1 sm:max-w-[135px]">
+                              <div className="relative">
+                                <input
+                                  ref={(el) => {
+                                    if (el) outputKgInputRefs.current.set(idx, el);
+                                    else outputKgInputRefs.current.delete(idx);
+                                  }}
+                                  type="text"
+                                  inputMode="decimal"
+                                  data-form-nav
+                                  value={line.kg}
+                                  onChange={(e) => {
+                                    const val = e.target.value.replace(/[^0-9.]/g, "");
+                                    setOutputKg(idx, val);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      outputSearchInputRef.current?.focus();
+                                      outputSearchInputRef.current?.select();
+                                    }
+                                  }}
+                                  placeholder="0.00"
+                                  className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-8 text-center text-sm font-bold text-foreground outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
+                                />
+                                <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
+                                  كجم
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* زر حذف السطر */}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveOutput(idx)}
+                              title="حذف هذا البند"
+                              className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive active:scale-95 cursor-pointer"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-dashed border-border/70 p-4 text-center">
+                    <Package className="size-6 text-muted-foreground/60 mb-1" />
+                    <span className="text-xs font-semibold text-foreground">
+                      لم يتم إضافة نواتج معبأة بعد
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      ابحث أعلاه لإضافة الدقيق والنخالة المستخرجة للدفعة.
+                    </span>
+                  </div>
+                )}
               </div>
+            </div>
 
-              {/* الفاقد والمطابقة تفاصيل مساعدة وليست حقولاً مهيمنة على التشغيل */}
-              <details className="group rounded-2xl border border-border bg-card">
-                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-4 py-3 transition hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
-                  <span className="flex min-w-0 items-center gap-2 text-sm font-bold">
-                    <Scale className="h-4 w-4 shrink-0 text-amber-600" />
-                    <span>الفاقد ومطابقة الأوزان</span>
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${Math.abs(discrepancyKg) <= FILL_TOLERANCE_KG ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}
-                  >
-                    {currentMilledKg > 0
-                      ? `الفرق ${fmtNum(Math.abs(discrepancyKg))} كجم`
-                      : "اختياري"}
-                  </span>
-                </summary>
-                <div className="space-y-3 border-t border-border p-3 sm:p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                      <Scale className="h-4 w-4 text-amber-600" />
-                      <span>الفاقد التشغيلي الفعلي للطحن (اختياري)</span>
-                    </h4>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleAutoFillLossFromDiscrepancy}
-                        disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 disabled:opacity-40 transition-colors shadow-xs"
-                        title="احتساب وتعبئة الفاقد تلقائياً من الفارق بين الحبوب المطحونة والنواتج"
-                      >
-                        <Sparkles className="h-3 w-3 text-amber-500" />
-                        <span>احتساب الفاقد من الفارق تلقائياً</span>
-                      </button>
-                      <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                        الفاقد المتطاير أثناء الطحن
+            {/* شريط الإجماليات المصغر السفلي */}
+            <div className="shrink-0 px-3.5 py-2 border-t border-border/60 bg-muted/30 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-3">
+                <span className="text-muted-foreground">
+                  حبوب مطحونة:{" "}
+                  <strong className="text-foreground">{fmtNum(currentMilledKg)}</strong> كجم (
+                  {fmtNum(currentMilledBags)} كيس)
+                </span>
+                <span>•</span>
+                <span className="text-muted-foreground">
+                  نواتج معبأة:{" "}
+                  <strong className="text-foreground">{fmtNum(totalProducedKg)}</strong> كجم (
+                  {fmtNum(totalProducedBags)} كيس)
+                </span>
+              </div>
+              <span
+                className={cn(
+                  "rounded-md px-2 py-0.5 text-[11px] font-bold tabular-nums",
+                  isExactMatch
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : isRoundedMatch
+                      ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                      : "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                )}
+              >
+                فرق الميزان: {discrepancyKg} كجم
+              </span>
+            </div>
+          </div>
+
+          {/* ─── الجانب الأيسر: سلة ميزان الطحن والتوازن والفاقد وزر الحفظ (5 أعمدة) ─── */}
+          <div className="lg:col-span-5 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
+            {/* ترويسة السلة */}
+            <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
+              <div className="flex items-center gap-2">
+                <Scale className="size-4 text-primary" />
+                <h3 className="text-xs font-bold text-foreground">ميزان الطحن والتوازن الفيزيائي</h3>
+              </div>
+              <span
+                className={cn(
+                  "rounded-full px-2.5 py-0.5 text-[10px] font-bold",
+                  isExactMatch
+                    ? "border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : isRoundedMatch
+                      ? "border border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                      : "border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                )}
+              >
+                {isExactMatch
+                  ? "متطابق 100% ✓"
+                  : isRoundedMatch
+                    ? "مطابقة بتقريب ✓"
+                    : currentMilledKg > 0
+                      ? `فارق ${fmtNum(Math.abs(discrepancyKg))} كجم`
+                      : "بانتظار الإدخال"}
+              </span>
+            </div>
+
+            {/* جسم السلة القابل للتمرير */}
+            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+              {/* بطاقة المعادلة الفيزيائية والمطابقة بتصميم راقٍ وثيم خفيف */}
+              <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="inline-flex size-7 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-xs">
+                      <Sparkles className="size-4" />
+                    </div>
+                    <div>
+                      <span className="text-xs font-bold text-foreground block">
+                        معادلة وزن الطحن والتشغيل
+                      </span>
+                      <span className="text-[10px] font-semibold text-primary">
+                        المطابقة: مدخلات = مخرجات + فاقد
                       </span>
                     </div>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <MillingField label="أكياس الفاقد" hint="اختياري — يحسب الوزن تلقائياً">
-                      <QuantityInput
-                        decimals={0}
-                        min={0}
-                        placeholder="0"
-                        aria-label="أكياس الفاقد"
-                        value={lossBags === "" ? null : Number(lossBags)}
-                        onValueChange={(v) => handleLossBagsChange(v == null ? "" : String(v))}
-                      />
-                    </MillingField>
-
-                    <MillingField label="وزن الفاقد (كجم)" hint="قابل للتعديل اليدوي">
-                      <QuantityInput
-                        decimals={2}
-                        min={0}
-                        placeholder="0.00"
-                        aria-label="وزن الفاقد (كجم)"
-                        value={lossKg === "" ? null : Number(lossKg)}
-                        onValueChange={(v) => setLossKg(v == null ? "" : String(v))}
-                        className="font-bold text-amber-700 dark:text-amber-300"
-                      />
-                    </MillingField>
+                  <div className="rounded-lg border border-border/60 bg-background/80 px-2 py-0.5 text-xs font-bold text-foreground">
+                    نسبة الاستخراج: {extractionRate}%
                   </div>
-                  {/* لوحة المطابقة والتوازن */}
-                  <div className="rounded-xl border border-border/80 bg-background/80 p-3 text-xs space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">وزن الحبوب المطحونة:</span>
-                      <span className="font-bold text-foreground">
-                        {fmtNum(currentMilledKg)} كجم
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">
-                        مجموع النواتج ({fmtNum(totalProducedKg)} كجم) + الفاقد (
-                        {fmtNum(actualLossKg)} كجم):
-                      </span>
-                      <span className="font-bold text-foreground">
-                        {fmtNum(totalOutputsWithLossKg)} كجم
-                      </span>
-                    </div>
+                </div>
 
-                    {currentMilledKg > 0 && (
-                      <div className="pt-1 border-t border-border/60">
-                        {discrepancyKg === 0 ? (
-                          <div className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
-                            <CheckCircle2 className="h-4 w-4" />
+                {/* شبكة الأوزان الثلاثية: مدخلات، مخرجات، فاقد */}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl border border-amber-500/25 bg-background/90 p-2">
+                    <span className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
+                      الحبوب المطحونة
+                    </span>
+                    <strong className="block text-xs font-bold text-amber-700 dark:text-amber-300">
+                      {fmtNum(currentMilledKg)}
+                    </strong>
+                    <span className="text-[9px] text-muted-foreground">
+                      كجم ({fmtNum(currentMilledBags)} كيس)
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-500/25 bg-background/90 p-2">
+                    <span className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
+                      النواتج المعبأة
+                    </span>
+                    <strong className="block text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                      {fmtNum(totalProducedKg)}
+                    </strong>
+                    <span className="text-[9px] text-muted-foreground">
+                      كجم ({fmtNum(totalProducedBags)} كيس)
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-border/80 bg-background/90 p-2">
+                    <span className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
+                      الفاقد المقيّد
+                    </span>
+                    <strong className="block text-xs font-bold text-foreground">
+                      {fmtNum(actualLossKg)}
+                    </strong>
+                    <span className="text-[9px] text-muted-foreground">كجم</span>
+                  </div>
+                </div>
+
+                {/* شريط حالة المطابقة مع زر الاحتساب السريع */}
+                {currentMilledKg > 0 && (
+                  <div className="pt-1">
+                    {isExactMatch ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="size-4 shrink-0" />
+                        <span>✓ ميزان متعادل تماماً: النواتج والفاقد تعادل الحبوب المطحونة بدقة.</span>
+                      </div>
+                    ) : isRoundedMatch ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                        <CheckCircle2 className="size-4 shrink-0" />
+                        <span>
+                          ✓ مطابقة بتقريب التعبئة: فرق {fmtNum(Math.abs(discrepancyKg))} كجم.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold flex items-center gap-1.5">
+                            <AlertCircle className="size-3.5 text-amber-600 shrink-0" />
+                            فارق غير محتسب: {fmtNum(Math.abs(discrepancyKg))} كجم{" "}
+                            {discrepancyKg > 0 ? "(نقص في النواتج)" : "(زيادة نواتج)"}
+                          </span>
+                        </div>
+                        {discrepancyKg > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleAutoFillLossFromDiscrepancy}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 active:scale-95 transition cursor-pointer shadow-xs"
+                          >
+                            <Sparkles className="size-3.5" />
                             <span>
-                              ✓ مطابقة تامة: النواتج والفاقد تعادل الحبوب المطحونة تماماً.
+                              احتساب الفارق ({fmtNum(discrepancyKg)} كجم) كفاقد تشغيلي تلقائياً
                             </span>
-                          </div>
-                        ) : isRoundedMatch ? (
-                          <div className="flex items-center gap-1.5 font-semibold text-sky-600 dark:text-sky-400">
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>
-                              ✓ مطابقة بتقريب التعبئة: فرق {fmtNum(Math.abs(discrepancyKg))} كجم
-                              {discrepancyKg > 0
-                                ? " (فاقد صغير غير مسجّل)"
-                                : " (زيادة نواتج صغيرة)"}
-                              .
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-400">
-                            <AlertCircle className="h-4 w-4" />
-                            <span>
-                              الفارق غير المحتسب: {fmtNum(Math.abs(discrepancyKg))} كجم{" "}
-                              {discrepancyKg > 0 ? "(نقص/فاقد إضافي)" : "(زيادة نواتج)"}.
-                            </span>
-                          </div>
+                          </button>
                         )}
                       </div>
                     )}
-                  </div>{" "}
-                </div>
-              </details>
-
-              <MillingField label="ملاحظة داخلية" hint="اختيارية">
-                <MillingTextarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="مثال: طحن ناعم درجة أولى — آلة الطحن رقم 2"
-                />
-              </MillingField>
-
-              <button
-                type="button"
-                disabled={!canSubmit || submit.isPending}
-                onClick={() => submit.mutate()}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 py-3.5 px-4 text-sm font-black text-white shadow-md transition hover:bg-amber-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {submit.isPending ? (
-                  <>
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                    جارٍ حفظ العملية…
-                  </>
-                ) : (
-                  <>
-                    <Check className="h-5 w-5" />
-                    حفظ عملية الطحن
-                  </>
-                )}
-              </button>
-            </div>
-          </MillingPanel>
-
-          {/* أرصدة مساعدة، تظهر بمحاذاة النموذج على الشاشات الواسعة */}
-          <MillingPanel className="min-w-0 flex flex-col justify-between xl:col-span-4">
-            <div>
-              <MillingSectionTitle
-                icon={<Wheat className="h-4 w-4" />}
-                title="أرصدة الحبوب الخام المودعة"
-                subtitle="الحبوب المتوفرة باسم العميل والجاهزة للطحن"
-              />
-
-              <div className="space-y-3 p-4">
-                {!customerId || !warehouseId ? (
-                  <MillingEmpty
-                    title="اختر العميل والمستودع"
-                    hint="حدد العميل لعرض أرصدة حبوبه الخام الجاهزة للطحن."
-                  />
-                ) : grainBalances.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-border p-6 text-center space-y-2">
-                    <Wheat className="h-8 w-8 mx-auto text-muted-foreground" />
-                    <h5 className="font-bold text-sm text-foreground">لا توجد حبوب خام مودعة</h5>
-                    <p className="text-xs text-muted-foreground">
-                      سجل استلام حبوب للعميل من كاونتر الاستلام لتظهر هنا.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {grainBalances.map((b) => (
-                      <div
-                        key={b.item_id}
-                        className={`rounded-xl border p-3 transition-colors ${
-                          grains.some((g) => g.itemId === b.item_id)
-                            ? "border-amber-500 bg-amber-500/10 shadow-xs"
-                            : "border-border/70 bg-card hover:border-border"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <span className="font-bold text-xs text-foreground block">
-                              {b.name_ar}
-                            </span>
-                            <span className="text-[11px] text-muted-foreground">حبوب خام</span>
-                          </div>
-                          <div className="text-end">
-                            <span className="font-black text-sm text-amber-600 dark:text-amber-400 block">
-                              {fmtNum(b.bags_balance)} كيس
-                            </span>
-                            <span className="text-[11px] font-mono text-muted-foreground">
-                              {fmtNum(b.kg_balance)} كجم
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-
-                    {/* E9: النواتج الجاهزة للتسليم — منفصلة تماماً عن الحبوب الخام */}
-                    {readyOutputBalances.length > 0 && (
-                      <div className="pt-2">
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                          <Package className="h-3.5 w-3.5" />
-                          نواتج جاهزة للتسليم (باسم العميل)
-                        </div>
-                        <div className="space-y-2">
-                          {readyOutputBalances.map((b) => (
-                            <div
-                              key={b.item_id}
-                              className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3"
-                            >
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <span className="font-bold text-xs text-foreground block">
-                                    {b.name_ar}
-                                  </span>
-                                  <span className="text-[11px] text-muted-foreground">
-                                    ناتج جاهز
-                                  </span>
-                                </div>
-                                <div className="text-end">
-                                  <span className="font-black text-sm text-emerald-600 dark:text-emerald-400 block">
-                                    {fmtNum(b.bags_balance)} كيس
-                                  </span>
-                                  <span className="text-[11px] font-mono text-muted-foreground">
-                                    {fmtNum(b.kg_balance)} كجم
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 )}
               </div>
-            </div>
 
-            <div className="p-4 border-t border-border/70 bg-muted/20 rounded-b-2xl">
-              <div className="flex items-start gap-2.5 text-xs text-muted-foreground">
-                <Layers className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                <div>
-                  <strong className="text-foreground block">مرونة تشغيل الدفعات:</strong>
-                  يمكن طحن جزء من الحبوب المستلمة وترك الباقي لموعد لاحق دون أي فاقد، ويتم توثيق
-                  النواتج المستخرجة فوراً وتصبح جاهزة للتسليم.
+              {/* بطاقة الفاقد التشغيلي المتطاير بثيم هادئ */}
+              <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
+                    <Scale className="size-3.5 text-amber-600" />
+                    <span>الفاقد التشغيلي المتطاير (اختياري)</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAutoFillLossFromDiscrepancy}
+                    disabled={currentMilledKg <= 0 || currentMilledKg <= totalProducedKg}
+                    className="text-[10px] font-bold text-amber-600 hover:underline disabled:opacity-40 cursor-pointer"
+                  >
+                    احتساب تلقائي
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">
+                      أكياس الفاقد
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={lossBags}
+                      onChange={(e) =>
+                        handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
+                      }
+                      placeholder="0"
+                      className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">
+                      وزن الفاقد (كجم)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={lossKg}
+                      onChange={(e) => setLossKg(e.target.value.replace(/[^0-9.]/g, ""))}
+                      placeholder="0.00"
+                      className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold text-amber-700 dark:text-amber-300 outline-none focus:border-amber-500"
+                    />
+                  </div>
                 </div>
               </div>
+
+              {/* ملاحظات التشغيل الداخلية (قابلة للطي) */}
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowNotes((v) => !v)}
+                  className="flex w-full items-center justify-between rounded-lg px-1.5 py-1 text-[11px] font-semibold text-muted-foreground transition hover:bg-muted/40 cursor-pointer"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <StickyNote className="size-3 text-muted-foreground" />
+                    <span>ملاحظات تشغيل داخلية (اختياري)</span>
+                  </span>
+                  {notes.trim() ? (
+                    <span className="rounded-full bg-primary/10 px-2 py-0.2 text-[9px] font-bold text-primary">
+                      مُدخل
+                    </span>
+                  ) : (
+                    <span className="text-primary text-[10px]">
+                      {showNotes ? "إخفاء ▲" : "إظهار ▼"}
+                    </span>
+                  )}
+                </button>
+                {showNotes && (
+                  <div className="mt-1.5 animate-in fade-in">
+                    <input
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder="مثال: طحن ناعم درجة أولى — آلة الطحن رقم 2"
+                      className="h-8 w-full rounded-xl border border-border bg-background px-2.5 text-xs text-foreground outline-none focus:border-primary"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* معاينة أرصدة الحبوب المتبقية للعميل بعد الطحن */}
+              {customerId && warehouseId && grainBalances.length > 0 && (
+                <div className="rounded-2xl border border-border/70 bg-muted/20 p-2.5 space-y-1.5">
+                  <span className="text-[10px] font-bold text-muted-foreground block">
+                    المتبقي من أمانات العميل بعد هذه العملية:
+                  </span>
+                  <div className="space-y-1">
+                    {grainBalances.map((b) => {
+                      const milledLine = grains.find((g) => g.itemId === b.item_id);
+                      const milledBags = Number(milledLine?.bags) || 0;
+                      const milledKg = Number(milledLine?.kg) || 0;
+                      const remBags = Math.max(0, Number(b.bags_balance) - milledBags);
+                      const remKg = Math.max(0, Number(b.kg_balance) - milledKg);
+
+                      return (
+                        <div
+                          key={b.item_id}
+                          className="flex items-center justify-between text-[11px] rounded-lg border border-border/60 bg-background px-2 py-1"
+                        >
+                          <span className="font-semibold text-foreground">{b.name_ar}</span>
+                          <span
+                            className={cn(
+                              "font-bold tabular-nums",
+                              remBags > 0
+                                ? "text-primary"
+                                : "text-muted-foreground line-through opacity-70",
+                            )}
+                          >
+                            {fmtNum(remBags)} كيس ({fmtNum(remKg)} كجم)
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          </MillingPanel>
+
+            {/* الجزء السفلي المثبت في السلة: ملخص الأوزان وزر الاعتماد */}
+            <div className="shrink-0 space-y-2 border-t border-border/80 bg-card p-3">
+              {/* بطاقة ملخص الإجماليات */}
+              <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">الحبوب المصروفة:</span>
+                  <span className="font-bold text-foreground">
+                    {fmtNum(currentMilledKg)} كجم ({fmtNum(currentMilledBags)} كيس)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">النواتج الجاهزة للتسليم:</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                    {fmtNum(totalProducedKg)} كجم ({fmtNum(totalProducedBags)} كيس)
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-border/50">
+                  <span className="font-bold text-foreground">نسبة الاستخراج:</span>
+                  <span className="font-black text-primary text-sm">{extractionRate}%</span>
+                </div>
+              </div>
+
+              {/* تنبيه تجاوز الرصيد المتاح */}
+              {overGrainLine && (
+                <div className="flex items-center gap-1.5 rounded-lg border border-destructive/20 bg-destructive/10 p-2 text-xs font-semibold text-destructive">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  <span>الكمية المحددة لبعض الحبوب تتجاوز الرصيد المتاح للعميل!</span>
+                </div>
+              )}
+
+              {/* زر اعتماد وحفظ عملية الطحن */}
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  data-form-nav
+                  disabled={!canSubmit || submit.isPending}
+                  onClick={() => submit.mutate()}
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground text-sm font-bold shadow-xs transition hover:opacity-95 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                >
+                  {submit.isPending ? (
+                    <>
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <span>جارٍ حفظ عملية الطحن وترحيل الأرصدة…</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-5 w-5" />
+                      <span>حفظ واعتماد عملية الطحن</span>
+                      <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
+                        Ctrl+↵
+                      </kbd>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* إضافة ناتج — نافذة منبثقة فوق الشاشة، لا نافذة تُقصّ داخل اللوحة. */}
+        {/* نافذة إضافة ناتج جديد من داخل الشاشة */}
         <QuickProductDialog
           open={quickOutputOpen}
           onOpenChange={setQuickOutputOpen}
@@ -927,16 +1440,17 @@ function MillingMillPage() {
           defaultClass="FINISHED_GOOD"
           classes={["FINISHED_GOOD", "BY_PRODUCT"]}
           onSaved={(productId) => {
-            const emptyIdx = outputs.findIndex((o) => !o.itemId);
-            if (emptyIdx >= 0) {
-              setOutputs((current) =>
-                current.map((line, i) => (i === emptyIdx ? { ...line, itemId: productId } : line)),
-              );
-            } else {
-              setOutputs((current) => [...current, { itemId: productId, bags: 0, kg: 0 }]);
-            }
+            void qc.invalidateQueries({ queryKey: ["milling", "output-items"] });
+            const newIdx = outputs.length;
+            setOutputs((prev) => [...prev, { itemId: productId, bags: "", kg: "" }]);
+            setOutputSearchQuery("");
+            setOutputSearchOpen(false);
+            setTimeout(() => {
+              outputBagsInputRefs.current.get(newIdx)?.focus();
+            }, 60);
           }}
         />
+
         {/* نافذة إضافة مستودع جديد */}
         <WarehouseFormDialog
           open={quickWarehouseOpen}
@@ -950,25 +1464,17 @@ function MillingMillPage() {
           }}
         />
 
-        {/* نافذة إضافة عميل جديد سريعاً دون مغادرة شاشة الطحن */}
+        {/* نافذة إضافة عميل جديد */}
         <CustomerFormDialog
           open={newCustomerOpen}
           onClose={() => setNewCustomerOpen(false)}
-          hint={
-            lang === "ar"
-              ? "سيتم اختيار العميل تلقائياً فور حفظه لتنفيذ الطحن."
-              : "Customer will be selected automatically."
-          }
+          hint="سيتم اختيار العميل تلقائياً فور حفظه لتنفيذ الطحن."
           onSaved={(newCust) => {
             void qc.invalidateQueries({ queryKey: ["milling", "customers"] });
             setCustomerId(newCust.id);
-            setGrains([{ itemId: "", bags: 0, kg: 0 }]);
+            setGrains([]);
             setNewCustomerOpen(false);
-            toast.success(
-              lang === "ar"
-                ? `تمت إضافة واختيار العميل: ${newCust.name}`
-                : `Customer selected: ${newCust.name}`,
-            );
+            toast.success(`تمت إضافة واختيار العميل: ${newCust.name}`);
           }}
         />
       </div>

@@ -925,6 +925,7 @@ export async function createAndPostProductionOrderInner(
           WHERE c.id = $1::uuid
             AND c.is_active = true
             AND a.costing_scope = 'MANUFACTURING'
+            AND a.code IN ('5251', '5252', '5253')
             AND a.account_type::text = 'EXPENSE'
             AND a.is_active = true
             AND a.is_postable = true
@@ -964,7 +965,7 @@ export async function createAndPostProductionOrderInner(
             note: dc.note?.trim() || null,
           },
         ],
-      })) as { id: string; version: number };
+      }, { allowedCostingScope: "MANUFACTURING" })) as { id: string; version: number };
 
       // الحقل الصحيح هو expectedVersion: استخدام `version` سابقاً كان خطأ أنواع
       // ولذلك فحص الإصدار لم يكن يُنفّذ إطلاقاً في المسار المدمج ويدخل Expense المباشر محاسبياً.
@@ -1728,7 +1729,8 @@ export async function productionCostSources(session: ServerSession): Promise<unk
          JOIN public.expense_categories c
            ON c.id = l.category_id AND c.is_active
          JOIN public.accounts a ON a.id = c.account_id AND a.account_type::text = 'EXPENSE'
-           AND a.is_active AND a.is_postable AND a.costing_scope = 'MANUFACTURING'
+            AND a.is_active AND a.is_postable AND a.costing_scope = 'MANUFACTURING'
+            AND a.code IN ('5251', '5252', '5253')
          LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
           AND public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable) > 0
@@ -1900,9 +1902,10 @@ export async function productionOrderCostDetail(
                 coalesce(e.tax_recoverable, false) AS tax_recoverable,
                 ($2::uuid IS NULL OR coalesce(l.cost_center_id, e.cost_center_id) IS NULL
                   OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid) AS cost_center_matches,
-                (a.costing_scope = 'MANUFACTURING') AS category_eligible,
+                (a.costing_scope = 'MANUFACTURING' AND a.code IN ('5251', '5252', '5253')) AS category_eligible,
                 CASE
-                  WHEN a.costing_scope IS DISTINCT FROM 'MANUFACTURING' THEN 'حساب غير مخصص لتكاليف التصنيع'
+                  WHEN a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+                    OR a.code NOT IN ('5251', '5252', '5253') THEN 'الحساب غير مخصص لتكلفة مباشرة على التشغيلة'
                   WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحّل'
                   WHEN e.expense_date > $3::date THEN 'تاريخ المصروف بعد تاريخ التشغيلة'
                   WHEN $2::uuid IS NOT NULL
@@ -1923,7 +1926,8 @@ export async function productionOrderCostDetail(
            LEFT JOIN public.expense_categories c ON c.id = l.category_id
            LEFT JOIN public.accounts a ON a.id = c.account_id
           WHERE e.expense_date <= $3::date
-            AND (a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+           AND (a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+                 OR a.code NOT IN ('5251', '5252', '5253')
                  OR $2::uuid IS NULL
                  OR coalesce(l.cost_center_id, e.cost_center_id) IS NULL
                  OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid)
