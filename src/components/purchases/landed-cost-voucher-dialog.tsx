@@ -3,7 +3,7 @@
  * مصمم بنمط VortexDrawerDialog الفاخر المعتمد مع تبويبات ذكية ومعاينة تفاعلية.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Truck,
   Plus,
@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   TrendingUp,
   Layers,
+  Building2,
 } from "lucide-react";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { Button } from "@/components/ui/button";
@@ -39,35 +40,77 @@ interface LandedCostItemState {
   taxRate: number;
 }
 
+export interface PreselectedInvoiceInfo {
+  id: string;
+  invoice_number?: string;
+  number?: string;
+  supplier_id?: string | null;
+  warehouse_id?: string | null;
+  total?: number;
+  subtotal?: number;
+  created_at?: string;
+  landed_cost_status?: string | null;
+  suppliers?: { id?: string; name?: string } | null;
+  warehouses?: { id?: string; name?: string; name_ar?: string } | null;
+}
+
 export function LandedCostVoucherDialog({
   open,
   onOpenChange,
   onSuccess,
   preselectedInvoiceId,
   preselectedSupplierId,
+  preselectedInvoice,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   preselectedInvoiceId?: string | null;
   preselectedSupplierId?: string | null;
+  preselectedInvoice?: PreselectedInvoiceInfo | null;
 }) {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
 
+  const targetInitialId = preselectedInvoice?.id || preselectedInvoiceId;
   const [activeTab, setActiveTab] = useState<"invoices" | "costs" | "allocation">(
-    preselectedInvoiceId ? "costs" : "invoices",
+    targetInitialId ? "costs" : "invoices",
   );
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [candidateInvoices, setCandidateInvoices] = useState<any[]>([]);
   const [costTypes, setCostTypes] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
-  const [filterSupplierId, setFilterSupplierId] = useState<string>(preselectedSupplierId || "");
+  const [filterSupplierId, setFilterSupplierId] = useState<string>(
+    preselectedSupplierId || preselectedInvoice?.supplier_id || "",
+  );
 
   // نموذج المستند
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>(
-    preselectedInvoiceId ? [preselectedInvoiceId] : [],
+    targetInitialId ? [targetInitialId] : [],
   );
+
+  const activeInvoice =
+    (selectedInvoiceIds.length > 0 &&
+      candidateInvoices.find((i) => i.invoiceId === selectedInvoiceIds[0])) ||
+    (preselectedInvoice
+      ? {
+          invoiceId: preselectedInvoice.id,
+          invoiceNumber: preselectedInvoice.invoice_number || preselectedInvoice.number || "—",
+          supplierId: preselectedInvoice.supplier_id || preselectedInvoice.suppliers?.id || "",
+          supplierName:
+            preselectedInvoice.suppliers?.name || (isRtl ? "مورد الفاتورة" : "Invoice Supplier"),
+          warehouseId:
+            preselectedInvoice.warehouse_id || preselectedInvoice.warehouses?.id || "",
+          warehouseName:
+            preselectedInvoice.warehouses?.name_ar ||
+            preselectedInvoice.warehouses?.name ||
+            (isRtl ? "المستودع الرئيسي" : "Main Warehouse"),
+          createdAt: preselectedInvoice.created_at || "",
+          total: Number(preselectedInvoice.total) || 0,
+          subtotal: Number(preselectedInvoice.subtotal ?? preselectedInvoice.total) || 0,
+          landedCostStatus: preselectedInvoice.landed_cost_status || "NONE",
+        }
+      : null);
   const [splitMethod, setSplitMethod] = useState<
     "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL"
   >("BY_VALUE");
@@ -87,48 +130,93 @@ export function LandedCostVoucherDialog({
   const [isCalculating, setIsCalculating] = useState(false);
   const [previewResult, setPreviewResult] = useState<SplitEngineResult | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const loadRunIdRef = useRef(0);
 
   // جلب البيانات عند الفتح
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    const runId = ++loadRunIdRef.current;
     setLoadingCandidates(true);
     void (async () => {
       try {
+        const [{ supabase }] = await Promise.all([import("@/integrations/supabase/client")]);
         const res = await getLandedCostCandidatesFn({
           data: {
             supplierId: filterSupplierId || undefined,
+            includeInvoiceId: preselectedInvoice?.id || preselectedInvoiceId || undefined,
           },
         });
-        if (cancelled) return;
-        setCandidateInvoices(res.invoices);
-        setCostTypes(res.costTypes);
+        if (cancelled || runId !== loadRunIdRef.current) return;
 
-        const { supabase } = await import("@/integrations/supabase/client");
+        let invoices = res.invoices ?? [];
+        if (preselectedInvoice && !invoices.some((i: any) => i.invoiceId === preselectedInvoice.id)) {
+          invoices = [
+            {
+              invoiceId: preselectedInvoice.id,
+              invoiceNumber: preselectedInvoice.invoice_number || preselectedInvoice.number || "—",
+              supplierId: preselectedInvoice.supplier_id || preselectedInvoice.suppliers?.id || "",
+              supplierName:
+                preselectedInvoice.suppliers?.name || (isRtl ? "مورد الفاتورة" : "Invoice Supplier"),
+              warehouseId:
+                preselectedInvoice.warehouse_id || preselectedInvoice.warehouses?.id || "",
+              warehouseName:
+                preselectedInvoice.warehouses?.name_ar ||
+                preselectedInvoice.warehouses?.name ||
+                (isRtl ? "المستودع الرئيسي" : "Main Warehouse"),
+              createdAt: preselectedInvoice.created_at || "",
+              total: Number(preselectedInvoice.total) || 0,
+              subtotal: Number(preselectedInvoice.subtotal ?? preselectedInvoice.total) || 0,
+              landedCostStatus: preselectedInvoice.landed_cost_status || "NONE",
+            },
+            ...invoices,
+          ];
+        }
+        setCandidateInvoices(invoices);
+        setCostTypes(res.costTypes ?? []);
+
         const { data: sups } = await supabase
           .from("suppliers")
           .select("id, name, is_system")
           .order("name");
-        if (cancelled) return;
+        if (cancelled || runId !== loadRunIdRef.current) return;
         setSuppliers(sups ?? []);
 
-        if (preselectedInvoiceId) {
+        // تهيئة التكلفة الأولى افتراضياً بنوع ومورد لتسهيل الإدخال المباشر
+        setCostItems((prev) =>
+          prev.map((item, idx) =>
+            idx === 0
+              ? {
+                  ...item,
+                  costTypeId: item.costTypeId || res.costTypes?.[0]?.id || "",
+                  supplierId: item.supplierId || sups?.[0]?.id || "",
+                }
+              : item,
+          ),
+        );
+
+        const targetId = preselectedInvoice?.id || preselectedInvoiceId;
+        if (targetId) {
           setSelectedInvoiceIds((current) =>
-            current.includes(preselectedInvoiceId) ? current : [preselectedInvoiceId],
+            current.includes(targetId) ? current : [targetId],
           );
         }
       } catch (e: any) {
-        toast.error(
-          e?.message || (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"),
-        );
+        if (!cancelled) {
+          toast.error(
+            e?.message ||
+              (isRtl ? "فشل تحميل بيانات فواتير المشتريات" : "Failed to load purchases"),
+          );
+        }
       } finally {
-        if (!cancelled) setLoadingCandidates(false);
+        if (!cancelled && runId === loadRunIdRef.current) setLoadingCandidates(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, isRtl, filterSupplierId, preselectedInvoiceId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, filterSupplierId, preselectedInvoiceId]);
 
   const addCostItem = () => {
     setCostItems((prev) => [
@@ -215,8 +303,13 @@ export function LandedCostVoucherDialog({
       return;
     }
 
-    const firstInv = candidateInvoices.find((i) => i.invoiceId === selectedInvoiceIds[0]);
-    const warehouseId = firstInv?.warehouseId;
+    const firstInv =
+      candidateInvoices.find((i) => selectedInvoiceIds.includes(i.invoiceId)) ||
+      (activeInvoice?.invoiceId === selectedInvoiceIds[0] ? activeInvoice : null);
+    const warehouseId =
+      firstInv?.warehouseId ||
+      preselectedInvoice?.warehouse_id ||
+      preselectedInvoice?.warehouses?.id;
     if (!warehouseId) {
       toast.error(
         isRtl ? "تعذر تحديد المستودع المرتبط بفاتورة الشراء" : "Warehouse could not be determined",
@@ -322,6 +415,61 @@ export function LandedCostVoucherDialog({
         </div>
       }
     >
+        {/* ═══ بطاقة الفاتورة والمورد المستهدفة ═══ */}
+        {activeInvoice && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-gradient-to-r from-primary/[0.08] via-surface-1 to-surface-2/60 p-3.5 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="grid size-10 place-items-center rounded-xl bg-primary/15 text-primary">
+                <Receipt className="size-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-foreground font-mono">
+                    {activeInvoice.invoiceNumber}
+                  </span>
+                  <StatusBadge
+                    tone={activeInvoice.landedCostStatus === "ALLOCATED" ? "success" : "info"}
+                    className="text-[10px] py-0 px-2"
+                  >
+                    {activeInvoice.landedCostStatus === "ALLOCATED"
+                      ? isRtl
+                        ? "محمل مسبقاً"
+                        : "Allocated"
+                      : isRtl
+                        ? "جاهزة للتحميل"
+                        : "Ready"}
+                  </StatusBadge>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
+                  <span className="flex items-center gap-1 font-semibold text-foreground">
+                    <Building2 className="size-3.5 text-primary/70" />
+                    {activeInvoice.supplierName}
+                  </span>
+                  <span>•</span>
+                  <span>{activeInvoice.warehouseName}</span>
+                  {activeInvoice.createdAt && (
+                    <>
+                      <span>•</span>
+                      <span className="font-mono">{activeInvoice.createdAt.slice(0, 10)}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 ms-auto text-end">
+              <div>
+                <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {isRtl ? "إجمالي الفاتورة" : "Invoice Total"}
+                </span>
+                <span className="font-mono text-base font-black text-foreground">
+                  {money(Number(activeInvoice.total) || 0)}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
         <TabsList className="grid w-full grid-cols-3 mb-4">
           <TabsTrigger value="invoices" className="text-xs gap-1.5">

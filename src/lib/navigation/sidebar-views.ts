@@ -140,7 +140,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     key: "customers",
     titleAr: "العملاء والتحصيل",
     titleEn: "Customers & Collections",
-    styleCategory: "sales",
+    styleCategory: "customers",
     matches: (entry) =>
       ["customers", "debts", "payments", "statement-customers", "reports-customers"].includes(
         entry.id,
@@ -166,7 +166,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
     key: "suppliers",
     titleAr: "الموردون",
     titleEn: "Suppliers",
-    styleCategory: "procurement",
+    styleCategory: "suppliers",
     matches: (entry) =>
       [
         "suppliers",
@@ -195,8 +195,14 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
     "supplier-ledger",
     "reports-suppliers",
   ],
-  sales: ["pos", "sales", "sales-returns", "loyalty", "reports-sales"],
-  procurement: ["purchase-pos", "purchases", "purchase-returns", "reports-purchases"],
+  sales: ["pos", "sales", "sales-invoice", "sales-returns", "loyalty", "reports-sales"],
+  procurement: [
+    "purchase-pos",
+    "purchases",
+    "purchase-invoice",
+    "purchase-returns",
+    "reports-purchases",
+  ],
   vouchers: ["payments", "payment-vouchers"],
   opening_balances: ["opening-balances-create", "opening-balances"],
 };

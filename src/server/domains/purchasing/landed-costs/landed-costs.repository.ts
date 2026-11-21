@@ -92,13 +92,14 @@ export async function nextLandedCostVoucherNumber(tx: PoolClient): Promise<strin
   return `LC-${year}-${rows[0]?.num ?? "00001"}`;
 }
 
-/** جلب فواتير الشراء المؤكدة المرشحة لتوزيع تكاليف عليها مع دعم الفلترة حسب المورد */
+/** جلب فواتير الشراء المؤكدة المرشحة لتوزيع تكاليف عليها مع دعم الفلترة حسب المورد وتضمين الفاتورة المحددة */
 export async function findCandidatePurchaseInvoices(
   tx: PoolClient,
   warehouseId?: string | null,
   supplierId?: string | null,
+  includeInvoiceId?: string | null,
 ): Promise<PurchaseInvoiceTargetCandidate[]> {
-  const conditions: string[] = ["pi.status IN ('confirmed', 'paid', 'partial')"];
+  const conditions: string[] = ["pi.status::text NOT IN ('draft', 'cancelled')"];
   const params: unknown[] = [];
 
   if (warehouseId) {
@@ -108,7 +109,14 @@ export async function findCandidatePurchaseInvoices(
 
   if (supplierId) {
     params.push(supplierId);
-    conditions.push(`pi.supplier_id = $${params.length}::uuid`);
+    if (includeInvoiceId) {
+      params.push(includeInvoiceId);
+      conditions.push(
+        `(pi.supplier_id = $${params.length - 1}::uuid OR pi.id = $${params.length}::uuid)`,
+      );
+    } else {
+      conditions.push(`pi.supplier_id = $${params.length}::uuid`);
+    }
   }
 
   const query = `
@@ -120,8 +128,8 @@ export async function findCandidatePurchaseInvoices(
            coalesce(w.name_ar, w.name, 'المستودع الرئيسي') AS "warehouseName",
            pi.created_at::text AS "createdAt",
            pi.total::float AS "total",
-           pi.subtotal::float AS "subtotal",
-           pi.landed_cost_status AS "landedCostStatus"
+           coalesce(pi.subtotal, pi.total)::float AS "subtotal",
+           coalesce(pi.landed_cost_status, 'NONE') AS "landedCostStatus"
       FROM public.purchase_invoices pi
       LEFT JOIN public.suppliers s ON s.id = pi.supplier_id
       LEFT JOIN public.warehouses w ON w.id = pi.warehouse_id
@@ -162,7 +170,7 @@ export async function getTargetInvoicesItems(
                                      AND inv.warehouse_id = pi.warehouse_id
                                      AND inv.owner_type = 'COMPANY'
       WHERE pii.invoice_id = ANY($1::uuid[])
-        AND pii.stock_effect = 'STOCK_RECEIPT'
+        AND coalesce(pii.stock_effect::text, 'STOCK_RECEIPT') <> 'NONE'
       ORDER BY pi.created_at ASC, pii.id ASC`,
     [invoiceIds],
   );
