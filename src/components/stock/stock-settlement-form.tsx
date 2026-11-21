@@ -183,6 +183,65 @@ export function StockSettlementForm({
     enabled: Boolean(warehouseId) && productIdsKey !== "",
   });
 
+  /* تكلفة التسوية = المتوسط المرجح في المستودع المحدد، ثم تكلفة بطاقة الصنف كاحتياط. */
+  const {
+    data: costLayers = [],
+    isFetching: costLayersFetching,
+    isFetched: costLayersFetched,
+  } = useQuery<
+    { product_id: string; quantity: number | string; total_value: number | string }[]
+  >({
+    queryKey: ["settlement_cost_layers", warehouseId],
+    queryFn: async () => {
+      if (!warehouseId) return [];
+      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
+        .select("product_id, quantity, total_value")
+        .eq("warehouse_id", warehouseId)
+        .eq("owner_type", "COMPANY")
+        .limit(20000);
+      if (error) throw error;
+      return (data ?? []) as {
+        product_id: string;
+        quantity: number | string;
+        total_value: number | string;
+      }[];
+    },
+    enabled: Boolean(warehouseId),
+    staleTime: 0,
+  });
+
+  const costByProduct = useMemo(() => {
+    const totals = new Map<string, { quantity: number; value: number }>();
+    for (const layer of costLayers) {
+      const total = totals.get(layer.product_id) ?? { quantity: 0, value: 0 };
+      total.quantity += Number(layer.quantity ?? 0);
+      total.value += Number(layer.total_value ?? 0);
+      totals.set(layer.product_id, total);
+    }
+    return new Map<string, number>(
+      products.map((product): [string, number] => {
+        const total = totals.get(product.id);
+        const average = total && total.quantity > 0 ? total.value / total.quantity : null;
+        return [
+          product.id,
+          average !== null && Number.isFinite(average)
+            ? average
+            : Number(product.cost_price ?? 0),
+        ];
+      }),
+    );
+  }, [costLayers, products]);
+
+  useEffect(() => {
+    if (!costLayersFetched || costLayersFetching) return;
+    setLines((previous) =>
+      previous.map((line) => ({
+        ...line,
+        unitCost: costByProduct.get(line.productId) ?? line.costPrice,
+      })),
+    );
+  }, [costLayersFetched, costLayersFetching, costByProduct]);
+
   /* تحديث السطور عند وصول الأرصدة أو تغيّر المستودع */
   useEffect(() => {
     if (!warehouseId || Object.keys(balances).length === 0) return;
@@ -209,7 +268,7 @@ export function StockSettlementForm({
         costPrice: Number(p.cost_price ?? 0),
         ledgerQty: 0,
         actualQty: null,
-        unitCost: null,
+        unitCost: costByProduct.get(p.id) ?? Number(p.cost_price ?? 0),
       },
     ]);
     setProductSearch("");
@@ -230,7 +289,7 @@ export function StockSettlementForm({
           costPrice: Number(p.cost_price ?? 0),
           ledgerQty: 0,
           actualQty: null,
-          unitCost: null,
+          unitCost: costByProduct.get(p.id) ?? Number(p.cost_price ?? 0),
         },
       ]);
     }
@@ -468,6 +527,9 @@ export function StockSettlementForm({
                                   SKU: {line.sku}
                                 </div>
                               )}
+                              <div className="mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                {isAr ? "متوسط تكلفة الوحدة:" : "Weighted unit cost:"} {fmtNum(line.unitCost ?? line.costPrice)} {currencySymbol}
+                              </div>
                             </div>
                           </div>
                           <button

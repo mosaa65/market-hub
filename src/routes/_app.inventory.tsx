@@ -24,8 +24,6 @@ import {
   MapPin,
   Tag,
   CheckCircle2,
-  Sparkles,
-  TrendingDown,
   Wallet,
   RefreshCw,
 } from "lucide-react";
@@ -48,7 +46,7 @@ import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
-import { formatCount, moneyCell, qtyCell } from "@/lib/format";
+import { qtyCell } from "@/lib/format";
 import { decomposeStock, formatDecomposed, type DecomposeUnit } from "@/lib/stock-decompose";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
@@ -56,6 +54,7 @@ import { cn } from "@/lib/utils";
 import { money as formatMoney } from "@/lib/format";
 import { ItemRoleBadge } from "@/components/item-role-badge";
 import { formatFormalDateTime } from "@/lib/format-preferences";
+import { VortexMetricCard } from "@/components/vortex-ui";
 
 export const Route = createFileRoute("/_app/inventory")({
   head: () => ({ meta: [{ title: "Inventory — Vortex ERP" }] }),
@@ -388,7 +387,7 @@ function InventoryPage() {
       const fallback = Number(row.cost_price ?? 0);
       const entry = totals.get(row.id);
       const avg = entry && entry.qty > 0 ? entry.value / entry.qty : null;
-      map.set(row.id, avg != null && Number.isFinite(avg) ? Math.round(avg * 100) / 100 : fallback);
+      map.set(row.id, avg != null && Number.isFinite(avg) ? avg : fallback);
     }
     return map;
   }, [valueRows, layerRows]);
@@ -399,6 +398,16 @@ function InventoryPage() {
   );
   useRealtimeTable(
     { table: "products", queryKey: ["inventory"], mode: "invalidate", debounceMs: 250 },
+    qc,
+  );
+  useRealtimeTable(
+    {
+      table: "item_cost_layers",
+      filter: "owner_type=eq.COMPANY",
+      queryKey: QUERY_KEYS.costLayers,
+      mode: "invalidate",
+      debounceMs: 250,
+    },
     qc,
   );
 
@@ -798,81 +807,45 @@ function InventoryPage() {
 
       {/* ─── KPI cards: stock health at a glance ─── */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <div className="card-mullak group relative flex items-center justify-between overflow-hidden p-4 sm:p-5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground sm:text-xs">
-              {t("inventory.kpi.total")}
-            </p>
-            <h3 className="mt-1 font-mono text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              {formatCount(totalCount ?? rows.length)}
-            </h3>
-            <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
-              <Sparkles className="size-3 text-primary" />
-              {lang === "ar" ? "أصناف نشطة" : "active items"}
-            </span>
-          </div>
-          <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-sm transition-transform group-hover:scale-105">
-            <Package className="size-6" />
-          </div>
-          <div className="pointer-events-none absolute -left-6 -top-6 size-20 rounded-full bg-primary/10 blur-xl" />
-        </div>
-
-        <div className="card-mullak group relative flex items-center justify-between overflow-hidden p-4 sm:p-5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-500/90 sm:text-xs">
-              {t("inventory.kpi.low")}
-            </p>
-            <h3 className="mt-1 font-mono text-xl font-bold tracking-tight text-amber-400 sm:text-2xl">
-              {formatCount(kpi.low)}
-            </h3>
-            <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-amber-500/80">
-              <TrendingDown className="size-3" />
-              {lang === "ar" ? "تحت الحد الأدنى" : "below minimum"}
-            </span>
-          </div>
-          <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-amber-500/20 bg-amber-500/10 text-amber-400 shadow-sm transition-transform group-hover:scale-105">
-            <AlertTriangle className="size-6" />
-          </div>
-          <div className="pointer-events-none absolute -left-6 -top-6 size-20 rounded-full bg-amber-500/10 blur-xl" />
-        </div>
-
-        <div className="card-mullak group relative flex items-center justify-between overflow-hidden p-4 sm:p-5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-red-500/90 sm:text-xs">
-              {t("inventory.kpi.out")}
-            </p>
-            <h3 className="mt-1 font-mono text-xl font-bold tracking-tight text-red-400 sm:text-2xl">
-              {formatCount(kpi.out)}
-            </h3>
-            <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-red-500/80">
-              <AlertTriangle className="size-3" />
-              {lang === "ar" ? "بحاجة لإعادة تعبئة" : "needs restocking"}
-            </span>
-          </div>
-          <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-red-500/20 bg-red-500/10 text-red-400 shadow-sm transition-transform group-hover:scale-105">
-            <Boxes className="size-6" />
-          </div>
-          <div className="pointer-events-none absolute -left-6 -top-6 size-20 rounded-full bg-red-500/10 blur-xl" />
-        </div>
-
-        <div className="card-mullak group relative flex items-center justify-between overflow-hidden p-4 sm:p-5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-500/90 sm:text-xs">
-              {t("inventory.kpi.value")}
-            </p>
-            <h3 className="mt-1 font-mono text-xl font-bold tracking-tight text-emerald-400 sm:text-2xl">
-              {canViewCost ? moneyCell(kpi.value) : "•••"}
-            </h3>
-            <span className="mt-1 inline-flex items-center gap-1 text-[10px] text-emerald-500/80">
-              <Wallet className="size-3" />
-              {lang === "ar" ? "بسعر التكلفة" : "at cost"}
-            </span>
-          </div>
-          <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-emerald-500/20 bg-emerald-500/10 text-emerald-400 shadow-sm transition-transform group-hover:scale-105">
-            <Wallet className="size-6" />
-          </div>
-          <div className="pointer-events-none absolute -left-6 -top-6 size-20 rounded-full bg-emerald-500/10 blur-xl" />
-        </div>
+        <VortexMetricCard
+          title={t("inventory.kpi.total")}
+          value={totalCount ?? rows.length}
+          type="count"
+          subtitle={lang === "ar" ? "أصناف نشطة" : "active items"}
+          icon={Package}
+          tone="info"
+          highlight={quickFilter === "all"}
+          onClick={() => setQuickFilter("all")}
+        />
+        <VortexMetricCard
+          title={t("inventory.kpi.low")}
+          value={kpi.low}
+          type="count"
+          subtitle={lang === "ar" ? "تحت الحد الأدنى" : "below minimum"}
+          icon={AlertTriangle}
+          tone="warning"
+          highlight={quickFilter === "low"}
+          onClick={() => setQuickFilter("low")}
+        />
+        <VortexMetricCard
+          title={t("inventory.kpi.out")}
+          value={kpi.out}
+          type="count"
+          subtitle={lang === "ar" ? "بحاجة لإعادة تعبئة" : "needs restocking"}
+          icon={Boxes}
+          tone="danger"
+          highlight={quickFilter === "out"}
+          onClick={() => setQuickFilter("out")}
+        />
+        <VortexMetricCard
+          title={t("inventory.kpi.value")}
+          value={canViewCost ? kpi.value : "•••"}
+          type="currency"
+          currency={canViewCost}
+          subtitle={lang === "ar" ? "بسعر التكلفة" : "at cost"}
+          icon={Wallet}
+          tone="success"
+        />
       </div>
 
       {/* ─── Toolbar: search + filters + sort + view toggle + quick pills ─── */}
@@ -1298,7 +1271,7 @@ function InventoryItemDetailsSheet({
      وليس السعر المبدئي/التقديري في بطاقة الصنف. يُحسب محرك التكلفة فعلياً
      بنفس المعادلة عند كل حركة، وهنا نقرأ النتيجة للعرض فقط. */
   const avgCost = useQuery<{ avg_cost: number | null; fallback: number | null }>({
-    queryKey: ["inventory", "smart-cost", row.id],
+    queryKey: [...QUERY_KEYS.costLayers, "item", row.id],
     queryFn: async () => {
       const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
         .select("quantity, total_value")
@@ -1313,7 +1286,7 @@ function InventoryItemDetailsSheet({
         totalValue += Number(layer.total_value ?? 0);
       }
       return {
-        avg_cost: totalQty > 0 ? Math.round((totalValue / totalQty) * 100) / 100 : null,
+        avg_cost: totalQty > 0 ? totalValue / totalQty : null,
         fallback: Number(row.cost_price) || null,
       };
     },

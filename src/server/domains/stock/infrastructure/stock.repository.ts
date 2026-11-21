@@ -186,7 +186,11 @@ export async function companyCostingMethod(tx: PoolClient): Promise<string | nul
   return rows[0]?.costing_method ?? null;
 }
 
-export async function productCostPrice(tx: PoolClient, productId: string): Promise<number | null> {
+export async function productCostPrice(
+  tx: PoolClient,
+  productId: string,
+  warehouseId?: string | null,
+): Promise<number | null> {
   /*
    * التكلفة الذكية: المتوسط المرجح الفعلي من طبقات التكلفة (حركات الشراء الواقعية)
    * أولًا؛ وإن لم توجد حركات بعد نرجع لسعر التكلفة التقديري في بطاقة الصنف.
@@ -202,10 +206,12 @@ export async function productCostPrice(tx: PoolClient, productId: string): Promi
        LEFT JOIN LATERAL (
          SELECT sum(l.quantity) AS quantity, sum(l.total_value) AS total_value
            FROM public.item_cost_layers l
-          WHERE l.product_id = p.id AND l.owner_type = 'COMPANY'
+          WHERE l.product_id = p.id
+            AND l.owner_type = 'COMPANY'
+            AND ($2::uuid IS NULL OR l.warehouse_id = $2::uuid)
        ) c ON true
       WHERE p.id = $1::uuid`,
-    [productId],
+    [productId, warehouseId ?? null],
   );
   if (!rows[0]) return null;
   const avg = rows[0].avg_cost !== null ? Number(rows[0].avg_cost) : null;

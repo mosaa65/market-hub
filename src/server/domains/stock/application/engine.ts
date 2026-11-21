@@ -97,13 +97,13 @@ export async function applyCostMovement(
   if (a.signedQty > 0) {
     if (a.unitCost !== null) incomingCost = a.unitCost;
     else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 4);
-    else incomingCost = await productCostPrice(tx, a.productId);
+    else incomingCost = await productCostPrice(tx, a.productId, a.warehouseId);
     const eff = incomingCost ?? 0;
     val1 = val0 + roundN(a.signedQty * eff, 2);
     txCost = incomingCost ?? 0;
   } else {
     if (qty0 > 0) outCost = roundN(val0 / qty0, 4);
-    else outCost = (await productCostPrice(tx, a.productId)) ?? 0;
+    else outCost = (await productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
     // لا تُحصر عند الصفر: قيمة سالبة = كلفة تقديرية لرصيد مباع أكثر من المتوفر،
     // تُسوّى بالإيصال التالي (سلوك الأصل المتعمد).
     val1 = val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 2);
