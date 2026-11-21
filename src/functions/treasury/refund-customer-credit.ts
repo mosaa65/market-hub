@@ -18,7 +18,6 @@ const inputSchema = z.object({
   paymentMethodId: z.string().nullable().optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
-  accountCode: z.string().nullable().optional(),
   paymentDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)

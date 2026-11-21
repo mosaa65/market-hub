@@ -151,6 +151,7 @@ export function CustomerRefundDialog({
       );
       onOpenChange(false);
       await Promise.all([
+        qc.invalidateQueries({ queryKey: ["customer-movements", customerId] }),
         qc.invalidateQueries({ queryKey: ["customer-statements"] }),
         qc.invalidateQueries({ queryKey: ["customers"] }),
         qc.invalidateQueries({ queryKey: ["customer"] }),

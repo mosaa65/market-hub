@@ -970,7 +970,6 @@ export async function refundCustomerCreditInner(
     paymentMethodId?: string | null;
     cashboxId?: string | null;
     bankAccountId?: string | null;
-    accountCode?: string | null;
     paymentDate?: string | null;
     notes?: string | null;
   },
@@ -979,6 +978,9 @@ export async function refundCustomerCreditInner(
   if (!input.customerId) throw new BusinessRuleError("Customer ID is required");
   if (!(input.amount > 0)) {
     throw new BusinessRuleError("Refund amount must be greater than zero");
+  }
+  if (Math.abs(input.amount - roundN(input.amount, 2)) > 0.000001) {
+    throw new BusinessRuleError("Refund amount must not have more than two decimal places");
   }
 
   await assertPaymentRole(tx, session);
@@ -1017,6 +1019,9 @@ export async function refundCustomerCreditInner(
   if (canonicalMethod === "credit") {
     throw new BusinessRuleError("الاسترداد لا يقبل «آجل» — اختر صندوقاً أو حساباً بنكياً");
   }
+  if (canonicalMethod !== "cash" && canonicalMethod !== "bank_transfer") {
+    throw new BusinessRuleError("الاسترداد يقبل الصندوق أو التحويل البنكي فقط");
+  }
 
   const vessel = await resolveSettlementVessel(tx, {
     method: canonicalMethod,
@@ -1026,7 +1031,6 @@ export async function refundCustomerCreditInner(
   });
 
   const account =
-    (input.accountCode?.trim() || null) ??
     (await resolveDocumentSettlementAccount(
       tx,
       canonicalMethod,
