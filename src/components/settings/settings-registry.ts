@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { CompanySection } from "./sections/company-section";
 import { InvoicingSection } from "./sections/invoicing-section";
+import { DocumentNumberingSection } from "./sections/document-numbering-section";
 import { PrintingSection } from "./sections/printing-section";
 import { CatalogSection } from "./sections/catalog-section";
 import { StockSettingsSection } from "./sections/stock-settings-section";
@@ -32,6 +33,7 @@ import { CommunicationSection } from "./sections/communication-section";
 export type SettingsSectionId =
   | "company"
   | "invoicing"
+  | "document-numbering"
   | "payment-methods"
   | "printing"
   | "catalog"
@@ -82,11 +84,21 @@ registerSettingsSection({
 registerSettingsSection({
   id: "invoicing",
   titleAr: "الفواتير والعملة",
-  titleEn: "Invoicing & POS",
-  descriptionAr: "العملة والضريبة وترقيم الفواتير والشعار وخيارات السلة",
-  descriptionEn: "Currency, tax, invoice numbering, logo, and POS cart options",
+  titleEn: "Invoices & Currency",
+  descriptionAr: "العملة الأساسية ونسبة الضريبة وخيارات نقطة البيع والباركود",
+  descriptionEn: "Base currency, tax rate, and POS service & barcode options",
   icon: Receipt,
   component: InvoicingSection,
+});
+
+registerSettingsSection({
+  id: "document-numbering",
+  titleAr: "ترقيم المستندات",
+  titleEn: "Document Numbering",
+  descriptionAr: "تخصيص البادئة والفاصل وشكل الرقم والتسلسل لجميع الفواتير والسندات",
+  descriptionEn: "Customize prefix, separator, format, and sequence for all invoices and vouchers",
+  icon: Hash,
+  component: DocumentNumberingSection,
 });
 
 registerSettingsSection({
