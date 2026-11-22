@@ -1105,387 +1105,202 @@ input::-ms-reveal {
 }
 
 /* ============================================================
- * نظام الإشعارات والتنبيهات الموحد والفاخر (Vortex Toast System)
- * تصميم فخم، متدرج، ألوان معبرة، أيقونات مضيئة، وانتقالات مرنة
+ * نظام الإشعارات الموحد (Vortex Toast System)
+ *
+ * يعتمد على تخطيط Sonner الأصلي (بطاقات position:absolute متراكبة) ولا يكسره:
+ * - مكدس مطوي: البطاقة الأحدث في الأمام وخلفها طبقتان تظهر حوافهما فقط.
+ * - عند التمرير/اللمس يتوسع المكدس إلى قائمة مرتبة ويتوقف العدّاد.
+ * - على الجوال: بعرض الشاشة ومتمركز تماماً (يعالج انزياح Sonner في RTL).
+ * الألوان كلها من رموز التصميم (--popover, --success, --warning, ...).
  * ========================================================== */
 
-/* حاوية الإشعارات العلوية والمتحركة */
-.vortex-toaster-container {
-  z-index: 99999 !important;
-  pointer-events: none;
+ol[data-sonner-toaster].vortex-toaster-container {
+  --vt-bg: color-mix(in oklch, var(--popover) 98%, transparent);
+  --vt-fg: var(--popover-foreground);
+  --vt-muted: var(--muted-foreground);
+  --vt-border: var(--border);
+  --vt-shadow: 0 18px 40px -16px oklch(0 0 0 / 0.38), 0 4px 12px -4px oklch(0 0 0 / 0.18);
+  --vt-radius: 16px;
+  --vt-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 99999;
+  font-family: inherit;
 }
 
-.vortex-toaster-container [data-sonner-toast] {
-  pointer-events: auto;
+:root.light ol[data-sonner-toaster].vortex-toaster-container,
+.light ol[data-sonner-toaster].vortex-toaster-container {
+  --vt-shadow:
+    0 18px 40px -18px oklch(0.2 0.03 258 / 0.22), 0 4px 12px -4px oklch(0.2 0.03 258 / 0.08);
 }
 
-/* بطاقة الإشعار الأساسية - تصميم فخم، أنيق، غير فاقع، وبوردر معبر */
-.vortex-toast-card {
-  position: relative !important;
-  display: flex !important;
-  align-items: center !important;
-  gap: 0 !important;
-  padding: 13px 16px !important;
-  border-radius: 16px !important;
-  font-family: inherit !important;
-  background: oklch(0.185 0.022 260) !important;
-  color: #f8fafc !important;
-  backdrop-filter: blur(20px) !important;
-  -webkit-backdrop-filter: blur(20px) !important;
-  box-shadow:
-    0 16px 40px -12px rgba(0, 0, 0, 0.5),
-    0 2px 8px -2px rgba(0, 0, 0, 0.3) !important;
+/* ---- البطاقة ---- */
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast].vortex-toast-card {
+  --vt-accent: var(--primary);
+  gap: 0;
+  padding: 12px 14px;
+  min-height: 56px;
+  border-radius: var(--vt-radius);
+  background: var(--vt-bg);
+  color: var(--vt-fg);
+  /* المزج مع transparent يحافظ على درجة اللون (المزج مع --border يحرف الأحمر إلى بنفسجي) */
+  border: 1px solid color-mix(in oklch, var(--vt-accent) 42%, transparent);
+  box-shadow: var(--vt-shadow);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  /* نُبقي انتقالات Sonner (transform/opacity/height) ونضيف منحنى أنعم */
   transition:
-    background-color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease !important;
-  overflow: visible !important;
-  min-height: 52px !important;
-  max-width: 440px !important;
-  width: 100% !important;
+    transform 450ms var(--vt-ease),
+    opacity 350ms ease,
+    height 400ms var(--vt-ease),
+    box-shadow 200ms ease,
+    border-color 200ms ease;
 }
 
-/* الوضع النهاري: خلفية بيضاء ناصعة وأنيقة طبقاً لثيم النظام */
-.light .vortex-toast-card,
-:root.light .vortex-toast-card,
-[data-sonner-toaster][data-theme="light"] [data-sonner-toast] {
-  background: #ffffff !important;
-  color: #0f172a !important;
-  box-shadow:
-    0 16px 36px -10px rgba(0, 0, 0, 0.08),
-    0 3px 10px -2px rgba(0, 0, 0, 0.04) !important;
+/* أنواع الإشعارات */
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-type="success"] {
+  --vt-accent: var(--success);
+}
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-type="warning"] {
+  --vt-accent: var(--warning);
+}
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-type="error"] {
+  --vt-accent: var(--destructive);
+}
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-type="info"],
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-type="loading"] {
+  --vt-accent: var(--primary);
 }
 
-/* حل جذري لمنع تداخل الأيقونة مع نص الإشعار */
-[data-sonner-toast] [data-icon] {
-  width: auto !important;
-  height: auto !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  flex-shrink: 0 !important;
-  margin-inline-end: 12px !important;
-  margin-inline-start: 0 !important;
-  margin-top: 1px !important;
-  position: static !important;
+/* ---- الأيقونة والمحتوى ---- */
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] [data-icon] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  margin-inline-end: 11px;
+  flex-shrink: 0;
+  align-self: center;
 }
 
-[data-sonner-toast] [data-content] {
-  flex: 1 1 0% !important;
-  min-width: 0 !important;
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 2.5px !important;
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] [data-content] {
+  flex: 1 1 0%;
+  min-width: 0;
+  gap: 2px;
 }
 
-/* تحسين موضع وظهور الإشعار على الجوال */
-@media (max-width: 640px) {
-  .vortex-toast-card {
-    padding: 11px 13px !important;
-    border-radius: 14px !important;
-    max-width: calc(100vw - 24px) !important;
-    margin: 0 auto !important;
-  }
-}
-
-/* نصوص الإشعار */
-.vortex-toast-title {
-  font-size: 0.86rem !important;
-  font-weight: 700 !important;
-  line-height: 1.38 !important;
-  letter-spacing: -0.01em !important;
-  color: #f8fafc !important;
-}
-
-.light .vortex-toast-title,
-:root.light .vortex-toast-title {
-  color: #0f172a !important;
-}
-
-.vortex-toast-desc {
-  font-size: 0.76rem !important;
-  line-height: 1.45 !important;
-  opacity: 0.85 !important;
-  color: #94a3b8 !important;
-}
-
-.light .vortex-toast-desc,
-:root.light .vortex-toast-desc {
-  color: #475569 !important;
-  opacity: 0.9 !important;
-}
-
-/* شارات الأيقونات الرشيقة والواضحة */
 .vortex-toast-icon-badge {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   flex-shrink: 0;
-  position: relative;
-  transition: transform 0.2s ease;
+  color: var(--vt-accent);
+  background: color-mix(in oklch, var(--vt-accent) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--vt-accent) 28%, transparent);
 }
 
-/* زر الإغلاق الأنيق */
-.vortex-toast-close-btn {
-  border-radius: 9999px !important;
-  width: 22px !important;
-  height: 22px !important;
-  border: 1px solid rgba(255, 255, 255, 0.15) !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: #94a3b8 !important;
-  display: flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  transition: all 0.2s ease !important;
-  cursor: pointer !important;
-  flex-shrink: 0 !important;
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] .vortex-toast-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--vt-fg);
 }
 
-.light .vortex-toast-close-btn,
-:root.light .vortex-toast-close-btn {
-  border: 1px solid rgba(0, 0, 0, 0.1) !important;
-  background: rgba(0, 0, 0, 0.04) !important;
-  color: #64748b !important;
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] .vortex-toast-desc {
+  font-size: 0.76rem;
+  line-height: 1.45;
+  color: var(--vt-muted);
 }
 
-.vortex-toast-close-btn:hover {
-  background: rgba(255, 255, 255, 0.2) !important;
-  color: #ffffff !important;
-  transform: scale(1.08) !important;
+/* أزرار الإجراء داخل الإشعار */
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast]
+  [data-button].vortex-toast-action-btn {
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  font-weight: 600;
+  background: var(--vt-accent);
+  color: var(--primary-foreground);
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast]
+  [data-button].vortex-toast-cancel-btn {
+  height: 28px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--vt-fg) 8%, transparent);
+  color: var(--vt-fg);
 }
 
-.light .vortex-toast-close-btn:hover,
-:root.light .vortex-toast-close-btn:hover {
-  background: rgba(0, 0, 0, 0.09) !important;
-  color: #0f172a !important;
+/* بدون زر X — الإغلاق بالسحب أو تلقائياً */
+ol[data-sonner-toaster].vortex-toaster-container [data-close-button] {
+  display: none;
 }
 
-/* ============================================================
- * ثيمات الألوان والبوردرات المعبرة: أخضر، برتقالي، أحمر، أزرق
- * ========================================================== */
-
-/* 1. إشعار النجاح (Success - بوردر أخضر زمردي معبر) */
-.vortex-toast-theme-success,
-[data-sonner-toast][data-type="success"] {
-  border: 1.5px solid #10b981 !important;
-  box-shadow:
-    0 14px 34px -8px rgba(16, 185, 129, 0.2),
-    0 2px 6px -1px rgba(0, 0, 0, 0.1) !important;
+/* ---- المكدس المطوي ----
+ * Sonner يصغّر كل طبقة خلفية 5% ويزيحها بمقدار gap. نُبقي 3 طبقات مرئية فقط،
+ * والطبقات الأعمق تختفي خلفها (لكنها تظهر فور توسيع المكدس). */
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast][data-expanded="false"][data-front="false"] {
+  box-shadow: 0 8px 20px -12px oklch(0 0 0 / 0.3);
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast][data-expanded="false"][data-index="1"] {
+  opacity: 0.92;
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast][data-expanded="false"][data-index="2"] {
+  opacity: 0.78;
+}
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast][data-expanded="false"][data-index="3"],
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast][data-expanded="false"][data-index="4"],
+ol[data-sonner-toaster].vortex-toaster-container
+  [data-sonner-toast][data-expanded="false"][data-index="5"] {
+  opacity: 0;
+  pointer-events: none;
+}
+/* إبقاء خصائص Sonner الأساسية للحالات التي يجب ألا تُرى */
+ol[data-sonner-toaster].vortex-toaster-container.vortex-toaster-container
+  [data-sonner-toast][data-visible="false"],
+ol[data-sonner-toaster].vortex-toaster-container.vortex-toaster-container
+  [data-sonner-toast][data-mounted="false"],
+ol[data-sonner-toaster].vortex-toaster-container.vortex-toaster-container
+  [data-sonner-toast][data-removed="true"]:not([data-swipe-out="true"]) {
+  opacity: 0;
 }
 
-.vortex-toast-icon-success {
-  background: rgba(16, 185, 129, 0.16);
-  color: #34d399;
-  border: 1px solid rgba(52, 211, 153, 0.35);
+/* أثناء السحب: بلا تأخير — يتبع الإصبع مباشرة */
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-swiping="true"] {
+  transition: none;
 }
 
-.light .vortex-toast-theme-success,
-.light [data-sonner-toast][data-type="success"],
-:root.light .vortex-toast-theme-success,
-:root.light [data-sonner-toast][data-type="success"] {
-  border: 1.5px solid #10b981 !important;
-  box-shadow:
-    0 12px 30px -8px rgba(16, 185, 129, 0.15),
-    0 2px 6px -1px rgba(0, 0, 0, 0.04) !important;
-}
-
-.light .vortex-toast-icon-success,
-:root.light .vortex-toast-icon-success {
-  background: #ecfdf5;
-  color: #059669;
-  border: 1px solid #a7f3d0;
-}
-
-/* 2. إشعار الملاحظات وقواعد العمل (Warning - بوردر برتقالي دافئ) */
-.vortex-toast-theme-warning,
-[data-sonner-toast][data-type="warning"] {
-  border: 1.5px solid #f59e0b !important;
-  box-shadow:
-    0 14px 34px -8px rgba(245, 158, 11, 0.2),
-    0 2px 6px -1px rgba(0, 0, 0, 0.1) !important;
-}
-
-.vortex-toast-icon-warning {
-  background: rgba(245, 158, 11, 0.16);
-  color: #fbbf24;
-  border: 1px solid rgba(251, 191, 36, 0.35);
-}
-
-.light .vortex-toast-theme-warning,
-.light [data-sonner-toast][data-type="warning"],
-:root.light .vortex-toast-theme-warning,
-:root.light [data-sonner-toast][data-type="warning"] {
-  border: 1.5px solid #f59e0b !important;
-  box-shadow:
-    0 12px 30px -8px rgba(245, 158, 11, 0.15),
-    0 2px 6px -1px rgba(0, 0, 0, 0.04) !important;
-}
-
-.light .vortex-toast-icon-warning,
-:root.light .vortex-toast-icon-warning {
-  background: #fffbeb;
-  color: #d97706;
-  border: 1px solid #fde68a;
-}
-
-/* 3. إشعار الخطأ التقني غير المتوقع (Error - بوردر أحمر قرمزي معبر) */
-.vortex-toast-theme-error,
-[data-sonner-toast][data-type="error"] {
-  border: 1.5px solid #ef4444 !important;
-  box-shadow:
-    0 14px 34px -8px rgba(239, 68, 68, 0.22),
-    0 2px 6px -1px rgba(0, 0, 0, 0.1) !important;
-}
-
-.vortex-toast-icon-error {
-  background: rgba(239, 68, 68, 0.16);
-  color: #f87171;
-  border: 1px solid rgba(248, 113, 113, 0.35);
-}
-
-.light .vortex-toast-theme-error,
-.light [data-sonner-toast][data-type="error"],
-:root.light .vortex-toast-theme-error,
-:root.light [data-sonner-toast][data-type="error"] {
-  border: 1.5px solid #ef4444 !important;
-  box-shadow:
-    0 12px 30px -8px rgba(239, 68, 68, 0.16),
-    0 2px 6px -1px rgba(0, 0, 0, 0.04) !important;
-}
-
-.light .vortex-toast-icon-error,
-:root.light .vortex-toast-icon-error {
-  background: #fef2f2;
-  color: #dc2626;
-  border: 1px solid #fecaca;
-}
-
-/* 4. إشعار التعليمات والإرشادات (Info - بوردر أزرق سماوي معبر) */
-.vortex-toast-theme-info,
-[data-sonner-toast][data-type="info"] {
-  border: 1.5px solid #0ea5e9 !important;
-  box-shadow:
-    0 14px 34px -8px rgba(14, 165, 233, 0.2),
-    0 2px 6px -1px rgba(0, 0, 0, 0.1) !important;
-}
-
-.vortex-toast-icon-info {
-  background: rgba(14, 165, 233, 0.16);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-}
-
-.light .vortex-toast-theme-info,
-.light [data-sonner-toast][data-type="info"],
-:root.light .vortex-toast-theme-info,
-:root.light [data-sonner-toast][data-type="info"] {
-  border: 1.5px solid #0ea5e9 !important;
-  box-shadow:
-    0 12px 30px -8px rgba(14, 165, 233, 0.15),
-    0 2px 6px -1px rgba(0, 0, 0, 0.04) !important;
-}
-
-.light .vortex-toast-icon-info,
-:root.light .vortex-toast-icon-info {
-  background: #f0f9ff;
-  color: #0284c7;
-  border: 1px solid #bae6fd;
-}
-
-/* 5. شارة التحميل (Loading) */
-.vortex-toast-icon-loading {
-  background: rgba(99, 102, 241, 0.16);
-  color: #818cf8;
-  border: 1px solid rgba(129, 140, 248, 0.35);
-}
-
-/* ============================================================
- * إشعارات بأسلوب iOS: مكدس أنيق، سحب للحذف، بدون زر إغلاق
- * ========================================================== */
-
-/* إخفاء زر الإغلاق نهائياً (الإغلاق أصبح بالسحب فقط — لا يوجد X مزعج) */
-.vortex-toaster-container [data-close-button] {
-  display: none !important;
-}
-
-/* على الجوال: توسيط الإشعار في منتصف الشاشة أفقيًا
-   (حل مشكلة ظهور نصفه مخفي من جهة اليسار) */
-@media (max-width: 640px) {
-  .vortex-toaster-container ol[data-sonner-toaster],
-  ol[data-sonner-toaster][data-x-position="left"],
-  ol[data-sonner-toaster][data-x-position="right"] {
-    left: 0 !important;
-    right: 0 !important;
-    width: min(100%, 440px) !important;
-    padding-inline: 12px !important;
-    align-items: center !important;
-    display: flex !important;
-    flex-direction: column !important;
-    pointer-events: none !important;
+/* ---- الجوال: متمركز بعرض الشاشة ----
+ * Sonner يضع في RTL ‎left:-offset‎ مع width:100% فينزاح المكدس لليسار،
+ * ويعطي البطاقة left:0 بعرض أصغر من الحاوية فتلتصق بطرف واحد. */
+@media (max-width: 600px) {
+  ol[data-sonner-toaster].vortex-toaster-container,
+  ol[data-sonner-toaster].vortex-toaster-container[dir="rtl"],
+  ol[data-sonner-toaster].vortex-toaster-container[data-x-position] {
+    left: var(--mobile-offset-left);
+    right: var(--mobile-offset-right);
+    width: auto;
+    transform: none;
   }
 
-  .vortex-toaster-container ol[data-sonner-toaster] [data-sonner-toast],
-  ol[data-sonner-toaster][data-x-position] [data-sonner-toast] {
-    pointer-events: auto !important;
-    width: 100% !important;
-    max-width: calc(100vw - 24px) !important;
-    margin-inline: auto !important;
-  }
-
-  .vortex-toaster-container ol[data-sonner-toaster] [data-sonner-toast][data-index="1"] {
-    transform: translateY(7px) scale(0.965) !important;
-    transform-origin: top center !important;
-  }
-
-  .vortex-toaster-container ol[data-sonner-toaster] [data-sonner-toast][data-index="2"] {
-    transform: translateY(14px) scale(0.93) !important;
-    transform-origin: top center !important;
-  }
-
-  .vortex-toaster-container ol[data-sonner-toaster][data-expanded="true"] [data-sonner-toast] {
-    transform: none !important;
-    opacity: 1 !important;
+  ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast].vortex-toast-card {
+    left: 0;
+    right: 0;
+    width: 100%;
+    margin-inline: auto;
+    padding: 11px 13px;
+    border-radius: 14px;
   }
 }
 
-/* لمسة iOS: أصغر حركة نابضة عند دخول الإشعار الأمامي */
-@keyframes vortex-toast-pop {
-  0% {
-    transform: scale(0.94);
-    opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast].vortex-toast-card {
+    transition: opacity 200ms ease;
   }
-  60% {
-    transform: scale(1.02);
-  }
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-.vortex-toaster-container [data-sonner-toast]:not([data-expanded="true"]) {
-  cursor: default;
-}
-
-/* عند سحب الإشعار للإزالة، يعطي إحساس مطاطي ناعم مثل iOS */
-.vortex-toaster-container [data-sonner-toast][data-swiped="true"] {
-  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
-}
-
-/* عند توسيع المكدس (بالتمرير أو النقر) تترتب البطاقات بسلاسة مثل iOS */
-.vortex-toaster-container ol[data-sonner-toaster] [data-sonner-toast] {
-  transition: transform 0.35s cubic-bezier(0.21, 1.02, 0.73, 1),
-    opacity 0.3s ease !important;
-  will-change: transform;
-}
-
-/* البطاقات الخلفية في المكدس: خفوت بسيط يعطي عمق iOS */
-.vortex-toaster-container ol[data-sonner-toaster] [data-sonner-toast][data-index="1"] {
-  opacity: 0.94;
-}
-.vortex-toaster-container ol[data-sonner-toaster] [data-sonner-toast][data-index="2"] {
-  opacity: 0.88;
 }

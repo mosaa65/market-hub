@@ -4,11 +4,27 @@
  */
 
 const SOUND_STORAGE_KEY = "vortex_toast_sound_enabled";
-const POSITION_STORAGE_KEY = "vortex_toast_position";
+/**
+ * v2: the old key stored "top-center" from the broken stacked layout. Moving to a
+ * new key resets everyone to the new default (top-right) once.
+ */
+export const POSITION_STORAGE_KEY = "vortex_toast_position_v2";
 
 export type ToastSoundType = "success" | "error" | "warning" | "info";
 export type ToastPositionType =
   "top-center" | "top-right" | "top-left" | "bottom-center" | "bottom-right" | "bottom-left";
+
+export const TOAST_POSITIONS: readonly ToastPositionType[] = [
+  "top-center",
+  "top-right",
+  "top-left",
+  "bottom-center",
+  "bottom-right",
+  "bottom-left",
+];
+
+/** الموضع الافتراضي: أعلى يمين الشاشة (على الجوال يتوسط دائماً). */
+export const DEFAULT_TOAST_POSITION: ToastPositionType = "top-right";
 
 let audioCtx: AudioContext | null = null;
 let lastPlayedAt = 0;
@@ -73,26 +89,16 @@ export function setToastSoundEnabled(enabled: boolean): void {
  * قراءة موضع الإشعار المفضل
  */
 export function getStoredToastPosition(): ToastPositionType {
-  if (typeof window === "undefined") return "top-center";
+  if (typeof window === "undefined") return DEFAULT_TOAST_POSITION;
   try {
-    const val = localStorage.getItem(POSITION_STORAGE_KEY) as ToastPositionType;
-    if (
-      val &&
-      [
-        "top-center",
-        "top-right",
-        "top-left",
-        "bottom-center",
-        "bottom-right",
-        "bottom-left",
-      ].includes(val)
-    ) {
-      return val;
+    const val = localStorage.getItem(POSITION_STORAGE_KEY);
+    if (val && (TOAST_POSITIONS as readonly string[]).includes(val)) {
+      return val as ToastPositionType;
     }
   } catch {
     /* ignore */
   }
-  return "top-center";
+  return DEFAULT_TOAST_POSITION;
 }
 
 /**
