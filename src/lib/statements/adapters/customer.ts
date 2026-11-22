@@ -37,6 +37,12 @@ const ENTRY_TYPE_MAP: Record<string, LedgerEntry["kind"]> = {
   return: "return",
   adjustment: "adjustment",
   credit: "adjustment",
+  /*
+   * تسوية دفعة مقدمة على فاتورة (بيع خصم رصيد العميل الدائن). الخادم كان
+   * يكتب 'advance_settlement' وهو نوع غير مسموح في قيد customer_ledger،
+   * ثم صار 'credit'. يبقى هنا للتوافق مع أي صف قديم.
+   */
+  advance_settlement: "adjustment",
 };
 
 export function mapLedgerEntryType(entryType: string): LedgerEntry["kind"] {
@@ -67,6 +73,7 @@ export function toLedgerEntry(row: CustomerLedgerRow): LedgerEntry {
 async function enrichReferences(
   entries: LedgerEntry[],
   fallbackLabel: { receipt: string; entry: string },
+  lang: "ar" | "en" = "ar",
 ): Promise<LedgerEntry[]> {
   const invoiceIds = Array.from(
     new Set(
@@ -129,6 +136,14 @@ async function enrichReferences(
     } else if (entry.referenceType === "customer_payment" && entry.referenceId) {
       reference = invoiceNumberByPaymentId.get(entry.referenceId) ?? fallbackLabel.receipt;
       paymentMethod = methodByPaymentId.get(entry.referenceId) ?? paymentMethod;
+    } else if (entry.referenceType === "opening_balance") {
+      /*
+       * الرصيد الافتتاحي مرجعه مستند فتح (opening_document) لا فاتورة ولا سند،
+       * فكان `reference` يبقى null فيظهر السطر بلا مرجع في الكشف. البيان
+       * المخزّن يحمل رقم المستند ووصفه («رصيد افتتاحي OB-000123»)، وهو
+       * أوضح ما يمكن عرضه لهذا النوع من الحركات.
+       */
+      reference = entry.description ?? (lang === "ar" ? "رصيد افتتاحي" : "Opening balance");
     }
 
     return {
@@ -257,7 +272,7 @@ export async function loadCustomerStatement(
 
   const rows = (ledgerRes.data ?? []) as CustomerLedgerRow[];
   const baseEntries = rows.map(toLedgerEntry);
-  const entries = attachPaymentAllocations(await enrichReferences(baseEntries, fallbackLabel));
+  const entries = attachPaymentAllocations(await enrichReferences(baseEntries, fallbackLabel, lang));
 
   return {
     entity,

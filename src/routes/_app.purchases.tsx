@@ -79,14 +79,6 @@ import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-vouc
 
 export const Route = createFileRoute("/_app/purchases")({
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
-  // روابط قديمة كانت تفتح تكاليف المشتريات كـ ?landedCosts=true وتقع على قائمة
-  // الفواتير بدل صفحة التكاليف. نحوّلها إلى المسار الحقيقي.
-  validateSearch: (search: Record<string, unknown>) => ({
-    landedCosts: search.landedCosts === true || search.landedCosts === "true" ? true : undefined,
-  }),
-  beforeLoad: ({ search }) => {
-    if (search.landedCosts) throw redirect({ to: "/purchases/landed-costs", replace: true });
-  },
   component: () => (
     <ModuleGuard moduleId="purchases">
       <PurchasesPage />
@@ -104,6 +96,7 @@ interface Invoice {
   total: number;
   paid: number;
   payment_method: string;
+  supplier_id?: string | null;
   created_at: string;
   note?: string | null;
   cashbox_id?: string | null;
@@ -207,7 +200,7 @@ function PurchasesPage() {
       const { data, error } = await supabase
         .from("purchase_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,suppliers(name,phone),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,suppliers(name,phone),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .limit(200);
@@ -1622,9 +1615,8 @@ function PurchasesPage() {
             open={Boolean(landedCostInvoice)}
             onOpenChange={(op) => !op && setLandedCostInvoice(null)}
             preselectedInvoiceId={landedCostInvoice.id}
-            preselectedSupplierId={
-              landedCostInvoice.suppliers ? (landedCostInvoice as any).supplier_id : undefined
-            }
+            preselectedSupplierId={landedCostInvoice.supplier_id || undefined}
+            preselectedInvoice={landedCostInvoice as any}
             onSuccess={() => {
               setLandedCostInvoice(null);
               void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
@@ -2037,6 +2029,7 @@ function CreateDialog({
   });
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
+  const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);
   const productLabel = (p?: Pick<Product, "name" | "name_ar"> | null) =>
     !p ? "—" : lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar || "—";
   const lowStockSuggestions = useMemo(
@@ -2420,7 +2413,18 @@ function CreateDialog({
     <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-sm p-4">
       <div className="panel-elevated flex max-h-[90vh] w-full max-w-4xl flex-col p-6">
         <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-lg font-semibold">{t("purchases.new_po")}</h3>
+          <div className="flex items-center gap-3">
+            <h3 className="text-lg font-semibold">{t("purchases.new_po")}</h3>
+            <button
+              type="button"
+              onClick={() => setLandedCostDialogOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent px-2.5 py-1 text-xs font-bold text-amber-700 dark:text-amber-300 shadow-xs transition hover:bg-amber-500/15 hover:border-amber-500/50"
+              title={lang === "ar" ? "إضافة تكاليف مشتريات (شحن، جمارك)" : "Add Landed Costs"}
+            >
+              <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
+              <span>{lang === "ar" ? "تكلفة مشتريات" : "Landed Cost"}</span>
+            </button>
+          </div>
           <button onClick={onClose} className="rounded p-1 hover:bg-surface-2">
             <X className="h-4 w-4" />
           </button>
@@ -2835,6 +2839,22 @@ function CreateDialog({
             </button>
           </div>
         </div>
+
+        {landedCostDialogOpen && (
+          <LandedCostVoucherDialog
+            open={landedCostDialogOpen}
+            onOpenChange={setLandedCostDialogOpen}
+            preselectedSupplierId={supplierId || undefined}
+            onSuccess={() => {
+              setLandedCostDialogOpen(false);
+              toast.success(
+                lang === "ar"
+                  ? "تم تسجيل وتوزيع تكاليف المشتريات بنجاح"
+                  : "Landed costs recorded successfully",
+              );
+            }}
+          />
+        )}
       </div>
     </div>
   );

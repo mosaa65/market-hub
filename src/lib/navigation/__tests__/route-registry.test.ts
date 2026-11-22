@@ -263,6 +263,25 @@ check(
   ),
 );
 
+/** اختصارات إنشاء الفواتير تظهر في القائمة الجانبية بعد المبيعات والمشتريات. */
+const salesSection = sidebarSections.find((section) => section.category === "sales");
+const procurementSection = sidebarSections.find((section) => section.category === "procurement");
+
+const salesIndex = salesSection?.entries.findIndex((e) => e.id === "sales") ?? -1;
+const salesInvoiceIndex = salesSection?.entries.findIndex((e) => e.id === "sales-invoice") ?? -1;
+check(
+  "sales section has create sales invoice right under sales",
+  salesIndex >= 0 && salesInvoiceIndex === salesIndex + 1,
+);
+
+const purchasesIndex = procurementSection?.entries.findIndex((e) => e.id === "purchases") ?? -1;
+const purchaseInvoiceIndex =
+  procurementSection?.entries.findIndex((e) => e.id === "purchase-invoice") ?? -1;
+check(
+  "procurement section has create purchase invoice right under purchases",
+  purchasesIndex >= 0 && purchaseInvoiceIndex === purchasesIndex + 1,
+);
+
 if (failures.length > 0) {
   throw new Error(`Route registry tests failed:\n - ${failures.join("\n - ")}`);
 }

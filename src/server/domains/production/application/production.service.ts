@@ -39,7 +39,7 @@ export async function createProductionOrder(
   session: ServerSession,
   input: {
     warehouseId: string;
-    costCenterId: string;
+    costCenterId?: string | null;
     productionDate?: string | null;
     notes?: string | null;
   },
@@ -51,7 +51,7 @@ export async function createAndPostProductionOrder(
   session: ServerSession,
   input: {
     warehouseId: string;
-    costCenterId: string;
+    costCenterId?: string | null;
     productionDate?: string | null;
     notes?: string | null;
     materials: ProductionMaterialPayload[];

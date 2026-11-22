@@ -42,6 +42,7 @@ const inputSchema = z.object({
   supplierInvoiceNumber: z.string().nullable().optional(),
   taxRecoverable: z.boolean().optional(),
   idempotencyKey: z.string().nullable().optional(),
+  costingScope: z.enum(["MANUFACTURING"]).optional(),
 });
 
 export const createExpenseFn = createServerFn({ method: "POST" })

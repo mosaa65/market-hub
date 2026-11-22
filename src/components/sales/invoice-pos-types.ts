@@ -37,14 +37,26 @@ export interface PosCartLine {
   uomLabel?: string | null;
   /** خطوة الزيادة المسموحة في هذه الوحدة (من `product_uoms`). */
   quantityStep?: number;
-  /**
-   * هل يُسمح بتعديل السعر يدويًا؟ وحدة البيع لها سعر من الكتالوج، وسعرها
-   * الافتراضي يُعاد ضبطه تلقائيًا عند تغيير الوحدة — فلا يُخلط سعر وحدة بسعر
-   * وحدة أخرى بالخطأ.
-   */
-  priceEditable?: boolean;
+  batchId?: string | null;
+  batchNumber?: string | null;
   /** مواصفات البيع المطحنية — تُطبع تحت اسم البند. */
   spec?: ProductSpec;
+}
+
+export function isServiceProduct(product: SellableProduct): boolean {
+  return (
+    product.is_service === true ||
+    product.item_nature === "SERVICE" ||
+    product.item_class === "SERVICE"
+  );
+}
+
+export function hasTrackedStock(product: SellableProduct): boolean {
+  return (
+    !isServiceProduct(product) &&
+    product.inventory_policy !== "UNTRACKED" &&
+    product.inventory_policy !== "CUSTOMER_OWNED"
+  );
 }
 
 let lineSequence = 0;

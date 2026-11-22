@@ -80,6 +80,29 @@ import {
   type CustodyBalance,
   type CustodyMoneyRow,
 } from "@/lib/milling";
+import {
+  loadCustomerMovements,
+  type CustomerMovement,
+} from "@/lib/statements/adapters/customer-movements";
+
+/** تسمية موحّدة لسطر حركة داخل بطاقة العميل — تُستخدم في صفحة القائمة. */
+function movementLabel(row: CustomerMovement, lang: "ar" | "en"): string {
+  const ar = lang === "ar";
+  switch (row.kind) {
+    case "invoice":
+      return row.reference ? `${ar ? "فاتورة" : "Invoice"} ${row.reference}` : (ar ? "فاتورة بيع" : "Sales invoice");
+    case "receipt":
+      return row.reference
+        ? `${ar ? "سداد فاتورة" : "Payment for invoice"} ${row.reference}`
+        : (ar ? "سند قبض" : "Receipt");
+    case "opening":
+      return ar ? "رصيد افتتاحي" : "Opening balance";
+    case "refund":
+      return ar ? "استرداد نقدي" : "Refund";
+    default:
+      return ar ? "تسوية" : "Adjustment";
+  }
+}
 
 export const Route = createFileRoute("/_app/customers")({
   head: () => ({ meta: [{ title: "العملاء — فورتيكس ERP" }] }),
@@ -698,124 +721,37 @@ function CustomersPage() {
     setSelected(customer);
     setActivity([]);
     setDetailTab("all");
-    const [sales, payments] = await Promise.all([
-      supabase
-        .from("sales_invoices")
-        .select("id,invoice_number,created_at,total,paid,payment_status,status")
-        .eq("customer_id", customer.id)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("customer_payments")
-        .select("id,payment_date,amount,invoice_id,note")
-        .eq("customer_id", customer.id)
-        .order("payment_date", { ascending: false }),
-    ]);
-
-    if (sales.error || payments.error) {
+    /*
+     * نفس مصدر بطاقة العميل الكاملة: الدفتر للفواتير والسندات والرصيد
+     * الافتتاحي معاً. جدول customer_payments وحده يفوّت الدفع الفوري.
+     */
+    try {
+      const { movements } = await loadCustomerMovements(customer.id);
+      setActivity(
+        movements.map((row) => ({
+          id: row.id,
+          label: movementLabel(row, lang),
+          date: row.occurredAt,
+          amount: row.amount,
+          kind: row.kind === "invoice" ? "sale" : "payment",
+          invoiceNumber: row.reference ?? undefined,
+          paid: row.invoice?.paid,
+          remaining: row.invoice?.remaining,
+          paymentStatus: row.paymentStatus ?? undefined,
+          appliedInvoices: row.appliedInvoices?.map((inv) => ({
+            invoiceNumber: inv.invoiceNumber,
+            amount: inv.amount,
+          })),
+        })),
+      );
+    } catch {
       toast.error(
         lang === "ar"
-          ? "تعذر تحميل تفاصيل الفواتير والقبوضات. أعد فتح بطاقة العميل للمحاولة."
-          : "Could not load invoice and receipt details. Reopen the customer card to retry.",
+          ? "تعذر تحميل حركات العميل. أعد فتح البطاقة للمحاولة."
+          : "Could not load customer movements. Reopen the card to retry.",
       );
       return;
     }
-
-    const invoiceById = new Map((sales.data ?? []).map((invoice) => [invoice.id, invoice]));
-
-    // إعادة محاكاة توزيع الدفعات العامة على الفواتير (FIFO: الأقدم أولًا)
-    // حتى تظهر أرقام الفواتير التي سددها هذا السند داخل حاويته
-    const sortedSalesAsc = [...(sales.data ?? [])]
-      .filter((s) => s.status !== "cancelled" && s.status !== "returned")
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-      .map((s) => ({
-        id: s.id,
-        invoiceNumber: s.invoice_number || "—",
-        remaining: Math.max(0, Number(s.total) || 0),
-      }));
-
-    const sortedPaymentsAsc = [...(payments.data ?? [])].sort(
-      (a, b) => new Date(a.payment_date).getTime() - new Date(b.payment_date).getTime(),
-    );
-
-    const paymentAppliedMap = new Map<string, Array<{ invoiceNumber: string; amount: number }>>();
-
-    for (const p of sortedPaymentsAsc) {
-      let rem = Number(p.amount) || 0;
-      const applied: Array<{ invoiceNumber: string; amount: number }> = [];
-
-      if (p.invoice_id) {
-        const target = sortedSalesAsc.find((s) => s.id === p.invoice_id);
-        if (target) {
-          const take = Math.min(rem, target.remaining);
-          if (take > 0.005) {
-            target.remaining = Math.round((target.remaining - take) * 100) / 100;
-            rem = Math.round((rem - take) * 100) / 100;
-            applied.push({ invoiceNumber: target.invoiceNumber, amount: take });
-          }
-        }
-      }
-
-      // الفائض أو الدفعات العامة توزع FIFO على أقدم الفواتير المتبقية
-      for (const inv of sortedSalesAsc) {
-        if (rem <= 0.005) break;
-        if (inv.remaining <= 0.005) continue;
-        const take = Math.min(rem, inv.remaining);
-        if (take <= 0.005) continue;
-        inv.remaining = Math.round((inv.remaining - take) * 100) / 100;
-        rem = Math.round((rem - take) * 100) / 100;
-        applied.push({ invoiceNumber: inv.invoiceNumber, amount: take });
-      }
-
-      paymentAppliedMap.set(p.id, applied);
-    }
-
-    setActivity(
-      [
-        ...(sales.data ?? []).map((s) => ({
-          id: `invoice:${s.id}`,
-          label: `${lang === "ar" ? "فاتورة" : "Invoice"} ${s.invoice_number || "—"}`,
-          date: s.created_at,
-          amount: Number(s.total),
-          kind: "sale" as const,
-          invoiceNumber: s.invoice_number || undefined,
-          paid: Math.max(0, Number(s.paid) || 0),
-          remaining: Math.max(0, (Number(s.total) || 0) - (Number(s.paid) || 0)),
-          paymentStatus:
-            (Number(s.total) || 0) <= 0
-              ? ("zero" as const)
-              : (Number(s.total) || 0) <= (Number(s.paid) || 0)
-                ? ("paid" as const)
-                : (Number(s.paid) || 0) > 0
-                  ? ("partial" as const)
-                  : ("unpaid" as const),
-        })),
-        ...(payments.data ?? []).map((p) => {
-          const invoice = p.invoice_id ? invoiceById.get(p.invoice_id) : undefined;
-          const appliedInvoices = paymentAppliedMap.get(p.id) ?? [];
-          return {
-            id: `payment:${p.id}`,
-            label: invoice
-              ? `${lang === "ar" ? "سداد فاتورة" : "Payment for invoice"} ${invoice.invoice_number || "—"}`
-              : lang === "ar"
-                ? p.note?.includes("مقدمة")
-                  ? "دفعة مقدمة للعميل"
-                  : appliedInvoices.length > 0
-                    ? `سداد مجمع (${appliedInvoices.length} فواتير)`
-                    : "تحصيل نقدي عام"
-                : p.note?.toLowerCase().includes("advance")
-                  ? "Customer advance"
-                  : appliedInvoices.length > 0
-                    ? `Batch payment (${appliedInvoices.length} invoices)`
-                    : "General receipt",
-            date: p.payment_date,
-            amount: Number(p.amount),
-            kind: "payment" as const,
-            invoiceNumber: invoice?.invoice_number || undefined,
-            appliedInvoices: appliedInvoices.length > 0 ? appliedInvoices : undefined,
-          };
-        }),
-      ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
-    );
 
     // أمانات المطحنة: الرصيد العيني + فواتير الأجور — تظهر في التفاصيل فقط
     // لمن يملك وحدة الطحن (مصدرها views الأمانات المشتقة — لا حساب محلي).

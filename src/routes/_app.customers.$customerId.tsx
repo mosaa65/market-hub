@@ -1,4 +1,4 @@
-﻿import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,6 +25,7 @@ import {
   Wheat,
   ExternalLink,
   Loader2,
+  ArrowDownToLine,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
@@ -35,9 +36,15 @@ import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
+import { CustomerRefundDialog } from "@/components/customers/customer-refund-dialog";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { useModules } from "@/lib/modules";
 import { Button } from "@/components/ui/button";
+import { CustomerMovementsPanel } from "@/components/customers/customer-movements-panel";
+import {
+  loadCustomerMovements,
+  type CustomerMovement,
+} from "@/lib/statements/adapters/customer-movements";
 import {
   fetchCustodyBalances,
   fetchCustodyServiceMoney,
@@ -85,6 +92,7 @@ function CustomerProfilePage() {
   const { isModuleEnabled } = useModules();
   const { index: ledgerIndex } = useDebtIndex("customer");
   const [tab, setTab] = useState<"all" | "invoices" | "payments">("all");
+  const [refundOpen, setRefundOpen] = useState(false);
   const queryClient = useQueryClient();
 
   // ─── بيانات العميل ───
@@ -102,134 +110,13 @@ function CustomerProfilePage() {
     staleTime: 0,
   });
 
-  // ─── الفواتير وسندات القبض ───
-  const { data: activity = [], isLoading: loadingActivity } = useQuery({
-    queryKey: ["customer-activity", customerId],
-    queryFn: async (): Promise<ActivityItem[]> => {
-      const [sales, payments] = await Promise.all([
-        supabase
-          .from("sales_invoices")
-          .select("id,invoice_number,created_at,total,paid,payment_status,status")
-          .eq("customer_id", customerId)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("customer_payments")
-          .select("id,payment_date,amount,invoice_id,note")
-          .eq("customer_id", customerId)
-          .order("payment_date", { ascending: false }),
-      ]);
-      if (sales.error) throw sales.error;
-      if (payments.error) throw payments.error;
-
-      type SalesRow = {
-        id: string;
-        invoice_number: string | null;
-        created_at: string;
-        total: number;
-        paid: number;
-        status: string;
-      };
-      type PaymentRow = {
-        id: string;
-        payment_date: string;
-        amount: number;
-        invoice_id: string | null;
-        note: string | null;
-      };
-      const salesRows = (sales.data ?? []) as unknown as SalesRow[];
-      const paymentRows = (payments.data ?? []) as unknown as PaymentRow[];
-
-      const invoiceById = new Map(salesRows.map((inv) => [inv.id, inv]));
-
-      // توزيع الدفعات على الفواتير FIFO (نفس منطق قائمة العملاء)
-      const sortedSalesAsc = [...salesRows]
-        .filter((s) => s.status !== "cancelled" && s.status !== "returned")
-        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-        .map((s) => ({
-          id: s.id,
-          invoiceNumber: s.invoice_number || "—",
-          remaining: Math.max(0, Number(s.total) || 0),
-        }));
-
-      const sortedPaymentsAsc = [...paymentRows].sort(
-        (a, b) => new Date(a.payment_date).getTime() - new Date(b.payment_date).getTime(),
-      );
-
-      const appliedMap = new Map<string, Array<{ invoiceNumber: string; amount: number }>>();
-      for (const p of sortedPaymentsAsc) {
-        let rem = Number(p.amount) || 0;
-        const applied: Array<{ invoiceNumber: string; amount: number }> = [];
-        if (p.invoice_id) {
-          const target = sortedSalesAsc.find((s) => s.id === p.invoice_id);
-          if (target) {
-            const take = Math.min(rem, target.remaining);
-            if (take > 0.005) {
-              target.remaining = Math.round((target.remaining - take) * 100) / 100;
-              rem = Math.round((rem - take) * 100) / 100;
-              applied.push({ invoiceNumber: target.invoiceNumber, amount: take });
-            }
-          }
-        }
-        for (const inv of sortedSalesAsc) {
-          if (rem <= 0.005) break;
-          if (inv.remaining <= 0.005) continue;
-          const take = Math.min(rem, inv.remaining);
-          if (take <= 0.005) continue;
-          inv.remaining = Math.round((inv.remaining - take) * 100) / 100;
-          rem = Math.round((rem - take) * 100) / 100;
-          applied.push({ invoiceNumber: inv.invoiceNumber, amount: take });
-        }
-        appliedMap.set(p.id, applied);
-      }
-
-      return [
-        ...salesRows.map((s) => ({
-          id: `invoice:${s.id}`,
-          label: `${isAr ? "فاتورة" : "Invoice"} ${s.invoice_number || "—"}`,
-          date: s.created_at,
-          amount: Number(s.total),
-          kind: "sale" as const,
-          invoiceNumber: s.invoice_number || undefined,
-          paid: Math.max(0, Number(s.paid) || 0),
-          remaining: Math.max(0, (Number(s.total) || 0) - (Number(s.paid) || 0)),
-          paymentStatus:
-            (Number(s.total) || 0) <= 0
-              ? ("zero" as const)
-              : (Number(s.total) || 0) <= (Number(s.paid) || 0)
-                ? ("paid" as const)
-                : (Number(s.paid) || 0) > 0
-                  ? ("partial" as const)
-                  : ("unpaid" as const),
-        })),
-        ...paymentRows.map((p) => {
-          const invoice = p.invoice_id ? invoiceById.get(p.invoice_id) : undefined;
-          const applied = appliedMap.get(p.id) ?? [];
-          return {
-            id: `payment:${p.id}`,
-            label: invoice
-              ? `${isAr ? "سداد فاتورة" : "Payment for invoice"} ${invoice.invoice_number || "—"}`
-              : isAr
-                ? p.note?.includes("مقدمة")
-                  ? "دفعة مقدمة للعميل"
-                  : applied.length > 0
-                    ? `سداد مجمع (${applied.length} فواتير)`
-                    : "تحصيل نقدي عام"
-                : p.note?.toLowerCase().includes("advance")
-                  ? "Customer advance"
-                  : applied.length > 0
-                    ? `Batch payment (${applied.length} invoices)`
-                    : "General receipt",
-            date: p.payment_date,
-            amount: Number(p.amount),
-            kind: "payment" as const,
-            invoiceNumber: invoice?.invoice_number || undefined,
-            appliedInvoices: applied.length > 0 ? applied : undefined,
-          };
-        }),
-      ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-    },
+  // ─── حركات العميل الموحّدة: الفواتير والسندات والرصيد الافتتاحي ───
+  const { data: ledgerData, isLoading: loadingActivity } = useQuery({
+    queryKey: ["customer-movements", customerId],
+    queryFn: () => loadCustomerMovements(customerId),
     staleTime: 0,
   });
+  const activity: CustomerMovement[] = ledgerData?.movements ?? [];
 
   useRealtimeTable<{ id: string }>(
     {
@@ -244,7 +131,7 @@ function CustomerProfilePage() {
     {
       table: "sales_invoices",
       filter: `customer_id=eq.${customerId}`,
-      queryKey: ["customer-activity", customerId],
+      queryKey: ["customer-movements", customerId],
       mode: "invalidate",
       debounceMs: 100,
     },
@@ -254,7 +141,18 @@ function CustomerProfilePage() {
     {
       table: "customer_payments",
       filter: `customer_id=eq.${customerId}`,
-      queryKey: ["customer-activity", customerId],
+      queryKey: ["customer-movements", customerId],
+      mode: "invalidate",
+      debounceMs: 100,
+    },
+    queryClient,
+  );
+  // الرصيد الافتتاحي وتسوية الدفعة المقدمة يُكتبان في الدفتر مباشرة.
+  useRealtimeTable<{ id: string }>(
+    {
+      table: "customer_ledger",
+      filter: `customer_id=eq.${customerId}`,
+      queryKey: ["customer-movements", customerId],
       mode: "invalidate",
       debounceMs: 100,
     },
@@ -282,35 +180,72 @@ function CustomerProfilePage() {
 
   // ─── إحصائيات ───
   const stats = useMemo(() => {
-    const invoices = activity.filter((a) => a.kind === "sale");
-    const payments = activity.filter((a) => a.kind === "payment");
-    const totalInvoiced = invoices.reduce((s, a) => s + a.amount, 0);
-    const totalPaid = payments.reduce((s, a) => s + a.amount, 0);
-    const totalRemaining = invoices.reduce((s, a) => s + (a.remaining ?? 0), 0);
-    const lastActivity = activity.length > 0 ? activity[0].date : null;
+    const invoices = activity.filter((row) => row.kind === "invoice");
+    const receipts = activity.filter((row) => row.kind === "receipt");
+    /*
+     * «المشتريات» = إجمالي كل فواتير العميل نقدًا وآجلًا. سابقًا كانت تُحسب
+     * من `sales_invoices.total` بينما «المدفوعات» من جدول السندات الذي لا
+     * يحتوي الدفع الفوري، فيبدو كل عميل نقدي مدينًا. الآن الطرفان من نفس
+     * المصدر (الدفتر) ولنفس المستندات.
+     */
+    const totalInvoiced = invoices.reduce((sum, row) => sum + row.amount, 0);
+    /*
+     * «المحصل» = كل ما خفّض ذمة العميل داخل سجل فواتيره: ما دُفع على الفواتير
+     * (نقدًا أو تحويلًا) + ما استُهلك من رصيد دائن + السندات المستقلة.
+     */
+    const invoicePaid = invoices.reduce(
+      (sum, row) => sum + (row.invoice?.paid ?? row.credit),
+      0,
+    );
+    const receiptPaid = receipts.reduce((sum, row) => sum + row.amount, 0);
+    // `invoice.paid` already includes receipts later applied to invoices. Adding
+    // the receipt rows again would double count those payments.
+    const totalPaid = invoicePaid;
+    const totalRemaining = invoices.reduce((sum, row) => sum + (row.invoice?.remaining ?? 0), 0);
+    const opening = activity.filter((row) => row.kind === "opening");
+    const openingDebit = opening.reduce((sum, row) => sum + row.debit, 0);
+    const openingCredit = opening.reduce((sum, row) => sum + row.credit, 0);
+    const lastActivity = activity.length > 0 ? activity[activity.length - 1].occurredAt : null;
     const avgInvoice = invoices.length > 0 ? totalInvoiced / invoices.length : 0;
     const ledgerRow = ledgerIndex.get(customerId);
-    const balance = ledgerRow ? ledgerRow.ledgerBalance : Number(customer?.balance ?? 0);
+    /*
+     * الرصيد من الدفتر مباشرة (مصدر الحقيقة)؛ ونصف تمهيدي من customers.balance
+     * قبل وصول ملخص الذمم حتى لا تظهر البطاقة صفرًا لحظة التحميل.
+     */
+    const balance =
+      ledgerData !== undefined
+        ? ledgerData.ledgerBalance
+        : ledgerRow
+          ? ledgerRow.ledgerBalance
+          : Number(customer?.balance ?? 0);
     return {
       invoices,
-      payments,
+      receipts,
       totalInvoiced,
       totalPaid,
+      invoicePaid,
+      receiptPaid,
       totalRemaining,
+      openingDebit,
+      openingCredit,
+      hasOpening: opening.length > 0,
       lastActivity,
       avgInvoice,
       balance,
     };
-  }, [activity, ledgerIndex, customerId, customer]);
+  }, [activity, ledgerData, ledgerIndex, customerId, customer]);
 
   const creditLimit = Number(customer?.credit_limit) || 0;
   const balance = stats.balance;
   const isOverCredit = creditLimit > 0 && balance > creditLimit;
   const creditUsage =
     creditLimit > 0 ? Math.min(100, Math.max(0, (balance / creditLimit) * 100)) : 0;
-
-  const invoicesShown =
-    tab === "invoices" ? stats.invoices : tab === "payments" ? stats.payments : activity;
+  /**
+   * الرصيد الدائن = ما للمنشأة عند العميل (دفعة مقدمة / فائض سداد)، وتمثّله
+   * قيمة الرصيد السالبة في الدفتر أو في بطاقة العميل. هذا هو المبلغ القابل
+   * للاسترداد نقداً (سحب) أو للخصم التلقائي عند بيع آجل من نقطة البيع.
+   */
+  const creditBalance = Math.max(0, -balance);
 
   if (loadingCustomer) {
     return (
@@ -519,6 +454,21 @@ function CustomerProfilePage() {
                 {isAr ? "سند قبض / تحصيل" : "New receipt"}
               </button>
             )}
+            {creditBalance > 0 && (
+              <button
+                type="button"
+                onClick={() => setRefundOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-bold text-amber-700 transition hover:bg-amber-500/20 active:scale-95 dark:text-amber-300"
+                title={
+                  isAr
+                    ? "سحب الرصيد الدائن للعميل نقداً أو تحويلاً — أو سيُخصم تلقائياً عند بيعه بالأجل"
+                    : "Pay out the customer's credit balance, or it is applied automatically on credit sales"
+                }
+              >
+                <ArrowDownToLine className="size-4" />
+                {isAr ? "استرداد الرصيد" : "Refund credit"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate({ to: "/pos", search: { customerId: customer.id } as never })}
@@ -540,6 +490,13 @@ function CustomerProfilePage() {
       </div>
 
       {/* ═══ بطاقات المؤشرات المالية ═══ */}
+      <CustomerRefundDialog
+        open={refundOpen}
+        onOpenChange={setRefundOpen}
+        customerId={customer.id}
+        customerName={customer.name || ""}
+        creditBalance={creditBalance}
+      />
       <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-6">
         {/* الرصيد */}
         <div
@@ -631,9 +588,13 @@ function CustomerProfilePage() {
         />
         <StatCard
           icon={<CreditCard className="size-4 text-emerald-500" />}
-          label={isAr ? "إجمالي التحصيلات" : "Collected"}
+          label={isAr ? "المسدّد على الفواتير" : "Paid on invoices"}
           value={toSystemDigits(money(stats.totalPaid))}
-          hint={`${stats.payments.length} ${isAr ? "سند قبض" : "receipts"}`}
+          hint={
+            isAr
+              ? `${stats.receipts.length} سند قبض مسجل؛ يشمل المسدد النقدي والآجل`
+              : `${stats.receipts.length} receipts recorded; includes cash and credit payments`
+          }
           tone="emerald"
         />
         <StatCard
@@ -757,189 +718,32 @@ function CustomerProfilePage() {
       )}
 
       {/* ═══ سجل الفواتير والتحصيلات ═══ */}
+
+      {/* ═══ سجل الفواتير والسندات والرصيد الافتتاحي ═══ */}
       <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
           <div className="flex items-center gap-2">
             <Clock className="size-4 text-primary" />
             <h2 className="text-sm font-bold text-foreground">
-              {isAr ? "سجل الفواتير وسندات السداد الكامل" : "Invoices & Receipts History"}
+              {isAr
+                ? "سجل الفواتير والسندات والرصيد الافتتاحي"
+                : "Invoices, Receipts & Opening Balance"}
             </h2>
           </div>
-          <div className="flex items-center gap-1 rounded-xl border border-border/70 bg-card p-0.5">
-            {(
-              [
-                { key: "all", ar: "الكل", en: "All", count: activity.length },
-                { key: "invoices", ar: "فواتير", en: "Invoices", count: stats.invoices.length },
-                { key: "payments", ar: "سندات", en: "Receipts", count: stats.payments.length },
-              ] as const
-            ).map((tb) => (
-              <button
-                key={tb.key}
-                type="button"
-                onClick={() => setTab(tb.key)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                  tab === tb.key
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {isAr ? tb.ar : tb.en} ({tb.count})
-              </button>
-            ))}
-          </div>
+          {stats.hasOpening && (
+            <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 font-mono text-[10px] font-bold text-sky-700 dark:text-sky-300">
+              {isAr ? "رصيد افتتاحي: " : "Opening: "}
+              <Ltr>{money(stats.openingDebit - stats.openingCredit)}</Ltr>
+            </span>
+          )}
         </div>
 
         {loadingActivity ? (
           <div className="grid place-items-center py-12">
             <Loader2 className="size-6 animate-spin text-primary" />
           </div>
-        ) : invoicesShown.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border/80 py-14 text-center text-xs text-muted-foreground">
-            {isAr ? "لا توجد حركات مسجلة لهذا العميل حتى الآن" : "No records for this customer yet"}
-          </div>
         ) : (
-          <div className="space-y-2.5">
-            {invoicesShown.map((item) => {
-              const isSale = item.kind === "sale";
-              const statusTone =
-                item.paymentStatus === "paid"
-                  ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                  : item.paymentStatus === "partial"
-                    ? "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-300"
-                    : item.paymentStatus === "zero"
-                      ? "border-border bg-muted text-muted-foreground"
-                      : "border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-300";
-              const statusText =
-                item.paymentStatus === "paid"
-                  ? isAr
-                    ? "مسددة بالكامل"
-                    : "Paid"
-                  : item.paymentStatus === "partial"
-                    ? isAr
-                      ? "مسددة جزئياً"
-                      : "Partially paid"
-                    : item.paymentStatus === "zero"
-                      ? isAr
-                        ? "صفرية"
-                        : "Zero"
-                      : isAr
-                        ? "غير مسددة"
-                        : "Unpaid";
-
-              return (
-                <article
-                  key={item.id}
-                  className={`overflow-hidden rounded-2xl border bg-card transition hover:border-primary/40 hover:shadow-md ${
-                    isSale ? "border-border/80" : "border-emerald-500/25 bg-emerald-500/[0.03]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-3 px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div
-                        className={`grid size-10 shrink-0 place-items-center rounded-xl border ${
-                          isSale
-                            ? "border-primary/20 bg-primary/10 text-primary"
-                            : "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                        }`}
-                      >
-                        {isSale ? (
-                          <Receipt className="size-4.5" />
-                        ) : (
-                          <CreditCard className="size-4.5" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-foreground">{item.label}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">
-                          <Ltr>{formatFormalDate(item.date, { isRtl: isAr })}</Ltr>
-                        </p>
-                      </div>
-                    </div>
-                    {isSale ? (
-                      <span
-                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-bold ${statusTone}`}
-                      >
-                        {statusText}
-                      </span>
-                    ) : (
-                      <span className="shrink-0 font-mono text-sm font-black tabular-nums text-emerald-600 dark:text-emerald-300">
-                        +<Ltr>{money(item.amount)}</Ltr>
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="border-t border-border/50 bg-muted/10 px-4 py-2.5 text-xs">
-                    {isSale ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-muted-foreground">
-                            {isAr ? "إجمالي الفاتورة:" : "Total:"}
-                          </span>
-                          <span className="font-mono font-black text-foreground">
-                            <Ltr>{money(item.amount)}</Ltr>
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3 font-mono text-[11px]">
-                          <span className="text-emerald-600 dark:text-emerald-300">
-                            {isAr ? "مسدد:" : "Paid:"}{" "}
-                            <b>
-                              <Ltr>{money(item.paid ?? 0)}</Ltr>
-                            </b>
-                          </span>
-                          <span className="text-muted-foreground/40">•</span>
-                          <span className="text-amber-600 dark:text-amber-300">
-                            {isAr ? "متبقي:" : "Due:"}{" "}
-                            <b>
-                              <Ltr>{money(item.remaining ?? 0)}</Ltr>
-                            </b>
-                          </span>
-                        </div>
-                      </div>
-                    ) : item.appliedInvoices && item.appliedInvoices.length > 0 ? (
-                      <div className="space-y-1.5">
-                        <p className="text-[10px] font-bold text-muted-foreground">
-                          {isAr
-                            ? "الفواتير التي سُددت بهذا السند:"
-                            : "Invoices settled by this receipt:"}
-                        </p>
-                        <div className="space-y-1 rounded-xl border border-border/60 bg-background/80 p-2">
-                          {item.appliedInvoices.map((inv, idx) => (
-                            <div
-                              key={idx}
-                              className="flex items-center justify-between text-[11px]"
-                            >
-                              <span className="flex items-center gap-1 font-mono font-bold text-foreground">
-                                <Receipt className="size-3 text-primary" />
-                                {isAr ? "فاتورة" : "Invoice"} {inv.invoiceNumber}
-                              </span>
-                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-300">
-                                <Ltr>{money(inv.amount)}</Ltr>
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-muted-foreground text-[10px]">
-                          {item.invoiceNumber
-                            ? isAr
-                              ? `سداد مخصص للفاتورة ${item.invoiceNumber}`
-                              : `Settlement for invoice ${item.invoiceNumber}`
-                            : isAr
-                              ? "تحصيل نقدي بالخزينة"
-                              : "Cash treasury receipt"}
-                        </span>
-                        <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-300">
-                          <Ltr>{money(item.amount)}</Ltr>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+          <CustomerMovementsPanel movements={activity} isAr={isAr} />
         )}
       </div>
     </div>

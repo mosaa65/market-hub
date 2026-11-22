@@ -335,63 +335,132 @@ function DashboardPage() {
   return (
     <>
       {/* ═══════════════════════════════════════════════════════════════════════
-          TOP EXECUTIVE BANNER — CRISP WHITE, COMPACT HEIGHT, UNIFIED ELEGANCE
+          TOP EXECUTIVE BANNER — PURPOSE-BUILT MOBILE & LUXURY DESKTOP
           ═══════════════════════════════════════════════════════════════════════ */}
-      <div className="mb-4 w-full rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card px-5 py-3.5 sm:py-4 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 transition-all">
-        {/* User Identity & Smart Greeting (Single Unified Color, Zero Clutter) */}
-        <div className="flex items-center gap-3 min-w-0">
-          {/* User Avatar: Luxury Circular Frosted Glass Badge with Live Pulse */}
-          <div className="relative shrink-0">
-            {profile?.avatar_url ? (
-              <img
-                src={profile.avatar_url}
-                alt={userName}
-                className="size-11 sm:size-12 rounded-full object-cover ring-2 ring-amber-500/30 shadow-xs"
-              />
-            ) : (
-              <div className="relative grid size-11 sm:size-12 place-items-center rounded-full bg-gradient-to-tr from-amber-500/15 via-zinc-800/20 to-emerald-500/15 dark:from-amber-400/15 dark:via-zinc-800/60 dark:to-emerald-400/15 border border-border/60 shadow-xs">
-                <roleMeta.icon className="size-5 sm:size-6 text-amber-500 dark:text-amber-400" />
+      <div className="mb-4 w-full rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:px-5 sm:py-3.5 shadow-xs transition-all">
+        {/* MOBILE VIEW (sm:hidden): Purpose-built luxury executive card */}
+        <div className="flex sm:hidden flex-col gap-2.5">
+          {/* Main Top Row: Avatar + Greeting & Name + Status & Role Badges */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* Luxury Avatar with Status Dot */}
+              <div className="relative shrink-0">
+                {profile?.avatar_url ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt={userName}
+                    className="size-10 rounded-full object-cover ring-2 ring-amber-500/30 shadow-2xs"
+                  />
+                ) : (
+                  <div className="grid size-10 place-items-center rounded-full bg-gradient-to-tr from-amber-500/15 via-zinc-800/20 to-emerald-500/15 dark:from-amber-400/15 dark:via-zinc-800/60 dark:to-emerald-400/15 border border-border/60 shadow-2xs">
+                    <roleMeta.icon className="size-5 text-amber-500 dark:text-amber-400" />
+                  </div>
+                )}
+                <span
+                  className="absolute -bottom-0.5 -end-0.5 flex size-3 items-center justify-center"
+                  title={isAr ? "جلسة موثقة ومتصلة لحظياً" : "Live Session"}
+                >
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-emerald-500 ring-2 ring-card" />
+                </span>
               </div>
-            )}
-            <span
-              className="absolute -bottom-0.5 -end-0.5 flex size-3.5 items-center justify-center"
-              title={isAr ? "جلسة موثقة ومتصلة لحظياً" : "Live Session"}
-            >
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-2 ring-card shadow-xs" />
-            </span>
-          </div>
 
-          {/* Smart Greeting & User Name in Clean Unified High-End Typography */}
-          <div className="space-y-0.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="text-xs sm:text-sm font-semibold text-muted-foreground flex items-center gap-1.5">
-                <GreetingIcon className={`size-3.5 sm:size-4 ${greeting.color}`} />
-                <span>{greeting.title}،</span>
-              </span>
-              <span className="text-sm sm:text-base md:text-lg font-black text-foreground tracking-tight">
-                {userName}
-              </span>
+              {/* Greeting & Name */}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 text-[11px] font-bold text-muted-foreground">
+                  <GreetingIcon className={`size-3 shrink-0 ${greeting.color}`} />
+                  <span className="truncate">{greeting.title}،</span>
+                </div>
+                <h2 className="text-sm font-black text-foreground tracking-tight truncate leading-tight">
+                  {userName}
+                </h2>
+              </div>
+            </div>
+
+            {/* Badges Stack */}
+            <div className="flex flex-col items-end gap-1 shrink-0">
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] sm:text-xs font-bold shadow-xs ${roleMeta.badgeCls}`}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-bold shadow-2xs ${roleMeta.badgeCls}`}
               >
                 <span>{roleMeta.label}</span>
               </span>
+              <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <span>{isAr ? "متصل لحظياً" : "Live"}</span>
+              </span>
             </div>
-            <p className="text-xs sm:text-[13px] text-muted-foreground font-medium truncate">
-              {isAr
-                ? "لوحة القيادة التنفيذية • متابعة مباشرة لتدفقات الأعمال والعمليات التشغيلية"
-                : "Executive Command Deck • Live operational monitoring & business workflows"}
-            </p>
+          </div>
+
+          {/* Context / Subtitle Bar on Mobile */}
+          <div className="flex items-center justify-between rounded-xl bg-zinc-50/80 dark:bg-zinc-900/50 border border-border/50 px-2.5 py-1.5 text-[10.5px] text-muted-foreground">
+            <span className="truncate font-medium">
+              {isAr ? "لوحة القيادة التنفيذية • متابعة مباشرة" : "Command Deck • Live Ops"}
+            </span>
+            <span className="shrink-0 font-medium text-amber-600 dark:text-amber-400 text-[10px]">
+              {greeting.badge}
+            </span>
           </div>
         </div>
 
-        {/* Live System Indicator Badge */}
-        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs sm:text-[13px] font-semibold text-emerald-600 dark:text-emerald-400 shadow-xs">
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span>{isAr ? "مركز العمليات متصل" : "Command Deck Active"}</span>
-          </span>
+        {/* DESKTOP / TABLET VIEW (hidden sm:flex): Crisp Horizontal Executive Banner */}
+        <div className="hidden sm:flex flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            {/* User Avatar */}
+            <div className="relative shrink-0">
+              {profile?.avatar_url ? (
+                <img
+                  src={profile.avatar_url}
+                  alt={userName}
+                  className="size-11 sm:size-12 rounded-full object-cover ring-2 ring-amber-500/30 shadow-xs"
+                />
+              ) : (
+                <div className="relative grid size-11 sm:size-12 place-items-center rounded-full bg-gradient-to-tr from-amber-500/15 via-zinc-800/20 to-emerald-500/15 dark:from-amber-400/15 dark:via-zinc-800/60 dark:to-emerald-400/15 border border-border/60 shadow-xs">
+                  <roleMeta.icon className="size-5 sm:size-6 text-amber-500 dark:text-amber-400" />
+                </div>
+              )}
+              <span
+                className="absolute -bottom-0.5 -end-0.5 flex size-3.5 items-center justify-center"
+                title={isAr ? "جلسة موثقة ومتصلة لحظياً" : "Live Session"}
+              >
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                <span className="relative inline-flex size-2 rounded-full bg-emerald-500 ring-2 ring-card shadow-xs" />
+              </span>
+            </div>
+
+            {/* Smart Greeting & User Name */}
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span className="text-xs sm:text-sm font-semibold text-muted-foreground flex items-center gap-1.5">
+                  <GreetingIcon className={`size-3.5 sm:size-4 ${greeting.color}`} />
+                  <span>{greeting.title}،</span>
+                </span>
+                <span className="text-sm sm:text-base md:text-lg font-black text-foreground tracking-tight">
+                  {userName}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] sm:text-xs font-bold shadow-xs ${roleMeta.badgeCls}`}
+                >
+                  <span>{roleMeta.label}</span>
+                </span>
+                <span className="hidden md:inline-flex items-center text-[10.5px] font-medium text-amber-600 dark:text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-full px-2 py-0.2">
+                  {greeting.badge}
+                </span>
+              </div>
+              <p className="text-xs sm:text-[13px] text-muted-foreground font-medium truncate">
+                {isAr
+                  ? "لوحة القيادة التنفيذية • متابعة مباشرة لتدفقات الأعمال والعمليات التشغيلية"
+                  : "Executive Command Deck • Live operational monitoring & business workflows"}
+              </p>
+            </div>
+          </div>
+
+          {/* Live System Indicator Badge */}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs sm:text-[13px] font-semibold text-emerald-600 dark:text-emerald-400 shadow-xs">
+              <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{isAr ? "مركز العمليات متصل" : "Command Deck Active"}</span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -499,7 +568,7 @@ function DashboardPage() {
               {/* Top Row: Operational Briefing + Vitals in Center + Compact Chronos on the Left */}
               <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-12 items-stretch">
                 {/* Card 1: Operational Briefing & Quick Launchers Dock (4 cols - Right side in RTL) */}
-                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3.5 sm:p-4 lg:col-span-4 shadow-xs flex flex-col justify-between">
+                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:p-3.5 lg:col-span-4 shadow-xs flex flex-col justify-between">
                   {/* Operational Briefing Header */}
                   <div className="relative space-y-2">
                     <div className="flex items-center justify-between">
@@ -617,17 +686,17 @@ function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Column 2: Executive Vitals Stack (4 cols - In the Center, compact & crisp white) */}
+                {/* Column 2: Executive Vitals Stack (4 cols - Compact, crisp & perfectly balanced with calendar) */}
                 {data && (
-                  <div className="relative flex flex-col justify-between gap-2 sm:gap-2.5 rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-2.5 sm:p-3 lg:col-span-4 shadow-xs">
+                  <div className="relative flex flex-col justify-between gap-1.5 sm:gap-2 rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-2.5 sm:p-3 lg:col-span-4 shadow-xs">
                     {/* Vital Card 1: Selected Day Sales Velocity */}
-                    <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 p-2.5 sm:p-3 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900">
-                      <div className="mb-1 flex items-center justify-between gap-1 text-xs text-muted-foreground">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="grid size-6 sm:size-7 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-                            <TrendingUp className="size-3 sm:size-3.5" />
+                    <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-1.5 text-xs text-muted-foreground">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <div className="grid size-5.5 sm:size-6 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+                            <TrendingUp className="size-3" />
                           </div>
-                          <span className="truncate text-xs sm:text-[13px] font-bold text-foreground">
+                          <span className="truncate text-xs sm:text-[12.5px] font-bold text-foreground">
                             {isSelectedToday
                               ? isAr
                                 ? "تدفق مبيعات اليوم"
@@ -638,7 +707,7 @@ function DashboardPage() {
                           </span>
                         </div>
                         <span
-                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold ${
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold ${
                             isSelectedToday
                               ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                               : "border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-400"
@@ -659,117 +728,126 @@ function DashboardPage() {
                         </span>
                       </div>
 
-                      <div className="truncate font-mono text-base sm:text-lg lg:text-xl font-black tracking-tight text-foreground my-0.5">
-                        {money(selectedDayRevenue)}
-                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-2">
+                        <div className="truncate font-mono text-base sm:text-lg font-black tracking-tight text-foreground">
+                          {money(selectedDayRevenue)}
+                        </div>
 
-                      <div className="mt-1 flex items-center justify-between border-t border-border/40 pt-1 text-[10.5px] sm:text-[11px] text-muted-foreground">
-                        <span className="flex items-center gap-1 font-medium truncate">
-                          <ShoppingCart className="size-2.5 text-muted-foreground/70" />
-                          <span>
-                            {num(selectedDayOrders)} {isAr ? "فواتير مسجلة" : "invoices"}
+                        <div className="flex shrink-0 items-center gap-1.5 text-[10px] sm:text-[10.5px] text-muted-foreground">
+                          <span className="flex items-center gap-1 font-medium">
+                            <ShoppingCart className="size-2.5 text-muted-foreground/70" />
+                            <span>
+                              {num(selectedDayOrders)} {isAr ? "فواتير" : "inv"}
+                            </span>
                           </span>
-                        </span>
-                        <Link
-                          to="/sales"
-                          className="flex shrink-0 items-center gap-0.5 font-bold text-primary hover:underline"
-                        >
-                          {isAr ? "سجل المبيعات" : "Sales log"}
-                          <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
-                        </Link>
+                          <span className="text-border/70">•</span>
+                          <Link
+                            to="/sales"
+                            className="flex items-center gap-0.5 font-bold text-primary hover:underline"
+                          >
+                            <span>{isAr ? "سجل المبيعات" : "Log"}</span>
+                            <ChevronLeft className="size-2.5 rotate-180 rtl:rotate-0" />
+                          </Link>
+                        </div>
                       </div>
                     </div>
 
                     {/* Vital Card 2: Market Liquidity & Receivables Exposure */}
-                    <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 p-2.5 sm:p-3 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900">
-                      <div className="mb-1 flex items-center justify-between gap-1 text-xs text-muted-foreground">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="grid size-6 sm:size-7 shrink-0 place-items-center rounded-lg border border-amber-500/20 bg-amber-500/10 text-amber-500">
-                            <Wallet className="size-3 sm:size-3.5" />
+                    <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-1.5 text-xs text-muted-foreground">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <div className="grid size-5.5 sm:size-6 shrink-0 place-items-center rounded-lg border border-amber-500/20 bg-amber-500/10 text-amber-500">
+                            <Wallet className="size-3" />
                           </div>
-                          <span className="truncate text-xs sm:text-[13px] font-bold text-foreground">
+                          <span className="truncate text-xs sm:text-[12.5px] font-bold text-foreground">
                             {isAr ? "مستحقات السوق والذمم" : "Receivables & Market"}
                           </span>
                         </div>
-                        <span className="shrink-0 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9.5px] sm:text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                        <span className="shrink-0 rounded-full border border-amber-500/20 bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400">
                           {isAr ? "تراكمي" : "Ledger"}
                         </span>
                       </div>
 
-                      <div className="truncate font-mono text-base sm:text-lg lg:text-xl font-black tracking-tight text-foreground my-0.5">
-                        {money(data.receivables ?? 0)}
-                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-2">
+                        <div className="truncate font-mono text-base sm:text-lg font-black tracking-tight text-foreground">
+                          {money(data.receivables ?? 0)}
+                        </div>
 
-                      <div className="mt-1 flex items-center justify-between border-t border-border/40 pt-1 text-[10.5px] sm:text-[11px] text-muted-foreground">
-                        <span className="truncate font-medium">
-                          {isAr ? "أرصدة عملاء بالسوق" : "Customer balances"}
-                        </span>
-                        <Link
-                          to="/debts"
-                          className="flex shrink-0 items-center gap-0.5 font-bold text-amber-600 hover:underline dark:text-amber-400"
-                        >
-                          {isAr ? "متابعة" : "Collect"}
-                          <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
-                        </Link>
+                        <div className="flex shrink-0 items-center gap-1.5 text-[10px] sm:text-[10.5px] text-muted-foreground">
+                          <span className="truncate font-medium">
+                            {isAr ? "أرصدة عملاء" : "Customer balances"}
+                          </span>
+                          <span className="text-border/70">•</span>
+                          <Link
+                            to="/debts"
+                            className="flex items-center gap-0.5 font-bold text-amber-600 hover:underline dark:text-amber-400"
+                          >
+                            <span>{isAr ? "متابعة" : "Collect"}</span>
+                            <ChevronLeft className="size-2.5 rotate-180 rtl:rotate-0" />
+                          </Link>
+                        </div>
                       </div>
                     </div>
 
                     {/* Vital Card 3: Supply Chain Readiness & Critical Stock */}
-                    <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 p-2.5 sm:p-3 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900">
-                      <div className="mb-1 flex items-center justify-between gap-1 text-xs text-muted-foreground">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <div className="grid size-6 sm:size-7 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-                            <Activity className="size-3 sm:size-3.5" />
+                    <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900 flex flex-col justify-between">
+                      <div className="flex items-center justify-between gap-1.5 text-xs text-muted-foreground">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <div className="grid size-5.5 sm:size-6 shrink-0 place-items-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+                            <Activity className="size-3" />
                           </div>
-                          <span className="truncate text-xs sm:text-[13px] font-bold text-foreground">
+                          <span className="truncate text-xs sm:text-[12.5px] font-bold text-foreground">
                             {isAr ? "جاهزية المخزون والإمداد" : "Stock Readiness"}
                           </span>
                         </div>
-                        <span className="shrink-0 font-mono text-[9.5px] font-semibold text-muted-foreground">
+                        <span className="shrink-0 font-mono text-[9px] font-semibold text-muted-foreground">
                           {isAr ? "آلي" : "Auto"}
                         </span>
                       </div>
 
-                      {(data.alerts ?? 0) > 0 ? (
-                        <div className="flex items-center gap-1.5 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2 py-0.5 text-rose-600 dark:text-rose-400 my-0.5">
-                          <AlertTriangle className="size-3 shrink-0" />
-                          <span className="truncate text-[10.5px] sm:text-xs font-bold">
-                            {data.alerts} {isAr ? "أصناف دون حد الأمان" : "below reorder"}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400 my-0.5">
-                          <CheckCircle2 className="size-3 shrink-0" />
-                          <span className="truncate text-[10.5px] sm:text-xs font-bold">
-                            {isAr ? "المستودعات في النطاق الآمن" : "Warehouses optimal"}
-                          </span>
-                        </div>
-                      )}
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        {(data.alerts ?? 0) > 0 ? (
+                          <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-rose-500/20 bg-rose-500/10 px-2 py-0.5 text-rose-600 dark:text-rose-400">
+                            <AlertTriangle className="size-3 shrink-0" />
+                            <span className="truncate text-[10.5px] sm:text-xs font-bold">
+                              {data.alerts} {isAr ? "أصناف دون حد الأمان" : "below reorder"}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-emerald-600 dark:text-emerald-400">
+                            <CheckCircle2 className="size-3 shrink-0" />
+                            <span className="truncate text-[10.5px] sm:text-xs font-bold">
+                              {isAr ? "المستودعات في النطاق الآمن" : "Warehouses optimal"}
+                            </span>
+                          </div>
+                        )}
 
-                      <div className="mt-1 flex items-center justify-between border-t border-border/40 pt-1 text-[10.5px] sm:text-[11px] text-muted-foreground">
-                        <span className="truncate font-medium">
-                          {(data.alerts ?? 0) > 0
-                            ? isAr
-                              ? "تحتاج أمر شراء"
-                              : "Reorder needed"
-                            : isAr
-                              ? "لا نواقص حرجة"
-                              : "No critical gaps"}
-                        </span>
-                        <Link
-                          to="/inventory"
-                          className="flex shrink-0 items-center gap-0.5 font-bold text-primary hover:underline"
-                        >
-                          {isAr ? "فحص" : "Inspect"}
-                          <ChevronLeft className="size-3 rotate-180 rtl:rotate-0" />
-                        </Link>
+                        <div className="flex shrink-0 items-center gap-1.5 text-[10px] sm:text-[10.5px] text-muted-foreground">
+                          <span className="truncate font-medium">
+                            {(data.alerts ?? 0) > 0
+                              ? isAr
+                                ? "أمر شراء"
+                                : "Reorder needed"
+                              : isAr
+                                ? "لا نواقص حرجة"
+                                : "No critical gaps"}
+                          </span>
+                          <span className="text-border/70">•</span>
+                          <Link
+                            to="/inventory"
+                            className="flex items-center gap-0.5 font-bold text-primary hover:underline"
+                          >
+                            <span>{isAr ? "فحص" : "Inspect"}</span>
+                            <ChevronLeft className="size-2.5 rotate-180 rtl:rotate-0" />
+                          </Link>
+                        </div>
                       </div>
                     </div>
                   </div>
                 )}
 
                 {/* Card 3: Luxury Executive Chronos & Full Month Calendar (4 cols - Now on the LEFT, compact & crisp white) */}
-                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3.5 sm:p-4 lg:col-span-4 shadow-xs flex flex-col justify-between">
+                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:p-3.5 lg:col-span-4 shadow-xs flex flex-col justify-between">
                   <div className="space-y-2">
                     {/* Header: Month Navigator + Live Universal Clock */}
                     <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2">

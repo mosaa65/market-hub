@@ -105,6 +105,13 @@ export interface MillingCommunicationContext {
   paidAmount?: number | null;
   remainingAmount?: number | null;
   items?: MillingOutputContext[];
+  includeCustodyStatement?: boolean;
+  fullRemainingBalances?: Array<{
+    name: string;
+    remainingBags: number;
+    remainingWeightKg: number;
+    itemClass?: string;
+  }>;
 }
 
 export interface UnifiedCommunicationContext {

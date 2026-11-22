@@ -319,10 +319,42 @@ export function LoadMoreFooter({
   onLoadMore?: () => void;
 }) {
   const { t } = useI18n();
+  const sentinelRef = React.useRef<HTMLDivElement>(null);
+  const onLoadMoreRef = React.useRef(onLoadMore);
+  onLoadMoreRef.current = onLoadMore;
+  const loadingMoreRef = React.useRef(loadingMore);
+  loadingMoreRef.current = loadingMore;
+  const latchRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!loadingMore) latchRef.current = false;
+  }, [loadingMore]);
+
+  React.useEffect(() => {
+    if (!hasMore || !onLoadMoreRef.current) return;
+    const el = sentinelRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting) return;
+        if (loadingMoreRef.current || latchRef.current) return;
+        const fn = onLoadMoreRef.current;
+        if (!fn) return;
+        latchRef.current = true;
+        fn();
+      },
+      { rootMargin: "400px 0px" },
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadedCount]);
+
   if (!onLoadMore || (!hasMore && loadedCount === 0)) return null;
 
   return (
-    <div className="flex items-center justify-center gap-2 py-4">
+    <div ref={sentinelRef} className="flex items-center justify-center gap-2 py-4">
       {loadingMore ? (
         <>
           <Loader2 className="size-4 animate-spin text-muted-foreground" aria-hidden />

@@ -22,7 +22,6 @@ import {
   saveExpenseCategory,
   setExpenseCategoryAccount,
   setExpenseLedgerAccount,
-  setProductionExpenseCategoryEligibility,
   type ExpenseApprovalRuleRow,
   type ExpenseCategoryManagementRow,
   type ExpenseCategoryRow,
@@ -125,17 +124,6 @@ export function setExpenseCategoryAccountAction(
   return withTransaction(async (tx) => {
     await assertCategoryCapability(tx, session);
     return setExpenseCategoryAccount(tx, session.userId, categoryId, accountId);
-  });
-}
-
-export function setProductionExpenseEligibilityAction(
-  session: ServerSession,
-  categoryId: string,
-  eligible: boolean,
-): Promise<boolean> {
-  return withTransaction(async (tx) => {
-    await assertCategoryCapability(tx, session);
-    return setProductionExpenseCategoryEligibility(tx, session.userId, categoryId, eligible);
   });
 }
 

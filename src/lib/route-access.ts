@@ -34,6 +34,7 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/pos": { allowedRoles: ["owner", "manager", "cashier"] },
   "/sales": { allowedRoles: SALES },
   "/sales-invoice": { allowedRoles: SALES },
+  "/sales-invoice/new": { allowedRoles: SALES },
   "/sales-returns": { allowedRoles: SALES },
   // شاشة إنشاء المرتجع — نفس صلاحية السجل الذي تعود إليه
   "/sales-returns/new": { allowedRoles: SALES },

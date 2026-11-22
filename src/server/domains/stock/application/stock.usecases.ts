@@ -38,6 +38,7 @@ import {
   nextStockAdjustmentNumber,
   nextTransferNumber,
   OPENING_SECTIONS,
+  productCostPrice,
   roundN,
   sectionSide,
   stockItemClassCode,
@@ -142,7 +143,10 @@ export async function postStockAdjustment(
     const journalLines: Array<Record<string, unknown>> = [];
 
     for (const line of input.items) {
-      const lineTotal = roundN(Math.abs(line.quantity) * line.unitCost, 2);
+      // لا نثق بتكلفة يرسلها المتصفح: التسوية تُقيَّم بمتوسط المستودع المختار
+      // المحفوظ في طبقات التكلفة، مع رجوع لسعر الصنف إذا لم توجد طبقات.
+      const unitCost = (await productCostPrice(tx, line.productId, input.warehouseId)) ?? 0;
+      const lineTotal = roundN(Math.abs(line.quantity) * unitCost, 2);
       total += lineTotal;
       const stockCode = await stockItemClassCode(tx, line.productId);
 
@@ -150,7 +154,7 @@ export async function postStockAdjustment(
         adjustmentId,
         productId: line.productId,
         quantity: line.quantity,
-        unitCost: line.unitCost,
+        unitCost,
         totalCost: lineTotal,
         note: line.note ?? null,
       });
@@ -161,7 +165,7 @@ export async function postStockAdjustment(
         ownerType: "COMPANY",
         ownerId: null,
         signedQty: line.quantity,
-        unitCost: line.unitCost,
+        unitCost,
         movementKind: "ADJUSTMENT",
         sourceType: "stock_adjustment",
         sourceId: adjustmentId,

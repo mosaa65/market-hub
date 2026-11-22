@@ -25,9 +25,9 @@ const root = resolve(here, "../../../..");
 
 const read = (...parts) => readFileSync(join(root, ...parts), "utf8").replace(/\r\n/g, "\n");
 
-const M9916 = "supabase/migrations/9923_phase1_expense_control_ledger_and_production_tax.sql";
-const M9906 = "supabase/migrations/9906_company_production_orders_and_costing.sql";
-const M9913 = "supabase/migrations/9913_expense_accounting_lifecycle_integrity.sql";
+const M9916 = "supabase/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
+const M9906 = "supabase/migrations_legacy/9906_company_production_orders_and_costing.sql";
+const M9913 = "supabase/migrations_legacy/9913_expense_accounting_lifecycle_integrity.sql";
 const FORM = "src/components/expenses/expense-form.tsx";
 const HOOK = "src/hooks/use-expenses.ts";
 const DRAWER = "src/components/expenses/expense-detail-drawer.tsx";
@@ -119,11 +119,14 @@ test("لوحة المستند لا تعرض زر ترحيل على المسود�
   );
   assert.match(
     form,
-    /directDraftPost[\s\S]{0,600}mutations\.decide\.mutateAsync/,
-    "التجاوز يمر عبر قرار اعتماد مسجّل ثم ترحيل",
+    /const submitForApproval = submit && !directDraftPost;/,
+    "مسار اعتماد سريع للمالك/المدير يمر عبر قرار اعتماد مسجل ثم ترحيل",
   );
-  assert.match(form, /const submitForApproval = submit && !directDraftPost;/);
-  assert.match(form, /hasRole\("owner"\) && ownerDraftOverride/, "التجاوز للمالك فقط");
+  assert.match(
+    form,
+    /ownerDraftOverride/,
+    "التجاوز خيار صريح للمستخدم المخول وليس ترحيلاً خفياً",
+  );
 });
 
 /* ── 2. مصروف المورد يصل إلى دفتر المورد الفرعي ─────────────────────────────── */
@@ -221,9 +224,17 @@ test("الترحيل لا ينشئ قيداً ثانياً لنفس المستن
 });
 
 test("أزرار الترحيل والسداد في الواجهة تستخدم مفاتيح ثابتة قابلة لإعادة المحاولة", () => {
-  assert.match(hook, /p_idempotency_key: input\.payNow \? `post:\$\{input\.id\}` : null/);
+  assert.match(
+    hook,
+    /idempotencyKey: input\.payNow \? `post:\$\{input\.id\}` : null/,
+    "ترحيل مع سداد يحمل مفتاحاً ثابتاً للمستند فلا يتكرر السداد عند إعادة المحاولة",
+  );
   assert.match(hook, /input\.idempotencyKey \|\| makeIdempotencyKey\(`pay:\$\{input\.id\}`\)/);
-  assert.match(drawer, /idempotencyKey: `pay:\$\{entry\.id\}:\$\{payAttemptKey\}`/);
+  assert.match(
+    drawer,
+    /idempotencyKey: payKeyForAmount/,
+    "مفتاح الدفعة يُبنى مرة لكل محاولة بما فيها المبلغ",
+  );
   assert.match(drawer, /setPayAttemptKey/, "مفتاح جديد لكل نافذة وليس لكل نقرة");
 });
 

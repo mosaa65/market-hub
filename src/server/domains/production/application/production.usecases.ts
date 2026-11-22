@@ -99,7 +99,7 @@ export async function createProductionOrderInner(
   session: ServerSession,
   input: {
     warehouseId: string;
-    costCenterId: string;
+    costCenterId?: string | null;
     productionDate?: string | null;
     notes?: string | null;
   },
@@ -117,20 +117,20 @@ export async function createProductionOrderInner(
   const productionDate = input.productionDate
     ? toDateString(input.productionDate)
     : toDateString(new Date());
-  if (!input.warehouseId || !input.costCenterId || !productionDate) {
-    throw new BusinessRuleError("المستودع ومركز التكلفة وتاريخ الإنتاج مطلوبة");
+  if (!input.warehouseId || !productionDate) {
+    throw new BusinessRuleError("المستودع وتاريخ الإنتاج مطلوبان");
   }
   if (!(await activeWarehouseExists(tx, input.warehouseId))) {
     throw new BusinessRuleError("المستودع غير نشط أو غير موجود");
   }
-  if (!(await activeCostCenterExists(tx, input.costCenterId))) {
+  if (input.costCenterId && !(await activeCostCenterExists(tx, input.costCenterId))) {
     throw new BusinessRuleError("مركز التكلفة غير نشط أو غير موجود");
   }
   const orderNumber = await nextProductionOrderNumber(tx, productionDate);
   return insertProductionOrder(tx, {
     orderNumber,
     warehouseId: input.warehouseId,
-    costCenterId: input.costCenterId,
+    costCenterId: input.costCenterId ?? null,
     productionDate,
     notes: input.notes ?? null,
     createdBy: userId,
@@ -216,6 +216,17 @@ export async function completeProductionOrderInner(
   if (!Array.isArray(expenses) || !Array.isArray(losses)) {
     throw new BusinessRuleError("بيانات المصروفات أو الفاقد غير صحيحة");
   }
+  /*
+   * تشغيلة تعيد إنتاج الصنف نفسه المستخدم كمدخل تُنتج حركة مخزون لا يمكن عكسها
+   * بأمان. القاعدة موجودة في عقد الترحيل (orderReproducesOwnInput) — نطبقها هنا
+   * أيضاً حتى لا يمررها أي مناد آخر غير الواجهة.
+   */
+  const materialProductIds = new Set(input.materials.map((material) => material.product_id));
+  if (input.outputs.some((output) => materialProductIds.has(output.product_id))) {
+    throw new BusinessRuleError(
+      "الناتج لا يمكن أن يكون الصنف نفسه المستخدم كمادة في التشغيلة نفسها",
+    );
+  }
 
   const order = await lockProductionOrder(tx, input.orderId);
   if (!order) throw new BusinessRuleError("تشغيلة الإنتاج غير موجودة");
@@ -237,14 +248,24 @@ export async function completeProductionOrderInner(
 
   for (const m of input.materials) {
     const product = await lockProductForShare(tx, m.product_id);
-    if (!product || product.itemClass === null || product.itemNature === "SERVICE") {
-      throw new BusinessRuleError(`المادة ${m.product_id} لا تدار كمخزون مملوك للمنشأة`);
+    /*
+     * نفس سياسة complete_production_order (9918): الخام والتعبئة المخزنيان فقط؛
+     * لا منتج تام ولا ناتج جانبي ولا صنف أمانة. الواجهة تُصفّي نفس المجموعة، لكن
+     * الخادم هو الحكم — بقاء السياسة هنا مختلفة كان يسمح بإدخال منتج تام كمادة.
+     */
+    if (
+      !product ||
+      product.itemClass === null ||
+      !["RAW_MATERIAL", "PACKAGING"].includes(product.itemClass) ||
+      product.itemNature === "SERVICE" ||
+      (await itemEffectivePolicy(tx, product.id)) !== "TRACKED"
+    ) {
+      throw new BusinessRuleError(
+        "المادة يجب أن تكون خاماً أو تعبئة مخزنية متتبعة للشركة؛ لا تقبل منتجاً تاماً أو صنفاً غير مخزني",
+      );
     }
-    if (["SERVICE", "NON_STOCK_ITEM"].includes(product.itemClass ?? "")) {
-      throw new BusinessRuleError(`المادة ${m.product_id} لا تدار كمخزون مملوك للمنشأة`);
-    }
-    if ((await itemEffectivePolicy(tx, product.id)) !== "TRACKED") {
-      throw new BusinessRuleError(`المادة ${m.product_id} لا تدار كمخزون مملوك للمنشأة`);
+    if (product.isCustodyItem === true || product.inventoryPolicy === "CUSTOMER_OWNED") {
+      throw new BusinessRuleError("مادة الأمر لا يمكن أن تكون صنف أمانة مملوكاً للعميل");
     }
     if (product.tracking === "SERIAL") {
       throw new BusinessRuleError(
@@ -306,7 +327,7 @@ export async function completeProductionOrderInner(
         if (
           preventExpired &&
           batch.expiryDate !== null &&
-          new Date(batch.expiryDate) <= new Date(order.productionDate)
+          new Date(batch.expiryDate) <= new Date()
         ) {
           throw new BusinessRuleError(`لا يمكن صرف دفعة منتهية الصلاحية: ${batch.batchNumber}`);
         }
@@ -428,7 +449,8 @@ export async function completeProductionOrderInner(
         `تاريخ المصروف ${entry.expenseDate} بعد تاريخ التشغيلة ${order.productionDate}`,
       );
     }
-    if ((line.costCenterId ?? entry.costCenterId) !== order.costCenterId) {
+    const sourceCostCenterId = line.costCenterId ?? entry.costCenterId;
+    if (sourceCostCenterId && order.costCenterId && sourceCostCenterId !== order.costCenterId) {
       throw new BusinessRuleError("مركز تكلفة المصروف لا يطابق مركز تكلفة التشغيلة");
     }
     const lineCost = roundN(e.amount, 2);
@@ -500,6 +522,11 @@ export async function completeProductionOrderInner(
 
   let normalLossMass = 0;
   let abnormalLossMass = 0;
+  let materialLossMass = 0;
+  /* كل الأصناف التي أُصرفت فعلاً في هذه التشغيلة — لفحص الفاقد على المادة. */
+  const consumedMaterialIds = new Set<string>(
+    input.materials.map((material) => material.product_id),
+  );
   for (const l of losses) {
     let resolvedUomId = l.uom_id ?? null;
     let resolvedQty = l.quantity;
@@ -513,6 +540,17 @@ export async function completeProductionOrderInner(
       const lossBaseQty = await productionQuantityInBase(tx, lossProduct.id, l.quantity, null);
       const convertedMass = await productionMassInKg(tx, lossProduct.id, lossBaseQty);
       const fallbackKgUnit = await resolveKgUnitId();
+      /*
+       * صنف الفاقد إما ناتج من هذه التشغيلة أو مادة صُرفت فيها — لا صنف من خارجها
+       * (كان يسمح بأي صنف فيجد الأثر كتلاً لا تدخل ولا تخرج من هذه التشغيلة).
+       */
+      const isOutputOfRun = input.outputs.some((output) => output.product_id === lossProduct.id);
+      const isMaterialOfRun = consumedMaterialIds.has(lossProduct.id);
+      if (!isOutputOfRun && !isMaterialOfRun) {
+        throw new BusinessRuleError(
+          `صنف الفاقد ${lossProduct.nameAr ?? lossProduct.id} يجب أن يكون أحد نواتج هذه التشغيلة أو موادها المصروفة`,
+        );
+      }
       if (convertedMass === null || convertedMass <= 0 || !fallbackKgUnit) {
         throw new BusinessRuleError(
           `الصنف ${lossProduct.nameAr ?? lossProduct.id} ليس له مكافئ كتلي (كجم)؛ سجّل الفاقد بوحدة الكتلة مباشرة`,
@@ -521,6 +559,8 @@ export async function completeProductionOrderInner(
       resolvedUomId = fallbackKgUnit;
       resolvedQty = roundN(convertedMass, 6);
       mass = roundN(convertedMass, 6);
+      // فاقد على المادة الخام يُدخل في ميزان الكتلة ولا يُحمّل على النواتج.
+      if (isMaterialOfRun && !isOutputOfRun) materialLossMass += mass;
     } else {
       if (!resolvedUomId)
         throw new BusinessRuleError("وحدة الفاقد يجب أن تكون وحدة كتلة معرفة مثل كجم أو جرام");
@@ -559,17 +599,24 @@ export async function completeProductionOrderInner(
   for (const o of input.outputs) {
     outputIndex += 1;
     const product = await lockProductForShare(tx, o.product_id);
+    /*
+     * الناتج تام مخزني (لا يشترط قابلية البيع)، أو ناتج جانبي مخزني قابل للبيع:
+     * الناتج الجانبي بلا سعر بيع لا تُعطى تكلفته صحيحة في مسار البيع.
+     */
     if (
       !product ||
       product.itemClass === null ||
       !["FINISHED_GOOD", "BY_PRODUCT"].includes(product.itemClass) ||
       product.itemNature === "SERVICE" ||
       (await itemEffectivePolicy(tx, product.id)) !== "TRACKED" ||
-      product.isSellable !== true
+      (product.itemClass === "BY_PRODUCT" && product.isSellable !== true)
     ) {
       throw new BusinessRuleError(
-        "الناتج يجب أن يكون منتجاً تاماً أو ناتجاً جانبياً مملوكاً ومخزونياً ومتاحاً للبيع",
+        "الناتج يجب أن يكون منتجاً تاماً مخزنياً أو ناتجاً جانبياً مخزنياً قابلاً للبيع",
       );
+    }
+    if (product.isCustodyItem === true || product.inventoryPolicy === "CUSTOMER_OWNED") {
+      throw new BusinessRuleError("ناتج التشغيلة لا يمكن أن يكون صنف أمانة مملوكاً للعميل");
     }
     if (product.tracking === "SERIAL") {
       throw new BusinessRuleError("لا يدعم مسار الإنتاج حالياً تتبع الناتج التسلسلي");
@@ -611,7 +658,7 @@ export async function completeProductionOrderInner(
 
   // ── ميزان الكتلة (013 حرفيًا) ──
   if (inputMassComplete && outputMassComplete && totalInputMass > 0) {
-    const expectedMass = totalOutputMass + normalLossMass + abnormalLossMass;
+    const expectedMass = totalOutputMass + normalLossMass + abnormalLossMass + materialLossMass;
     if (Math.abs(totalInputMass - expectedMass) > 0.01) {
       throw new BusinessRuleError(
         `ميزان الكتلة غير متزن: مواد خام ${roundN(totalInputMass, 3)} كجم مقابل نواتج وفاقد ${roundN(expectedMass, 3)} كجم`,
@@ -621,6 +668,12 @@ export async function completeProductionOrderInner(
   if (abnormalLossMass > 0 && (!inputMassComplete || totalInputMass <= 0)) {
     throw new BusinessRuleError("يجب تعريف مكافئ كتلي للمواد الخام قبل تحميل الفاقد غير الطبيعي");
   }
+  /*
+   * الفاقد غير الطبيعي يُحمّل على النواتج بنسبة كتلته من كتلة المدخلات. إذا سُجّل
+   * الفاقد على المادة الخام نفسها فإن تلك الكتلة داخلة أصلاً في totalInputMass،
+   * فيجب استثناؤها وإلا تجاوزت النسبة 100% وحُمّل أكثر من WIP.
+   */
+  const lossBaseMass = Math.max(roundN(totalInputMass - materialLossMass, 6), 0);
 
   const totalWip = roundN(totalMaterialCost + totalConversionCost, 2);
   if (totalWip <= 0) {
@@ -643,10 +696,10 @@ export async function completeProductionOrderInner(
   }
   let abnormalCost = 0;
   if (abnormalLossMass > 0) {
-    if (abnormalLossMass > totalInputMass) {
-      throw new BusinessRuleError("الفاقد غير الطبيعي يتجاوز كتلة المواد الخام");
+    if (abnormalLossMass > lossBaseMass) {
+      throw new BusinessRuleError("الفاقد غير الطبيعي يتجاوز كتلة المواد الخام القابلة للتحميل");
     }
-    abnormalCost = roundN((totalWip * abnormalLossMass) / totalInputMass, 2);
+    abnormalCost = lossBaseMass > 0 ? roundN((totalWip * abnormalLossMass) / lossBaseMass, 2) : 0;
   }
 
   // ── توزيع التكلفة على المخرجات (وزن: قيمة البيع التقديرية/وحدة أساس) ──
@@ -825,7 +878,7 @@ export async function createAndPostProductionOrderInner(
   session: ServerSession,
   input: {
     warehouseId: string;
-    costCenterId: string;
+    costCenterId?: string | null;
     productionDate?: string | null;
     notes?: string | null;
     materials: ProductionMaterialPayload[];
@@ -867,7 +920,8 @@ export async function createAndPostProductionOrderInner(
            JOIN public.accounts a ON a.id = c.account_id
           WHERE c.id = $1::uuid
             AND c.is_active = true
-            AND c.production_cost_eligible = true
+            AND a.costing_scope = 'MANUFACTURING'
+            AND a.code IN ('5251', '5252', '5253')
             AND a.account_type::text = 'EXPENSE'
             AND a.is_active = true
             AND a.is_postable = true
@@ -885,29 +939,37 @@ export async function createAndPostProductionOrderInner(
       const paymentMethod = (dc.payment_method ?? "cash").trim() || "cash";
       const payNow = paymentMethod !== "credit";
 
-      const created = (await createExpenseInner(tx, session, {
-        expenseDate: order.productionDate,
-        entryType: "DIRECT",
-        payeeType: "NONE",
-        warehouseId: order.warehouseId,
-        costCenterId: order.costCenterId,
-        description: lineDesc,
-        note: dc.note?.trim() || null,
-        taxMode: "NONE",
-        taxRecoverable: false,
-        submit: true,
-        lines: [
-          {
-            category_id: dc.category_id,
-            description: lineDesc,
-            quantity: 1,
-            unit_price: amount,
-            tax_rate: 0,
-            cost_center_id: order.costCenterId,
-            note: dc.note?.trim() || null,
-          },
-        ],
-      })) as { id: string; version: number };
+      const created = (await createExpenseInner(
+        tx,
+        session,
+        {
+          expenseDate: order.productionDate,
+          entryType: "DIRECT",
+          payeeType: "NONE",
+          warehouseId: order.warehouseId,
+          costCenterId: order.costCenterId,
+          description: lineDesc,
+          note: dc.note?.trim() || null,
+          taxMode: "NONE",
+          taxRecoverable: false,
+          submit: true,
+          lines: [
+            {
+              category_id: dc.category_id,
+              description: lineDesc,
+              quantity: 1,
+              unit_price: amount,
+              tax_rate: 0,
+              cost_center_id: order.costCenterId,
+              note: dc.note?.trim() || null,
+            },
+          ],
+        },
+        {
+          allowedCostingScopes: ["MANUFACTURING"],
+          allowedAccountCodes: ["5251", "5252", "5253"],
+        },
+      )) as { id: string; version: number };
 
       // الحقل الصحيح هو expectedVersion: استخدام `version` سابقاً كان خطأ أنواع
       // ولذلك فحص الإصدار لم يكن يُنفّذ إطلاقاً في المسار المدمج ويدخل Expense المباشر محاسبياً.
@@ -1669,9 +1731,10 @@ export async function productionCostSources(session: ServerSession): Promise<unk
          FROM public.expense_lines l
          JOIN public.expense_entries e ON e.id = l.entry_id
          JOIN public.expense_categories c
-           ON c.id = l.category_id AND c.production_cost_eligible AND c.is_active
+           ON c.id = l.category_id AND c.is_active
          JOIN public.accounts a ON a.id = c.account_id AND a.account_type::text = 'EXPENSE'
-           AND a.is_active AND a.is_postable
+            AND a.is_active AND a.is_postable AND a.costing_scope = 'MANUFACTURING'
+            AND a.code IN ('5251', '5252', '5253')
          LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
           AND public.expense_line_production_base_amount(l.net_amount, l.tax_amount, e.tax_recoverable) > 0
@@ -1841,13 +1904,18 @@ export async function productionOrderCostDetail(
                 coalesce(c.name_ar, c.name) AS category,
                 l.net_amount::text, l.tax_amount::text,
                 coalesce(e.tax_recoverable, false) AS tax_recoverable,
-                (coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid) AS cost_center_matches,
-                coalesce(c.production_cost_eligible, false) AS category_eligible,
+                ($2::uuid IS NULL OR coalesce(l.cost_center_id, e.cost_center_id) IS NULL
+                  OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid) AS cost_center_matches,
+                (a.costing_scope = 'MANUFACTURING' AND a.code IN ('5251', '5252', '5253')) AS category_eligible,
                 CASE
-                  WHEN coalesce(c.production_cost_eligible, false) IS NOT TRUE THEN 'تصنيف غير مؤهل للرسملة'
+                  WHEN a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+                    OR a.code NOT IN ('5251', '5252', '5253') THEN 'الحساب غير مخصص لتكلفة مباشرة على التشغيلة'
                   WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحّل'
                   WHEN e.expense_date > $3::date THEN 'تاريخ المصروف بعد تاريخ التشغيلة'
-                  WHEN coalesce(l.cost_center_id, e.cost_center_id) IS DISTINCT FROM $2::uuid THEN 'مركز تكلفة مختلف'
+                  WHEN $2::uuid IS NOT NULL
+                    AND coalesce(l.cost_center_id, e.cost_center_id) IS NOT NULL
+                    AND coalesce(l.cost_center_id, e.cost_center_id) <> $2::uuid
+                    THEN 'مركز تكلفة مختلف'
                   WHEN l.net_amount <= 0 THEN 'صافي السطر غير موجب'
                   WHEN NOT EXISTS (SELECT 1 FROM public.production_order_cost_allocations x
                                     WHERE x.expense_line_id = l.id)
@@ -1860,8 +1928,12 @@ export async function productionOrderCostDetail(
            FROM public.expense_lines l
            JOIN public.expense_entries e ON e.id = l.entry_id
            LEFT JOIN public.expense_categories c ON c.id = l.category_id
+           LEFT JOIN public.accounts a ON a.id = c.account_id
           WHERE e.expense_date <= $3::date
-            AND (coalesce(c.production_cost_eligible, false) IS FALSE
+           AND (a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+                 OR a.code NOT IN ('5251', '5252', '5253')
+                 OR $2::uuid IS NULL
+                 OR coalesce(l.cost_center_id, e.cost_center_id) IS NULL
                  OR coalesce(l.cost_center_id, e.cost_center_id) = $2::uuid)
           ORDER BY e.expense_date DESC, e.reference`,
         [order.id, order.costCenterId, toDateString(order.productionDate)],
@@ -1901,7 +1973,11 @@ export async function productionOrderCostDetail(
         total_cost: order.totalCost,
         output_cost: order.outputCost,
         abnormal_loss_cost: order.abnormalLossCost,
-        reversed_at: order.completedAt && order.status === "REVERSED" ? true : undefined,
+        /*
+         * للقراءة فقط: JSON يُخزّن التاريخ كنص، والنوع في الواجهة يحتمل
+         * null (سابقاً كانت علامة عكس مشتقة من completedAt).
+         */
+        reversed_at: order.status === "REVERSED" ? (order.completedAt as string | null) : null,
         reversal_reason: null,
         completed_at: order.completedAt,
         notes: order.notes,

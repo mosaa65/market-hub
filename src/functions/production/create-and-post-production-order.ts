@@ -53,7 +53,7 @@ const lossSchema = z.object({
 
 const inputSchema = z.object({
   warehouseId: z.string().uuid(),
-  costCenterId: z.string().uuid(),
+  costCenterId: z.string().uuid().nullable().optional(),
   productionDate: dateInputSchema.nullable().optional(),
   notes: z.string().nullable().optional(),
   materials: z.array(materialSchema).min(1),

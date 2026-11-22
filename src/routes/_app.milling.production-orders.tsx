@@ -354,7 +354,7 @@ export function ProductionOrderHistoryPage() {
 
       // 4. البحث النصي الفوري
       if (normalizedSearch) {
-        const centerName = centersById.get(order.cost_center_id) ?? "";
+        const centerName = centersById.get(order.cost_center_id ?? "") ?? "";
         const whName = warehousesById.get(order.warehouse_id) ?? "";
         const notes = order.notes ?? "";
         const revReason = order.reversal_reason ?? "";
@@ -380,8 +380,8 @@ export function ProductionOrderHistoryPage() {
               (new Date(a.production_date).getTime() - new Date(b.production_date).getTime()) * dir
             );
           case "cost_center": {
-            const cA = centersById.get(a.cost_center_id) ?? "";
-            const cB = centersById.get(b.cost_center_id) ?? "";
+            const cA = centersById.get(a.cost_center_id ?? "") ?? "";
+            const cB = centersById.get(b.cost_center_id ?? "") ?? "";
             return cA.localeCompare(cB, "ar") * dir;
           }
           case "status":
@@ -465,12 +465,12 @@ export function ProductionOrderHistoryPage() {
         header: isRtl ? "مركز التكلفة" : "Cost Center",
         sortable: true,
         width: "w-[160px]",
-        sortValue: (o) => centersById.get(o.cost_center_id) ?? "",
+        sortValue: (o) => centersById.get(o.cost_center_id ?? "") ?? "",
         cell: (order) => (
           <div className="flex items-center gap-1.5 py-0.5">
             <Building2 className="size-3.5 shrink-0 text-muted-foreground/70" />
             <span className="truncate text-xs font-medium text-foreground">
-              {centersById.get(order.cost_center_id) ?? "—"}
+              {centersById.get(order.cost_center_id ?? "") ?? "—"}
             </span>
           </div>
         ),
@@ -786,7 +786,7 @@ export function ProductionOrderHistoryPage() {
             ),
           }}
           renderCard={(order) => {
-            const centerName = centersById.get(order.cost_center_id);
+            const centerName = centersById.get(order.cost_center_id ?? "");
             const warehouseName = warehousesById.get(order.warehouse_id);
 
             return (
@@ -943,7 +943,7 @@ export function ProductionOrderHistoryPage() {
             );
           }}
           renderListRow={(order) => {
-            const centerName = centersById.get(order.cost_center_id);
+            const centerName = centersById.get(order.cost_center_id ?? "");
 
             return (
               <div
@@ -1004,7 +1004,15 @@ export function ProductionOrderHistoryPage() {
                       ariaLabel={isRtl ? "تفاصيل التكلفة" : "Cost Details"}
                       icon={<Calculator className="size-4 text-primary" />}
                       round
-                      onClick={() => setCostOrder(order)}
+                      onClick={() => {
+                        if (order.status === "POSTED") setCostOrder(order);
+                        else
+                          toast.info(
+                            isRtl
+                              ? "تفاصيل التكلفة متاحة بعد ترحيل التشغيلة"
+                              : "Cost detail is available after the run is posted",
+                          );
+                      }}
                     />
                     {canReverse && order.status === "POSTED" && (
                       <IconButton

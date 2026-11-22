@@ -110,12 +110,17 @@ export interface CreateExpenseInput {
   supplierInvoiceNumber?: string | null;
   taxRecoverable?: boolean;
   idempotencyKey?: string | null;
+  costingScope?: "MANUFACTURING";
 }
 
 export async function createExpenseInner(
   tx: PoolClient,
   session: ServerSession,
   input: CreateExpenseInput,
+  options: {
+    allowedCostingScopes?: Array<"GENERAL" | "MANUFACTURING" | "MILLING_SERVICE">;
+    allowedAccountCodes?: string[];
+  } = {},
 ): Promise<EntryJson> {
   const userId = session.userId;
   await assertCapability(tx, session, "expense.create");
@@ -205,6 +210,8 @@ export async function createExpenseInner(
     entryId,
     lines: input.lines,
     taxMode: input.taxMode ?? "NONE",
+    allowedCostingScopes: options.allowedCostingScopes ?? ["GENERAL", "MILLING_SERVICE"],
+    allowedAccountCodes: options.allowedAccountCodes,
   });
   await updateExpenseEntryTotals(tx, { entryId, total, lineCount: count });
   const { expenseLogAction } = await import("../infrastructure/expenses.repository");
@@ -223,7 +230,30 @@ export function createExpense(
   session: ServerSession,
   input: CreateExpenseInput,
 ): Promise<EntryJson> {
-  return withTransaction((tx) => createExpenseInner(tx, session, input));
+  const productionDirectCost = input.costingScope === "MANUFACTURING";
+  const { costingScope: _costingScope, ...expenseInput } = input;
+  return withTransaction(async (tx) => {
+    if (productionDirectCost) {
+      const { rows } = await tx.query<{ allowed: boolean }>(
+        `SELECT (public.is_staff($1::uuid) AND (
+           public.has_role($1::uuid, 'owner'::public.app_role)
+           OR public.has_role($1::uuid, 'manager'::public.app_role)
+           OR public.has_role($1::uuid, 'warehouse'::public.app_role)
+           OR public.has_role($1::uuid, 'accountant'::public.app_role)
+         )) AS allowed`,
+        [session.userId],
+      );
+      if (rows[0]?.allowed !== true) {
+        throw new AuthorizationError("ليس لديك صلاحية تسجيل تكلفة إنتاج مباشرة");
+      }
+    }
+    return createExpenseInner(tx, session, expenseInput, {
+      allowedCostingScopes: productionDirectCost
+        ? ["MANUFACTURING"]
+        : ["GENERAL", "MILLING_SERVICE"],
+      allowedAccountCodes: productionDirectCost ? ["5251", "5252", "5253"] : undefined,
+    });
+  });
 }
 
 // ── update_expense_v2 ───────────────────────────────────────────────────────
@@ -278,10 +308,18 @@ export async function updateExpenseInner(
     taxMode,
   });
 
+  const { rows: existingCategories } = await tx.query<{ category_id: string | null }>(
+    "SELECT category_id::text FROM public.expense_lines WHERE entry_id = $1::uuid",
+    [input.entryId],
+  );
   const { total, count } = await writeExpenseLines(tx, {
     entryId: input.entryId,
     lines: input.lines,
     taxMode,
+    allowedCostingScopes: ["GENERAL", "MILLING_SERVICE"],
+    allowedCategoryIds: existingCategories
+      .map((line) => line.category_id)
+      .filter((id): id is string => Boolean(id)),
   });
   await updateExpenseEntryTotals(tx, { entryId: input.entryId, total, lineCount: count });
 

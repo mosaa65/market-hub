@@ -65,11 +65,18 @@ interface LedgerRow {
 }
 
 interface ExpenseRow {
-  total_amount: number | null;
   expense_date: string | null;
   created_at: string;
   status: string;
   reversal_of: string | null;
+  tax_recoverable: boolean;
+  expense_lines: Array<{
+    net_amount: number | string | null;
+    tax_amount: number | string | null;
+    expense_categories: {
+      accounts: { costing_scope: string | null } | null;
+    } | null;
+  }>;
 }
 
 /** مفتاح الشهر YYYY-MM */
@@ -173,13 +180,16 @@ function MillingPerformancePage() {
     },
   });
 
-  // 3) مصروفات القسم (كل المصروفات — القرار: مستهلكات القسم مصروفات)
+  // 3) تكاليف خدمة الطحن المباشرة فقط؛ المصروفات المشتركة تبقى في الحسابات العامة.
   const expenses = useQuery({
     queryKey: ["milling", "perf-expenses"],
     queryFn: async () => {
       const { data, error } = await db
         .from("expense_entries")
-        .select("total_amount, expense_date, created_at, status, reversal_of")
+        .select(
+          `expense_date, created_at, status, reversal_of, tax_recoverable,
+           expense_lines(net_amount, tax_amount, expense_categories(accounts(costing_scope)))`,
+        )
         .gte("created_at", cutoff)
         .in("status", ["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED", "REVERSED"])
         .order("created_at", { ascending: true });
@@ -215,7 +225,15 @@ function MillingPerformancePage() {
       if (e.status === "REVERSED") continue;
       const m = ensure(monthKey(e.expense_date || e.created_at));
       const sign = e.reversal_of ? -1 : 1;
-      m.expenses += sign * Number(e.total_amount ?? 0);
+      const millingCost = e.expense_lines.reduce((sum, line) => {
+        if (line.expense_categories?.accounts?.costing_scope !== "MILLING_SERVICE") return sum;
+        return (
+          sum +
+          Number(line.net_amount ?? 0) +
+          (e.tax_recoverable ? 0 : Number(line.tax_amount ?? 0))
+        );
+      }, 0);
+      m.expenses += sign * millingCost;
     }
 
     return [...map.values()].sort((a, b) => a.key.localeCompare(b.key));

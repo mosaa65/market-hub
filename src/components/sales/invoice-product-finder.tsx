@@ -2,11 +2,12 @@ import * as React from "react";
 import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Package, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money, getCompanyCurrencySymbol } from "@/lib/format";
+import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
-import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import type { SellableProduct } from "@/lib/sales-invoice";
+import { ItemRoleBadge } from "@/components/item-role-badge";
+import { hasTrackedStock } from "@/components/sales/invoice-pos-types";
 
 /**
  * InvoiceProductFinder — إضافة بنود الفاتورة بالبحث، لا بشبكة منتجات.
@@ -31,6 +32,7 @@ import type { SellableProduct } from "@/lib/sales-invoice";
 export interface InvoiceProductFinderProps {
   products: SellableProduct[];
   isRtl: boolean;
+  allowNegativeSales?: boolean;
   disabled?: boolean;
   /** يُستدعى عند اختيار صنف (Enter أو نقرة) */
   onPick: (product: SellableProduct, uomId?: string) => void;
@@ -65,6 +67,7 @@ function filterProducts(products: SellableProduct[], query: string, limit: numbe
 export function InvoiceProductFinder({
   products,
   isRtl,
+  allowNegativeSales = false,
   disabled,
   onPick,
   onTabForward,
@@ -75,13 +78,21 @@ export function InvoiceProductFinder({
   const listRef = React.useRef<HTMLUListElement | null>(null);
   const [query, setQuery] = React.useState("");
   const [activeIndex, setActiveIndex] = React.useState(0);
-  /** تُفتح النتائج عند الكتابة فقط — لا قائمة مفتوحة دائمة تشتّت المستخدم. */
+  /** تُفتح النتائج عند الكتابة أو التركيز لتسهيل البحث والاختيار السريع. */
   const [open, setOpen] = React.useState(false);
-  const { currencySymbol } = useCompanyCurrency();
+  const [visibleLimit, setVisibleLimit] = React.useState(limit);
+  const allMatches = React.useMemo(
+    () => filterProducts(products, query, products.length || limit),
+    [products, query, limit],
+  );
+
+  React.useEffect(() => {
+    setVisibleLimit(limit);
+  }, [query, limit, open]);
 
   const results = React.useMemo(
-    () => filterProducts(products, query, limit),
-    [products, query, limit],
+    () => allMatches.slice(0, visibleLimit),
+    [allMatches, visibleLimit],
   );
 
   // إبقاء التحديد داخل النطاق بعد كل تغيير في النتائج
@@ -90,6 +101,15 @@ export function InvoiceProductFinder({
       current >= results.length ? Math.max(0, results.length - 1) : current,
     );
   }, [results.length]);
+
+  // إبقاء العنصر المحدد ظاهرًا داخل القائمة عند التنقل بالأسهم
+  React.useEffect(() => {
+    if (!open) return;
+    const node = listRef.current?.querySelector<HTMLElement>(
+      `[data-option-index="${activeIndex}"]`,
+    );
+    node?.scrollIntoView({ block: "nearest" });
+  }, [activeIndex, open, results.length]);
 
   const optionId = (index: number) => `invoice-product-option-${index}`;
 
@@ -115,7 +135,13 @@ export function InvoiceProductFinder({
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (!open) setOpen(true);
-      setActiveIndex((i) => Math.min(i + 1, Math.max(0, results.length - 1)));
+      setActiveIndex((i) => {
+        const next = Math.min(i + 1, Math.max(0, allMatches.length - 1));
+        if (next >= visibleLimit - 4 && visibleLimit < allMatches.length) {
+          setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
+        }
+        return Math.min(next, Math.max(0, allMatches.length - 1));
+      });
       return;
     }
     if (event.key === "ArrowUp") {
@@ -191,7 +217,7 @@ export function InvoiceProductFinder({
         />
         {query && (
           <span className="hidden shrink-0 rounded-md border border-border/60 bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
-            {toSystemDigits(results.length)} / {toSystemDigits(limit)}
+            {toSystemDigits(results.length)} / {toSystemDigits(allMatches.length)}
           </span>
         )}
         <kbd className="hidden shrink-0 items-center gap-0.5 rounded-md border border-border/70 bg-surface-2 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
@@ -201,7 +227,10 @@ export function InvoiceProductFinder({
       </div>
 
       {open && (
-        <div className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl">
+        <div
+          onMouseDown={(e) => e.preventDefault()}
+          className="absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/80 bg-popover/98 shadow-2xl backdrop-blur-xl"
+        >
           {results.length === 0 ? (
             <div className="flex flex-col items-center gap-1 px-4 py-6 text-center">
               <Package className="size-5 text-muted-foreground/50" />
@@ -218,15 +247,27 @@ export function InvoiceProductFinder({
               id="invoice-product-results"
               role="listbox"
               aria-label={isRtl ? "نتائج البحث" : "Search results"}
-              className="max-h-[min(22rem,50dvh)] overflow-y-auto p-1.5 custom-scrollbar"
+              onWheel={(e) => e.stopPropagation()}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (
+                  visibleLimit < allMatches.length &&
+                  el.scrollTop + el.clientHeight >= el.scrollHeight - 48
+                ) {
+                  setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
+                }
+              }}
+              className="max-h-[min(22rem,50dvh)] overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
             >
               {results.map((product, index) => {
                 const active = index === activeIndex;
-                const outOfStock = product.on_hand <= 0;
+                const tracksStock = hasTrackedStock(product);
+                const outOfStock = tracksStock && product.on_hand <= 0 && !allowNegativeSales;
                 return (
                   <li
                     key={product.id}
                     id={optionId(index)}
+                    data-option-index={index}
                     role="option"
                     aria-selected={active}
                     tabIndex={0}
@@ -266,11 +307,12 @@ export function InvoiceProductFinder({
                             {product.sku}
                           </span>
                         )}
-                        {product.item_class === "SERVICE" && (
-                          <span className="shrink-0 rounded bg-blue-500/10 px-1 text-[9px] font-medium text-blue-700 dark:text-blue-400">
-                            {isRtl ? "خدمة" : "Service"}
-                          </span>
-                        )}
+                        <ItemRoleBadge
+                          itemClass={product.item_class}
+                          itemNature={product.item_nature}
+                          inventoryPolicy={product.inventory_policy}
+                          isRtl={isRtl}
+                        />
                       </div>
                       <div className="mt-0.5 flex items-center gap-3 text-[11px] text-muted-foreground">
                         <span>
@@ -279,25 +321,32 @@ export function InvoiceProductFinder({
                             {product.default_unit_label || product.base_unit_label || "—"}
                           </strong>
                         </span>
-                        <span>
-                          {isRtl ? "المتوفر:" : "Stock:"}{" "}
-                          <span
-                            className={cn(
-                              "font-mono font-medium",
-                              outOfStock ? "text-rose-500" : "text-foreground/80",
-                            )}
-                          >
-                            {toSystemDigits(
-                              String(
-                                Math.round(
-                                  (product.on_hand /
-                                    Math.max(product.default_sales_factor || 1, 0.000000001)) *
-                                    100,
-                                ) / 100,
-                              ),
-                            )}
+                        {tracksStock && (
+                          <span>
+                            {isRtl ? "المتوفر:" : "Stock:"}{" "}
+                            <span
+                              className={cn(
+                                "font-mono font-medium",
+                                outOfStock ? "text-rose-500" : "text-foreground/80",
+                              )}
+                            >
+                              {toSystemDigits(
+                                String(
+                                  Math.round(
+                                    (product.on_hand /
+                                      Math.max(product.default_sales_factor || 1, 0.000000001)) *
+                                      100,
+                                  ) / 100,
+                                ),
+                              )}
+                            </span>
                           </span>
-                        </span>
+                        )}
+                        {tracksStock && product.on_hand <= 0 && allowNegativeSales && (
+                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                            {isRtl ? "السالب مسموح" : "Negative stock allowed"}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -305,9 +354,6 @@ export function InvoiceProductFinder({
                       <div className="font-mono text-xs font-bold text-foreground">
                         {toSystemDigits(money(product.sale_price))}
                       </div>
-                      <span className="text-[10px] text-muted-foreground">
-                        {getCompanyCurrencySymbol() || currencySymbol}
-                      </span>
                     </div>
 
                     {active && (

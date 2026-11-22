@@ -99,9 +99,9 @@ try {
         [key + token, `${name} ${token}`, await expenseAccount(accountCode)],
       )
     ).rows[0].id;
-  const laborCategoryId = await createCategory("Production labor ", "أجور إنتاج", "5211");
-  const energyCategoryId = await createCategory("Production energy ", "طاقة إنتاج", "5311");
-  const packagingCategoryId = await createCategory("Production packaging ", "تعبئة إنتاج", "5316");
+  const laborCategoryId = await createCategory("Production labor ", "أجور إنتاج", "5251");
+  const energyCategoryId = await createCategory("Production fuel ", "وقود إنتاج", "5252");
+  const packagingCategoryId = await createCategory("Production packaging ", "تعبئة إنتاج", "5253");
   const adminCategoryId = await createCategory("Office administration ", "إدارة ومكتب", "5317");
 
   const rawId = (
@@ -247,8 +247,8 @@ try {
     "Acceptance test reversal before any downstream movement",
   ]);
   assert.equal(
-    (await q("SELECT status FROM public.production_orders WHERE id=$1", [reversibleOrderId])).rows[0]
-      .status,
+    (await q("SELECT status FROM public.production_orders WHERE id=$1", [reversibleOrderId]))
+      .rows[0].status,
     "REVERSED",
   );
   closeEnough(
@@ -331,7 +331,12 @@ try {
     );
     assert.equal(result.rows[0].enabled, true, "owner can explicitly enable direct-cost category");
   }
-  const createPostedExpense = async ({ categoryId, description, netAmount, expenseCostCenterId = centerId }) => {
+  const createPostedExpense = async ({
+    categoryId,
+    description,
+    netAmount,
+    expenseCostCenterId = centerId,
+  }) => {
     const expenseId = randomUUID();
     const expenseLineId = randomUUID();
     const taxAmount = netAmount * 0.1;
@@ -347,7 +352,16 @@ try {
       `INSERT INTO public.expense_lines(id,entry_id,line_no,description,category_id,quantity,unit_price,
          net_amount,tax_rate,tax_amount,gross_amount,cost_center_id)
        VALUES($1,$2,1,$3,$4,1,$5,$5,10,$6,$7,$8)`,
-      [expenseLineId, expenseId, description, categoryId, netAmount, taxAmount, grossAmount, expenseCostCenterId],
+      [
+        expenseLineId,
+        expenseId,
+        description,
+        categoryId,
+        netAmount,
+        taxAmount,
+        grossAmount,
+        expenseCostCenterId,
+      ],
     );
     await asOwner("SELECT public.post_expense($1,1,false,'cash',NULL,$2,$3,NULL,NULL,NULL,NULL)", [
       expenseId,
@@ -386,11 +400,16 @@ try {
     expenseCostCenterId: administrativeCenterId,
   });
   const eligibleSources = (
-    await asOwner("SELECT * FROM public.production_cost_sources() WHERE expense_entry_id=ANY($1::uuid[])", [
-      expensesPosted.map((expense) => expense.expenseId),
-    ])
+    await asOwner(
+      "SELECT * FROM public.production_cost_sources() WHERE expense_entry_id=ANY($1::uuid[])",
+      [expensesPosted.map((expense) => expense.expenseId)],
+    )
   ).rows;
-  assert.equal(eligibleSources.length, 4, "only production-eligible categories are listed across centers");
+  assert.equal(
+    eligibleSources.length,
+    4,
+    "only production-eligible categories are listed across centers",
+  );
   assert.ok(
     eligibleSources.every((source) => source.expense_line_id !== adminExpense.expenseLineId),
     "administrative expense must not be an eligible source",
@@ -398,7 +417,11 @@ try {
   for (const expense of [laborExpense, energyExpense, packagingExpense]) {
     const source = eligibleSources.find((item) => item.expense_line_id === expense.expenseLineId);
     assert.ok(source, `eligible source ${expense.reference} should be visible`);
-    closeEnough(source.available_amount, expense.netAmount, `${expense.reference} net amount excludes VAT`);
+    closeEnough(
+      source.available_amount,
+      expense.netAmount,
+      `${expense.reference} net amount excludes VAT`,
+    );
   }
 
   // Bypass the UI and try to capitalize the admin expense. The database must
@@ -446,9 +469,8 @@ try {
   assert.equal(adminRejected, true, "the database rejects an unqualified administrative category");
   assert.equal(
     Number(
-      (
-        await q("SELECT count(*)::int n FROM public.production_orders WHERE notes=$1", [adminNote])
-      ).rows[0].n,
+      (await q("SELECT count(*)::int n FROM public.production_orders WHERE notes=$1", [adminNote]))
+        .rows[0].n,
     ),
     0,
     "rejected administrative capitalization leaves no production order",
@@ -490,14 +512,23 @@ try {
       ],
     );
   } catch (error) {
-    centerMismatchRejected = error.message.includes("مركز تكلفة المصروف لا يطابق مركز تكلفة التشغيلة");
+    centerMismatchRejected = error.message.includes(
+      "مركز تكلفة المصروف لا يطابق مركز تكلفة التشغيلة",
+    );
   }
   await q("ROLLBACK TO SAVEPOINT production_center_guard");
   await q("RELEASE SAVEPOINT production_center_guard");
   await q("SET LOCAL ROLE postgres");
-  assert.equal(centerMismatchRejected, true, "eligible expense in another center cannot be allocated");
   assert.equal(
-    Number((await q("SELECT count(*)::int n FROM public.production_orders WHERE notes=$1", [centerNote])).rows[0].n),
+    centerMismatchRejected,
+    true,
+    "eligible expense in another center cannot be allocated",
+  );
+  assert.equal(
+    Number(
+      (await q("SELECT count(*)::int n FROM public.production_orders WHERE notes=$1", [centerNote]))
+        .rows[0].n,
+    ),
     0,
     "cost-center rejection rolls back the attempted production order",
   );
@@ -748,10 +779,26 @@ try {
   const branCost = outputCosts.find((line) => line.product_id === byproductId);
   const expectedFlourCost = Math.round(((247500 * 87000) / 91000) * 100) / 100;
   const expectedBranCost = 247500 - expectedFlourCost;
-  closeEnough(flourCost.allocated_cost, expectedFlourCost, "flour receives joint-cost share by value");
-  closeEnough(branCost.allocated_cost, expectedBranCost, "bran receives remaining joint-cost share");
-  closeEnough(flourCost.actual_stock_cost, flourCost.allocated_cost, "flour inventory preserves allocated cost");
-  closeEnough(branCost.actual_stock_cost, branCost.allocated_cost, "bran inventory preserves allocated cost");
+  closeEnough(
+    flourCost.allocated_cost,
+    expectedFlourCost,
+    "flour receives joint-cost share by value",
+  );
+  closeEnough(
+    branCost.allocated_cost,
+    expectedBranCost,
+    "bran receives remaining joint-cost share",
+  );
+  closeEnough(
+    flourCost.actual_stock_cost,
+    flourCost.allocated_cost,
+    "flour inventory preserves allocated cost",
+  );
+  closeEnough(
+    branCost.actual_stock_cost,
+    branCost.allocated_cost,
+    "bran inventory preserves allocated cost",
+  );
   closeUnitCost(flourCost.unit_cost, expectedFlourCost / 8700, "final flour cost per kg");
   closeUnitCost(branCost.unit_cost, expectedBranCost / 1000, "final bran cost per kg");
 

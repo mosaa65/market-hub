@@ -2,7 +2,7 @@
  *  استبدال: expense_category_management، expense_category_postable_accounts،
  *  expense_ledger_account_management، expense_approval_rule_management،
  *  save_expense_category، delete_expense_category، set_expense_category_account،
- *  set_expense_ledger_account، set_production_expense_category_eligibility،
+ *  set_expense_ledger_account،
  *  save_expense_approval_rule، delete_expense_approval_rule. */
 import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
@@ -19,7 +19,6 @@ import {
   saveExpenseCategoryAction,
   setExpenseCategoryAccountAction,
   setExpenseLedgerAccountAction,
-  setProductionExpenseEligibilityAction,
 } from "@/server/domains/expenses/application/expense-settings.usecases";
 
 export const expenseCategoriesFn = createServerFn({ method: "GET" })
@@ -68,17 +67,6 @@ export const setExpenseCategoryAccountFn = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) =>
     setExpenseCategoryAccountAction(sessionFromContext(context), data.categoryId, data.accountId),
-  );
-
-export const setProductionExpenseEligibilityFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ categoryId: z.string().uuid(), eligible: z.boolean() }).parse)
-  .handler(async ({ data, context }) =>
-    setProductionExpenseEligibilityAction(
-      sessionFromContext(context),
-      data.categoryId,
-      data.eligible,
-    ),
   );
 
 export const setExpenseLedgerAccountFn = createServerFn({ method: "POST" })

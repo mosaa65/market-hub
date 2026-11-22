@@ -417,7 +417,7 @@ export interface CustodyIntakeInput {
 }
 
 export async function custodyIntake(input: CustodyIntakeInput): Promise<OpResult> {
-  if (!input.customerId) return { ok: false, message: "اختر العميل صاحب الأمانات." };
+  if (!input.customerId) return { ok: false, message: "اختر العميل أولاً." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   if (!input.itemId) return { ok: false, message: "اختر صنف الحبوب." };
   if ((input.bags ?? 0) <= 0 && (input.kg ?? 0) <= 0) {
@@ -458,7 +458,7 @@ export async function custodyIntakeMulti(input: {
   lines: CustodyIntakeLineInput[];
   notes?: string;
 }): Promise<OpResult> {
-  if (!input.customerId) return { ok: false, message: "اختر العميل صاحب الأمانات." };
+  if (!input.customerId) return { ok: false, message: "اختر العميل أولاً." };
   if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
   const valid = (input.lines ?? []).filter(
     (l) => l.itemId && ((l.bags ?? 0) > 0 || (l.kg ?? 0) > 0),
@@ -937,8 +937,8 @@ export function buildMillingDocumentUnifiedDoc(
     relatedRef: inv?.invoice_number ? `فاتورة رسمية ${inv.invoice_number}` : undefined,
     // لا نستبدل تاريخ العملية المفقود بتاريخ إعادة الطباعة الحالي.
     date: details.received_at || "",
-    partyLabel: "صاحب الأمانة / العميل:",
-    partyName: details.customers?.name || "صاحب الأمانة",
+    partyLabel: "العميل:",
+    partyName: details.customers?.name || "العميل",
     partyPhone: details.customers?.phone || undefined,
     warehouse: details.warehouses?.name_ar || details.warehouses?.name || "المستودع الرئيسي",
     movementType: "حبوب ومنتجات خاصة بالعميل + فاتورة أجور رسمية للعملية كاملة",
@@ -1351,9 +1351,9 @@ export interface CustodyVoucherData {
 }
 
 const VOUCHER_TITLES: Record<CustodyVoucherData["entryType"], string> = {
-  INTAKE: "سند استلام أمانة",
-  MILLING: "سند طحن أمانة",
-  DELIVERY: "سند تسليم أمانة",
+  INTAKE: "سند استلام الحبوب",
+  MILLING: "سند طحن الحبوب",
+  DELIVERY: "سند تسليم الحبوب ونواتج الطحن",
   ADJUSTMENT: "سند تعديل جردي",
 };
 
@@ -1410,11 +1410,11 @@ export function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData 
     title,
     number: v.docNumber,
     date: new Date(v.createdAt).toLocaleString("ar-EG"),
-    partyLabel: "صاحب الأمانة / العميل:",
+    partyLabel: "العميل:",
     partyName: v.customerName,
     partyPhone: v.customerPhone ?? undefined,
     warehouse: v.warehouseName,
-    movementType: isDelivery ? "تسليم أمانات عينية للعميل" : "أمانة — بلا أثر مخزني أو مالي",
+    movementType: isDelivery ? "تسليم حبوب ونواتج طحن للعميل" : "حبوب ونواتج — بلا أثر مخزني أو مالي",
     status: "مسجّل",
     lines: v.lines.map((l: any) => ({
       product: l.item,
@@ -1432,8 +1432,8 @@ export function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData 
     notes:
       v.notes ??
       (isDelivery
-        ? "تم تسليم الأمانات للعميل بحالة ممتازة."
-        : "حبوب/نواتج ملك العميل — أمانة لا ذمة. صفر أثر على مخزون المطحنة."),
+        ? "تم تسليم الحبوب والنواتج للعميل بحالة ممتازة."
+        : "حبوب/نواتج ملك العميل — صفر أثر على مخزون المطحنة."),
     options: {
       showFinancialDetails: false,
       showPaymentInfo: false,
@@ -1444,7 +1444,7 @@ export function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData 
   };
 }
 
-/** بناء سند تسليم أمانات مخصص بالدفعات (الرصيد السابق، المسلّم الآن، المتبقي). */
+/** بناء سند تسليم حبوب ونواتج مخصص بالدفعات (الرصيد السابق، المسلّم الآن، المتبقي). */
 export function buildCustodyDeliveryDoc({
   docNumber,
   customerName,
@@ -1474,14 +1474,14 @@ export function buildCustodyDeliveryDoc({
 }): UnifiedDocumentData {
   return {
     docType: "delivery_note",
-    title: "سند تسليم نواتج الأمانة",
+    title: "سند تسليم الحبوب ونواتج الطحن",
     number: docNumber,
     date: date || new Date().toISOString(),
     partyLabel: "العميل المستلم:",
     partyName: customerName,
     partyPhone: customerPhone || undefined,
     warehouse: warehouseName,
-    movementType: "صرف وتسليم أمانات عينية (دفعات)",
+    movementType: "صرف وتسليم حبوب ونواتج طحن (دفعات)",
     status: "تم التسليم",
     lines: lines.map((l) => ({
       product: l.itemName,
@@ -1497,7 +1497,7 @@ export function buildCustodyDeliveryDoc({
       note:
         l.note || (l.deliveredBags > 0 && l.deliveredKg > 0 ? `${l.deliveredKg} كجم` : undefined),
     })),
-    notes: notes || "تم تسليم الأمانات الموضحة أعلاه للعميل بموجب إذن الصرف المعتمد.",
+    notes: notes || "تم تسليم الكميات الموضحة أعلاه للعميل بموجب إذن الصرف المعتمد.",
     options: {
       showFinancialDetails: false,
       showPaymentInfo: false,

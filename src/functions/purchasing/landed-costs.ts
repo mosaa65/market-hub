@@ -17,10 +17,21 @@ import {
 /** جلب المرشحات لإنشاء مستند تكاليف (فواتير شراء + أنواع تكاليف) */
 export const getLandedCostCandidatesFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: { warehouseId?: string | null; supplierId?: string | null }) => d)
+  .validator(
+    (d: {
+      warehouseId?: string | null;
+      supplierId?: string | null;
+      includeInvoiceId?: string | null;
+    }) => d,
+  )
   .handler(async ({ data, context }) => {
     const session = sessionFromContext(context);
-    return getLandedCostVoucherCandidates(session, data.warehouseId, data.supplierId);
+    return getLandedCostVoucherCandidates(
+      session,
+      data.warehouseId,
+      data.supplierId,
+      data.includeInvoiceId,
+    );
   });
 
 /** معاينة التوزيع التفاعلي وحساب نصيب المخزون وCOGS */

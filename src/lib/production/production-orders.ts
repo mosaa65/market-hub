@@ -102,7 +102,7 @@ export interface ProductionOrderSummary {
   production_date: string;
   status: string;
   warehouse_id: string;
-  cost_center_id: string;
+  cost_center_id: string | null;
   material_cost: number;
   conversion_cost: number;
   total_cost: number;
@@ -113,7 +113,6 @@ export interface ProductionOrderSummary {
   reversed_at: string | null;
   reversal_reason: string | null;
 }
-
 export async function loadProductionLookups() {
   const [warehouses, centers, products, units, productUoms, inventory, costLayers] =
     await Promise.all([
@@ -287,7 +286,7 @@ export interface ProductionLossInput {
 
 export async function createAndPostProductionOrder(input: {
   warehouse_id: string;
-  cost_center_id: string;
+  cost_center_id?: string | null;
   production_date: string;
   notes?: string | null;
   materials: ProductionMaterialInput[];
@@ -299,7 +298,7 @@ export async function createAndPostProductionOrder(input: {
   const res = await createAndPostProductionOrderFn({
     data: {
       warehouseId: input.warehouse_id,
-      costCenterId: input.cost_center_id,
+      costCenterId: input.cost_center_id ?? null,
       productionDate: input.production_date ?? null,
       notes: input.notes ?? null,
       materials: input.materials,
@@ -409,7 +408,7 @@ export interface ProductionExcludedExpense {
 export interface ProductionOrderCostDetail {
   order: ProductionOrderSummary & {
     warehouse_id: string;
-    cost_center_id: string;
+    cost_center_id: string | null;
   };
   materials: ProductionCostMaterial[];
   cost_sources: ProductionCostSource[];

@@ -256,6 +256,13 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/milling/performance",
       "/milling/operations-guide",
       "/milling/products",
+      //
+      // الإنتاج وحدة مستقلة فتح صفحتها من /production لا من /milling/manufacture
+      // (الذي أصبح تحويلاً مخفياً). بدون تسجيل المسارين هنا لا تعرف بوابة
+      // الوحدات مالك المسار، ولا تعرف شاشة الصلاحيات أنهما يخصان إدارة
+      // المطاحن/التشغيل — فيظهر «الوحدة غير مفعلة» للمستخدمين المسموح لهم.
+      "/production",
+      "/production/orders",
     ],
     routes: [
       "/_app/milling",
@@ -269,6 +276,8 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/_app/milling/performance",
       "/_app/milling/operations-guide",
       "/_app/milling/products",
+      "/_app/production",
+      "/_app/production/orders",
     ],
   },
   {

@@ -36,7 +36,7 @@ export function translateStatusToArabic(status: unknown): string {
     received: "تم الاستلام",
     processed: "تم الطحن والمعالجة",
     delivered: "تم التسليم",
-    intake: "استلام أمانة",
+    intake: "استلام الحبوب",
     milled: "تم الطحن",
   };
   return map[s] || String(status);
@@ -186,15 +186,15 @@ function extractMessageData(
 
       const title = ar
         ? isDelivery
-          ? "سند تسليم نواتج أمانات"
+          ? "سند تسليم الحبوب ونواتج الطحن"
           : isMilled
-            ? "سند طحن حبوب الأمانات"
-            : "سند استلام أمانات وأجور طحن"
+            ? "سند تشغيل وطحن الحبوب"
+            : "سند استلام الحبوب وأجور الطحن"
         : isDelivery
-          ? "Custody output delivery voucher"
+          ? "Delivery voucher"
           : isMilled
-            ? "Custody milling voucher"
-            : "Custody intake & milling fees";
+            ? "Milling processing voucher"
+            : "Grain intake & milling fees";
 
       const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
@@ -285,6 +285,45 @@ function extractMessageData(
         });
       }
 
+      if (milling?.includeCustodyStatement && milling?.fullRemainingBalances) {
+        const custodyLines: string[] = [];
+        if (milling.fullRemainingBalances.length === 0) {
+          custodyLines.push(
+            ar
+              ? "• لا توجد أي حبوب أو مطحونات متبقية طرفنا (تم تسليم كامل الرصيد بنجاح)."
+              : "• No remaining grains or milled products with us (fully delivered).",
+          );
+        } else {
+          let sumRemBags = 0;
+          let sumRemKg = 0;
+          milling.fullRemainingBalances.forEach((b) => {
+            sumRemBags += Number(b.remainingBags) || 0;
+            sumRemKg += Number(b.remainingWeightKg) || 0;
+            const countText =
+              b.remainingBags > 0
+                ? `${number(b.remainingBags, language)} ${ar ? "كيس" : "bags"}${
+                    b.remainingWeightKg > 0
+                      ? ` (${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"})`
+                      : ""
+                  }`
+                : `${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`;
+            custodyLines.push(`• ${safeLine(b.name)}: ${countText}`);
+          });
+          if (milling.fullRemainingBalances.length > 1) {
+            custodyLines.push(
+              `───────────────\n${ar ? "إجمالي المتبقي" : "Total remaining"}: ${number(sumRemBags, language)} ${ar ? "كيس" : "bags"} (${number(sumRemKg, language)} ${ar ? "كجم" : "kg"})`,
+            );
+          }
+        }
+
+        contentSections.push({
+          title: ar
+            ? "📋 *كشف رصيد الحبوب والمطحونات المتبقي طرفنا:*"
+            : "📋 *Remaining stock statement with us:*",
+          lines: custodyLines,
+        });
+      }
+
       const financialSummary: Array<{ label: string; value: string }> = [];
       if (fields.showPrices && !isDelivery && milling?.grandTotal) {
         financialSummary.push({
@@ -310,11 +349,11 @@ function extractMessageData(
 
       const compactSummary = isDelivery
         ? ar
-          ? `سند تسليم أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
-          : `Custody delivery ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
+          ? `سند تسليم ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
+          : `Delivery ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
         : ar
-          ? `سند استلام أمانات ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
-          : `Custody intake ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`;
+          ? `سند استلام ${ref ? `رقم ${ref}` : ""} للعميل ${customer?.name || "الكريم"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`
+          : `Intake ${ref || ""} for ${customer?.name || "Customer"}.${itemsLines.length ? ` ${itemsLines[0].replace(/\n\s+/g, " ")}` : ""}`;
 
       return {
         title,

@@ -541,12 +541,24 @@ export async function createSaleInner(
     );
 
     if (appliedAdvance > 0) {
+      /*
+       * نوع القيد 'credit' وليس 'advance_settlement': قيد
+       * customer_ledger_entry_type_check في قاعدة البيانات يقبل
+       * (sale, payment, return, adjustment, credit) فقط — أي اسم آخر يُفشل
+       * الإدراج ويرمي الإدخال كله، فلا يستطيع عميل لديه رصيد دائن الشراء
+       * آجلًا إطلاقًا (كل محاولة بيع تفشل برسالة قاعدة بيانات غير مفهومة).
+       * 'credit' هو النوع المعتمد لنفس المعنى في صرف الخزينة.
+       *
+       * الأثر على الرصيد: مدين = المبلغ المطبَّق، لأن الرصيد الدائن (سالب)
+       * في customers.balance هو مجموع (مدين − دائن)، فمدينٌ بهذا المبلغ
+       * يعيده نحو الصفر بمقدار ما استُهلك.
+       */
       await tx.query(
         `INSERT INTO public.customer_ledger (
            customer_id, entry_type, debit, reference_id, reference_type,
            occurred_at, created_by, source_key, note
          )
-         VALUES ($1::uuid, 'advance_settlement', $2::numeric, $3::uuid, 'sales_invoice', $4, $5::uuid,
+         VALUES ($1::uuid, 'credit', $2::numeric, $3::uuid, 'sales_invoice', $4, $5::uuid,
                  $6, 'تسوية دفعة مقدمة على فاتورة مبيعات')
          ON CONFLICT (source_key) DO NOTHING`,
         [

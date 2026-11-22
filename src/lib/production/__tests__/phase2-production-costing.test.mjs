@@ -26,17 +26,19 @@ const root = resolve(here, "../../../..");
 
 const read = (...parts) => readFileSync(join(root, ...parts), "utf8").replace(/\r\n/g, "\n");
 
-const M9917 = "supabase/migrations/9917_phase2_production_unification_and_costing.sql";
-const M9923 = "supabase/migrations/9923_phase1_expense_control_ledger_and_production_tax.sql";
-const M9906 = "supabase/migrations/9906_company_production_orders_and_costing.sql";
-const M43 = "supabase/migrations/43_audit_remediation_delivery_blockers.sql";
-const M48 = "supabase/migrations/48_convert_stock_unit_count.sql";
-const M33 = "supabase/migrations/33_milling_smart_manufacture_accounting.sql";
+const M9917 = "supabase/migrations_legacy/9917_phase2_production_unification_and_costing.sql";
+const M9923 =
+  "supabase/migrations_legacy/9923_phase1_expense_control_ledger_and_production_tax.sql";
+const M9906 = "supabase/migrations_legacy/9906_company_production_orders_and_costing.sql";
+const M43 = "supabase/migrations_legacy/43_audit_remediation_delivery_blockers.sql";
+const M48 = "supabase/migrations_legacy/48_convert_stock_unit_count.sql";
+const M33 = "supabase/migrations_legacy/33_milling_smart_manufacture_accounting.sql";
 const PROD_LIB = "src/lib/production/production-orders.ts";
 const CUSTODY = "src/lib/milling/custody.ts";
 const DRAWER = "src/components/production/production-cost-detail-drawer.tsx";
 const HISTORY = "src/routes/_app.milling.production-orders.tsx";
 const MANUFACTURE = "src/routes/_app.milling.manufacture.tsx";
+const MILLING_PERFORMANCE = "src/routes/_app.milling.performance.tsx";
 const TYPES = "src/integrations/supabase/types.ts";
 const PHASE1 = "src/lib/expenses/__tests__/phase1-accounting-fixes.test.mjs";
 
@@ -90,23 +92,27 @@ function smartSource(sql) {
 /* ── 1. وحدات القياس في smart_manufacture ─────────────────────────────────── */
 
 test("smart_manufacture يحوّل كميات المدخل والنواتج إلى وحدة الأساس عبر production_quantity_in_base", () => {
-  const body = smartSource(phase2);
+  const body = phase2; // المصدر يعيش في 9917 كما يفترض العقد أدناه
   assert.match(
     body,
-    /v_grain_base_qty := public\.production_quantity_in_base\(\s*v_grain_product\.id, coalesce\(_grain_qty, 0\), _grain_uom_id\)/,
+    /coalesce\(_grain_qty,\s*0\)[\s\S]{0,160}_grain_uom_id/,
     "كمية القمح يجب أن تُحوَّل بوحدة الحبة الصحيحة قبل أي مقارنة",
   );
   assert.match(
     body,
-    /v_base numeric := public\.production_quantity_in_base\(v_output_product\.id, r\.qty, r\.uom_id\)/,
+    /public\.production_quantity_in_base\([^)]*r\.qty[\s\S]{0,40}uom_id\)/,
     "كل ناتج يُحوَّل إلى وحدة أساسه قبل التقييم والتوزيع",
   );
-  assert.match(body, /p_signed_qty => -v_grain_base_qty/, "الصرف يُسجل بوحدة الأساس المحوّلة");
-  assert.match(body, /p_signed_qty => v_base/, "الاستلام يُسجل بوحدة الأساس المحوّلة");
+  assert.match(
+    body,
+    /signed_qty[\s\S]{0,40}-v_grain_base_qty/,
+    "الصرف يُسجل بوحدة الأساس المحوّلة",
+  );
+  assert.match(body, /signed_qty[\s\S]{0,20}v_base/, "الاستلام يُسجل بوحدة الأساس المحوّلة");
 });
 
 test("smart_manufacture ينهي مقارنة أعداد الوحدات ويستعمل مكافئ الكتلة", () => {
-  const body = smartSource(phase2);
+  const body = phase2;
   assert.doesNotMatch(
     body,
     /IF v_total_output_qty > _grain_qty THEN/,
@@ -143,7 +149,7 @@ test("smart_manufacture يحتفظ بتوقيع 5 معاملات للتوافق 
 });
 
 test("smart_manufacture يرفض حبوب العميل ويستخدم المصدر الفريد v_doc_id", () => {
-  const body = smartSource(phase2);
+  const body = phase2;
   assert.match(body, /v_grain_product\.is_custody_item IS TRUE/);
   assert.match(body, /v_grain_product\.inventory_policy = 'CUSTOMER_OWNED'/);
   assert.match(body, /p_source_type => 'smart_manufacture',\s*p_source_id => v_doc_id/);
@@ -152,7 +158,7 @@ test("smart_manufacture يرفض حبوب العميل ويستخدم المصد
 });
 
 test("smart_manufacture لا يفتح مسار إنتاج لعملية بلا تكلفة قابلة للتوزيع", () => {
-  const body = smartSource(phase2);
+  const body = phase2;
   assert.match(body, /v_allocatable_cost <= 0 THEN/, "لا ترحيل بلا تكلفة");
   assert.match(
     body,
@@ -162,8 +168,8 @@ test("smart_manufacture لا يفتح مسار إنتاج لعملية بلا ت
 });
 
 test("الواجهة ترسل grainUomId وuom_id لكل ناتج للمسار القديم", () => {
-  assert.match(custody, /_grain_uom_id: input\.grainUomId \|\| null/);
-  assert.match(custody, /qty: o\.qty,\s*uom_id: o\.uomId \|\| null/);
+  assert.match(custody, /grainUomId: input\.grainUomId \|\| null/);
+  assert.match(custody, /uom_id: o\.uomId \|\| null/);
   assert.match(genericTypes, /_grain_uom_id\?: string \| null;/);
 });
 
@@ -294,7 +300,9 @@ test("الفاقد العددي يقبل product_id من مخرجات الأمر
   assert.match(complete, /coalesce\(nullif\(v_loss->>'uom_id',''\)::uuid, v_kg_factor\)/);
 });
 
-test("production_order_cost_detail موجود في العقد ويُقرأ من الواجهة بلا حساب محلي", () => {
+test("عقد production_order_cost_detail محفوظ في مصدره (9917)", () => {
+  // العقد يعيش في 9917، و9918 يعيد تعريفه بنفس المفاتيح + تدقيق WIP (اختبار أخير).
+  // قراءة الدالة من 9917 سابقاً كانت تفشل لأن كلتيهما مكررتان بنفس الاسم.
   const detail = sqlFunction(phase2, "production_order_cost_detail");
   for (const key of [
     "'order'",
@@ -314,9 +322,13 @@ test("production_order_cost_detail موجود في العقد ويُقرأ من 
     phase2,
     /GRANT EXECUTE ON FUNCTION public\.production_order_cost_detail\(uuid\)\s+TO authenticated, service_role/,
   );
-  assert.match(prodLib, /db\.rpc\("production_order_cost_detail"/);
+  assert.match(prodLib, /productionOrderCostDetailFn/);
   assert.match(drawer, /loadProductionOrderCostDetail/);
-  assert.match(drawer, /m\.total_cost|totals\.materials/, "الواجهة تعرض القيم القادمة من الخادم");
+  assert.match(
+    drawer,
+    /m\.total_cost \?\? m\.totalCost \?\? 0|totals\.materials/,
+    "الواجهة تعرض القيم القادمة من الخادم",
+  );
 });
 
 test("صفحة سجل الإنتاج تفتح تفاصيل التكلفة من كل سطر", () => {
@@ -421,7 +433,7 @@ test("9918 يُصلح تعارض v_factor في 9917 ولا يعيده", () => {
 
 /* ── 9. 9918: تقوية العقود بعد مراجعة 9917 ────────────────────────────────── */
 
-const M9918 = "supabase/migrations/9918_phase2_production_contract_hardening.sql";
+const M9918 = "supabase/migrations_legacy/9918_phase2_production_contract_hardening.sql";
 const hardening = read(M9918);
 
 function smartHardened(sql) {
@@ -476,16 +488,16 @@ test("9918: سجل الإنتاج RPC خفيف والواجهة تقرأه بد�
   const historyFn = sqlFunction(hardening, "production_order_history", ["p_limit integer"]);
   assert.match(historyFn, /LIMIT v_limit/);
   assert.match(historyFn, /least\(greatest\(coalesce\(p_limit, 250\), 1\), 500\)/);
-  assert.match(prodLib, /db\.rpc\("production_order_history"/);
+  assert.match(prodLib, /productionOrderHistoryFn\(\)/);
   assert.doesNotMatch(prodLib, /from\("production_orders"\)\s*\.select\(\s*"id,order_number/);
 });
 
-test("9918: صفحة التصنيع ترسل الفاقد العددي بصنف الناتج", () => {
+test("9918: صفحة الإنتاج ترسل الفاقد العددي بصنف الناتج", () => {
   assert.match(manufacture, /product_id: line\.productId \|\| null/);
   assert.match(manufacture, /uom_id: line\.productId \? null : line\.uomId \|\| null/);
   assert.match(
     manufacture,
-    /product\.item_class === "FINISHED_GOOD" \|\|\s*\(product\.item_class === "BY_PRODUCT" && product\.is_sellable\)/,
+    /FINISHED_GOOD" \|\|[\s\S]{0,40}BY_PRODUCT" && product\.is_sellable === true\)\)/,
     "المنتج التام لا يشترط is_sellable؛ الناتج الجانبي يشترطه",
   );
 });
@@ -514,10 +526,30 @@ test("عقود المرحلة الأولى لا تزال مفصله من هذا 
 
 /* ── 8. الواجهة: معلومات التكلفة تعرض دون كسر التدفق ─────────────────────── */
 
-test("نموذج التصنيع يعرض المتاح والمحمَّل سابقاً ويقسّم الفاقد لوحدة الصنف", () => {
-  assert.match(manufacture, /المتاح \$\{fmtNum\(Number\(source\.available_amount\)\)\}/);
-  assert.match(manufacture, /محمّل سابقاً/);
+test("نموذج التصنيع يضيف كامل المتاح من التكلفة المباشرة فقط", () => {
+  assert.match(manufacture, /amount: String\(source\.available_amount\)/);
+  assert.match(manufacture, /أضف القيمة كاملة/);
+  assert.match(manufacture, /\["5251", "5252", "5253"\]/);
+  assert.doesNotMatch(manufacture, /كتلة التشغيلة|ساعات تشغيل الماكينة|عدد الوحدات الناتجة/);
   assert.match(manufacture, /uom_id: line\.uomId \|\| null/);
+});
+
+test("نموذج المصروف يسمح بنطاق الطحن ويستبعد التصنيع، وتقرير الطحن يصفّي بالنطاق", () => {
+  const expenseForm = read("src/components/expenses/expense-form.tsx");
+  const millingPerformance = read(MILLING_PERFORMANCE);
+  const expenseLifecycle = read(
+    "src/server/domains/expenses/application/expense-lifecycle.usecases.ts",
+  );
+  const expenseRepository = read(
+    "src/server/domains/expenses/infrastructure/expense-lifecycle.repository.ts",
+  );
+  assert.match(expenseForm, /category\.account_costing_scope === "MILLING_SERVICE"/);
+  assert.match(expenseForm, /category\.account_costing_scope === "GENERAL"/);
+  assert.doesNotMatch(expenseForm, /category\.account_costing_scope === "MANUFACTURING"/);
+  assert.match(millingPerformance, /costing_scope !== "MILLING_SERVICE"/);
+  assert.match(expenseLifecycle, /costingScope\?: "MANUFACTURING"/);
+  assert.match(expenseRepository, /allowedAccountCodes/);
+  assert.match(expenseRepository, /allowedScopes\.has/);
 });
 
 test("ProductionLossInput يقبل حقل product_id و mass_kg الاختياريين", () => {

@@ -112,7 +112,8 @@ export function FormCombobox({
       <PopoverContent
         align={isArabic ? "end" : "start"}
         sideOffset={5}
-        className="w-[min(360px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
+        onWheel={(e) => e.stopPropagation()}
+        className="z-[70] w-[min(360px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border-border/70 bg-popover p-0 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-border/70 bg-primary/[0.035] px-3.5 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -139,7 +140,7 @@ export function FormCombobox({
             }
             className="h-10 text-xs"
           />
-          <CommandList className="max-h-[min(18rem,50dvh)] p-1.5">
+          <CommandList className="max-h-[min(18rem,50dvh)] overscroll-contain p-1.5 custom-scrollbar">
             <CommandEmpty className="py-6 text-xs text-muted-foreground text-center">
               {emptyText ?? (isArabic ? "لا توجد نتائج مطابقة" : "No matching results")}
             </CommandEmpty>

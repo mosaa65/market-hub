@@ -242,8 +242,17 @@ export function ExpenseFormDialog({
       : enteredAmount;
 
   const availableCategories = useMemo(() => {
+    const existingCategoryIds = new Set(
+      (editing?.lines ?? []).map((line) => line.category_id).filter(Boolean),
+    );
     const categories = (lookups?.categories ?? [])
-      .filter((category) => !initialCostCenterId || category.production_cost_eligible)
+      .filter(
+        (category) =>
+          category.account_costing_scope == null ||
+          category.account_costing_scope === "GENERAL" ||
+          category.account_costing_scope === "MILLING_SERVICE" ||
+          existingCategoryIds.has(category.id),
+      )
       .sort((a, b) => Number(Boolean(b.account_id)) - Number(Boolean(a.account_id)));
     const seen = new Set<string>();
     const result: typeof categories = [];
@@ -258,7 +267,7 @@ export function ExpenseFormDialog({
       }
     }
     return result;
-  }, [lookups?.categories, initialCostCenterId, ar, primaryLine.category_id]);
+  }, [lookups?.categories, initialCostCenterId, ar, primaryLine.category_id, editing?.lines]);
 
   const selectedCategory = useMemo(() => {
     return lookups?.categories?.find((c) => c.id === primaryLine.category_id);

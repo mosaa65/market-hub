@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   ArrowDownLeft,
@@ -633,6 +633,40 @@ export function ExpenseGuidePage() {
           className="inline-flex items-center font-semibold text-primary hover:underline"
         >
           {isAr ? "فتح تحليل تكلفة خدمة الطحن" : "Open milling-service cost report"}
+          <ArrowUpRight className="ms-1 size-4" />
+        </Link>
+      </GuideSection>
+      <GuideSection
+        title={
+          isAr ? "مصروفات الإنتاج وكيف تُرسمل على الناتج" : "Production costs and capitalisation"
+        }
+      >
+        <p>
+          {isAr
+            ? "أمر الإنتاج نفسه هو وعاء التكلفة، لذلك لا يلزم مركز تكلفة لإنشائه. تُحمّل عليه فقط المصروفات المرتبطة بحسابات التصنيع تحت 5250 في دليل الحسابات. مركز التكلفة اختياري للتقارير أو توزيع المصاريف المشتركة."
+            : "The production order is the cost object, so it does not require a cost center. Only expenses mapped to manufacturing accounts under 5250 can be allocated. Cost centers are optional for shared cost analysis."}
+        </p>
+        <p>
+          {isAr
+            ? "لا يوجد إعداد أهلية على بند المصروف. الحساب المرتبط به هو الذي يحدد المسار: حسابات التصنيع تُعرض للتخصيص على التشغيلة، بينما الحسابات العامة وحسابات خدمة الطحن تبقى خارجها."
+            : "Expense items no longer have a capitalisation switch. Their linked account determines the flow: manufacturing accounts appear for production allocation, while general and milling service accounts stay separate."}
+        </p>
+        <p className="rounded-lg bg-muted/50 p-3 font-medium">
+          {isAr
+            ? "لا تؤهل بنداً عاماً كاملاً (رواتب وأجور، إيجارات) — أنشئ بنداً جزئياً مثل «حصة الإنتاج من الإيجارات» حتى لا تُرسمل رواتب الإدارة والبيع في المخزون."
+            : "Never mark a fully shared item (wages, rent) allocateable — create a partial item such as “Production share of rent” so admin and sales costs are not capitalised into stock."}
+        </p>
+        <Link
+          to="/expenses/setup"
+          search={{
+            section: "categories",
+            create: false,
+            costCenterId: undefined,
+            categoryId: undefined,
+          }}
+          className="inline-flex items-center font-semibold text-primary hover:underline"
+        >
+          {isAr ? "فتح إعداد تصنيفات المصروفات" : "Open expense categories setup"}
           <ArrowUpRight className="ms-1 size-4" />
         </Link>
       </GuideSection>

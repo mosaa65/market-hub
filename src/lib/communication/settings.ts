@@ -6,7 +6,7 @@ export const COMMUNICATION_SETTINGS_EVENT = "market-hub:communication-settings-c
 export interface ModuleStyleSettings {
   pos_sales: MessageStyle; // نقطة البيع وفواتير المبيعات
   collections: MessageStyle; // التحصيل وسندات القبض
-  milling_custody: MessageStyle; // المطحنة وإدارة الأمانات
+  milling_custody: MessageStyle; // المطحنة وإدارة الحبوب والمنتجات
   debts_statements: MessageStyle; // الديون وكشوفات الحساب
   purchases: MessageStyle; // المشتريات وفواتير الموردين
 }

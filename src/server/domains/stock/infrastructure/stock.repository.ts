@@ -186,7 +186,11 @@ export async function companyCostingMethod(tx: PoolClient): Promise<string | nul
   return rows[0]?.costing_method ?? null;
 }
 
-export async function productCostPrice(tx: PoolClient, productId: string): Promise<number | null> {
+export async function productCostPrice(
+  tx: PoolClient,
+  productId: string,
+  warehouseId?: string | null,
+): Promise<number | null> {
   /*
    * التكلفة الذكية: المتوسط المرجح الفعلي من طبقات التكلفة (حركات الشراء الواقعية)
    * أولًا؛ وإن لم توجد حركات بعد نرجع لسعر التكلفة التقديري في بطاقة الصنف.
@@ -202,10 +206,12 @@ export async function productCostPrice(tx: PoolClient, productId: string): Promi
        LEFT JOIN LATERAL (
          SELECT sum(l.quantity) AS quantity, sum(l.total_value) AS total_value
            FROM public.item_cost_layers l
-          WHERE l.product_id = p.id AND l.owner_type = 'COMPANY'
+          WHERE l.product_id = p.id
+            AND l.owner_type = 'COMPANY'
+            AND ($2::uuid IS NULL OR l.warehouse_id = $2::uuid)
        ) c ON true
       WHERE p.id = $1::uuid`,
-    [productId],
+    [productId, warehouseId ?? null],
   );
   if (!rows[0]) return null;
   const avg = rows[0].avg_cost !== null ? Number(rows[0].avg_cost) : null;
@@ -295,7 +301,7 @@ export async function insertCostAudit(
     productId: string;
     warehouseId: string;
     method: string;
-    direction: "IN" | "OUT";
+    direction: "IN" | "OUT" | "REVALUE";
     absQty: number;
     incomingCost: number | null;
     valuationCost: number | null;
@@ -924,25 +930,44 @@ export async function applyCostValueAdjustment(
     ],
   );
 
-  await tx.query(
-    `INSERT INTO public.costing_audit_log
-       (created_by, product_id, warehouse_id, method, direction, quantity,
-        incoming_cost, valuation_cost, quantity_after, value_after, source_type, source_id)
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::public.costing_method, 'REVALUE', 0,
-             $5::numeric, $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid)`,
-    [
-      a.actorId,
-      a.productId,
-      a.warehouseId,
-      method,
-      String(newUnitCost),
-      String(newUnitCost),
-      String(qty0),
-      String(val1),
-      a.sourceType,
-      a.sourceId,
-    ],
-  );
+  await insertCostAudit(tx, {
+    actorId: a.actorId,
+    productId: a.productId,
+    warehouseId: a.warehouseId,
+    method,
+    direction: "REVALUE",
+    absQty: 0,
+    incomingCost: newUnitCost,
+    valuationCost: newUnitCost,
+    qty1: qty0,
+    val1,
+    sourceType: a.sourceType,
+    sourceId: a.sourceId,
+  });
+
+  try {
+    await tx.query(
+      `INSERT INTO public.costing_audit_log
+         (created_by, product_id, warehouse_id, method, direction, quantity,
+          incoming_cost, valuation_cost, quantity_after, value_after, source_type, source_id)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::public.costing_method, 'REVALUE', 0,
+               $5::numeric, $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid)`,
+      [
+        a.actorId,
+        a.productId,
+        a.warehouseId,
+        method,
+        String(newUnitCost),
+        String(newUnitCost),
+        String(qty0),
+        String(val1),
+        a.sourceType,
+        a.sourceId,
+      ],
+    );
+  } catch {
+    // تم التوثيق بالفعل في public.audit_logs عبر insertCostAudit
+  }
 
   return { val0, val1, qty: qty0, newUnitCost };
 }

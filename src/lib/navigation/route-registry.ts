@@ -36,6 +36,8 @@ export type RouteCategory =
   | "production"
   | "milling"
   | "vouchers"
+  | "customers"
+  | "suppliers"
   | "admin"
   | "settings";
 
@@ -145,11 +147,19 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: SALES,
     i18nKey: "nav.sales",
   },
-  /*
-   * /sales-invoice مُخفية مؤقتاً بقرار صاحب العمل (2026-10-13):
-   * الفاتورة الجديدة تُنشأ من نقطة البيع (/pos) أو شاشات المطحنة، والشاشة
-   * القديمة لم تُحذف حفاظاً على التوافق — تُعاد عند طلبها صراحة.
-   */
+  {
+    id: "sales-invoice",
+    path: "/sales-invoice/new",
+    titleAr: "إنشاء فاتورة مبيعات",
+    titleEn: "Create Sales Invoice",
+    descriptionAr: "إدخال وإنشاء فاتورة بيع جديدة",
+    descriptionEn: "Create and enter a new sales invoice",
+    keywords: ["فاتورة", "مبيعات", "إنشاء", "إدخال", "sales", "invoice", "new sale"],
+    category: "sales",
+    moduleId: "core",
+    requiredRoles: SALES,
+    i18nKey: "nav.sales_invoice",
+  },
   {
     id: "sales-returns",
     path: "/sales-returns",
@@ -632,17 +642,17 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     i18nKey: "nav.purchases",
   },
   {
-    id: "purchases-landed-costs",
-    path: "/purchases/landed-costs",
-    titleAr: "تكاليف المشتريات (الشحن والجمارك)",
-    titleEn: "Purchase Landed Costs",
-    descriptionAr: "رسملة وتوزيع مصاريف الشحن والنقل والجمارك على المخزون",
-    descriptionEn: "Allocate and capitalize freight, shipping and customs on inventory",
-    keywords: ["تكاليف مشتريات", "شحن", "جمارك", "نقل", "تخليص", "landed costs", "freight"],
+    id: "purchase-invoice",
+    path: "/purchase-invoice",
+    titleAr: "إنشاء فاتورة مشتريات",
+    titleEn: "Create Purchase Invoice",
+    descriptionAr: "إدخال فاتورة شراء جديدة وتوريد البضائع",
+    descriptionEn: "Create and enter a new purchase invoice & stock-in",
+    keywords: ["شراء", "مشتريات", "توريد", "فاتورة شراء", "إنشاء", "purchases", "purchase invoice"],
     category: "procurement",
     moduleId: "purchases",
     requiredRoles: STOCK,
-    i18nKey: "nav.landed_costs",
+    i18nKey: "nav.purchase_invoice",
   },
   {
     id: "suppliers",
@@ -1145,12 +1155,12 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   {
     id: "production",
     path: "/production",
-    titleAr: "الإنتاج والتصنيع",
-    titleEn: "Production & Manufacturing",
+    titleAr: "تشغيلة الإنتاج",
+    titleEn: "Production Run",
     descriptionAr:
-      "تصنيع منتجات المنشأة وتسجيل صرف المواد والتكاليف والنواتج — وحدة عامة لأي نشاط لا للمطاحن فقط",
+      "إنشاء تشغيلة تنقل تكلفة المواد وتكاليف التحويل المؤهلة إلى مخزون المنتجات الناتجة — وحدة عامة لأي نشاط لا للمطاحن فقط",
     descriptionEn:
-      "Create production runs with material issues, production costs and finished outputs",
+      "Create a production run that moves material and allocated conversion cost into finished-output inventory",
     keywords: withSynonyms(
       ["إنتاج", "تصنيع", "تشغيلات", "manufacture", "production"],
       SEARCH_SYNONYMS.milling,

@@ -274,10 +274,10 @@ export interface ExpenseLookupCategory {
   account_code?: string | null;
   account_name?: string | null;
   account_name_ar?: string | null;
+  account_costing_scope?: "GENERAL" | "MANUFACTURING" | "MILLING_SERVICE" | null;
   is_active: boolean;
   sort_order: number;
   usage_count: number;
-  production_cost_eligible?: boolean;
 }
 
 export interface ExpenseLookups {
