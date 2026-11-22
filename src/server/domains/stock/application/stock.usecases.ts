@@ -26,6 +26,8 @@ import {
   insertCostingPolicyHistory,
   insertOpeningBalanceDocument,
   insertOpeningBalanceLine,
+  openingBankAccount,
+  openingCashboxAccount,
   insertStockAdjustment,
   insertStockAdjustmentItem,
   insertStockTransfer,
@@ -332,6 +334,22 @@ export async function createOpeningBalance(
       if (l.section === "PAYABLE") {
         await assertOpeningSupplierIsNotSystemCash(tx, l.supplierId);
       }
+      if (l.section === "CASH") {
+        const cashboxId = l.cashboxId ?? (l.refType === "cashbox" ? l.refId : null);
+        if (!cashboxId) {
+          throw new BusinessRuleError("An opening cash balance must be linked to a cashbox");
+        }
+        await openingCashboxAccount(tx, cashboxId);
+      }
+      if (l.section === "BANK") {
+        const bankAccountId = l.bankAccountId ?? (l.refType === "bank_account" ? l.refId : null);
+        if (!bankAccountId) {
+          throw new BusinessRuleError(
+            "An opening bank or wallet balance must be linked to a bank account",
+          );
+        }
+        await openingBankAccount(tx, bankAccountId);
+      }
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, documentId, l, side);
     }
@@ -377,6 +395,22 @@ export async function updateOpeningBalance(
       }
       if (l.section === "PAYABLE") {
         await assertOpeningSupplierIsNotSystemCash(tx, l.supplierId);
+      }
+      if (l.section === "CASH") {
+        const cashboxId = l.cashboxId ?? (l.refType === "cashbox" ? l.refId : null);
+        if (!cashboxId) {
+          throw new BusinessRuleError("An opening cash balance must be linked to a cashbox");
+        }
+        await openingCashboxAccount(tx, cashboxId);
+      }
+      if (l.section === "BANK") {
+        const bankAccountId = l.bankAccountId ?? (l.refType === "bank_account" ? l.refId : null);
+        if (!bankAccountId) {
+          throw new BusinessRuleError(
+            "An opening bank or wallet balance must be linked to a bank account",
+          );
+        }
+        await openingBankAccount(tx, bankAccountId);
       }
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, input.documentId, l, side);
@@ -504,9 +538,7 @@ export async function postOpeningBalanceInner(
       const prodId = l.product_id as string;
       const whId = l.warehouse_id as string;
       if (!prodId || !whId || qty <= 0) {
-        throw new BusinessRuleError(
-          `Invalid stock opening line in document ${doc.documentNumber}`,
-        );
+        throw new BusinessRuleError(`Invalid stock opening line in document ${doc.documentNumber}`);
       }
 
       await postStockDelta(tx, {
@@ -600,23 +632,13 @@ export async function postOpeningBalanceInner(
         memo,
       });
     } else if (section === "CASH") {
-      let cashAccount = (l.ledger_account_code as string) ?? null;
-      let cashMemo = memo;
       const cbId = (l.cashbox_id as string | null) || (l.ref_id as string | null);
-      if (cbId) {
-        const { rows: cbRows } = await tx.query<{
-          name_ar: string;
-          code: string;
-          ledger_account_code: string | null;
-        }>("SELECT name_ar, code, ledger_account_code FROM public.cashboxes WHERE id = $1::uuid", [
-          cbId,
-        ]);
-        if (cbRows[0]) {
-          if (!cashAccount) cashAccount = cbRows[0].ledger_account_code ?? "1101";
-          cashMemo = `رصيد افتتاحي — صندوق: ${cbRows[0].name_ar} (${cbRows[0].code})`;
-        }
+      if (!cbId) {
+        throw new BusinessRuleError("An opening cash balance must be linked to a cashbox");
       }
-      if (!cashAccount) cashAccount = "1101";
+      const cashbox = await openingCashboxAccount(tx, cbId);
+      const cashAccount = cashbox.accountCode;
+      const cashMemo = `رصيد افتتاحي — صندوق: ${cashbox.name} (${cashAccount})`;
 
       jl.push({
         account_code: cashAccount,
@@ -626,32 +648,19 @@ export async function postOpeningBalanceInner(
         memo: cashMemo,
       });
     } else if (section === "BANK") {
-      let bankAccount = (l.ledger_account_code as string) ?? null;
-      let bankMemo = memo;
       const baId = (l.bank_account_id as string | null) || (l.ref_id as string | null);
-      let pType = "bank";
-      if (baId) {
-        const { rows: baRows } = await tx.query<{
-          name_ar: string;
-          bank_name: string;
-          kind: string;
-          ledger_account_code: string | null;
-        }>(
-          "SELECT name_ar, bank_name, kind, ledger_account_code FROM public.company_bank_accounts WHERE id = $1::uuid",
-          [baId],
+      if (!baId) {
+        throw new BusinessRuleError(
+          "An opening bank or wallet balance must be linked to a bank account",
         );
-        if (baRows[0]) {
-          const isWallet = (baRows[0].kind ?? "").toUpperCase() === "WALLET";
-          pType = isWallet ? "wallet" : "bank";
-          if (!bankAccount) {
-            bankAccount = baRows[0].ledger_account_code ?? (isWallet ? "1131" : "1111");
-          }
-          bankMemo = isWallet
-            ? `رصيد افتتاحي — محفظة: ${baRows[0].bank_name} (${baRows[0].name_ar})`
-            : `رصيد افتتاحي — بنك: ${baRows[0].bank_name} (${baRows[0].name_ar})`;
-        }
       }
-      if (!bankAccount) bankAccount = "1111";
+      const bank = await openingBankAccount(tx, baId);
+      const bankAccount = bank.accountCode;
+      const pType = bank.kind === "WALLET" ? "wallet" : "bank";
+      const bankMemo =
+        bank.kind === "WALLET"
+          ? `رصيد افتتاحي — محفظة: ${bank.bankName} (${bank.name}, ${bankAccount})`
+          : `رصيد افتتاحي — بنك: ${bank.bankName} (${bank.name}, ${bankAccount})`;
 
       jl.push({
         account_code: bankAccount,

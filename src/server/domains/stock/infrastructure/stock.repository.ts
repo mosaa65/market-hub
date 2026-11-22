@@ -571,6 +571,75 @@ export interface OpeningLineInput {
   ledgerAccountCode?: string | null;
 }
 
+export interface OpeningTreasuryVesselAccount {
+  name: string;
+  accountCode: string;
+  kind?: "BANK" | "WALLET";
+  bankName?: string;
+}
+
+/** Resolve a cashbox's posting account through its account_id relationship. */
+export async function openingCashboxAccount(
+  tx: PoolClient,
+  cashboxId: string,
+): Promise<OpeningTreasuryVesselAccount> {
+  const { rows } = await tx.query<{ name: string; account_code: string }>(
+    `SELECT c.name_ar AS name, a.code AS account_code
+       FROM public.cashboxes c
+       JOIN public.accounts a ON a.id = c.account_id
+      WHERE c.id = $1::uuid
+        AND c.is_active = true
+        AND a.account_type::text = 'ASSET'
+        AND a.is_active = true
+        AND a.is_postable = true`,
+    [cashboxId],
+  );
+  if (!rows[0]) {
+    throw new BusinessRuleError(
+      "The selected cashbox or its linked active, postable asset account is unavailable",
+      { cashboxId },
+    );
+  }
+  return { name: rows[0].name, accountCode: rows[0].account_code };
+}
+
+/** Resolve a bank or wallet's posting account through its account_id relationship. */
+export async function openingBankAccount(
+  tx: PoolClient,
+  bankAccountId: string,
+): Promise<OpeningTreasuryVesselAccount> {
+  const { rows } = await tx.query<{
+    name: string;
+    bank_name: string;
+    kind: string;
+    account_code: string;
+  }>(
+    `SELECT b.name_ar AS name, b.bank_name, b.kind, a.code AS account_code
+       FROM public.company_bank_accounts b
+       JOIN public.accounts a ON a.id = b.account_id
+      WHERE b.id = $1::uuid
+        AND b.is_active = true
+        AND b.kind IN ('BANK', 'WALLET')
+        AND a.account_type::text = 'ASSET'
+        AND a.is_active = true
+        AND a.is_postable = true`,
+    [bankAccountId],
+  );
+  const row = rows[0];
+  if (!row) {
+    throw new BusinessRuleError(
+      "The selected bank account or its linked active, postable asset account is unavailable",
+      { bankAccountId },
+    );
+  }
+  return {
+    name: row.name,
+    bankName: row.bank_name,
+    kind: row.kind.toUpperCase() as "BANK" | "WALLET",
+    accountCode: row.account_code,
+  };
+}
+
 export async function insertOpeningBalanceLine(
   tx: PoolClient,
   documentId: string,

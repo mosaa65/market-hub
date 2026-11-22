@@ -196,6 +196,10 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   );
   const cashboxOptions = useMemo(() => cashboxesQuery.data ?? [], [cashboxesQuery.data]);
   const bankOptions = useMemo(() => bankAccountsQuery.data ?? [], [bankAccountsQuery.data]);
+  const bankAndWalletOptions = useMemo(
+    () => bankOptions.filter((account) => account.kind === "BANK" || account.kind === "WALLET"),
+    [bankOptions],
+  );
   const allAccounts = useMemo(() => accountsQuery.data ?? [], [accountsQuery.data]);
 
   const warehouseOptions = useMemo(
@@ -228,6 +232,17 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   const [stockUnitCost, setStockUnitCost] = useState<number | null>(null);
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const selectedTreasuryKind = selectedAccountCode === "1131" ? "WALLET" : "BANK";
+  const selectedTreasuryBankOptions = useMemo(
+    () => bankAndWalletOptions.filter((account) => account.kind === selectedTreasuryKind),
+    [bankAndWalletOptions, selectedTreasuryKind],
+  );
+  const isCashOpening =
+    section === "CASH" || (section === "CURRENT_ASSET" && selectedAccountCode === "1101");
+  const isBankOpening =
+    section === "BANK" ||
+    (section === "CURRENT_ASSET" &&
+      (selectedAccountCode === "1111" || selectedAccountCode === "1131"));
 
   const productPickerItems = useMemo<ProductPickerItem[]>(() => {
     let raw = stockItemsQuery.data ?? [];
@@ -264,30 +279,37 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
 
   // تحديث البنك الافتراضي عند توفر البيانات
   useEffect(() => {
-    if (!selectedBankAccountId && bankOptions.length > 0) {
-      setSelectedBankAccountId(bankOptions[0].id);
+    if (
+      !bankAndWalletOptions.some((account) => account.id === selectedBankAccountId) &&
+      bankAndWalletOptions.length > 0
+    ) {
+      setSelectedBankAccountId(bankAndWalletOptions[0].id);
     }
-  }, [bankOptions, selectedBankAccountId]);
+  }, [bankAndWalletOptions, selectedBankAccountId]);
 
   // تصفية الحسابات المناسبة لكل قسم بدقة ومطابقة لمحاسبة التكاليف والأصول
   const filteredAccounts = useMemo(() => {
     if (section === "CURRENT_ASSET") {
-      // الأصول المتداولة: نقدية بالصندوق (1101)، بنوك ومحافظ (1111، 1131)، إيرادات مستحقة القبض (1231)،
-      // ضريبة القيمة المضافة على المشتريات (1316)، مصروفات مدفوعة مقدماً (1511)، ومصروفات مؤجلة (1512).
-      const currentAssetCodes = ["1101", "1111", "1131", "1231", "1316", "1511", "1512"];
+      // النقد والبنوك والمحافظ تُربط بأوعيتها، وباقي الأصول المتداولة تُختار من الدليل.
+      const treasuryCodes = ["1101", "1111", "1131"];
       return allAccounts.filter(
         (a) =>
-          currentAssetCodes.includes(a.code) ||
-          (a.code.startsWith("11") && a.code !== "1132") ||
+          treasuryCodes.includes(a.code) ||
+          (a.code.startsWith("12") && a.code !== "1211") ||
+          (a.code.startsWith("13") &&
+            a.code !== "1311" &&
+            a.code !== "1313" &&
+            a.code !== "1314" &&
+            a.code !== "1315" &&
+            a.code !== "1316" &&
+            a.code !== "1331") ||
           (a.code.startsWith("15") && a.account_type === "ASSET"),
       );
     }
     if (section === "ASSET") {
       // الأصول الثابتة فقط: آلات ومعدات، مركبات ووسائل نقل، أثاث ومعدات مكتبية (حسابات 14xx postable).
       // تم استبعاد النقدية، البنوك، المخزون، وسلف الموردين، والذمم، والإيرادات والمصروفات المقدمة كلياً.
-      return allAccounts.filter(
-        (a) => a.code.startsWith("14") && a.code !== "1491",
-      );
+      return allAccounts.filter((a) => a.code.startsWith("14") && a.code !== "1491");
     }
     if (section === "LIABILITY") {
       // الالتزامات والقروض — مع استبعاد ذمم الموردين 2111 وأمانات العملاء 2121 لأن لها قسماً مخصصاً
@@ -331,13 +353,11 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const qty = Number(stockQuantity) || 0;
       if (qty <= 0) {
         setLocalError(
-          isAr
-            ? "يرجى إدخال كمية صحيحة أكبر من الصفر."
-            : "Quantity must be greater than 0",
+          isAr ? "يرجى إدخال كمية صحيحة أكبر من الصفر." : "Quantity must be greater than 0",
         );
         return;
       }
-      const cost = Number(stockUnitCost) ?? 0;
+      const cost = Number(stockUnitCost) || 0;
       if (cost < 0) {
         setLocalError(
           isAr ? "سعر التكلفة لا يمكن أن يكون سالباً." : "Cost price cannot be negative",
@@ -395,35 +415,11 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
     let actualSection: OpeningSection = section;
 
     if (section === "CURRENT_ASSET") {
-      const code = selectedAccountCode || "1101";
-      if (code === "1101") {
-        if (!selectedCashboxId) {
-          setLocalError(isAr ? "يرجى اختيار الصندوق النقدي." : "Please select a cashbox");
-          return;
-        }
-        cashboxId = selectedCashboxId;
-        const cb = cashboxOptions.find((x) => x.id === selectedCashboxId);
-        fallbackDesc = cb?.name_ar ? `رصيد صندوق: ${cb.name_ar}` : "رصيد نقدية بالصندوق";
-        accountCode = "1101";
-        actualSection = "CASH";
-      } else if (code === "1111" || code === "1131") {
-        if (!selectedBankAccountId) {
-          setLocalError(
-            isAr ? "يرجى اختيار الحساب البنكي / المحفظة." : "Please select bank / wallet",
-          );
-          return;
-        }
-        bankAccountId = selectedBankAccountId;
-        const bk = bankOptions.find((x) => x.id === selectedBankAccountId);
-        fallbackDesc = bk?.name_ar ? `رصيد بنك/محفظة: ${bk.name_ar}` : "رصيد بنكي افتتاحـي";
-        accountCode = code;
-        actualSection = "BANK";
-      } else {
-        const acc = allAccounts.find((x) => x.code === code);
-        fallbackDesc = acc?.name_ar ? `رصيد ${acc.name_ar}` : `رصيد حساب (${code})`;
-        accountCode = code;
-        actualSection = "ASSET";
-      }
+      const code = selectedAccountCode || currentConfig.defaultAccountCode;
+      const acc = allAccounts.find((x) => x.code === code);
+      fallbackDesc = acc?.name_ar ? `رصيد ${acc.name_ar}` : `رصيد حساب (${code})`;
+      accountCode = code;
+      actualSection = "ASSET";
     } else if (section === "RECEIVABLE") {
       if (!selectedCustomerId) {
         setLocalError(isAr ? "يرجى اختيار العميل." : "Please select a customer");
@@ -434,6 +430,34 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       fallbackDesc = c?.name ? `رصيد افتتاحي: ${c.name}` : "رصيد افتتاحي عميل";
       accountCode = "1211";
       actualSection = "RECEIVABLE";
+    } else if (isCashOpening) {
+      if (!selectedCashboxId) {
+        setLocalError(isAr ? "يرجى اختيار الصندوق النقدي." : "Please select a cashbox");
+        return;
+      }
+      cashboxId = selectedCashboxId;
+      const cashbox = cashboxOptions.find((item) => item.id === selectedCashboxId);
+      fallbackDesc = cashbox?.name_ar ? `رصيد صندوق: ${cashbox.name_ar}` : "رصيد نقدية بالصندوق";
+      accountCode = "";
+      actualSection = "CASH";
+    } else if (isBankOpening) {
+      if (!selectedBankAccountId) {
+        setLocalError(
+          isAr ? "يرجى اختيار الحساب البنكي / المحفظة." : "Please select bank / wallet",
+        );
+        return;
+      }
+      const bank = selectedTreasuryBankOptions.find((item) => item.id === selectedBankAccountId);
+      if (!bank) {
+        setLocalError(
+          isAr ? "اختر وعاءً مطابقاً لنوع الحساب." : "Select a vessel matching the account type",
+        );
+        return;
+      }
+      bankAccountId = selectedBankAccountId;
+      fallbackDesc = `رصيد ${bank.kind === "WALLET" ? "محفظة" : "بنك"}: ${bank.name_ar}`;
+      accountCode = "";
+      actualSection = "BANK";
     } else if (section === "PAYABLE") {
       if (!selectedSupplierId) {
         setLocalError(isAr ? "يرجى اختيار المورد." : "Please select a supplier");
@@ -492,11 +516,14 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const s = supplierOptions.find((x) => x.id === line.supplier_id);
       if (s) title = s.name;
       sub = isAr ? "ذمم موردين (حـ/ 2111)" : "Payables (2111)";
-    } else if (line.cashbox_id || line.ledger_account_code === "1101") {
+    } else if (line.section === "CASH" || line.cashbox_id || line.ledger_account_code === "1101") {
       const cb = cashboxOptions.find((x) => x.id === line.cashbox_id);
       if (cb) title = cb.name_ar;
-      sub = isAr ? "أصل متداول — صندوق نقدي (حـ/ 1101)" : "Current Asset — Cashbox (1101)";
+      sub = isAr
+        ? `أصل متداول — صندوق نقدي${line.ledger_account_code ? ` (${line.ledger_account_code})` : " (حساب الصندوق المرتبط)"}`
+        : `Current Asset — Cashbox${line.ledger_account_code ? ` (${line.ledger_account_code})` : " (linked account)"}`;
     } else if (
+      line.section === "BANK" ||
       line.bank_account_id ||
       line.ledger_account_code === "1111" ||
       line.ledger_account_code === "1131"
@@ -504,8 +531,8 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
       const bk = bankOptions.find((x) => x.id === line.bank_account_id);
       if (bk) title = bk.name_ar;
       sub = isAr
-        ? `أصل متداول — بنك/محفظة (${line.ledger_account_code ?? "1111"})`
-        : `Current Asset — Bank/Wallet (${line.ledger_account_code ?? "1111"})`;
+        ? `أصل متداول — بنك/محفظة (${line.ledger_account_code || "حساب الوعاء المرتبط"})`
+        : `Current Asset — Bank/Wallet (${line.ledger_account_code || "linked vessel account"})`;
     } else if (line.ledger_account_code) {
       const acc = allAccounts.find((x) => x.code === line.ledger_account_code);
       if (acc) title = `${acc.name_ar} (${acc.code})`;
@@ -723,7 +750,10 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                         value={selectedProductId}
                         onChange={(item) => {
                           setSelectedProductId(item.id);
-                          if (item.price != null && (stockUnitCost == null || stockUnitCost === 0)) {
+                          if (
+                            item.price != null &&
+                            (stockUnitCost == null || stockUnitCost === 0)
+                          ) {
                             setStockUnitCost(item.price);
                           }
                         }}
@@ -777,7 +807,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                       <div className="flex h-9.5 items-center justify-between rounded-xl border border-border/80 bg-muted/40 px-3 text-xs font-black text-foreground">
                         <span>
                           {fmtNum(
-                            Math.round(((stockQuantity ?? 0) * (stockUnitCost ?? 0)) * 100) / 100,
+                            Math.round((stockQuantity ?? 0) * (stockUnitCost ?? 0) * 100) / 100,
                           )}
                         </span>
                         <span className="text-[10px] font-bold text-muted-foreground">
@@ -836,30 +866,31 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                 </div>
               )}
 
-              {section === "CURRENT_ASSET" && (
+              {(section === "CURRENT_ASSET" || section === "CASH" || section === "BANK") && (
                 <div className="space-y-3">
-                  <div>
-                    <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                      {isAr ? "حساب الأصل المتداول *" : "Current Asset Account *"}
-                    </label>
-                    <select
-                      value={selectedAccountCode || "1101"}
-                      onChange={(e) => {
-                        setSelectedAccountCode(e.target.value);
-                        setLocalError(null);
-                      }}
-                      className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
-                    >
-                      {filteredAccounts.map((a) => (
-                        <option key={a.id} value={a.code}>
-                          {a.code} — {a.name_ar}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {section === "CURRENT_ASSET" && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
+                        {isAr ? "حساب الأصل المتداول *" : "Current Asset Account *"}
+                      </label>
+                      <select
+                        value={selectedAccountCode || "1101"}
+                        onChange={(e) => {
+                          setSelectedAccountCode(e.target.value);
+                          setLocalError(null);
+                        }}
+                        className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
+                      >
+                        {filteredAccounts.map((a) => (
+                          <option key={a.id} value={a.code}>
+                            {a.code} — {a.name_ar}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
-                  {/* الصندوق النقدي عند اختيار 1101 */}
-                  {(selectedAccountCode === "1101" || !selectedAccountCode) && (
+                  {selectedAccountCode === "1101" && (
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
                         {isAr ? "الصندوق النقدي المرتبط *" : "Linked Cashbox *"}
@@ -878,23 +909,35 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                     </div>
                   )}
 
-                  {/* الحساب البنكي / المحفظة عند اختيار 1111 أو 1131 */}
-                  {(selectedAccountCode === "1111" || selectedAccountCode === "1131") && (
+                  {isBankOpening && (
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-muted-foreground">
-                        {isAr ? "الحساب البنكي / المحفظة المرتبطة *" : "Linked Bank / Wallet *"}
+                        {isAr
+                          ? selectedTreasuryKind === "WALLET"
+                            ? "المحفظة الإلكترونية المرتبطة *"
+                            : "الحساب البنكي المرتبط *"
+                          : selectedTreasuryKind === "WALLET"
+                            ? "Linked wallet *"
+                            : "Linked bank account *"}
                       </label>
                       <select
                         value={selectedBankAccountId}
                         onChange={(e) => setSelectedBankAccountId(e.target.value)}
                         className="h-10 w-full rounded-2xl border border-border bg-surface px-3 text-xs font-bold text-foreground shadow-xs outline-hidden focus:border-primary"
                       >
-                        {bankOptions.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name_ar} {b.bank_name ? `— ${b.bank_name}` : ""}
+                        {selectedTreasuryBankOptions.map((bank) => (
+                          <option key={bank.id} value={bank.id}>
+                            {bank.name_ar} — {bank.bank_name}
                           </option>
                         ))}
                       </select>
+                    </div>
+                  )}
+                  {(isCashOpening || isBankOpening) && (
+                    <div className="rounded-xl border-primary/20 bg-primary/5 px-3 py-2 text-[11px] font-medium text-muted-foreground">
+                      {isAr
+                        ? "سيُرحّل الرصيد إلى حساب دليل الأستاذ المرتبط بالوعاء المختار."
+                        : "The balance posts to the chart-of-accounts account linked to the selected vessel."}
                     </div>
                   )}
                 </div>
@@ -1063,14 +1106,9 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                     const isDebit =
                       line.side === "DEBIT" ||
                       (!line.side &&
-                        [
-                          "RECEIVABLE",
-                          "CASH",
-                          "BANK",
-                          "ASSET",
-                          "STOCK",
-                          "CURRENT_ASSET",
-                        ].includes(line.section));
+                        ["RECEIVABLE", "CASH", "BANK", "ASSET", "STOCK", "CURRENT_ASSET"].includes(
+                          line.section,
+                        ));
                     return (
                       <div
                         key={idx}
