@@ -16,7 +16,10 @@ import type { ServerSession } from "@/server/shared/auth/session";
 import { withTransaction } from "@/server/shared/db/transaction";
 import { postStockDelta } from "@/server/domains/stock";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
-import { productUomQuantityIncrement } from "@/server/domains/sales/infrastructure/sales.repository";
+import {
+  productUomPrice,
+  productUomQuantityIncrement,
+} from "@/server/domains/sales/infrastructure/sales.repository";
 import {
   addSupplierBalance,
   balanceAndPostPurchaseReturn,
@@ -704,18 +707,24 @@ async function hasRoleAny(tx: PoolClient, userId: string, role: string): Promise
 // ── create_purchase_return ──────────────────────────────────────────────────
 
 export interface PurchaseReturnLineInput {
-  invoiceItemId: string;
+  /** سطر فاتورة الشراء الأصلي — غيابه يعني سطر مرتجع من الكتالوج. */
+  invoiceItemId?: string | null;
   productId: string;
   quantity: number;
   uomId?: string | null;
+  /** تكلفة وحدة الإدخال (اختياري في مسار الكتالوج). */
+  unitPrice?: number | null;
 }
 
 export interface CreatePurchaseReturnInput {
-  invoiceId: string;
+  /** الفاتورة الأصلية — اختيارية: الشاشة تسمح بالإرجاع المباشر من الكتالوج. */
+  invoiceId?: string | null;
   warehouseId: string;
   supplierId: string;
   refundMethod: string;
   note?: string | null;
+  /** تاريخ المرتجع (YYYY-MM-DD) كما اختاره المستخدم. */
+  returnDate?: string | null;
   items: PurchaseReturnLineInput[];
 }
 
@@ -726,11 +735,18 @@ export async function createPurchaseReturnInner(
 ): Promise<string> {
   const userId = session.userId;
   if (!(await isStaff(tx, userId))) throw new AuthorizationError("Forbidden");
-  if (!input.invoiceId) {
-    throw new BusinessRuleError("A purchase return must be linked to its original invoice");
-  }
   if (!Array.isArray(input.items) || input.items.length === 0) {
     throw new BusinessRuleError("No items");
+  }
+  if (!input.warehouseId) {
+    throw new BusinessRuleError("Warehouse is required");
+  }
+  /*
+   * مسار الكتالوج: إرجاع أصناف للمورد بلا فاتورة شراء بعينها. الشاشة الموحدة
+   * تسمح به، وكان غيابه أحد أسباب تعذّر إنشاء المرتجع من الواجهة.
+   */
+  if (!input.invoiceId) {
+    return createCatalogPurchaseReturnInner(tx, session, input);
   }
 
   const invoice = await lockPurchaseInvoiceForReturn(tx, input.invoiceId);
@@ -753,6 +769,11 @@ export async function createPurchaseReturnInner(
   // تجميع كل سطر أصلي في سطر مرتجع واحد
   const seen = new Set<string>();
   for (const src of input.items) {
+    if (!src.invoiceItemId) {
+      throw new BusinessRuleError(
+        "Every purchase return line must reference an original invoice line",
+      );
+    }
     if (seen.has(src.invoiceItemId)) {
       throw new BusinessRuleError("Combine each original invoice line into one return line");
     }
@@ -846,6 +867,7 @@ export async function createPurchaseReturnInner(
     refundMethod: input.refundMethod,
     note: input.note?.trim() || null,
     createdBy: userId,
+    returnDate: input.returnDate ?? null,
   });
 
   // المرحلة 2: الإدراج والحركات
@@ -953,6 +975,7 @@ export async function createPurchaseReturnInner(
           returnId,
           lines: lines as unknown as Array<Record<string, unknown>>,
           actorId: userId,
+          entryDate: input.returnDate ?? null,
         })
       : null;
 
@@ -998,6 +1021,238 @@ async function itemLineType2(tx: PoolClient, productId: string): Promise<string>
     [productId],
   );
   return rows[0].lt;
+}
+
+/**
+ * مرتجع مشتريات من الكتالوج — بلا فاتورة شراء أصلية.
+ *
+ * التقييم: يُرجع الصنف بتكلفة آخر استلام مسجل له في نفس المستودع؛ إن لم يوجد،
+ * فبسعر تكلفة الصنف. هذا أفضل تقدير متاح حين لا نشير إلى فاتورة بعينها،
+ * ويُكتب على نفس حسابات مرتجع المشتريات المعتادة.
+ */
+async function createCatalogPurchaseReturnInner(
+  tx: PoolClient,
+  session: ServerSession,
+  input: CreatePurchaseReturnInput,
+): Promise<string> {
+  const userId = session.userId;
+  const warehouseId = input.warehouseId;
+
+  if (!input.supplierId) {
+    throw new BusinessRuleError("A purchase return needs a supplier");
+  }
+  const { rows: supplierRows } = await tx.query<{ is_system: boolean | null }>(
+    `SELECT is_system FROM public.suppliers WHERE id = $1::uuid AND is_active = true`,
+    [input.supplierId],
+  );
+  if (!supplierRows[0]) throw new BusinessRuleError("Selected supplier is unavailable");
+
+  interface PreparedCatalogLine {
+    productId: string;
+    uomId: string | null;
+    enteredQty: number;
+    baseQty: number;
+    conversionFactor: number;
+    quantityIncrement: number;
+    enteredCost: number;
+    baseCost: number;
+    lineType: string;
+    lineTotal: number;
+    lineTax: number;
+    stockEffect: string;
+  }
+
+  const prepared: PreparedCatalogLine[] = [];
+  let sub = 0;
+  const tax = 0;
+
+  for (const src of input.items) {
+    if (!src.productId || !(src.quantity > 0)) {
+      throw new BusinessRuleError("Every returned item needs a product and a positive quantity");
+    }
+    if (!(await productPurchasable(tx, src.productId))) {
+      throw new BusinessRuleError(`Item ${src.productId} is not available for purchase`);
+    }
+    const uomId = src.uomId ?? null;
+    const [conversionFactor, quantityIncrement, baseQty] = await Promise.all([
+      productUomFactor(tx, src.productId, uomId, "PURCHASE"),
+      productUomQuantityIncrement(tx, src.productId, uomId),
+      productQuantityInBase(tx, src.productId, src.quantity, uomId, "PURCHASE"),
+    ]);
+    if (quantityIncrement > 0) {
+      const ratio = src.quantity / quantityIncrement;
+      if (Math.abs(ratio - Math.round(ratio)) > 1e-9) {
+        throw new BusinessRuleError(
+          `Returned quantity must follow the unit increment ${quantityIncrement}`,
+        );
+      }
+    }
+    if (baseQty !== roundN(baseQty, 3)) {
+      throw new BusinessRuleError(
+        `Returned base quantity exceeds inventory precision for item ${src.productId}`,
+      );
+    }
+
+    // التكلفة المعلنة من الشاشة، وإلا فآخر تكلفة معروفة، وإلا سعر تكلفة الصنف.
+    let enteredCost = typeof src.unitPrice === "number" && src.unitPrice > 0 ? src.unitPrice : 0;
+    if (enteredCost === 0) {
+      const { rows: lastCost } = await tx.query<{ unit_cost: string | null }>(
+        `SELECT unit_cost FROM public.stock_movements
+          WHERE product_id = $1::uuid AND warehouse_id = $2::uuid AND unit_cost IS NOT NULL
+          ORDER BY created_at DESC LIMIT 1`,
+        [src.productId, warehouseId],
+      );
+      if (lastCost[0]?.unit_cost != null) enteredCost = Number(lastCost[0].unit_cost);
+    }
+    if (enteredCost === 0) {
+      enteredCost = await productUomPrice(tx, src.productId, uomId, "PURCHASE");
+    }
+    if (enteredCost < 0) {
+      throw new BusinessRuleError(`Item ${src.productId} has an invalid return cost`);
+    }
+
+    const baseCost = roundN(enteredCost / conversionFactor, 6);
+    const lineTotal = roundN(baseQty * baseCost, 2);
+    sub += lineTotal;
+
+    const stockEffect = await itemStockEffectOut(tx, src.productId);
+    if (stockEffect === "STOCK_ISSUE") {
+      const { inventoryLockedQty } =
+        await import("@/server/domains/sales/infrastructure/sales.repository");
+      const available = await inventoryLockedQty(tx, src.productId, warehouseId);
+      if (available < baseQty) {
+        throw new BusinessRuleError(`Insufficient stock for item ${src.productId}`);
+      }
+    }
+
+    prepared.push({
+      productId: src.productId,
+      uomId,
+      enteredQty: src.quantity,
+      baseQty,
+      conversionFactor,
+      quantityIncrement,
+      enteredCost,
+      baseCost,
+      lineType: await itemLineType2(tx, src.productId),
+      lineTotal,
+      lineTax: 0,
+      stockEffect,
+    });
+  }
+
+  const tot = roundN(sub + tax, 2);
+  if (tot <= 0) throw new BusinessRuleError("The return value must be greater than zero");
+
+  const returnNumber = await nextPurchaseReturnNumber(tx);
+  const returnId = await insertPurchaseReturn(tx, {
+    returnNumber,
+    invoiceId: null,
+    supplierId: input.supplierId,
+    warehouseId,
+    subtotal: sub,
+    tax,
+    total: tot,
+    refundMethod: input.refundMethod,
+    note: input.note?.trim() || null,
+    createdBy: userId,
+    returnDate: input.returnDate ?? null,
+  });
+
+  for (const line of prepared) {
+    await insertPurchaseReturnItem(tx, {
+      returnId,
+      productId: line.productId,
+      quantity: line.baseQty,
+      unitCost: line.baseCost,
+      tax: line.lineTax,
+      total: line.lineTotal + line.lineTax,
+      lineType: line.lineType,
+      invoiceItemId: null,
+      uomId: line.uomId ?? (await productBaseUomId(tx, line.productId)),
+      enteredQuantity: line.enteredQty,
+      baseQuantity: line.baseQty,
+      uomConversionFactor: line.conversionFactor,
+      enteredUnitCost: line.enteredCost,
+      uomQuantityIncrement: line.quantityIncrement,
+    });
+
+    if (line.stockEffect === "STOCK_ISSUE") {
+      await postStockDelta(tx, {
+        productId: line.productId,
+        warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -line.baseQty,
+        unitCost: line.baseCost,
+        movementKind: "ISSUE",
+        sourceType: "purchase_return",
+        sourceId: returnId,
+        note: `Purchase return ${returnNumber}`,
+        actorId: userId,
+        movementTypeLegacy: "purchase_return",
+      });
+    }
+  }
+
+  // ذمة المورد تنقص بقيمة المرتجع (أو يصبح له رصيد مدين).
+  await subtractSupplierBalance(tx, input.supplierId, tot);
+
+  // القيد: مخزون مدين / مورد دائن — عكس قيد الشراء.
+  const lines: JournalLine[] = [];
+  const byClass = new Map<string, number>();
+  for (const line of prepared) {
+    const itemClass = (await productItemClass(tx, line.productId)) ?? "UNCLASSIFIED";
+    byClass.set(itemClass, (byClass.get(itemClass) ?? 0) + line.lineTotal);
+  }
+  for (const [itemClass, value] of [...byClass.entries()].sort()) {
+    if (value === 0) continue;
+    const code =
+      itemClass === "RAW_MATERIAL"
+        ? "1311"
+        : itemClass === "BY_PRODUCT"
+          ? "1314"
+          : itemClass === "FINISHED_GOOD"
+            ? "1313"
+            : "1315";
+    lines.push({
+      account_code: code,
+      credit: roundN(value, 2),
+      memo: `مرتجع مشتريات ${itemClass}`,
+    });
+  }
+
+  const cashAcct = await resolveDocumentSettlementAccount(tx, input.refundMethod, null, null, null);
+  lines.push(
+    cashAcct
+      ? { account_code: cashAcct, debit: roundN(tot, 2), memo: "استرداد من المورد" }
+      : { account_code: "2111", debit: roundN(tot, 2), memo: "عكس ذمة المورد" },
+  );
+
+  const entryId = await balanceAndPostPurchaseReturn(tx, {
+    memo: `مرتجع مشتريات ${returnNumber}`,
+    returnId,
+    lines: lines as unknown as Array<Record<string, unknown>>,
+    actorId: userId,
+    entryDate: input.returnDate ?? null,
+  });
+
+  await insertAudit(tx, {
+    actorId: userId,
+    action: "purchase_return.posted",
+    entityType: "purchase_return",
+    entityId: returnId,
+    payload: {
+      return_number: returnNumber,
+      invoice_id: null,
+      source: "catalog",
+      supplier_id: input.supplierId,
+      total: tot,
+      journal_entry_id: entryId,
+    },
+  });
+
+  return returnId;
 }
 
 export function createPurchaseReturn(

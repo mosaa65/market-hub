@@ -14,7 +14,15 @@ import {
 const db = supabase as any;
 
 export type OpeningSection =
-  "RECEIVABLE" | "PAYABLE" | "CASH" | "BANK" | "ASSET" | "LIABILITY" | "CAPITAL";
+  | "STOCK"
+  | "RECEIVABLE"
+  | "PAYABLE"
+  | "CURRENT_ASSET"
+  | "CASH"
+  | "BANK"
+  | "ASSET"
+  | "LIABILITY"
+  | "CAPITAL";
 
 export type OpeningStatus = "DRAFT" | "POSTED" | "REVERSED";
 
@@ -27,12 +35,28 @@ export const OPENING_SECTIONS: {
   defaultAccountCode: string;
 }[] = [
   {
+    value: "STOCK",
+    label: "بضاعة المخزون (مدين)",
+    hint: "أرصدة بضاعة المخزون الافتتاحية بالمستودعات مقيمة بسعر التكلفة (حـ/ 1311 أو 1313)",
+    needsRef: "item",
+    needsQty: true,
+    defaultAccountCode: "1311",
+  },
+  {
     value: "RECEIVABLE",
     label: "ذمم عملاء (مدين)",
     hint: "أرصدة افتتاحية مستحقة على العملاء في كشف حساب العميل (حـ/ 1211)",
     needsRef: "customer",
     needsQty: false,
     defaultAccountCode: "1211",
+  },
+  {
+    value: "CURRENT_ASSET",
+    label: "أصول متداولة (مدين)",
+    hint: "نقدية وبنوك ومحافظ ومصروفات مقدمة وإيرادات مستحقة وضريبة مشتريات (حـ/ 1101، 1111، 1231، 1316، 1511)",
+    needsRef: null,
+    needsQty: false,
+    defaultAccountCode: "1101",
   },
   {
     value: "CASH",
@@ -197,6 +221,26 @@ export async function fetchStockableItems(): Promise<StockableItem[]> {
       .eq("is_active", true)
       .order("name_ar"),
     "تعذّر تحميل أصناف المخزون",
+  );
+  return rows as any[];
+}
+
+export interface StockWarehouseOption {
+  id: string;
+  name: string;
+  name_ar?: string | null;
+  code?: string | null;
+  is_default?: boolean;
+}
+
+export async function fetchStockWarehouses(): Promise<StockWarehouseOption[]> {
+  const rows = unwrap(
+    await db
+      .from("warehouses")
+      .select("id, name, name_ar, code, is_default")
+      .eq("is_active", true)
+      .order("name_ar"),
+    "تعذّر تحميل المستودعات",
   );
   return rows as any[];
 }

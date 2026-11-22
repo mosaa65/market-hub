@@ -852,7 +852,8 @@ export async function returnedQuantityOnInvoice(
 
 export interface InsertReturnArgs {
   returnNumber: string;
-  invoiceId: string;
+  /** null = مرتجع من الكتالوج بلا فاتورة بيع أصلية. */
+  invoiceId: string | null;
   customerId: string | null;
   warehouseId: string;
   subtotal: number;
@@ -861,16 +862,32 @@ export interface InsertReturnArgs {
   refundMethod: string;
   note: string | null;
   createdBy: string;
+  /**
+   * تاريخ المرتجع كما اختاره المستخدم (YYYY-MM-DD). يُحفظ في created_at لأن
+   * تقارير المرتجعات والفلاتر تقرأ التاريخ من هذا العمود. غيابه = الآن.
+   */
+  returnDate?: string | null;
+}
+
+/**
+ * يحوّل تاريخ المستند (YYYY-MM-DD) إلى طابع زمني مع الساعة الحالية،
+ * فتبقى المستندات داخليًا مرتبة زمنيًا حتى وإن تساوت تواريخها.
+ */
+export function documentTimestamp(date?: string | null): string | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const now = new Date();
+  const clock = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}:${String(now.getUTCSeconds()).padStart(2, "0")}`;
+  return `${date}T${clock}Z`;
 }
 
 export async function insertSalesReturn(tx: PoolClient, a: InsertReturnArgs): Promise<string> {
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.sales_returns (
        return_number, invoice_id, customer_id, warehouse_id,
-       subtotal, tax, total, refund_method, note, created_by
+       subtotal, tax, total, refund_method, note, created_by, created_at
      )
      VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5::numeric, $6::numeric, $7::numeric,
-             $8::public.payment_method, $9, $10::uuid)
+             $8::public.payment_method, $9, $10::uuid, coalesce($11::timestamptz, now()))
      RETURNING id::text AS id`,
     [
       a.returnNumber,
@@ -883,6 +900,7 @@ export async function insertSalesReturn(tx: PoolClient, a: InsertReturnArgs): Pr
       a.refundMethod,
       a.note,
       a.createdBy,
+      documentTimestamp(a.returnDate),
     ],
   );
   return rows[0].id;
@@ -896,7 +914,8 @@ export interface InsertReturnItemArgs {
   tax: number;
   total: number;
   lineType: string;
-  invoiceItemId: string;
+  /** null = سطر مرتجع غير مرتبط بسطر فاتورة أصلية. */
+  invoiceItemId: string | null;
   uomId: string | null;
   enteredQuantity: number;
   baseQuantity: number;
@@ -1032,6 +1051,8 @@ export async function balanceAndPostReturn(
     sourceId: string;
     lines: JournalLine[];
     actorId: string;
+    /** تاريخ المرتجع (YYYY-MM-DD) — يُرحّل القيد عليه بدل تاريخ اليوم. */
+    entryDate?: string | null;
   },
 ): Promise<string | null> {
   const { balanceAndPostReturnInner } = await import("@/server/domains/accounting");
@@ -1040,7 +1061,7 @@ export async function balanceAndPostReturn(
     { userId: args.actorId, claims: { sub: args.actorId, role: "authenticated" } },
     {
       memo: args.memo,
-      entryDate: new Date().toISOString().slice(0, 10),
+      entryDate: args.entryDate ?? new Date().toISOString().slice(0, 10),
       sourceType: args.sourceType,
       sourceId: args.sourceId,
       lines: args.lines,

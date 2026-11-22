@@ -1,0 +1,236 @@
+/**
+ * مصدر واحد لشاشة إنشاء المرتجع (مبيعات / مشتريات).
+ *
+ * كل ما تحتاجه الشاشة — الأنواع والاستعلامات — هنا حتى تبقى مكوّنات
+ * الواجهة نحيفة ومتماثلة بين مسارَي المبيعات والمشتريات.
+ */
+import { supabase } from "@/integrations/supabase/client";
+import { addReturnableQuantities } from "@/lib/invoice-returnable-quantities";
+
+export type ReturnKind = "sales" | "purchase";
+
+export interface ReturnPartyOption {
+  id: string;
+  name: string;
+  is_system?: boolean | null;
+  phone?: string | null;
+  balance?: number | null;
+}
+
+export interface ReturnWarehouseOption {
+  id: string;
+  name: string;
+  name_ar: string | null;
+  code?: string | null;
+  is_default?: boolean | null;
+}
+
+export interface ReturnSourceInvoice {
+  id: string;
+  invoice_number: string;
+  warehouse_id?: string | null;
+  total: number;
+  subtotal: number;
+  discount: number;
+  created_at: string;
+}
+
+/** بند جاهز للاختيار — من فاتورة أصلية أو من كتالوج الأصناف مباشرة. */
+export interface ReturnItemOption {
+  /** معرّف فريد داخل الشاشة (بند الفاتورة، أو الصنف في مسار الكتالوج). */
+  key: string;
+  /** بند الفاتورة الأصلي — فارغ في مسار الكتالوج. */
+  invoice_item_id: string | null;
+  product_id: string;
+  name: string;
+  /** الاسم البديل (إنجليزي عادةً) لعرضه في الواجهة الإنجليزية. */
+  name_alt?: string | null;
+  sku: string | null;
+  unit_label: string;
+  uom_id: string | null;
+  /** الكمية المتاحة للإرجاع (بوحدة الفاتورة/الكتالوج). */
+  available: number;
+  /** خطوة الوحدة — تحدد عدد الخانات العشرية. */
+  step: number;
+  /** سعر/تكلفة الوحدة كما ظهرت في الفاتورة أو في الكتالوج. */
+  unit_price: number;
+  /** ضريبة السطر لكل وحدة (بوحدة الإدخال). */
+  tax_per_unit: number;
+}
+
+export interface ReturnLinesMeta {
+  /** معامل خصم الفاتورة الأصلية (1 = بلا خصم). */
+  discountFactor: number;
+  /** هل السطر مأخوذ من فاتورة أصلية (يتحكم في طريقة الإرسال). */
+  fromInvoice: boolean;
+}
+
+const PARTY_TABLE = { sales: "customers", purchase: "suppliers" } as const;
+const ITEM_TABLE = { sales: "sales_invoice_items", purchase: "purchase_invoice_items" } as const;
+const ITEM_FK = {
+  sales: "sales_invoice_items_uom_id_fkey",
+  purchase: "purchase_invoice_items_uom_id_fkey",
+} as const;
+
+export async function fetchReturnParties(kind: ReturnKind): Promise<ReturnPartyOption[]> {
+  const { data, error } = await supabase
+    .from(PARTY_TABLE[kind])
+    .select("id,name,phone,balance,is_system")
+    .eq("is_active", true)
+    .order("name");
+  if (error) throw error;
+  return (data ?? []) as ReturnPartyOption[];
+}
+
+export async function fetchReturnWarehouses(): Promise<ReturnWarehouseOption[]> {
+  const { data, error } = await supabase
+    .from("warehouses")
+    .select("id,name,name_ar,code,is_default")
+    .eq("is_active", true)
+    .order("name");
+  if (error) throw error;
+  return (data ?? []) as ReturnWarehouseOption[];
+}
+
+/**
+ * فواتير الطرف المؤهلة للإرجاع.
+ *
+ * نستبعد المسودات والملغاة لأن دالة الترحيل ترفضها، وظهورها في القائمة
+ * كان أحد أسباب رسائل الرفض غير المفهومة.
+ */
+export async function fetchReturnSourceInvoices(
+  kind: ReturnKind,
+  partyId: string,
+): Promise<ReturnSourceInvoice[]> {
+  // The typed client can't narrow a union table name with a dynamic filter, so
+  // each branch is written out; `db` is the untyped builder, as elsewhere.
+  const db = supabase as any;
+  const query =
+    kind === "sales"
+      ? db
+          .from("sales_invoices")
+          .select("id,invoice_number,warehouse_id,total,subtotal,discount,created_at,status")
+          .eq("customer_id", partyId)
+      : db
+          .from("purchase_invoices")
+          .select("id,invoice_number,warehouse_id,total,subtotal,discount,created_at,status")
+          .eq("supplier_id", partyId);
+  const { data, error } = await query
+    .neq("status", "draft")
+    .neq("status", "cancelled")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw error;
+  return (data ?? []) as ReturnSourceInvoice[];
+}
+
+function moneyPerUnit(value: unknown, quantity: unknown): number {
+  const tax = Number(value ?? 0);
+  const qty = Number(quantity ?? 0);
+  return qty > 0 ? tax / qty : 0;
+}
+
+/** بنود فاتورة أصلية مع الكميات المتبقية القابلة للإرجاع. */
+export async function fetchInvoiceReturnItems(
+  kind: ReturnKind,
+  invoiceId: string,
+): Promise<{ items: ReturnItemOption[]; discountFactor: number }> {
+  const priceColumn = kind === "sales" ? "unit_price" : "unit_cost";
+  const enteredPriceColumn = kind === "sales" ? "entered_unit_price" : "entered_unit_cost";
+  const columns = `id,invoice_number,subtotal,discount,${ITEM_TABLE[kind]}(id,quantity,${priceColumn},base_${priceColumn},tax,product_id,uom_id,entered_quantity,${enteredPriceColumn},uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!${ITEM_FK[kind]}(name,name_ar))`;
+  const response =
+    kind === "sales"
+      ? await (supabase as any)
+          .from("sales_invoices")
+          .select(columns)
+          .eq("id", invoiceId)
+          .maybeSingle()
+      : await (supabase as any)
+          .from("purchase_invoices")
+          .select(columns)
+          .eq("id", invoiceId)
+          .maybeSingle();
+  if (response.error) throw response.error;
+  const data: any = response.data;
+  if (!data) return { items: [], discountFactor: 1 };
+
+  const rawItems = ((data as any)[ITEM_TABLE[kind]] ?? []) as any[];
+  const enriched = await addReturnableQuantities(
+    kind === "sales" ? "sales" : "purchase",
+    invoiceId,
+    rawItems,
+  );
+
+  const items: ReturnItemOption[] = enriched
+    .filter((item: any) => {
+      const remaining = Number(
+        item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
+      );
+      return Boolean(item.products) && remaining > 0;
+    })
+    .map((item: any) => {
+      const product = item.products;
+      return {
+        key: `inv:${item.id}`,
+        invoice_item_id: item.id,
+        product_id: item.product_id ?? product.id,
+        name: product.name_ar || product.name || product.sku || "—",
+        name_alt: product.name || null,
+        sku: product.sku ?? null,
+        unit_label: item.uom?.name_ar || item.uom?.name || "وحدة",
+        uom_id: item.uom_id ?? null,
+        available: Number(
+          item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
+        ),
+        step: Number(item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001),
+        unit_price: Number(item[enteredPriceColumn] ?? item[priceColumn] ?? 0),
+        tax_per_unit: moneyPerUnit(item.tax, item.quantity),
+      } as ReturnItemOption;
+    });
+
+  const subtotal = Number((data as any).subtotal ?? 0);
+  const discount = Number((data as any).discount ?? 0);
+  const discountFactor = subtotal > 0 && discount > 0 ? 1 - Math.min(1, discount / subtotal) : 1;
+
+  return { items, discountFactor };
+}
+
+/** أصناف الكتالوج للإرجاع المباشر بلا فاتورة. */
+export async function fetchCatalogReturnItems(kind: ReturnKind): Promise<ReturnItemOption[]> {
+  const { data, error } = await supabase
+    .from("products")
+    .select(
+      "id,name,name_ar,sku,unit_id,is_sellable,item_class,sale_price,cost_price,unit:units!products_unit_id_fkey(name,name_ar)",
+    )
+    .eq("is_active", true)
+    .order("name")
+    .limit(2000);
+  if (error) throw error;
+
+  return ((data ?? []) as any[])
+    .filter((p) => (kind === "sales" ? p.is_sellable !== false : p.item_class !== "SERVICE"))
+    .map((p) => {
+      const price = Number(kind === "sales" ? (p.sale_price ?? 0) : (p.cost_price ?? 0));
+      return {
+        key: `cat:${p.id}`,
+        invoice_item_id: null,
+        product_id: p.id,
+        name: p.name_ar || p.name,
+        name_alt: p.name || null,
+        sku: p.sku ?? null,
+        unit_label: p.unit?.name_ar || p.unit?.name || "وحدة",
+        uom_id: p.unit_id ?? null,
+        available: 0,
+        step: 0.001,
+        unit_price: price,
+        tax_per_unit: 0,
+      } as ReturnItemOption;
+    });
+}
+
+export function todayIso(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}

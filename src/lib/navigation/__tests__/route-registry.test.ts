@@ -275,7 +275,8 @@ check(
 );
 
 const purchasesIndex = procurementSection?.entries.findIndex((e) => e.id === "purchases") ?? -1;
-const purchaseInvoiceIndex = procurementSection?.entries.findIndex((e) => e.id === "purchase-invoice") ?? -1;
+const purchaseInvoiceIndex =
+  procurementSection?.entries.findIndex((e) => e.id === "purchase-invoice") ?? -1;
 check(
   "procurement section has create purchase invoice right under purchases",
   purchasesIndex >= 0 && purchaseInvoiceIndex === purchasesIndex + 1,

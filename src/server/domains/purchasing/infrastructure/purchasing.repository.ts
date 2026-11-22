@@ -660,7 +660,8 @@ export async function insertPurchaseReturn(
   tx: PoolClient,
   a: {
     returnNumber: string;
-    invoiceId: string;
+    /** الفاتورة الأصلية — NULL لمرتجع من الكتالوج. */
+    invoiceId: string | null;
     supplierId: string;
     warehouseId: string;
     subtotal: number;
@@ -669,15 +670,19 @@ export async function insertPurchaseReturn(
     refundMethod: string;
     note: string | null;
     createdBy: string;
+    /** تاريخ المرتجع كما اختاره المستخدم (YYYY-MM-DD). غيابه = الآن. */
+    returnDate?: string | null;
   },
 ): Promise<string> {
+  const { documentTimestamp } =
+    await import("@/server/domains/sales/infrastructure/sales.repository");
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.purchase_returns (
        return_number, invoice_id, supplier_id, warehouse_id,
-       subtotal, tax, total, refund_method, note, created_by
+       subtotal, tax, total, refund_method, note, created_by, created_at
      )
      VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5::numeric, $6::numeric, $7::numeric,
-             $8::public.payment_method, $9, $10::uuid)
+             $8::public.payment_method, $9, $10::uuid, coalesce($11::timestamptz, now()))
      RETURNING id::text AS id`,
     [
       a.returnNumber,
@@ -690,6 +695,7 @@ export async function insertPurchaseReturn(
       a.refundMethod,
       a.note,
       a.createdBy,
+      documentTimestamp(a.returnDate),
     ],
   );
   return rows[0].id;
@@ -705,7 +711,8 @@ export async function insertPurchaseReturnItem(
     tax: number;
     total: number;
     lineType: string;
-    invoiceItemId: string;
+    /** سطر فاتورة الشراء الأصلي — NULL لمرتجع من الكتالوج. */
+    invoiceItemId: string | null;
     uomId: string | null;
     enteredQuantity: number;
     baseQuantity: number;
@@ -806,6 +813,8 @@ export async function balanceAndPostPurchaseReturn(
     returnId: string;
     lines: Array<Record<string, unknown>>;
     actorId: string;
+    /** تاريخ مرتجع المشتريات (YYYY-MM-DD) — يُرحّل القيد عليه. */
+    entryDate?: string | null;
   },
 ): Promise<string | null> {
   const { balanceAndPostReturnInner } = await import("@/server/domains/accounting");
@@ -814,7 +823,7 @@ export async function balanceAndPostPurchaseReturn(
     { userId: args.actorId, claims: { sub: args.actorId, role: "authenticated" } },
     {
       memo: args.memo,
-      entryDate: new Date().toISOString().slice(0, 10),
+      entryDate: args.entryDate ?? new Date().toISOString().slice(0, 10),
       sourceType: "purchase_return",
       sourceId: args.returnId,
       lines: args.lines as never,

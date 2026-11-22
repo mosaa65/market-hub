@@ -13,7 +13,7 @@ import { AuthorizationError, BusinessRuleError } from "@/server/shared/errors/do
 import type { ServerSession } from "@/server/shared/auth/session";
 import { withTransaction } from "@/server/shared/db/transaction";
 import { hasRole } from "@/server/domains/identity/infrastructure/identity.repository";
-import { applyCostMovement, postStockDelta } from "./engine";
+import { postStockDelta } from "./engine";
 import {
   createJournalEntryInner,
   reverseJournalEntryInner,
@@ -26,6 +26,8 @@ import {
   insertCostingPolicyHistory,
   insertOpeningBalanceDocument,
   insertOpeningBalanceLine,
+  openingBankAccount,
+  openingCashboxAccount,
   insertStockAdjustment,
   insertStockAdjustmentItem,
   insertStockTransfer,
@@ -233,10 +235,20 @@ function validateOpeningLine(l: OpeningLineInput): void {
     throw new BusinessRuleError(`Unknown opening section: ${l.section}`);
   }
   if (l.section === "STOCK") {
-    // أرصدة المنتجات الافتتاحية أُزيلت من النظام كلياً — لا تُقبل بستوك هنا.
-    throw new BusinessRuleError(
-      "Stock opening balances are no longer supported; opening entries are limited to receivables, payables, cash, bank, assets, liabilities and capital",
-    );
+    if (!l.productId) {
+      throw new BusinessRuleError("Stock opening line requires a product");
+    }
+    if (!l.warehouseId) {
+      throw new BusinessRuleError("Stock opening line requires a warehouse");
+    }
+    const qty = Number(l.quantity ?? 0);
+    if (qty <= 0) {
+      throw new BusinessRuleError("Stock opening line requires a quantity greater than zero");
+    }
+    const cost = Number(l.unitCost ?? 0);
+    if (cost < 0) {
+      throw new BusinessRuleError("Stock opening line unit cost cannot be negative");
+    }
   }
   const amount = l.amount ?? 0;
   if (amount <= 0) {
@@ -326,6 +338,22 @@ export async function createOpeningBalance(
       if (l.section === "PAYABLE") {
         await assertOpeningSupplierIsNotSystemCash(tx, l.supplierId);
       }
+      if (l.section === "CASH") {
+        const cashboxId = l.cashboxId ?? (l.refType === "cashbox" ? l.refId : null);
+        if (!cashboxId) {
+          throw new BusinessRuleError("An opening cash balance must be linked to a cashbox");
+        }
+        await openingCashboxAccount(tx, cashboxId);
+      }
+      if (l.section === "BANK") {
+        const bankAccountId = l.bankAccountId ?? (l.refType === "bank_account" ? l.refId : null);
+        if (!bankAccountId) {
+          throw new BusinessRuleError(
+            "An opening bank or wallet balance must be linked to a bank account",
+          );
+        }
+        await openingBankAccount(tx, bankAccountId);
+      }
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, documentId, l, side);
     }
@@ -371,6 +399,22 @@ export async function updateOpeningBalance(
       }
       if (l.section === "PAYABLE") {
         await assertOpeningSupplierIsNotSystemCash(tx, l.supplierId);
+      }
+      if (l.section === "CASH") {
+        const cashboxId = l.cashboxId ?? (l.refType === "cashbox" ? l.refId : null);
+        if (!cashboxId) {
+          throw new BusinessRuleError("An opening cash balance must be linked to a cashbox");
+        }
+        await openingCashboxAccount(tx, cashboxId);
+      }
+      if (l.section === "BANK") {
+        const bankAccountId = l.bankAccountId ?? (l.refType === "bank_account" ? l.refId : null);
+        if (!bankAccountId) {
+          throw new BusinessRuleError(
+            "An opening bank or wallet balance must be linked to a bank account",
+          );
+        }
+        await openingBankAccount(tx, bankAccountId);
       }
       const side = l.side === "DEBIT" || l.side === "CREDIT" ? l.side : sectionSide(l.section);
       await insertOpeningBalanceLine(tx, input.documentId, l, side);
@@ -493,10 +537,37 @@ export async function postOpeningBalanceInner(
     const description = (l.description as string) ?? "";
     const memo = `رصيد افتتاحي — ${description}`;
     if (section === "STOCK") {
-      // أرصدة المنتجات الافتتاحية أُزيلت — لا حركات مخزون ولا تحديث تكلفة صنف هنا.
-      throw new BusinessRuleError(
-        `Stock opening lines are no longer supported (document ${doc.documentNumber})`,
-      );
+      const qty = Number(l.quantity ?? 0);
+      const unitCost = Number(l.unit_cost ?? 0);
+      const prodId = l.product_id as string;
+      const whId = l.warehouse_id as string;
+      if (!prodId || !whId || qty <= 0) {
+        throw new BusinessRuleError(`Invalid stock opening line in document ${doc.documentNumber}`);
+      }
+
+      await postStockDelta(tx, {
+        productId: prodId,
+        warehouseId: whId,
+        signedQty: qty,
+        unitCost: unitCost,
+        movementKind: "OPENING",
+        movementTypeLegacy: "opening",
+        sourceType: "opening_balance",
+        sourceId: documentId,
+        note: `رصيد افتتاحي ${doc.documentNumber}`,
+        ownerType: "COMPANY",
+        ownerId: null,
+        actorId: userId,
+      });
+
+      const defaultStockAcct = "1311";
+      jl.push({
+        account_code: (l.ledger_account_code as string) ?? defaultStockAcct,
+        ...(l.side === "CREDIT" ? { credit: roundN(amount, 2) } : { debit: roundN(amount, 2) }),
+        partner_type: "warehouse",
+        partner_id: whId,
+        memo,
+      });
     } else if (section === "RECEIVABLE") {
       const isDebit = l.side !== "CREDIT";
       const debitVal = isDebit ? amount : 0;
@@ -565,23 +636,13 @@ export async function postOpeningBalanceInner(
         memo,
       });
     } else if (section === "CASH") {
-      let cashAccount = (l.ledger_account_code as string) ?? null;
-      let cashMemo = memo;
       const cbId = (l.cashbox_id as string | null) || (l.ref_id as string | null);
-      if (cbId) {
-        const { rows: cbRows } = await tx.query<{
-          name_ar: string;
-          code: string;
-          ledger_account_code: string | null;
-        }>("SELECT name_ar, code, ledger_account_code FROM public.cashboxes WHERE id = $1::uuid", [
-          cbId,
-        ]);
-        if (cbRows[0]) {
-          if (!cashAccount) cashAccount = cbRows[0].ledger_account_code ?? "1101";
-          cashMemo = `رصيد افتتاحي — صندوق: ${cbRows[0].name_ar} (${cbRows[0].code})`;
-        }
+      if (!cbId) {
+        throw new BusinessRuleError("An opening cash balance must be linked to a cashbox");
       }
-      if (!cashAccount) cashAccount = "1101";
+      const cashbox = await openingCashboxAccount(tx, cbId);
+      const cashAccount = cashbox.accountCode;
+      const cashMemo = `رصيد افتتاحي — صندوق: ${cashbox.name} (${cashAccount})`;
 
       jl.push({
         account_code: cashAccount,
@@ -591,32 +652,19 @@ export async function postOpeningBalanceInner(
         memo: cashMemo,
       });
     } else if (section === "BANK") {
-      let bankAccount = (l.ledger_account_code as string) ?? null;
-      let bankMemo = memo;
       const baId = (l.bank_account_id as string | null) || (l.ref_id as string | null);
-      let pType = "bank";
-      if (baId) {
-        const { rows: baRows } = await tx.query<{
-          name_ar: string;
-          bank_name: string;
-          kind: string;
-          ledger_account_code: string | null;
-        }>(
-          "SELECT name_ar, bank_name, kind, ledger_account_code FROM public.company_bank_accounts WHERE id = $1::uuid",
-          [baId],
+      if (!baId) {
+        throw new BusinessRuleError(
+          "An opening bank or wallet balance must be linked to a bank account",
         );
-        if (baRows[0]) {
-          const isWallet = (baRows[0].kind ?? "").toUpperCase() === "WALLET";
-          pType = isWallet ? "wallet" : "bank";
-          if (!bankAccount) {
-            bankAccount = baRows[0].ledger_account_code ?? (isWallet ? "1131" : "1111");
-          }
-          bankMemo = isWallet
-            ? `رصيد افتتاحي — محفظة: ${baRows[0].bank_name} (${baRows[0].name_ar})`
-            : `رصيد افتتاحي — بنك: ${baRows[0].bank_name} (${baRows[0].name_ar})`;
-        }
       }
-      if (!bankAccount) bankAccount = "1111";
+      const bank = await openingBankAccount(tx, baId);
+      const bankAccount = bank.accountCode;
+      const pType = bank.kind === "WALLET" ? "wallet" : "bank";
+      const bankMemo =
+        bank.kind === "WALLET"
+          ? `رصيد افتتاحي — محفظة: ${bank.bankName} (${bank.name}, ${bankAccount})`
+          : `رصيد افتتاحي — بنك: ${bank.bankName} (${bank.name}, ${bankAccount})`;
 
       jl.push({
         account_code: bankAccount,
@@ -629,11 +677,13 @@ export async function postOpeningBalanceInner(
       const fallback =
         section === "ASSET"
           ? "1411"
-          : section === "LIABILITY"
-            ? "2111"
-            : section === "CAPITAL"
-              ? "3111"
-              : null;
+          : section === "CURRENT_ASSET"
+            ? "1101"
+            : section === "LIABILITY"
+              ? "2211"
+              : section === "CAPITAL"
+                ? "3111"
+                : null;
       const account = (l.ledger_account_code as string) ?? fallback;
       if (!account) {
         throw new BusinessRuleError(`No ledger account mapping for ${section}`);
@@ -697,10 +747,24 @@ export async function reverseOpeningBalanceInner(
 ): Promise<string> {
   const userId = session.userId;
   let ok = false;
-  for (const r of ["owner", "manager", "accountant"]) {
-    if (await hasRole(tx, userId, r)) {
-      ok = true;
-      break;
+  try {
+    const { rows: roleRows } = await tx.query<{ ok: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM public.user_roles ur
+         WHERE ur.user_id = $1::uuid AND ur.role = ANY(ARRAY['owner', 'manager', 'accountant']::public.app_role[])
+       ) AS ok`,
+      [userId],
+    );
+    ok = roleRows[0]?.ok === true;
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    for (const r of ["owner", "manager", "accountant"]) {
+      if (await hasRole(tx, userId, r)) {
+        ok = true;
+        break;
+      }
     }
   }
   if (!ok) {
@@ -720,9 +784,11 @@ export async function reverseOpeningBalanceInner(
   const { rows: newRows } = await tx.query<{ id: string }>(
     `INSERT INTO public.opening_balance_documents
        (document_number, effective_date, status, fiscal_year, reverses_document_id,
-        notes, created_by, posted_at, posted_by)
-     VALUES ('OBR-' || $2, $3::date, 'POSTED', $4, $1::uuid,
-       $5, $6::uuid, now(), $6::uuid)
+        notes, created_by, posted_at, posted_by,
+        total_assets, total_liabilities, capital_required)
+     VALUES ('OBR-' || $2, $3::date, 'REVERSED', $4, $1::uuid,
+       $5, $6::uuid, now(), $6::uuid,
+       $7::numeric, $8::numeric, $9::numeric)
      RETURNING id`,
     [
       input.documentId,
@@ -731,6 +797,9 @@ export async function reverseOpeningBalanceInner(
       doc.fiscalYear,
       `عكس القيد الافتتاحي ${doc.documentNumber}: ${reason}`,
       userId,
+      doc.totalAssets ?? 0,
+      doc.totalLiabilities ?? 0,
+      doc.capitalRequired ?? 0,
     ],
   );
   const newId = newRows[0].id;
@@ -755,10 +824,27 @@ export async function reverseOpeningBalanceInner(
     const section = l.section as string;
     const amount = Number(l.amount);
     if (section === "STOCK") {
-      // أرصدة المنتجات الافتتاحية أُزيلت — لا يوجد ما يُخصم من المخزون عند العكس.
-      throw new BusinessRuleError(
-        `Stock opening lines are no longer supported (document ${doc.documentNumber})`,
-      );
+      const qty = Number(l.quantity ?? 0);
+      const unitCost = Number(l.unit_cost ?? 0);
+      const prodId = l.product_id as string;
+      const whId = l.warehouse_id as string;
+
+      if (prodId && whId && qty > 0) {
+        await postStockDelta(tx, {
+          productId: prodId,
+          warehouseId: whId,
+          signedQty: -qty,
+          unitCost: unitCost,
+          movementKind: "OPENING",
+          movementTypeLegacy: "opening",
+          sourceType: "opening_balance_reversal",
+          sourceId: newId,
+          note: `عكس رصيد افتتاحي ${doc.documentNumber}`,
+          ownerType: "COMPANY",
+          ownerId: null,
+          actorId: userId,
+        });
+      }
     } else if (section === "RECEIVABLE") {
       const isDebit = l.side !== "CREDIT";
       const revDebit = isDebit ? 0 : amount;

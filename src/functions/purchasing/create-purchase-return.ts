@@ -1,4 +1,9 @@
-/** Transport — المرحلة 8: مرتجع مشتريات مربوط بفاتورته الأصلية (استبدال create_purchase_return). */
+/** Transport — مرتجع مشتريات: من فاتورة أصلية أو من الكتالوج مباشرة.
+ *
+ * كانت الفاتورة الأصلية إلزامية، وهذا أحد أسباب تعذّر إنشاء المرتجع من
+ * الواجهة. صارت اختيارية: بلا فاتورة يُقيَّم الصنف بآخر تكلفة معروفة له في
+ * المستودع (انظر createCatalogPurchaseReturnInner).
+ */
 import { z } from "zod";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -11,6 +16,11 @@ const inputSchema = z.object({
   supplierId: z.string().uuid(),
   refundMethod: z.string().min(1),
   note: z.string().nullable().optional(),
+  returnDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid return date")
+    .nullable()
+    .optional(),
   items: z
     .array(
       z.object({
@@ -18,6 +28,7 @@ const inputSchema = z.object({
         productId: z.string().uuid(),
         quantity: z.number().positive(),
         uomId: z.string().uuid().nullable().optional(),
+        unitPrice: z.number().min(0).nullable().optional(),
       }),
     )
     .min(1),

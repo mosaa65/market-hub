@@ -715,31 +715,42 @@ export function createSale(
 // ── create_sales_return ─────────────────────────────────────────────────────
 
 export interface ReturnLineInput {
-  invoiceItemId: string;
   productId: string;
   quantity: number;
   uomId?: string | null;
+  /** سطر الفاتورة الأصلي — غيابه يعني سطر مرتجع من الكتالوج. */
+  invoiceItemId?: string | null;
+  /** سعر وحدة الإدخال (اختياري في مسار الكتالوج؛ يسقط لسعر الكتالوج). */
+  unitPrice?: number | null;
 }
 
 export interface CreateSalesReturnInput {
-  invoiceId: string;
+  /**
+   * الفاتورة الأصلية — اختيارية منذ شاشة إنشاء المرتجع الموحدة: يمكن للمستخدم
+   * إضافة بنود من كتالوج الأصناف مباشرة بدل ربط المرتجع بفاتورة بعينها.
+   * إن وُجدت، تُفرض قيودها (نفس العميل والمستودع، الكمية المتبقية القابلة للإرجاع).
+   */
+  invoiceId?: string | null;
   warehouseId?: string | null;
   customerId?: string | null;
   refundMethod: string;
   note?: string | null;
+  /** تاريخ المرتجع (YYYY-MM-DD) — يُحفظ ويُرحَّل عليه القيد المحاسبي. */
+  returnDate?: string | null;
   items: ReturnLineInput[];
 }
 
 async function groupReturnLines(
   tx: PoolClient,
+  invoiceId: string,
   input: CreateSalesReturnInput,
 ): Promise<Map<string, InvoiceItemFacts & { returnedQty: number }>> {
   const grouped = new Map<string, InvoiceItemFacts & { returnedQty: number }>();
   for (const src of input.items) {
     const facts = await invoiceItemFacts(
       tx,
-      input.invoiceId,
-      src.invoiceItemId,
+      invoiceId,
+      src.invoiceItemId as string,
       src.productId,
       src.uomId ?? null,
     );
@@ -765,9 +776,6 @@ export async function createSalesReturnInner(
 ): Promise<{ returnId: string }> {
   const userId = session.userId;
   if (!(await isStaff(tx, userId))) throw new AuthorizationError("Forbidden");
-  if (!input.invoiceId) {
-    throw new BusinessRuleError("A sales return must be linked to its original invoice");
-  }
   if (!Array.isArray(input.items) || input.items.length === 0) {
     throw new BusinessRuleError("No items");
   }
@@ -779,6 +787,14 @@ export async function createSalesReturnInner(
     throw new BusinessRuleError(
       "A return refund method must be one of: cash, card, bank_transfer, mobile_money, split, credit",
     );
+  }
+  if (!input.warehouseId) {
+    throw new BusinessRuleError("Warehouse is required");
+  }
+
+  // مسار الكتالوج: المرتجع يُبنى من الأصناف مباشرة بلا فاتورة أصلية.
+  if (!input.invoiceId) {
+    return createCatalogSalesReturnInner(tx, session, input);
   }
 
   const inv = await lockInvoice(tx, input.invoiceId);
@@ -834,13 +850,13 @@ export async function createSalesReturnInner(
   // تجميع كل سطر أصلي في سطر مرتجع واحد
   const seen = new Set<string>();
   for (const src of input.items) {
-    if (seen.has(src.invoiceItemId)) {
+    if (seen.has(src.invoiceItemId as string)) {
       throw new BusinessRuleError("Combine each original invoice line into one return line");
     }
-    seen.add(src.invoiceItemId);
+    seen.add(src.invoiceItemId as string);
   }
 
-  const grouped = await groupReturnLines(tx, input);
+  const grouped = await groupReturnLines(tx, input.invoiceId, input);
   let sub = 0;
   let tax = 0;
   for (const r of grouped.values()) {
@@ -878,6 +894,7 @@ export async function createSalesReturnInner(
     refundMethod: input.refundMethod,
     note: input.note?.trim() || null,
     createdBy: userId,
+    returnDate: input.returnDate ?? null,
   });
 
   for (const r of grouped.values()) {
@@ -1101,6 +1118,7 @@ export async function createSalesReturnInner(
       sourceId: returnId,
       lines,
       actorId: userId,
+      entryDate: input.returnDate ?? null,
     });
   }
 
@@ -1116,6 +1134,348 @@ export async function createSalesReturnInner(
       total: tot,
       customer_credit: creditAppliedFinal,
       cash_refund: cashRefundFinal,
+      journal_entry_id: entryId,
+    },
+  });
+
+  return { returnId };
+}
+
+/**
+ * مرتجع مبيعات من الكتالوج — بلا فاتورة أصلية.
+ *
+ * شاشة إنشاء المرتجع تُتيح للعميل إضافة أكثر من صنف مباشرة (كما في شاشة
+ * تسجيل المصروف والقيد الافتتاحي). حين لا تكون هناك فاتورة مرتبطة:
+ *  - السعر يؤخذ من سطر الإدخال أو من سعر بيع الكتالوج إن لم يُحدَّد.
+ *  - الكمية تُحوَّل لوحدة الأساس عبر محرك الوحدات نفسه.
+ *  - المخزون يرجع عبر محرك المخزون (postStockDelta) وبتكلفته الحالية.
+ *  - العميل إن اختير: يُخصم من ذمته أو يُسجَّل رصيد دائن حسب طريقة الاسترداد.
+ *  - القيد المحاسبي يعكس الإيراد والضريبة وتكلفة البضاعة المباعة.
+ */
+async function createCatalogSalesReturnInner(
+  tx: PoolClient,
+  session: ServerSession,
+  input: CreateSalesReturnInput,
+): Promise<{ returnId: string }> {
+  const userId = session.userId;
+  const warehouseId = input.warehouseId as string;
+
+  const prepared: Array<{
+    productId: string;
+    uomId: string | null;
+    enteredQty: number;
+    baseQty: number;
+    conversionFactor: number;
+    quantityIncrement: number;
+    enteredPrice: number;
+    unitPrice: number;
+    taxRate: number;
+    lineTotal: number;
+    lineTax: number;
+    lineType: string;
+    effect: string;
+  }> = [];
+
+  let sub = 0;
+  let tax = 0;
+
+  for (const src of input.items) {
+    if (!src.productId || !(src.quantity > 0)) {
+      throw new BusinessRuleError("Every returned item needs a product and a positive quantity");
+    }
+    const facts = await productSaleFacts(tx, src.productId);
+    if (facts === null) {
+      throw new BusinessRuleError(`Item ${src.productId} is not available`);
+    }
+    const [conversionFactor, quantityIncrement, baseQty] = await Promise.all([
+      productUomFactor(tx, src.productId, src.uomId ?? null, "SALE"),
+      productUomQuantityIncrement(tx, src.productId, src.uomId ?? null),
+      productQuantityInBase(tx, src.productId, src.quantity, src.uomId ?? null, "SALE"),
+    ]);
+    if (quantityIncrement > 0) {
+      const ratio = src.quantity / quantityIncrement;
+      if (Math.abs(ratio - Math.round(ratio)) > 1e-9) {
+        throw new BusinessRuleError(
+          `Returned quantity must follow the unit increment ${quantityIncrement}`,
+        );
+      }
+    }
+    if (baseQty !== roundN(baseQty, 3)) {
+      throw new BusinessRuleError(
+        `Returned base quantity exceeds inventory precision for item ${src.productId}`,
+      );
+    }
+
+    const enteredPrice =
+      typeof src.unitPrice === "number" && src.unitPrice > 0
+        ? src.unitPrice
+        : await productUomPrice(tx, src.productId, src.uomId ?? null, "SALE");
+    if (enteredPrice < 0) {
+      throw new BusinessRuleError(`Item ${src.productId} has an invalid return price`);
+    }
+    const unitPrice = roundN(enteredPrice / conversionFactor, 6);
+    const taxRate = facts.taxRate;
+    if (taxRate < 0 || taxRate > 100) {
+      throw new BusinessRuleError(`Item ${src.productId} has an invalid tax configuration`);
+    }
+
+    const lineTotal = roundN(baseQty * unitPrice, 2);
+    const lineTax = roundN((lineTotal * taxRate) / 100, 2);
+    sub += lineTotal;
+    tax += lineTax;
+
+    const effect = await itemStockEffect(tx, src.productId, "in");
+
+    prepared.push({
+      productId: src.productId,
+      uomId: src.uomId ?? null,
+      enteredQty: src.quantity,
+      baseQty,
+      conversionFactor,
+      quantityIncrement,
+      enteredPrice,
+      unitPrice,
+      taxRate,
+      lineTotal,
+      lineTax,
+      lineType: await itemLineType(tx, src.productId, false),
+      effect,
+    });
+  }
+
+  const tot = roundN(sub + tax, 2);
+  if (tot <= 0) throw new BusinessRuleError("The return value must be greater than zero");
+
+  // عميل محدد فقط هو ما يحمل ذمة — الكاشير قد يُرجع بضاعة لعميل نقدي مجهول.
+  const customerId = input.customerId ?? null;
+  if (customerId) {
+    const { rows } = await tx.query<{ is_system: boolean | null }>(
+      `SELECT is_system FROM public.customers WHERE id = $1::uuid AND is_active = true FOR UPDATE`,
+      [customerId],
+    );
+    if (!rows[0]) throw new BusinessRuleError("Selected customer is unavailable");
+  }
+  if (input.refundMethod === "credit" && !customerId) {
+    throw new BusinessRuleError(
+      "A credit return needs a registered customer - the cash customer cannot hold credit",
+    );
+  }
+
+  const returnNumber = await nextSalesReturnNumber(tx);
+  const returnId = await insertSalesReturn(tx, {
+    returnNumber,
+    invoiceId: null,
+    customerId,
+    warehouseId,
+    subtotal: sub,
+    tax,
+    total: tot,
+    refundMethod: input.refundMethod,
+    note: input.note?.trim() || null,
+    createdBy: userId,
+    returnDate: input.returnDate ?? null,
+  });
+
+  for (const p of prepared) {
+    await insertSalesReturnItem(tx, {
+      returnId,
+      productId: p.productId,
+      quantity: p.baseQty,
+      unitPrice: p.unitPrice,
+      tax: p.lineTax,
+      total: p.lineTotal + p.lineTax,
+      lineType: p.lineType,
+      invoiceItemId: null,
+      uomId: p.uomId,
+      enteredQuantity: p.enteredQty,
+      baseQuantity: p.baseQty,
+      uomConversionFactor: p.conversionFactor,
+      enteredUnitPrice: roundN(p.enteredPrice, 4),
+      uomQuantityIncrement: p.quantityIncrement,
+    });
+
+    // تكلفة الإرجاع = متوسط تكلفة آخر استلام/حركة مخزون للصنف في المستودع
+    let unitCost: number | null = null;
+    const { rows: costRows } = await tx.query<{ unit_cost: string | null }>(
+      `SELECT unit_cost
+         FROM public.stock_movements
+        WHERE product_id = $1::uuid
+          AND warehouse_id = $2::uuid
+          AND unit_cost IS NOT NULL
+        ORDER BY created_at DESC LIMIT 1`,
+      [p.productId, warehouseId],
+    );
+    if (costRows[0]?.unit_cost != null) unitCost = Number(costRows[0].unit_cost);
+
+    if (p.effect === "STOCK_RECEIPT") {
+      await postStockDelta(tx, {
+        productId: p.productId,
+        warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: p.baseQty,
+        unitCost,
+        movementKind: "RECEIPT",
+        sourceType: "sales_return",
+        sourceId: returnId,
+        note: `Sales return ${returnNumber}`,
+        actorId: userId,
+        movementTypeLegacy: "sale_return",
+      });
+    }
+  }
+
+  // أثر العميل: خصم من الذمة إن كان مديناً، وإلا رصيد دائن (مرتجع آجل/رصيد).
+  if (customerId) {
+    await customerBalanceLock(tx, customerId);
+    if (input.refundMethod === "credit") {
+      await insertCustomerLedgerEntry(tx, {
+        customerId,
+        entryType: "return",
+        credit: tot,
+        referenceId: returnId,
+        referenceType: "sales_return_credit",
+        sourceKey: `return-credit:${returnId}`,
+        note: "مرتجع مبيعات — رصيد دائن للعميل",
+        createdBy: userId,
+      });
+    } else {
+      const { rows: balRows } = await tx.query<{ balance: string | null }>(
+        `SELECT balance::text FROM public.customers WHERE id = $1::uuid`,
+        [customerId],
+      );
+      const currentDebt = Math.max(0, Number(balRows[0]?.balance ?? 0));
+      const creditApplied = roundN(Math.min(tot, currentDebt), 2);
+      const surplus = roundN(tot - creditApplied, 2);
+      if (creditApplied > 0) {
+        await insertCustomerLedgerEntry(tx, {
+          customerId,
+          entryType: "return",
+          credit: creditApplied,
+          referenceId: returnId,
+          referenceType: "sales_return",
+          sourceKey: `return:${returnId}`,
+          note: "مرتجع مبيعات — خصم من الذمة",
+          createdBy: userId,
+        });
+      }
+      if (surplus > 0) {
+        await insertCustomerLedgerEntry(tx, {
+          customerId,
+          entryType: "return",
+          credit: surplus,
+          referenceId: returnId,
+          referenceType: "sales_return_credit",
+          sourceKey: `return-surplus:${returnId}`,
+          note: "مرتجع مبيعات — استرداد نقدي أسقط الذمة",
+          createdBy: userId,
+        });
+      }
+    }
+    await recalculateCustomerBalance(
+      tx,
+      customerId,
+      `مرتجع مبيعات ${returnNumber}`,
+      "document_repost",
+    );
+  }
+
+  // القيد: عكس الإيراد والضريبة + إعادة المخزون وتكلفته.
+  const lines: JournalLine[] = [];
+  const byBucket = new Map<string, number>();
+  for (const p of prepared) {
+    const bucket = (await productItemClass(tx, p.productId)) ?? "UNCLASSIFIED";
+    byBucket.set(bucket, (byBucket.get(bucket) ?? 0) + p.lineTotal);
+  }
+  for (const [bucket, net] of [...byBucket.entries()].sort()) {
+    if (net === 0) continue;
+    lines.push({
+      account_code: bucket === "BY_PRODUCT" ? "4211" : bucket === "SERVICE" ? "4311" : "4111",
+      debit: roundN(net, 2),
+      memo: `مرتجع إيراد ${bucket}`,
+    });
+  }
+  if (tax !== 0) {
+    lines.push({ account_code: "2311", debit: roundN(tax, 2), memo: "عكس ضريبة القيمة المضافة" });
+  }
+
+  if (input.refundMethod === "credit") {
+    lines.push({
+      account_code: "1211",
+      credit: tot,
+      partner_type: "customer",
+      partner_id: customerId,
+      memo: "عكس ذمم مبيعات — مرتجع آجل",
+    });
+  } else {
+    const cashAcct = await resolveDocumentSettlementAccount(
+      tx,
+      input.refundMethod,
+      null,
+      null,
+      null,
+    );
+    if (!cashAcct) {
+      throw new BusinessRuleError(
+        `No ledger account could be resolved for refund tender ${input.refundMethod} — record the refund through the treasury`,
+      );
+    }
+    lines.push({
+      account_code: cashAcct,
+      credit: tot,
+      memo: "استرداد نقدي للعميل",
+    });
+  }
+
+  const { rows: cogsRows } = await tx.query<{ item_class: string | null; cost: string | null }>(
+    `SELECT p.item_class, sum(coalesce(sm.total_cost, 0))::text AS cost
+       FROM public.stock_movements sm
+       JOIN public.products p ON p.id = sm.product_id
+      WHERE sm.source_type = 'sales_return'
+        AND sm.source_id = $1::uuid
+        AND sm.warehouse_id = $2::uuid
+        AND sm.movement_kind = 'RECEIPT'::public.stock_movement_kind
+      GROUP BY p.item_class`,
+    [returnId, warehouseId],
+  );
+  for (const r of cogsRows) {
+    const cost = Number(r.cost ?? 0);
+    if (cost === 0) continue;
+    const code =
+      r.item_class === "RAW_MATERIAL" ? "1311" : r.item_class === "BY_PRODUCT" ? "1314" : "1313";
+    lines.push({ account_code: code, debit: roundN(cost, 2), memo: `مرتجع مخزون ${r.item_class}` });
+    lines.push({
+      account_code: "5111",
+      credit: roundN(cost, 2),
+      memo: "عكس تكلفة البضاعة المباعة",
+    });
+  }
+
+  const debits = lines.reduce((s, l) => s + (l.debit ?? 0), 0);
+  const credits = lines.reduce((s, l) => s + (l.credit ?? 0), 0);
+  let entryId: string | null = null;
+  if (debits > 0 || credits > 0) {
+    entryId = await balanceAndPostReturn(tx, {
+      memo: `مرتجع مبيعات ${returnNumber}`,
+      sourceType: "sales_return",
+      sourceId: returnId,
+      lines,
+      actorId: userId,
+      entryDate: input.returnDate ?? null,
+    });
+  }
+
+  await insertAudit(tx, {
+    actorId: userId,
+    action: "sales_return.posted",
+    entityType: "sales_return",
+    entityId: returnId,
+    payload: {
+      return_number: returnNumber,
+      invoice_id: null,
+      source: "catalog",
+      customer_id: customerId,
+      total: tot,
       journal_entry_id: entryId,
     },
   });

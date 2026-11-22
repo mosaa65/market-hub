@@ -545,6 +545,7 @@ export const OPENING_SECTIONS = [
   "STOCK",
   "RECEIVABLE",
   "PAYABLE",
+  "CURRENT_ASSET",
   "CASH",
   "BANK",
   "ASSET",
@@ -553,7 +554,9 @@ export const OPENING_SECTIONS = [
 ] as const;
 
 export function sectionSide(section: string): "DEBIT" | "CREDIT" {
-  return ["STOCK", "RECEIVABLE", "CASH", "BANK", "ASSET"].includes(section) ? "DEBIT" : "CREDIT";
+  return ["STOCK", "RECEIVABLE", "CURRENT_ASSET", "CASH", "BANK", "ASSET"].includes(section)
+    ? "DEBIT"
+    : "CREDIT";
 }
 
 export interface OpeningLineInput {
@@ -572,6 +575,75 @@ export interface OpeningLineInput {
   unitCost?: number | null;
   amount?: number | null;
   ledgerAccountCode?: string | null;
+}
+
+export interface OpeningTreasuryVesselAccount {
+  name: string;
+  accountCode: string;
+  kind?: "BANK" | "WALLET";
+  bankName?: string;
+}
+
+/** Resolve a cashbox's posting account through its account_id relationship. */
+export async function openingCashboxAccount(
+  tx: PoolClient,
+  cashboxId: string,
+): Promise<OpeningTreasuryVesselAccount> {
+  const { rows } = await tx.query<{ name: string; account_code: string }>(
+    `SELECT c.name_ar AS name, a.code AS account_code
+       FROM public.cashboxes c
+       JOIN public.accounts a ON a.id = c.account_id
+      WHERE c.id = $1::uuid
+        AND c.is_active = true
+        AND a.account_type::text = 'ASSET'
+        AND a.is_active = true
+        AND a.is_postable = true`,
+    [cashboxId],
+  );
+  if (!rows[0]) {
+    throw new BusinessRuleError(
+      "The selected cashbox or its linked active, postable asset account is unavailable",
+      { cashboxId },
+    );
+  }
+  return { name: rows[0].name, accountCode: rows[0].account_code };
+}
+
+/** Resolve a bank or wallet's posting account through its account_id relationship. */
+export async function openingBankAccount(
+  tx: PoolClient,
+  bankAccountId: string,
+): Promise<OpeningTreasuryVesselAccount> {
+  const { rows } = await tx.query<{
+    name: string;
+    bank_name: string;
+    kind: string;
+    account_code: string;
+  }>(
+    `SELECT b.name_ar AS name, b.bank_name, b.kind, a.code AS account_code
+       FROM public.company_bank_accounts b
+       JOIN public.accounts a ON a.id = b.account_id
+      WHERE b.id = $1::uuid
+        AND b.is_active = true
+        AND b.kind IN ('BANK', 'WALLET')
+        AND a.account_type::text = 'ASSET'
+        AND a.is_active = true
+        AND a.is_postable = true`,
+    [bankAccountId],
+  );
+  const row = rows[0];
+  if (!row) {
+    throw new BusinessRuleError(
+      "The selected bank account or its linked active, postable asset account is unavailable",
+      { bankAccountId },
+    );
+  }
+  return {
+    name: row.name,
+    bankName: row.bank_name,
+    kind: row.kind.toUpperCase() as "BANK" | "WALLET",
+    accountCode: row.account_code,
+  };
 }
 
 export async function insertOpeningBalanceLine(
@@ -693,6 +765,9 @@ export async function lockOpeningDocument(
   documentNumber: string;
   effectiveDate: string;
   fiscalYear: number | null;
+  totalAssets: number;
+  totalLiabilities: number;
+  capitalRequired: number;
 } | null> {
   const { rows } = await tx.query<{
     id: string;
@@ -700,8 +775,11 @@ export async function lockOpeningDocument(
     document_number: string;
     effective_date: string;
     fiscal_year: number | null;
+    total_assets: string;
+    total_liabilities: string;
+    capital_required: string;
   }>(
-    "SELECT id, status::text, document_number, effective_date::text AS effective_date, fiscal_year FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
+    "SELECT id, status::text, document_number, effective_date::text AS effective_date, fiscal_year, total_assets::text, total_liabilities::text, capital_required::text FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
     [documentId],
   );
   if (!rows[0]) return null;
@@ -711,6 +789,9 @@ export async function lockOpeningDocument(
     documentNumber: rows[0].document_number,
     effectiveDate: rows[0].effective_date,
     fiscalYear: rows[0].fiscal_year,
+    totalAssets: Number(rows[0].total_assets || 0),
+    totalLiabilities: Number(rows[0].total_liabilities || 0),
+    capitalRequired: Number(rows[0].capital_required || 0),
   };
 }
 

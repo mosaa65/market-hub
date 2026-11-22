@@ -36,6 +36,8 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/sales-invoice": { allowedRoles: SALES },
   "/sales-invoice/new": { allowedRoles: SALES },
   "/sales-returns": { allowedRoles: SALES },
+  // شاشة إنشاء المرتجع — نفس صلاحية السجل الذي تعود إليه
+  "/sales-returns/new": { allowedRoles: SALES },
   "/returns": { allowedRoles: SALES },
   "/customers": { allowedRoles: SALES },
   // ملف العميل الكامل /customers/:customerId يُغطى تلقائياً بمطابقة البادئة
@@ -101,6 +103,7 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/purchases": { allowedRoles: STOCK },
   "/suppliers": { allowedRoles: STOCK },
   "/purchase-returns": { allowedRoles: STOCK },
+  "/purchase-returns/new": { allowedRoles: STOCK },
 
   // المالية والمحاسبة
   "/expenses": { allowedRoles: FINANCE },
