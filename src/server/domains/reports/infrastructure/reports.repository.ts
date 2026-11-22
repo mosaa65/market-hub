@@ -534,6 +534,7 @@ export async function expenseLookups(tx: PoolClient, includeArchived: boolean): 
           AND a.id IS NOT NULL
           AND a.account_type::text = 'EXPENSE'
           AND a.is_active AND a.is_postable
+          AND a.code NOT IN ('5111', '5611', '5811', '5911', '5921')
       ), '[]'::jsonb),
       'warehouses', COALESCE((
         SELECT jsonb_agg(jsonb_build_object(

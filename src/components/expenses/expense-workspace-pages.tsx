@@ -529,8 +529,8 @@ export function ExpenseGuidePage() {
       >
         <p>
           {isAr
-            ? "من إعدادات المصروفات أنشئ بندًا واضحًا واربطه بحساب مصروف قابل للترحيل. الحساب في الدليل يحدد القيد ونطاق التكلفة تلقائيًا."
-            : "In Expense setup, create a clear item and map it to a postable expense account. The chart account controls the journal and cost scope."}
+            ? "من إعدادات المصروفات، أضف البنود العامة أو الخاصة بخدمة الطحن واربطها بحساباتها. حسابات الإنتاج تُدار من شاشة الإنتاج، وحسابات المبيعات والأصول والتسويات تُرحّل من مساراتها الخاصة."
+            : "Use Expense setup for general items and milling-service costs. Production, sales, fixed-asset, and inventory-settlement accounts use their own workflows."}
         </p>
         <Link
           to="/expenses/setup"
@@ -631,7 +631,7 @@ export function ExpenseGuidePage() {
         </p>
         <p className="rounded-lg bg-muted/50 p-3 font-medium">
           {isAr
-            ? "لا تؤهل بنداً عاماً كاملاً (رواتب وأجور، إيجارات) — أنشئ بنداً جزئياً مثل «حصة الإنتاج من الإيجارات» حتى لا تُرسمل رواتب الإدارة والبيع في المخزون."
+            ? "لا تؤهل بنداً عاماً كاملاً (رواتب إدارية، أجور تشغيل عامة، إيجارات) — لا تُحمّل رواتب الإدارة أو العمالة غير المخصصة لتشغيلة على المخزون."
             : "Never mark a fully shared item (wages, rent) allocateable — create a partial item such as “Production share of rent” so admin and sales costs are not capitalised into stock."}
         </p>
         <Link

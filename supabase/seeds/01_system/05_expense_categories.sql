@@ -43,7 +43,8 @@ SELECT
   (SELECT id FROM public.accounts WHERE code = v.account_code)
 FROM (VALUES
   ('إيجارات',          'إيجارات',           10, '5313'),
-  ('رواتب وأجور',       'رواتب وأجور',        20, '5221'),
+  ('رواتب إدارية',      'رواتب إدارية',       20, '5221'),
+  ('أجور تشغيل عامة',   'أجور تشغيل عامة',    25, '5211'),
   ('كهرباء ومياه',      'كهرباء ومياه',       30, '5311'),
   ('مواصلات ونقل',      'مواصلات ونقل',       40, '5315'),
   ('صيانة وإصلاح',      'صيانة وإصلاح',       50, '5314'),
@@ -52,7 +53,7 @@ FROM (VALUES
   ('مصروفات مكتبية',    'مصروفات مكتبية',     80, '5317'),
   ('تسويق وإعلان',      'تسويق وإعلان',       90, '5318'),
   ('أتعاب مهنية',      'أتعاب مهنية',       100, '5319'),
-  ('مصروفات أخرى',     'مصروفات أخرى',      110, '5911')
+  ('مصروفات عمومية',   'مصروفات عمومية',   110, '5411')
 ) AS v(name, name_ar, sort_order, account_code)
 ON CONFLICT (name) DO UPDATE
   SET name_ar = EXCLUDED.name_ar,
@@ -68,7 +69,10 @@ DECLARE
 BEGIN
   SELECT array_agg(c.name) INTO v_orphans
     FROM public.expense_categories c
-   WHERE c.is_active AND c.account_id IS NULL;
+    LEFT JOIN public.accounts a ON a.id = c.account_id
+   WHERE c.is_active
+     AND (c.account_id IS NULL OR a.id IS NULL OR a.account_type::text <> 'EXPENSE'
+       OR NOT a.is_active OR NOT a.is_postable);
 
   IF v_orphans IS NOT NULL THEN
     RAISE EXCEPTION

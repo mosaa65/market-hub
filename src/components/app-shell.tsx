@@ -324,6 +324,24 @@ const SidebarContents = memo(function SidebarContents({
         : []
       : viewGroups;
 
+  // Nested routes must highlight only the most specific visible link. Without
+  // this, /expenses/new also marks the parent /expenses register as active.
+  const activeSidebarPath = useMemo(() => {
+    let bestPath: string | null = null;
+    for (const group of displayGroups) {
+      for (const entry of group.entries) {
+        const entryPath = entry.path.split("?")[0];
+        const matches =
+          pathname === entryPath ||
+          (entryPath !== "/dashboard" && pathname.startsWith(`${entryPath}/`));
+        if (matches && (!bestPath || entryPath.length > bestPath.length)) {
+          bestPath = entryPath;
+        }
+      }
+    }
+    return bestPath;
+  }, [displayGroups, pathname]);
+
   const groupIcons: Record<string, string> = {
     command_center: "dashboard",
     production: "production",
@@ -570,8 +588,7 @@ const SidebarContents = memo(function SidebarContents({
                       ? // The hub itself: active only when no section is chosen,
                         // otherwise the sectioned link below it takes the mark.
                         pathname === "/settings" && !currentSection
-                      : pathname === entryPath ||
-                        (entryPath !== "/dashboard" && pathname.startsWith(`${entryPath}/`));
+                      : activeSidebarPath === entryPath;
                   const Icon = routeIcon(it.id);
                   const translated = it.i18nKey ? t(it.i18nKey) : undefined;
                   const title =

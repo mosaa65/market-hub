@@ -23,6 +23,7 @@ import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { AmountInput } from "@/components/commerce/amount-input";
 import { POS_FIELD_EMPHASIS_CLASS } from "@/components/commerce/pos-labeled-field";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import {
@@ -453,6 +454,11 @@ export function ExpenseCreatePage({
                       : "No active expense account mapped"}
                   </span>
                 ) : null}
+                <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+                  {ar
+                    ? "الأجور العامة غير المرتبطة بتشغيلة تُسجل على 5211، والرواتب الإدارية على 5221. تكلفة تشغيلة محددة تُسجل من شاشة الإنتاج (5251–5253)، وتكلفة خدمة الطحن المباشرة هنا على 5351–5354؛ أما المشترك فيبقى عامًا."
+                    : "Batch-specific production labor and fuel belong in Production (5251–5253). Direct milling-service costs use 5351–5354 here; shared costs remain general expenses."}
+                </p>
               </div>
 
               <div>
@@ -496,10 +502,13 @@ export function ExpenseCreatePage({
                 <label className="mb-1.5 block text-xs font-bold text-foreground">
                   {ar ? "تاريخ المصروف *" : "Expense Date *"}
                 </label>
-                <FieldInput
-                  type="date"
+                <PosDatePicker
                   value={header.expense_date}
-                  onValueChange={(val) => setHeaderField("expense_date", val)}
+                  onChange={(val) => setHeaderField("expense_date", val)}
+                  lang={lang}
+                  label={ar ? "تاريخ المصروف" : "Expense date"}
+                  className="w-full"
+                  controlClassName="h-10"
                 />
                 {validation.errors.expense_date && (
                   <span className="mt-1 block text-[11px] font-semibold text-destructive">
@@ -532,23 +541,25 @@ export function ExpenseCreatePage({
 
             {/* خيارات اختيارية (المستودع وملاحظات إضافية) */}
             <div className="grid gap-4 pt-2 border-t border-border/40 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
-                  {ar ? "المستودع / الفرع (اختياري)" : "Warehouse (Optional)"}
-                </label>
-                <select
-                  value={header.warehouse_id}
-                  onChange={(e) => setHeaderField("warehouse_id", e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="">{ar ? "بدون تحديد مستودع" : "None"}</option>
-                  {(lookups.data?.warehouses ?? []).map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {ar ? w.name_ar || w.name : w.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {(lookups.data?.warehouses?.length ?? 0) > 1 ? (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">
+                    {ar ? "المستودع (اختياري)" : "Warehouse (Optional)"}
+                  </label>
+                  <select
+                    value={header.warehouse_id}
+                    onChange={(e) => setHeaderField("warehouse_id", e.target.value)}
+                    className={selectClass}
+                  >
+                    <option value="">{ar ? "بدون تحديد مستودع" : "No warehouse"}</option>
+                    {(lookups.data?.warehouses ?? []).map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {ar ? w.name_ar || w.name : w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-muted-foreground">

@@ -183,8 +183,8 @@ export function ExpenseCategoriesSection({
             </CardTitle>
             <CardDescription className="mt-1">
               {isAr
-                ? "كل بند نشط مرتبط بحساب مصروف قابل للترحيل. يمكن إضافة أكثر من وصف للبند على الحساب نفسه عند الحاجة، ويحدد الحساب نطاق التكلفة تلقائيًا."
-                : "Every active item maps to a postable expense account. Multiple labels may share an account when useful; the account determines cost scope."}
+                ? "كل بند يرحّل إلى حسابه المرتبط. يجوز ربط أكثر من وصف بالحساب نفسه للتقارير التفصيلية؛ القيد يظل على الحساب الواحد. حسابات الإنتاج تُدار من شاشة الإنتاج، والحسابات ذات الواجهات الخاصة لا تُستخدم كمصروف يدوي."
+                : "Each item posts to its linked account. Multiple labels may share one account for detailed reports; the journal still posts to that account. Production and dedicated-workflow accounts stay out of manual expense setup."}
             </CardDescription>
           </div>
 
@@ -373,7 +373,7 @@ export function ExpenseCategoriesSection({
                   id="cat-name-ar"
                   value={form.name_ar}
                   onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-                  placeholder={isAr ? "مثال: كهرباء ومياه المطحنة" : "e.g. Electricity & Water"}
+                  placeholder={isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water bill"}
                 />
               </div>
 

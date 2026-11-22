@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
 import { AmountInput } from "@/components/ui/amount-input";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -858,6 +859,11 @@ export function ExpenseFormDialog({
                       : "No expense account is mapped. Link one in Expense Setup before posting."}
                 </span>
               )}
+              <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+                {ar
+                  ? "تكلفة الإنتاج المرتبطة بتشغيلة محددة تُسجل من شاشة الإنتاج (5251–5253). تكاليف خدمة الطحن المباشرة تستخدم 5351–5354، والمصروفات المشتركة تبقى عامة."
+                  : "Batch-specific production costs belong in Production (5251–5253). Direct milling-service costs use 5351–5354; shared costs remain general."}
+              </p>
             </div>
 
             {/* تاريخ المصروف */}
@@ -865,10 +871,13 @@ export function ExpenseFormDialog({
               <label className="mb-1.5 block text-xs font-bold text-foreground">
                 {ar ? "تاريخ المصروف *" : "Expense Date *"}
               </label>
-              <FieldInput
-                type="date"
+              <PosDatePicker
                 value={header.expense_date}
-                onValueChange={(val) => setHeaderField("expense_date", val)}
+                onChange={(val) => setHeaderField("expense_date", val)}
+                lang={lang}
+                label={ar ? "تاريخ المصروف" : "Expense date"}
+                className="w-full"
+                controlClassName="h-10"
               />
               {validation.errors.expense_date && (
                 <span className="mt-1 block text-[11px] font-semibold text-destructive">
@@ -1236,7 +1245,7 @@ export function ExpenseFormDialog({
             <span className="flex items-center gap-2">
               <Landmark className="size-3.5 text-muted-foreground" />
               {ar
-                ? "خيارات محاسبية إضافية (المستودع والملاحظات)"
+                ? "خيارات إضافية"
                 : "Additional Dimensions"}
             </span>
             <ChevronDown
@@ -1246,23 +1255,25 @@ export function ExpenseFormDialog({
 
           {showAdvanced && (
             <div className="mt-3 grid gap-3 border-t border-border/50 pt-3 sm:grid-cols-1">
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-                  {ar ? "المستودع / الفرع" : "Warehouse"}
-                </label>
-                <select
-                  value={header.warehouse_id}
-                  onChange={(e) => setHeaderField("warehouse_id", e.target.value)}
-                  className={cn(selectClass, "h-9 text-xs")}
-                >
-                  <option value="">{ar ? "اختر المستودع…" : "Select warehouse…"}</option>
-                  {(lookups?.warehouses ?? []).map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {ar ? w.name_ar || w.name : w.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {(lookups?.warehouses?.length ?? 0) > 1 || Boolean(header.warehouse_id) ? (
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+                    {ar ? "المستودع" : "Warehouse"}
+                  </label>
+                  <select
+                    value={header.warehouse_id}
+                    onChange={(e) => setHeaderField("warehouse_id", e.target.value)}
+                    className={cn(selectClass, "h-9 text-xs")}
+                  >
+                    <option value="">{ar ? "اختر المستودع…" : "Select warehouse…"}</option>
+                    {(lookups?.warehouses ?? []).map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {ar ? w.name_ar || w.name : w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
 
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">

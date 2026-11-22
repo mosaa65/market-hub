@@ -2,6 +2,8 @@
 import type { PoolClient } from "pg";
 import { expenseRound } from "./expenses.repository";
 
+const RESERVED_EXPENSE_ACCOUNT_CODES = new Set(["5111", "5611", "5811", "5911", "5921"]);
+
 export async function nextExpenseReference(tx: PoolClient): Promise<string> {
   const { rows } = await tx.query<{ n: string }>(
     "SELECT public.fn_next_document_number('expense') AS n",
@@ -290,7 +292,10 @@ export async function writeExpenseLines(
       );
       const accountIsAllowed =
         !allowedAccountCodes || allowedAccountCodes.has(category.account_code ?? "");
-      return !legacyCategory && (!scopeIsAllowed || !accountIsAllowed);
+      const accountUsesAnotherWorkflow = RESERVED_EXPENSE_ACCOUNT_CODES.has(
+        category.account_code ?? "",
+      );
+      return !legacyCategory && (!scopeIsAllowed || !accountIsAllowed || accountUsesAnotherWorkflow);
     });
     if (forbidden) {
       throw new Error(
@@ -598,7 +603,8 @@ export async function linesWithMissingAccounts(tx: PoolClient, entryId: string):
          LEFT JOIN public.accounts a ON a.id = c.account_id
         WHERE l.entry_id = $1::uuid
           AND (c.id IS NULL OR c.account_id IS NULL OR a.id IS NULL
-               OR a.account_type::text <> 'EXPENSE' OR NOT a.is_active OR NOT a.is_postable)
+               OR a.account_type::text <> 'EXPENSE' OR NOT a.is_active OR NOT a.is_postable
+               OR a.code IN ('5111', '5611', '5811', '5911', '5921'))
      ) AS ok`,
     [entryId],
   );

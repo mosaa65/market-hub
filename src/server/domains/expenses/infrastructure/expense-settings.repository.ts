@@ -14,6 +14,8 @@
 import type { PoolClient } from "pg";
 import { expenseRound } from "./expenses.repository";
 
+const RESERVED_EXPENSE_ACCOUNT_CODES = ["5111", "5611", "5811", "5911", "5921"];
+
 /* ─────────────────────────────── reads ─────────────────────────────── */
 
 export interface ExpenseCategoryManagementRow {
@@ -39,7 +41,10 @@ export async function expenseCategoryManagement(
        FROM public.expense_categories c
        JOIN public.accounts a ON a.id = c.account_id
         AND a.account_type::text = 'EXPENSE' AND a.is_active AND a.is_postable
+        AND a.costing_scope <> 'MANUFACTURING'
+        AND a.code <> ALL($1::text[])
       ORDER BY c.sort_order, c.name`,
+    [RESERVED_EXPENSE_ACCOUNT_CODES],
   );
   return rows;
 }
@@ -57,7 +62,10 @@ export async function expenseCategoryPostableAccounts(
     `SELECT a.id::text AS id, a.code::text AS code, a.name_ar
        FROM public.accounts a
       WHERE a.account_type::text = 'EXPENSE' AND a.is_active AND a.is_postable
+        AND a.costing_scope <> 'MANUFACTURING'
+        AND a.code <> ALL($1::text[])
       ORDER BY a.code`,
+    [RESERVED_EXPENSE_ACCOUNT_CODES],
   );
   return rows;
 }
@@ -162,11 +170,14 @@ export async function saveExpenseCategory(
   }
   if (accountId) {
     const { rows } = await tx.query<{
+      code: string;
       account_type: string;
+      costing_scope: string;
       is_active: boolean;
       is_postable: boolean;
     }>(
-      `SELECT account_type::text AS account_type, is_active, is_postable
+      `SELECT code::text AS code, account_type::text AS account_type,
+              costing_scope, is_active, is_postable
          FROM public.accounts WHERE id = $1::uuid FOR SHARE`,
       [accountId],
     );
@@ -174,8 +185,10 @@ export async function saveExpenseCategory(
     if (
       !account ||
       account.account_type !== "EXPENSE" ||
+      account.costing_scope === "MANUFACTURING" ||
       account.is_active !== true ||
-      account.is_postable !== true
+      account.is_postable !== true ||
+      RESERVED_EXPENSE_ACCOUNT_CODES.includes(account.code)
     ) {
       throw Object.assign(new Error("يجب اختيار حساب مصروف نشط وقابل للترحيل"), {
         code: "22023",
@@ -308,10 +321,12 @@ export async function setExpenseCategoryAccount(
     const { rows } = await tx.query<{
       code: string;
       account_type: string;
+      costing_scope: string;
       is_active: boolean;
       is_postable: boolean;
     }>(
-      `SELECT code, account_type::text AS account_type, is_active, is_postable
+      `SELECT code, account_type::text AS account_type,
+              costing_scope, is_active, is_postable
          FROM public.accounts WHERE id = $1::uuid FOR SHARE`,
       [accountId],
     );
@@ -319,8 +334,10 @@ export async function setExpenseCategoryAccount(
     if (
       !acc ||
       acc.account_type !== "EXPENSE" ||
+      acc.costing_scope === "MANUFACTURING" ||
       acc.is_active !== true ||
-      acc.is_postable !== true
+      acc.is_postable !== true ||
+      RESERVED_EXPENSE_ACCOUNT_CODES.includes(acc.code)
     ) {
       throw Object.assign(new Error("يجب اختيار حساب مصروف نشط وقابل للترحيل"), {
         code: "22023",
