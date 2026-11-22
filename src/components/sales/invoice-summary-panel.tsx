@@ -75,7 +75,6 @@ export interface InvoiceSummaryPanelProps {
   effectivePaid: number;
   remaining: number;
   change: number;
-  currencySymbol: string;
   remainingError: string | null;
   lineCount: number;
   totalQuantity?: number;
@@ -292,8 +291,14 @@ export function InvoiceSummaryPanel({
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                // تخطي الحقول المخفية (الخصم والملاحظة) والقفز مباشرة لزر الإصدار
-                rootRef.current?.querySelector<HTMLElement>("[data-summary-submit]")?.focus();
+                // تخطي الحقول المخفية والقفز إلى زر الإصدار الظاهر في هذا المقاس.
+                const selector = window.matchMedia("(min-width: 1024px)").matches
+                  ? "[data-summary-submit]"
+                  : "[data-mobile-summary-submit]";
+                (
+                  rootRef.current?.querySelector<HTMLElement>(selector) ??
+                  document.querySelector<HTMLElement>(selector)
+                )?.focus();
               }
             }}
             className="h-10 rounded-lg border-border/80 bg-surface text-base font-black text-foreground"
@@ -372,7 +377,7 @@ export function InvoiceSummaryPanel({
        *   • تحته شريط كامل/آجل/باقٍ بنسبة مئوية — يفهم الوضع بنظرة واحدة.
        *   • ثم زر الإصدار ملاصقًا — الرقم ثم القرار، بلا بحث.
        */}
-      <div className="shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2">
+      <div className="hidden shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2 lg:block">
         <div className="mb-2">
           <PosTotalsCard
             countLabel={isRtl ? "عدد البنود" : "Line items"}

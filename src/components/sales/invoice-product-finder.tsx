@@ -2,11 +2,12 @@ import * as React from "react";
 import { ArrowDown, ArrowUp, CornerDownLeft, Hash, Package, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { money, getCompanyCurrencySymbol } from "@/lib/format";
+import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
-import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import type { SellableProduct } from "@/lib/sales-invoice";
+import { ItemRoleBadge } from "@/components/item-role-badge";
+import { hasTrackedStock } from "@/components/sales/invoice-pos-types";
 
 /**
  * InvoiceProductFinder — إضافة بنود الفاتورة بالبحث، لا بشبكة منتجات.
@@ -31,6 +32,7 @@ import type { SellableProduct } from "@/lib/sales-invoice";
 export interface InvoiceProductFinderProps {
   products: SellableProduct[];
   isRtl: boolean;
+  allowNegativeSales?: boolean;
   disabled?: boolean;
   /** يُستدعى عند اختيار صنف (Enter أو نقرة) */
   onPick: (product: SellableProduct, uomId?: string) => void;
@@ -65,6 +67,7 @@ function filterProducts(products: SellableProduct[], query: string, limit: numbe
 export function InvoiceProductFinder({
   products,
   isRtl,
+  allowNegativeSales = false,
   disabled,
   onPick,
   onTabForward,
@@ -78,8 +81,6 @@ export function InvoiceProductFinder({
   /** تُفتح النتائج عند الكتابة أو التركيز لتسهيل البحث والاختيار السريع. */
   const [open, setOpen] = React.useState(false);
   const [visibleLimit, setVisibleLimit] = React.useState(limit);
-  const { currencySymbol } = useCompanyCurrency();
-
   const allMatches = React.useMemo(
     () => filterProducts(products, query, products.length || limit),
     [products, query, limit],
@@ -260,7 +261,8 @@ export function InvoiceProductFinder({
             >
               {results.map((product, index) => {
                 const active = index === activeIndex;
-                const outOfStock = product.on_hand <= 0;
+                const tracksStock = hasTrackedStock(product);
+                const outOfStock = tracksStock && product.on_hand <= 0 && !allowNegativeSales;
                 return (
                   <li
                     key={product.id}
@@ -305,11 +307,12 @@ export function InvoiceProductFinder({
                             {product.sku}
                           </span>
                         )}
-                        {product.item_class === "SERVICE" && (
-                          <span className="shrink-0 rounded bg-blue-500/10 px-1 text-[9px] font-medium text-blue-700 dark:text-blue-400">
-                            {isRtl ? "خدمة" : "Service"}
-                          </span>
-                        )}
+                        <ItemRoleBadge
+                          itemClass={product.item_class}
+                          itemNature={product.item_nature}
+                          inventoryPolicy={product.inventory_policy}
+                          isRtl={isRtl}
+                        />
                       </div>
                       <div className="mt-0.5 flex items-center gap-3 text-[11px] text-muted-foreground">
                         <span>
@@ -318,25 +321,32 @@ export function InvoiceProductFinder({
                             {product.default_unit_label || product.base_unit_label || "—"}
                           </strong>
                         </span>
-                        <span>
-                          {isRtl ? "المتوفر:" : "Stock:"}{" "}
-                          <span
-                            className={cn(
-                              "font-mono font-medium",
-                              outOfStock ? "text-rose-500" : "text-foreground/80",
-                            )}
-                          >
-                            {toSystemDigits(
-                              String(
-                                Math.round(
-                                  (product.on_hand /
-                                    Math.max(product.default_sales_factor || 1, 0.000000001)) *
-                                    100,
-                                ) / 100,
-                              ),
-                            )}
+                        {tracksStock && (
+                          <span>
+                            {isRtl ? "المتوفر:" : "Stock:"}{" "}
+                            <span
+                              className={cn(
+                                "font-mono font-medium",
+                                outOfStock ? "text-rose-500" : "text-foreground/80",
+                              )}
+                            >
+                              {toSystemDigits(
+                                String(
+                                  Math.round(
+                                    (product.on_hand /
+                                      Math.max(product.default_sales_factor || 1, 0.000000001)) *
+                                      100,
+                                  ) / 100,
+                                ),
+                              )}
+                            </span>
                           </span>
-                        </span>
+                        )}
+                        {tracksStock && product.on_hand <= 0 && allowNegativeSales && (
+                          <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 dark:text-amber-300">
+                            {isRtl ? "السالب مسموح" : "Negative stock allowed"}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -344,9 +354,6 @@ export function InvoiceProductFinder({
                       <div className="font-mono text-xs font-bold text-foreground">
                         {toSystemDigits(money(product.sale_price))}
                       </div>
-                      <span className="text-[10px] text-muted-foreground">
-                        {getCompanyCurrencySymbol() || currencySymbol}
-                      </span>
                     </div>
 
                     {active && (

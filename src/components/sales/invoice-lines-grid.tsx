@@ -6,7 +6,8 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
-import type { PosCartLine } from "@/components/sales/invoice-pos-types";
+import { hasTrackedStock, type PosCartLine } from "@/components/sales/invoice-pos-types";
+import { ItemRoleBadge } from "@/components/item-role-badge";
 
 /**
  * InvoiceLinesGrid — جدول بنود المستند، لا بطاقات.
@@ -18,13 +19,13 @@ import type { PosCartLine } from "@/components/sales/invoice-pos-types";
  * المفاتيح (تُدار هنا لأنها داخل نطاق التنقل العام، فتمنعه من سحبها)
  * ════════════════════════════════════════════
  *   ↑ / ↓            التنقل بين البنود (الصف النشط)
- *   Enter            حفظ القيمة والانتقال للخلية التالية (الكمية ← السعر ← بند جديد)
+ *   Enter            حفظ القيمة والانتقال للخلية التالية (وآخر سعر ينتقل للعميل)
  *   Shift+Enter      الرجوع للخلية السابقة
  *   Alt+↑ / Alt+↓    تحريك البند أعلى/أسفل في المستند
  *   Delete (فارغ)    حذف الصف النشط
  *
- * لا يفقد المستخدم التركيز أبدًا: Enter على السعر يفتح بندًا جديدًا ويضع المؤشر
- * في الكمية، لأن الإدخال المتسلسل هو الحالة الغالبة في الفاتورة.
+ * الإضافة التالية بعد آخر بند إجراء صريح من زر (+) أو البحث؛ Enter يكمل إلى
+ * بيانات العميل بدلاً من اختيار أول نتيجة بحث بالخطأ.
  */
 
 export interface UnitOption {
@@ -36,7 +37,6 @@ export interface UnitOption {
 export interface InvoiceLinesGridProps {
   lines: PosCartLine[];
   isRtl: boolean;
-  currencySymbol: string;
   onUpdate: (index: number, patch: Partial<PosCartLine>) => void;
   /** وحدات البيع المتاحة للسطر (من `product.sale_uoms` + الأساسية). */
   unitOptionsFor?: (line: PosCartLine) => UnitOption[];
@@ -63,7 +63,6 @@ interface CellHandle {
 export function InvoiceLinesGrid({
   lines,
   isRtl,
-  currencySymbol,
   onUpdate,
   unitOptionsFor,
   onUnitChange,
@@ -100,8 +99,8 @@ export function InvoiceLinesGrid({
       if (field === "qty") return focusCell(row, "price");
       if (field === "price") {
         if (row < lines.length - 1) return focusCell(row + 1, "qty");
-        if (onRequestAdd) return onRequestAdd();
         if (onExitForward) return onExitForward();
+        if (onRequestAdd) return onRequestAdd();
       }
     } else {
       if (field === "price") return focusCell(row, "qty");
@@ -244,6 +243,19 @@ export function InvoiceLinesGrid({
                     <span className="block max-w-[34ch] truncate text-[13px] font-semibold text-foreground">
                       {line.product.name}
                     </span>
+                    <span className="mt-0.5 block">
+                      <ItemRoleBadge
+                        itemClass={line.product.item_class}
+                        itemNature={line.product.item_nature}
+                        inventoryPolicy={line.product.inventory_policy}
+                        isRtl={isRtl}
+                      />
+                    </span>
+                    {line.batchNumber && (
+                      <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
+                        {isRtl ? "دفعة" : "Batch"}: {line.batchNumber}
+                      </span>
+                    )}
                     {line.product.cost_price != null && (
                       <span className="mt-0.5 block text-[10px] text-muted-foreground">
                         {isRtl ? "التكلفة المرجعية" : "Reference cost"}:{" "}
@@ -251,7 +263,6 @@ export function InvoiceLinesGrid({
                           line.product.sale_uoms.find((uom) => uom.unit_id === line.uomId)
                             ?.cost_price ?? line.product.cost_price * (line.uomFactor ?? 1),
                         )}{" "}
-                        {currencySymbol}
                       </span>
                     )}
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -267,6 +278,7 @@ export function InvoiceLinesGrid({
                       )}
                       {(() => {
                         // مقارنة بالوحدة الأساسية: الكمية × عامل التحويل
+                        if (!hasTrackedStock(line.product)) return null;
                         const factor = line.uomFactor ?? 1;
                         if ((Number(line.quantity) || 0) * factor <= Number(line.product.on_hand))
                           return null;
@@ -404,9 +416,6 @@ export function InvoiceLinesGrid({
               <td />
               <td className="px-3 py-2 text-end font-mono text-sm font-black text-foreground">
                 {toSystemDigits(money(totals.amount))}
-                <span className="ms-1 text-[9px] font-normal text-muted-foreground">
-                  {currencySymbol}
-                </span>
               </td>
               <td>
                 <button

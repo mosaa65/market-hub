@@ -30,6 +30,8 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import { createSaleFn } from "@/functions/sales/create-sale";
+import { toCreateSaleItems } from "./sale-payload";
+export { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
 
 const db = supabase as any;
@@ -58,6 +60,7 @@ export interface CatalogLine {
   uom_id?: string | null;
   batch_id?: string | null;
   batch_number?: string | null;
+  is_service?: boolean;
 }
 
 /**
@@ -78,6 +81,7 @@ export interface ServiceLineInput {
 
 export type InvoiceLine = CatalogLine | ServiceLineInput;
 
+/** Map the invoice's view model to the camelCase server-function contract. */
 export interface CreateSalesInvoiceInput {
   warehouseId: string;
   customerId?: string | null;
@@ -124,7 +128,7 @@ export async function fetchSellableProducts(
   const { data, error } = await db
     .from("products")
     .select(
-      `id, sku, barcode, name, name_ar, sale_price, ${includeCost ? "cost_price, " : ""}tax_rate, unit_id, item_class, is_active, unit:units!products_unit_id_fkey(name, name_ar, short_name)`,
+      `id, sku, barcode, name, name_ar, sale_price, ${includeCost ? "cost_price, " : ""}tax_rate, unit_id, item_class, item_nature, inventory_policy, tracking, batch_dispatch_strategy, is_service, is_active, unit:units!products_unit_id_fkey(name, name_ar, short_name)`,
     )
     .eq("is_active", true)
     .eq("is_sellable", true)
@@ -137,10 +141,13 @@ export async function fetchSellableProducts(
   // actually leave today rather than discovering it at posting time.
   const onHand: Record<string, number> = {};
   if (warehouseId) {
-    const { data: inv } = await db
+    const { data: inv, error: inventoryError } = await db
       .from("stock_positions")
       .select("item_id, quantity, is_company_owned")
       .eq("warehouse_id", warehouseId);
+    if (inventoryError) {
+      throw new Error(`تعذّر تحميل رصيد المستودع: ${inventoryError.message}`);
+    }
     for (const r of (inv ?? []) as any[]) {
       if (r.is_company_owned) {
         onHand[r.item_id] = (onHand[r.item_id] ?? 0) + Number(r.quantity ?? 0);
@@ -291,7 +298,12 @@ export async function fetchSellableProducts(
       default_sales_uom_id: defaultUom?.unit_id ?? r.unit_id,
       default_sales_factor: defaultUom?.factor_to_base ?? 1,
       default_unit_label: defaultUom?.label ?? baseUnitLabel,
-      item_class: r.item_class as string | null,
+      item_class: (r.item_class ?? (r.is_service ? "SERVICE" : null)) as string | null,
+      item_nature: (r.item_nature ?? (r.is_service ? "SERVICE" : null)) as string | null,
+      inventory_policy: r.inventory_policy as string | null,
+      is_service: r.is_service as boolean | null,
+      tracking: r.tracking as string | null,
+      batch_dispatch_strategy: r.batch_dispatch_strategy as "FEFO" | "FIFO" | "MANUAL" | null,
       on_hand: onHand[r.id] ?? 0,
     };
   });
@@ -318,6 +330,11 @@ export interface SellableProduct {
   tax_rate: number;
   unit_id: string | null;
   item_class: string | null;
+  item_nature: string | null;
+  inventory_policy: string | null;
+  is_service?: boolean | null;
+  tracking?: string | null;
+  batch_dispatch_strategy?: "FEFO" | "FIFO" | "MANUAL" | null;
   on_hand: number;
   base_unit_label: string | null;
   sale_uoms: SellableUom[];
@@ -364,28 +381,7 @@ export async function createSalesInvoice(
     // that is exactly what a negotiated milling ticket is. Sending a made-up
     // product id here would be rejected by resolve_sale_line, and creating a
     // throwaway product for each sale would fill the catalogue with noise.
-    const items = input.lines.map((l) =>
-      l.kind === "service"
-        ? {
-            product_id: null,
-            quantity: Number(l.quantity),
-            unit_price: Number(l.unit_price),
-            tax_rate: Number(l.tax_rate ?? 0),
-            is_service: true,
-            name: l.name,
-          }
-        : {
-            product_id: l.product_id,
-            quantity: Number(l.quantity),
-            unit_price: Number(l.unit_price),
-            tax_rate: Number(l.tax_rate),
-            is_service: false,
-            name: l.name,
-            batch_id: l.batch_id ?? null,
-            batch_number: l.batch_number ?? null,
-            uom_id: l.uom_id ?? null,
-          },
-    );
+    const items = toCreateSaleItems(input.lines);
 
     const paymentSplits = (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
 

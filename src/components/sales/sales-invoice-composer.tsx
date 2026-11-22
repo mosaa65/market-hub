@@ -76,13 +76,20 @@ import { InvoiceLinesGrid, type UnitOption } from "@/components/sales/invoice-li
 import { InvoiceSummaryPanel } from "@/components/sales/invoice-summary-panel";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { CustomerFormDialog } from "@/components/contacts/customer-form-dialog";
-import { newLineKey, type PosCartLine } from "@/components/sales/invoice-pos-types";
+import {
+  hasTrackedStock,
+  isServiceProduct,
+  newLineKey,
+  type PosCartLine,
+} from "@/components/sales/invoice-pos-types";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useAuth } from "@/lib/auth";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { PosBatchSelectorModal } from "@/components/batches/pos-batch-selector-modal";
+import { useBatchSettings } from "@/hooks/use-batch-settings";
 import {
   getPaymentMethodDefinition,
   paymentMethodLabel,
@@ -170,6 +177,7 @@ export function SalesInvoiceComposer() {
     hasRole("accountant");
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const { data: allowNegativeSales = false } = useNegativeSalesSetting();
+  const { settings: batchSettings } = useBatchSettings();
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -215,6 +223,10 @@ export function SalesInvoiceComposer() {
 
   // Document lines
   const [cart, setCart] = useState<PosCartLine[]>([]);
+  const [pendingBatch, setPendingBatch] = useState<{
+    product: SellableProduct;
+    uomId?: string;
+  } | null>(null);
   const finderRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const { currencySymbol } = useCompanyCurrency();
@@ -296,28 +308,62 @@ export function SalesInvoiceComposer() {
    * hide a line from the printed document and make the two entries impossible
    * to tell apart. The same product sold twice stays two lines.
    */
-  const addProduct = useCallback((product: SellableProduct, requestedUomId?: string) => {
-    const selectedUom =
-      product.sale_uoms?.find((uom) => uom.unit_id === requestedUomId) ??
-      product.sale_uoms?.find((uom) => uom.unit_id === product.default_sales_uom_id) ??
-      product.sale_uoms?.find((uom) => uom.is_default_sale);
-    setCart((current) => [
-      ...current,
-      {
-        key: newLineKey(),
-        product,
-        quantity: "1",
-        unitPrice: String(selectedUom?.sale_price ?? product.sale_price ?? 0),
-        uomId: selectedUom?.unit_id ?? product.unit_id,
-        uomFactor: selectedUom?.factor_to_base ?? 1,
-        uomLabel: selectedUom?.label ?? product.base_unit_label,
-        quantityStep: selectedUom?.quantity_increment ?? 0.001,
-        // RPC sale prices are resolved from the per-unit catalogue setting;
-        // do not present a manual override that the posting engine ignores.
-        priceEditable: false,
-      },
-    ]);
-  }, []);
+  const addProduct = useCallback(
+    (
+      product: SellableProduct,
+      requestedUomId?: string,
+      selectedBatch?: { id: string; batch_number: string; expiry_date: string | null } | null,
+      batchChoiceConfirmed = false,
+    ) => {
+      const selectedUom =
+        product.sale_uoms?.find((uom) => uom.unit_id === requestedUomId) ??
+        product.sale_uoms?.find((uom) => uom.unit_id === product.default_sales_uom_id) ??
+        product.sale_uoms?.find((uom) => uom.is_default_sale);
+      const selectedFactor = selectedUom?.factor_to_base ?? 1;
+      const manualBatchRequired =
+        product.tracking === "BATCH" &&
+        (product.batch_dispatch_strategy === "MANUAL" ||
+          batchSettings.dispatch_strategy === "MANUAL" ||
+          batchSettings.enforce_batch_selection_on_pos);
+      if (manualBatchRequired && !batchChoiceConfirmed) {
+        if (!warehouseId) {
+          toast.error(isRtl ? "اختر المستودع قبل اختيار دفعة الصرف" : "Select a warehouse first");
+          return;
+        }
+        setPendingBatch({ product, uomId: requestedUomId });
+        return;
+      }
+      if (hasTrackedStock(product) && !allowNegativeSales) {
+        const reservedBase = cart
+          .filter((line) => line.product.id === product.id)
+          .reduce((sum, line) => sum + (Number(line.quantity) || 0) * (line.uomFactor ?? 1), 0);
+        if (product.on_hand - reservedBase < selectedFactor) {
+          toast.error(
+            isRtl
+              ? `المخزون المتاح لا يكفي لإضافة ${product.name}`
+              : `Not enough stock to add ${product.name}`,
+          );
+          return;
+        }
+      }
+      setCart((current) => [
+        ...current,
+        {
+          key: newLineKey(),
+          product,
+          quantity: "1",
+          unitPrice: String(selectedUom?.sale_price ?? product.sale_price ?? 0),
+          uomId: selectedUom?.unit_id ?? product.unit_id,
+          uomFactor: selectedFactor,
+          uomLabel: selectedUom?.label ?? product.base_unit_label,
+          quantityStep: selectedUom?.quantity_increment ?? 0.001,
+          batchId: selectedBatch?.id ?? null,
+          batchNumber: selectedBatch?.batch_number ?? null,
+        },
+      ]);
+    },
+    [allowNegativeSales, batchSettings, cart, isRtl, warehouseId],
+  );
 
   function changeLineUom(index: number, unitId: string | null) {
     const line = cart[index];
@@ -341,7 +387,6 @@ export function SalesInvoiceComposer() {
         quantity: String(nextQty),
         quantityStep: baseUnit?.quantity_increment ?? 1,
         unitPrice: String(baseUnit?.sale_price ?? line.product.sale_price ?? 0),
-        priceEditable: false,
       });
       return;
     }
@@ -361,7 +406,7 @@ export function SalesInvoiceComposer() {
     const availableForLine = Math.max(0, line.product.on_hand - reservedByOtherLines);
     const availableInNewUom = availableForLine / newFactor;
 
-    if (!allowNegativeSales && nextQty > availableInNewUom) {
+    if (hasTrackedStock(line.product) && !allowNegativeSales && nextQty > availableInNewUom) {
       if (availableInNewUom >= increment) {
         nextQty = Math.max(increment, Math.floor(availableInNewUom));
         toast.info(
@@ -386,7 +431,6 @@ export function SalesInvoiceComposer() {
       quantity: String(nextQty),
       quantityStep: unit.quantity_increment,
       unitPrice: String(unit.sale_price),
-      priceEditable: false,
     });
   }
 
@@ -424,6 +468,34 @@ export function SalesInvoiceComposer() {
   }
 
   function updateLine(index: number, patch: Partial<PosCartLine>) {
+    const line = cart[index];
+    if (
+      line &&
+      Object.prototype.hasOwnProperty.call(patch, "quantity") &&
+      patch.quantity !== "" &&
+      patch.quantity != null &&
+      hasTrackedStock(line.product) &&
+      !allowNegativeSales
+    ) {
+      const quantity = Number(patch.quantity);
+      const reservedByOtherLines = cart.reduce(
+        (sum, other, otherIndex) =>
+          otherIndex === index || other.product.id !== line.product.id
+            ? sum
+            : sum + (Number(other.quantity) || 0) * (other.uomFactor ?? 1),
+        0,
+      );
+      const requestedBase = quantity * (line.uomFactor ?? 1);
+      const availableBase = line.product.on_hand - reservedByOtherLines;
+      if (quantity > 0 && requestedBase > availableBase + 1e-8) {
+        toast.error(
+          isRtl
+            ? `الكمية تتجاوز المتاح في المخزون (${Math.max(0, availableBase / (line.uomFactor ?? 1))})`
+            : `Quantity exceeds available stock (${Math.max(0, availableBase / (line.uomFactor ?? 1))})`,
+        );
+        return;
+      }
+    }
     setCart((current) => current.map((l, i) => (i === index ? { ...l, ...patch } : l)));
   }
 
@@ -494,8 +566,11 @@ export function SalesInvoiceComposer() {
         quantity: Number(l.quantity) || 0,
         unit_price: Number(l.unitPrice) || 0,
         tax_rate: Number(l.product.tax_rate) || 0,
+        is_service: isServiceProduct(l.product),
         uom_id: l.uomId ?? null,
         unit_label: l.uomLabel ?? null,
+        batch_id: l.batchId ?? null,
+        batch_number: l.batchNumber ?? null,
       })),
     [cart, isRtl],
   );
@@ -550,6 +625,13 @@ export function SalesInvoiceComposer() {
     }
     if (lines.length === 0) {
       return toast.error(isRtl ? "أضف بندًا واحدًا على الأقل" : "Add at least one line item");
+    }
+    if (total <= 0) {
+      return toast.error(
+        isRtl
+          ? "إجمالي الفاتورة يجب أن يكون أكبر من صفر"
+          : "Invoice total must be greater than zero",
+      );
     }
     if (
       cart.some((line) => {
@@ -888,6 +970,7 @@ export function SalesInvoiceComposer() {
                     <InvoiceProductFinder
                       products={products}
                       isRtl={isRtl}
+                      allowNegativeSales={allowNegativeSales}
                       disabled={loading}
                       onPick={addProduct}
                       onTabForward={() =>
@@ -914,7 +997,6 @@ export function SalesInvoiceComposer() {
                       <InvoiceLinesGrid
                         lines={cart}
                         isRtl={isRtl}
-                        currencySymbol={currencySymbol}
                         onUpdate={updateLine}
                         unitOptionsFor={unitOptionsFor}
                         onUnitChange={changeLineUom}
@@ -985,7 +1067,6 @@ export function SalesInvoiceComposer() {
                   effectivePaid={effectivePaid}
                   remaining={remaining}
                   change={payment.change}
-                  currencySymbol={currencySymbol}
                   date={invoiceDate}
                   onDateChange={setInvoiceDate}
                   warehouseLabel={
@@ -1010,7 +1091,7 @@ export function SalesInvoiceComposer() {
                   totalQuantity={cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0)}
                   onNewCustomer={() => setCustomerDialogOpen(true)}
                   submitting={submitting}
-                  canSubmit={lines.length > 0 && payment.isPayable}
+                  canSubmit={lines.length > 0 && total > 0 && payment.isPayable}
                   onSubmit={() => void submit()}
                   onPreviewQuotation={openSalesQuotation}
                   note={note}
@@ -1020,6 +1101,51 @@ export function SalesInvoiceComposer() {
             </div>
           </div>
         </div>
+
+        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-border/80 bg-card/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden">
+          <div className="min-w-0 flex-1">
+            <span className="block text-[10px] text-muted-foreground">
+              {isRtl ? "إجمالي الفاتورة" : "Invoice total"}
+            </span>
+            <span className="block truncate font-mono text-base font-black tabular-nums text-foreground">
+              {toSystemDigits(money(total))}
+            </span>
+          </div>
+          <button
+            type="button"
+            data-mobile-summary-submit
+            data-form-nav
+            onClick={() => void submit()}
+            disabled={lines.length === 0 || total <= 0 || !payment.isPayable || submitting}
+            className="inline-flex h-11 min-w-44 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
+          >
+            {submitting ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <CheckCircle2 className="size-4" />
+            )}
+            <span>{isRtl ? "إصدار الفاتورة" : "Post invoice"}</span>
+          </button>
+        </div>
+
+        {pendingBatch && (
+          <PosBatchSelectorModal
+            open
+            onOpenChange={(open) => {
+              if (!open) setPendingBatch(null);
+            }}
+            productId={pendingBatch.product.id}
+            productName={pendingBatch.product.name}
+            warehouseId={warehouseId}
+            dispatchStrategy={pendingBatch.product.batch_dispatch_strategy}
+            onSelectBatch={(batch) => {
+              const pending = pendingBatch;
+              if (!pending) return;
+              addProduct(pending.product, pending.uomId, batch, true);
+              setPendingBatch(null);
+            }}
+          />
+        )}
 
         <CustomerFormDialog
           open={customerDialogOpen}
