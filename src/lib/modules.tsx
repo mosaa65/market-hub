@@ -98,8 +98,18 @@ export const SYSTEM_MODULES: PlatformModule[] = [
     },
     category: "module",
     dependencies: ["core"],
-    navItems: ["/sales-returns", "/purchase-returns"],
-    routes: ["/_app/sales-returns", "/_app/purchase-returns"],
+    navItems: [
+      "/sales-returns",
+      "/sales-returns/new",
+      "/purchase-returns",
+      "/purchase-returns/new",
+    ],
+    routes: [
+      "/_app/sales-returns",
+      "/_app/sales-returns/new",
+      "/_app/purchase-returns",
+      "/_app/purchase-returns/new",
+    ],
   },
   {
     id: "payments",

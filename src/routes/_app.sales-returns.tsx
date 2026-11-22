@@ -1,46 +1,18 @@
 import { ModuleGuard, useModules } from "@/lib/modules";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
-import { createSalesReturnFn } from "@/functions/sales/create-sales-return";
 import { money } from "@/lib/format";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { QuantityInput } from "@/components/ui/quantity-input";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { toast } from "sonner";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
-import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 import { PrimaryAction } from "@/components/ui/primary-action";
-import { Loader2, Plus, Printer, RotateCcw, Search, Trash2, Truck, Wallet } from "lucide-react";
+import { Plus, Printer, RotateCcw, Truck, Wallet } from "lucide-react";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import type { UnifiedDocumentData } from "@/lib/templates";
-import { translateRpcError } from "@/lib/errors/rpc-errors";
-import {
-  addReturnableQuantities,
-  quantityIncrementDecimals,
-} from "@/lib/invoice-returnable-quantities";
 import { IconButton } from "@/components/ui/icon-button";
 import { VortexDateBadge, VortexMetricCard } from "@/components/vortex-ui";
 import { formatFormalDate } from "@/lib/format-preferences";
@@ -57,13 +29,19 @@ import {
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 
 export const Route = createFileRoute("/_app/sales-returns")({
-  head: () => ({ meta: [{ title: "مرتجعات المبيعات — Vortex ERP" }] }),
+  head: () => ({ meta: [{ title: "سجل مرتجع المبيعات — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="returns">
-      <SalesReturnsPage />
+      <SalesReturnsRouteContent />
     </ModuleGuard>
   ),
 });
+
+function SalesReturnsRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isRoot = pathname.replace(/\/$/, "") === "/sales-returns";
+  return isRoot ? <SalesReturnsPage /> : <Outlet />;
+}
 
 interface Line {
   invoice_item_id: string;
@@ -109,7 +87,7 @@ function SalesReturnsPage() {
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("sales-returns", "cards");
-  const [newReturnOpen, setNewReturnOpen] = useState(false);
+  const navigate = useNavigate();
 
   const whName = useCallback(
     (w?: { name: string | null; name_ar?: string | null } | null) =>
@@ -449,7 +427,7 @@ function SalesReturnsPage() {
   return (
     <div className="space-y-4 pb-12">
       <PageHeader
-        title={isRtl ? "مرتجعات المبيعات" : "Sales Returns"}
+        title={isRtl ? "سجل مرتجع المبيعات" : "Sales Return Register"}
         subtitle={isRtl ? "سجل وأداء مرتجعات المبيعات والعملاء" : "Track customer sales returns"}
       />
 
@@ -515,9 +493,9 @@ function SalesReturnsPage() {
         viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
         action={
           <PrimaryAction
-            label={isRtl ? "مرتجع مبيعات جديد" : "New Sales Return"}
+            label={isRtl ? "إنشاء مرتجع مبيعات" : "Create sales return"}
             icon={<Plus />}
-            onClick={() => setNewReturnOpen(true)}
+            onClick={() => void navigate({ to: "/sales-returns/new" })}
           />
         }
       />
@@ -555,23 +533,15 @@ function SalesReturnsPage() {
               ? "سجّل مرتجع مبيعات جديداً لبدء التتبع."
               : "Record a new sales return to start tracking.",
           action: (
-            <button
-              type="button"
-              onClick={() => setNewReturnOpen(true)}
+            <Link
+              to="/sales-returns/new"
               className="mt-2 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90 active:scale-95"
             >
               <Plus className="size-4" />
               <span>{isRtl ? "إضافة مرتجع مبيعات جديد" : "Add New Sales Return"}</span>
-            </button>
+            </Link>
           ),
         }}
-      />
-
-      <NewSalesReturn
-        open={newReturnOpen}
-        onOpenChange={setNewReturnOpen}
-        onSaved={() => qc.invalidateQueries({ queryKey: ["sales-returns"] })}
-        hasMultiWarehouse={hasMultiWarehouse}
       />
 
       {previewDoc && (
@@ -719,542 +689,5 @@ function SalesReturnListRow({
         />
       </div>
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  New Sales Return dialog                                             */
-/* ------------------------------------------------------------------ */
-
-function NewSalesReturn({
-  open,
-  onOpenChange,
-  onSaved,
-  hasMultiWarehouse,
-}: {
-  open: boolean;
-  onOpenChange: (next: boolean) => void;
-  onSaved: () => void;
-  hasMultiWarehouse?: boolean;
-}) {
-  const { t, lang } = useI18n();
-  const isAr = lang === "ar";
-  const [warehouses, setWarehouses] = useState<any[]>([]);
-  const [customers, setCustomers] = useState<any[]>([]);
-  const [warehouseId, setWarehouseId] = useState("");
-  const [customerId, setCustomerId] = useState<string>("");
-  const [refundMethod, setRefundMethod] = useState("cash");
-  const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
-    method: "cash",
-    paymentMethodId: "cash",
-  });
-  const [note, setNote] = useState("");
-  const [search, setSearch] = useState("");
-  const [customerInvoiceId, setCustomerInvoiceId] = useState<string>("");
-  const [invoiceDiscountFactor, setInvoiceDiscountFactor] = useState(1);
-  const [customerInvoices, setCustomerInvoices] = useState<any[]>([]);
-  const [invoiceItems, setInvoiceItems] = useState<any[]>([]);
-  const [lines, setLines] = useState<Line[]>([]);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    Promise.all([
-      supabase.from("warehouses").select("id,name,name_ar").eq("is_active", true).order("name"),
-      supabase.from("customers").select("id,name").eq("is_active", true).order("name"),
-    ]).then(([w, c]) => {
-      setWarehouses(w.data ?? []);
-      setCustomers(c.data ?? []);
-      if (!warehouseId && w.data?.[0]) setWarehouseId(w.data[0].id);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- مقصود: تحديد المستودع الافتراضي مرة واحدة عند الفتح
-  }, [open]);
-
-  useEffect(() => {
-    if (!customerId) {
-      setCustomerInvoices([]);
-      setCustomerInvoiceId("");
-      setInvoiceItems([]);
-      setLines([]);
-      return;
-    }
-    void (async () => {
-      const { data, error } = await supabase
-        .from("sales_invoices")
-        .select(
-          "id,invoice_number,total,subtotal,discount,created_at,sales_invoice_items(id,quantity,unit_price,base_unit_price,tax,product_id,uom_id,entered_quantity,entered_unit_price,uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar))",
-        )
-        .eq("customer_id", customerId)
-        .order("created_at", { ascending: false });
-      if (error) return;
-      const rows = data ?? [];
-      setCustomerInvoices(rows);
-      const firstId = rows[0]?.id ?? "";
-      setCustomerInvoiceId(firstId);
-      const firstInvoice = rows[0];
-      setInvoiceDiscountFactor(
-        firstInvoice?.subtotal > 0
-          ? 1 - Math.min(1, Number(firstInvoice.discount ?? 0) / Number(firstInvoice.subtotal))
-          : 1,
-      );
-      const rawItems = (rows[0]?.sales_invoice_items ?? []) as any[];
-      let nextItems = rawItems;
-      if (firstId) {
-        try {
-          nextItems = await addReturnableQuantities("sales", firstId, rawItems);
-        } catch (returnError) {
-          toast.error(translateRpcError(returnError, isAr ? "ar" : "en"));
-          return;
-        }
-      }
-      setInvoiceItems(nextItems);
-      setLines([]);
-    })();
-  }, [customerId, lang, isAr]);
-
-  useEffect(() => {
-    if (!customerInvoiceId) {
-      setInvoiceItems([]);
-      setLines([]);
-      return;
-    }
-    void (async () => {
-      const { data, error } = await supabase
-        .from("sales_invoices")
-        .select(
-          "id,invoice_number,subtotal,discount,sales_invoice_items(id,quantity,unit_price,base_unit_price,tax,product_id,uom_id,entered_quantity,entered_unit_price,uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar))",
-        )
-        .eq("id", customerInvoiceId)
-        .maybeSingle();
-      if (error || !data) return;
-      let nextItems: any[];
-      try {
-        nextItems = await addReturnableQuantities(
-          "sales",
-          customerInvoiceId,
-          (data.sales_invoice_items ?? []) as any[],
-        );
-      } catch (returnError) {
-        toast.error(translateRpcError(returnError, isAr ? "ar" : "en"));
-        return;
-      }
-      setInvoiceItems(nextItems);
-      setInvoiceDiscountFactor(
-        Number(data.subtotal) > 0
-          ? 1 - Math.min(1, Number(data.discount ?? 0) / Number(data.subtotal))
-          : 1,
-      );
-      setLines([]);
-    })();
-  }, [customerInvoiceId, lang, isAr]);
-
-  const filtered = useMemo(
-    () =>
-      invoiceItems
-        .filter((item) => {
-          const p = item.products;
-          if (
-            !p ||
-            Number(
-              item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
-            ) <= 0
-          )
-            return false;
-          return (
-            !search ||
-            (p.name ?? "").toLowerCase().includes(search.toLowerCase()) ||
-            (p.name_ar ?? "").includes(search) ||
-            p.sku?.toLowerCase().includes(search.toLowerCase())
-          );
-        })
-        .slice(0, 8),
-    [invoiceItems, search],
-  );
-
-  function addLine(item: any) {
-    const p = item.products;
-    if (!p || !item.id) return;
-    setLines((l) => {
-      const ex = l.find((x) => x.invoice_item_id === item.id);
-      if (ex)
-        return l.map((x) =>
-          x.invoice_item_id === item.id
-            ? { ...x, quantity: Math.min(x.max_quantity, x.quantity + x.quantity_step) }
-            : x,
-        );
-      const maxQuantity = Number(
-        item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 9999,
-      );
-      const quantityStep = Number(
-        item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001,
-      );
-      const initialQuantity = Math.min(maxQuantity, Math.ceil(1 / quantityStep) * quantityStep);
-      return [
-        ...l,
-        {
-          invoice_item_id: item.id,
-          product_id: item.product_id ?? p.id,
-          name: lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar,
-          quantity: initialQuantity,
-          max_quantity: maxQuantity,
-          uom_id: item.uom_id ?? null,
-          unit_label:
-            item.uom?.name_ar ||
-            item.uom?.name ||
-            (lang === "ar" ? "وحدة الفاتورة" : "Invoice unit"),
-          quantity_step: quantityStep,
-          unit_price: Number(item.entered_unit_price ?? item.unit_price ?? 0),
-          tax_per_unit:
-            (Number(item.tax ?? 0) / Math.max(Number(item.quantity ?? 0), 0.000001)) *
-            Number(item.uom_conversion_factor ?? 1),
-        },
-      ];
-    });
-    setSearch("");
-  }
-
-  function removeLine(invoiceItemId: string) {
-    setLines((l) => l.filter((x) => x.invoice_item_id !== invoiceItemId));
-  }
-
-  function updateQty(invoiceItemId: string, qty: number) {
-    if (qty <= 0) return removeLine(invoiceItemId);
-    setLines((l) =>
-      l.map((x) => {
-        if (x.invoice_item_id !== invoiceItemId) return x;
-        const validQty = x.max_quantity > 0 ? Math.min(qty, x.max_quantity) : qty;
-        return { ...x, quantity: validQty };
-      }),
-    );
-  }
-
-  const total =
-    Math.round(
-      lines.reduce(
-        (a, l) => a + l.quantity * (l.unit_price * invoiceDiscountFactor + l.tax_per_unit),
-        0,
-      ) * 100,
-    ) / 100;
-
-  async function save() {
-    if (saving) return;
-    try {
-      if (
-        lines.some(
-          (line) =>
-            Math.abs(
-              line.quantity / line.quantity_step - Math.round(line.quantity / line.quantity_step),
-            ) > 1e-7,
-        )
-      ) {
-        toast.error(
-          isAr
-            ? "الكمية يجب أن تطابق خطوة الوحدة المسجلة في الفاتورة الأصلية"
-            : "Quantity must follow the unit increment saved on the original invoice",
-        );
-        return;
-      }
-      if (!warehouseId || lines.length === 0) {
-        toast.error(t("common.fill_form"));
-        return;
-      }
-      const res = await createSalesReturnFn({
-        data: {
-          invoiceId: customerInvoiceId || null,
-          warehouseId: warehouseId,
-          customerId: customerId || null,
-          refundMethod: refundMethod,
-          note: note || null,
-          items: lines as any,
-        },
-      });
-      const retData: any = res;
-      const returnId = retData?.returnId ?? retData?.id;
-      if (
-        returnId &&
-        (settlement.cashboxId ||
-          settlement.bankAccountId ||
-          settlement.paymentMethodId ||
-          settlement.reference)
-      ) {
-        // توجيه الخزينة يُحدَّث بعد المرتجع مباشرة — فشله يُعرض تحذيرًا صريحًا
-        // بدل ابتلاعه بصمت (كما كان قبل المرحلة 5).
-        const { error: settlementError } = await (supabase as any)
-          .from("sales_returns")
-          .update({
-            cashbox_id: settlement.cashboxId || null,
-            bank_account_id: settlement.bankAccountId || null,
-            payment_method_id: settlement.paymentMethodId || refundMethod || null,
-            payment_reference: settlement.reference || null,
-          })
-          .eq("id", returnId);
-        if (settlementError) {
-          toast.warning(
-            lang === "ar"
-              ? `سُجّل المرتجع، لكن تعذّر توجيه الخزينة: ${settlementError.message}`
-              : `Return recorded, but settlement routing failed: ${settlementError.message}`,
-          );
-        }
-      }
-      toast.success(
-        lang === "ar" ? "تم تسجيل مرتجع المبيعات بنجاح" : "Sales return recorded successfully",
-      );
-      onOpenChange(false);
-      setLines([]);
-      setNote("");
-      onSaved();
-    } catch (err) {
-      // P1-4: رسالة واحدة مترجمة بدل نص PostgreSQL الإنجليزي.
-      toast.error(translateRpcError(err as Error, lang === "ar" ? "ar" : "en"));
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        <Button className="hidden">{lang === "ar" ? "إظهار" : "Show"}</Button>
-      </DialogTrigger>
-      <DialogContent className="max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>{lang === "ar" ? "إنشاء مرتجع مبيعات" : "New Sales Return"}</DialogTitle>
-        </DialogHeader>
-        <div className="grid gap-4 py-2">
-          <div
-            className={`grid grid-cols-1 ${
-              hasMultiWarehouse ? "sm:grid-cols-4" : "sm:grid-cols-3"
-            } gap-3`}
-          >
-            {hasMultiWarehouse && (
-              <div className="grid gap-1.5">
-                <Label>{lang === "ar" ? "المستودع" : "Warehouse"}</Label>
-                <Select value={warehouseId} onValueChange={setWarehouseId}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {warehouses.map((w) => (
-                      <SelectItem key={w.id} value={w.id}>
-                        {isAr ? w.name_ar || w.name : w.name || w.name_ar}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            <div className="grid gap-1.5">
-              <Label>{lang === "ar" ? "العميل" : "Customer"}</Label>
-              <Select value={customerId} onValueChange={setCustomerId}>
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={lang === "ar" ? "اختر العميل..." : "Select customer..."}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {customers.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <Label>{lang === "ar" ? "الفاتورة" : "Invoice"}</Label>
-              <Select value={customerInvoiceId} onValueChange={setCustomerInvoiceId}>
-                <SelectTrigger>
-                  <SelectValue
-                    placeholder={lang === "ar" ? "اختر الفاتورة..." : "Select invoice..."}
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {!customerId && (
-                    <div className="px-3 py-2 text-xs text-muted-foreground">
-                      {lang === "ar" ? "اختر العميل أولاً" : "Choose a customer first"}
-                    </div>
-                  )}
-                  {customerInvoices.map((inv) => (
-                    <SelectItem key={inv.id} value={inv.id}>
-                      {inv.invoice_number} · {money(Number(inv.total))}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5 sm:col-span-2">
-              <Label>{lang === "ar" ? "طريقة ومصدر الاسترداد" : "Refund method & source"}</Label>
-              <DynamicPaymentSelector
-                context="sales_returns"
-                value={refundMethod}
-                onChange={setRefundMethod}
-                settlement={settlement}
-                onSettlementChange={setSettlement}
-                includeCredit={true}
-                compact
-              />
-            </div>
-          </div>
-
-          <div className="relative">
-            <Label className="mb-1.5 block">
-              {lang === "ar" ? "إضافة أصناف المرتجع" : "Add Return Items"}
-            </Label>
-            <div className="relative">
-              <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder={lang === "ar" ? "ابحث بالاسم أو الرمز..." : "Search product or SKU..."}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="ps-9"
-              />
-            </div>
-            {search && filtered.length > 0 && (
-              <div className="absolute z-20 mt-1 w-full rounded-md border border-border bg-popover shadow-lg max-h-60 overflow-auto">
-                {filtered.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="flex w-full items-center justify-between px-3 py-2 text-sm hover:bg-accent text-start"
-                    onClick={() => addLine(item)}
-                  >
-                    <span>
-                      {isAr
-                        ? item.products?.name_ar || item.products?.name
-                        : item.products?.name || item.products?.name_ar}
-                    </span>
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {money(Number(item.entered_unit_price ?? item.unit_price ?? 0))}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-            {invoiceItems.length > 0 && !search && (
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                {invoiceItems.map((item: any) => {
-                  const label =
-                    lang === "ar"
-                      ? item.products?.name_ar || item.products?.name
-                      : item.products?.name || item.products?.name_ar;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => addLine(item)}
-                      className="rounded-xl border border-border bg-surface px-3 py-2 text-left text-sm hover:border-primary/40 hover:bg-primary/5"
-                    >
-                      <div className="font-medium">{label}</div>
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
-                        <span>{item.products?.sku ?? "—"}</span>
-                        <span>
-                          {Number(
-                            item.returnable_entered_quantity ??
-                              item.entered_quantity ??
-                              item.quantity,
-                          )}{" "}
-                          {item.uom?.name_ar ||
-                            item.uom?.name ||
-                            (lang === "ar" ? "وحدة الفاتورة" : "Invoice unit")}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {lines.length > 0 && (
-            <div className="rounded-md border border-border overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                  <tr>
-                    <th className="px-3 py-2 text-start font-semibold">
-                      {lang === "ar" ? "المنتج" : "Product"}
-                    </th>
-                    <th className="px-3 py-2 text-start font-semibold">
-                      {lang === "ar" ? "الكمية" : "Qty"}
-                    </th>
-                    <th className="px-3 py-2 text-start font-semibold">
-                      {lang === "ar" ? "السعر" : "Price"}
-                    </th>
-                    <th className="px-3 py-2 text-end font-semibold">
-                      {lang === "ar" ? "الإجمالي" : "Total"}
-                    </th>
-                    <th className="px-3 py-2 text-end"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((l) => (
-                    <tr key={l.invoice_item_id} className="border-t border-border/60">
-                      <td className="px-3 py-2 font-medium">
-                        {l.name}
-                        <span className="ms-2 text-xs text-muted-foreground">{l.unit_label}</span>
-                      </td>
-                      <td className="px-3 py-2">
-                        {/* الكمية المُوحّدة: أرقام في المنتصف، بلا عجلة ماوس. */}
-                        <QuantityInput
-                          decimals={quantityIncrementDecimals(l.quantity_step)}
-                          displayDecimals={quantityIncrementDecimals(l.quantity_step)}
-                          min={l.quantity_step}
-                          aria-label={lang === "ar" ? "الكمية" : "Quantity"}
-                          value={l.quantity}
-                          onValueChange={(v) =>
-                            updateQty(l.invoice_item_id, v == null ? l.quantity_step : v)
-                          }
-                          className="h-8 w-20"
-                        />
-                      </td>
-                      <td className="px-3 py-2 font-mono">{money(l.unit_price)}</td>
-                      <td className="px-3 py-2 text-end font-mono font-semibold">
-                        {money(
-                          l.quantity * (l.unit_price * invoiceDiscountFactor + l.tax_per_unit),
-                        )}
-                      </td>
-                      <td className="px-3 py-2 text-end">
-                        <button
-                          type="button"
-                          onClick={() => removeLine(l.invoice_item_id)}
-                          className="text-destructive hover:opacity-80"
-                          aria-label={lang === "ar" ? "حذف السطر" : "Remove line"}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="grid gap-1.5">
-            <Label>{lang === "ar" ? "ملاحظات" : "Notes"}</Label>
-            <Textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={lang === "ar" ? "سبب المرتجع..." : "Reason for return..."}
-            />
-          </div>
-
-          <div className="flex items-center justify-between pt-2 border-t border-border">
-            <div className="text-sm">
-              <span className="text-muted-foreground">
-                {lang === "ar" ? "إجمالي المرتجع:" : "Total Return:"}{" "}
-              </span>
-              <span className="text-lg font-bold font-mono text-primary">{money(total)}</span>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
-                {t("common.cancel")}
-              </Button>
-              <Button onClick={save} disabled={saving} className="disabled:opacity-50">
-                {saving && <Loader2 className="h-4 w-4 me-1.5 animate-spin" />}
-                {saving ? (lang === "ar" ? "جاري الحفظ..." : "Saving...") : t("common.save")}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
   );
 }
