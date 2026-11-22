@@ -95,6 +95,21 @@ export function OperationSuccessModal({
     }
   }, [open]);
 
+  const [includeCustodyStatement, setIncludeCustodyStatement] = React.useState<boolean>(true);
+  const hasRemainingBalances = Boolean(
+    millingContext?.fullRemainingBalances && millingContext.fullRemainingBalances.length >= 0,
+  );
+
+  const effectiveMillingContext = React.useMemo(() => {
+    if (!millingContext) return null;
+    return {
+      ...millingContext,
+      includeCustodyStatement: hasRemainingBalances
+        ? includeCustodyStatement
+        : millingContext.includeCustodyStatement,
+    };
+  }, [millingContext, hasRemainingBalances, includeCustodyStatement]);
+
   // Determine appropriate communication event
   const resolvedEvent: CommunicationEventType =
     eventType ||
@@ -108,11 +123,11 @@ export function OperationSuccessModal({
       customer,
       invoice,
       payment,
-      milling: millingContext,
+      milling: effectiveMillingContext,
       language: lang === "ar" ? "ar" : "en",
     });
     return renderMessage(ctx, { settings });
-  }, [open, resolvedEvent, customer, invoice, payment, millingContext, lang, settings]);
+  }, [open, resolvedEvent, customer, invoice, payment, effectiveMillingContext, lang, settings]);
 
   const handleWhatsAppClick = () => {
     if (!renderedMessage?.canSendWhatsApp || !renderedMessage.whatsAppUrl) return;
@@ -250,6 +265,38 @@ export function OperationSuccessModal({
                 ? "هذا العميل لا يوجد لديه رقم هاتف مسجل في النظام."
                 : "This customer has no phone number registered in the system."}
             </span>
+          </div>
+        )}
+
+        {/* خيار إرفاق كشف رصيد الحبوب والمطحونات المتبقي */}
+        {hasRemainingBalances && (
+          <div className="flex items-center justify-between rounded-2xl border border-primary/20 bg-primary/[0.04] p-3 text-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="grid size-8 place-items-center rounded-xl bg-primary/10 text-primary shrink-0">
+                <FileText className="size-4" />
+              </div>
+              <div className="text-start">
+                <span className="font-bold text-foreground block">
+                  {isAr
+                    ? "إرفاق كشف رصيد الحبوب والمطحونات المتبقي"
+                    : "Attach remaining grain & milled stock statement"}
+                </span>
+                <span className="text-[11px] text-muted-foreground block">
+                  {isAr
+                    ? "يوضح للعميل في الإشعار كافة الأصناف المتبقية طرفنا"
+                    : "Lists all items remaining with us in the message"}
+                </span>
+              </div>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 ms-2">
+              <input
+                type="checkbox"
+                checked={includeCustodyStatement}
+                onChange={(e) => setIncludeCustodyStatement(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-10 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+            </label>
           </div>
         )}
 

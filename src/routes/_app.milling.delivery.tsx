@@ -1,5 +1,5 @@
 /**
- * /milling/delivery — واجهة تسليم منتجات الطحن والأمانات بتصميم نقاط البيع السريع (POS).
+ * /milling/delivery — واجهة تسليم منتجات وحبوب الطحن بتصميم نقاط البيع السريع (POS).
  *
  * بدون تمرير للصفحة (Zero-Scroll)، سلة تسليم موحدة في اليسار، شريط بحث ذكي للأصناف
  * المتاحة برصيد العميل، دعم كامل للكيبورد واختصارات سريعة، واحتساب آلي للمتبقي.
@@ -114,6 +114,12 @@ function MillingDeliveryPage() {
       weightKg: number;
       remainingBags: number;
       remainingWeightKg: number;
+    }>;
+    fullRemainingBalances?: Array<{
+      name: string;
+      remainingBags: number;
+      remainingWeightKg: number;
+      itemClass?: string;
     }>;
   } | null>(null);
 
@@ -395,10 +401,28 @@ function MillingDeliveryPage() {
         remainingWeightKg: l.remainingKg,
       }));
 
+      // حساب كشف رصيد الحبوب والمطحونات المتبقي طرفنا بالكامل
+      const fullCustodyRemaining = available
+        .map((b) => {
+          const delivered = parsedLines.find((l) => l.itemId === b.item_id);
+          const delBags = Number(delivered?.bags ?? 0);
+          const delKg = Number(delivered?.kg ?? 0);
+          const remBags = Math.max(0, Number(b.bags_balance) - delBags);
+          const remKg = Math.max(0, Number(b.kg_balance) - delKg);
+          return {
+            name: b.name_ar,
+            remainingBags: remBags,
+            remainingWeightKg: remKg,
+            itemClass: b.item_class,
+          };
+        })
+        .filter((x) => x.remainingBags > 0 || x.remainingWeightKg > 0);
+
       setDeliverySuccess({
         number: docNumber,
         customer: selectedCustomer,
         items: itemsSnapshot,
+        fullRemainingBalances: fullCustodyRemaining,
       });
 
       const uDoc = buildCustodyDeliveryDoc({
@@ -607,12 +631,12 @@ function MillingDeliveryPage() {
 
             {/* منطقة العمل القابلة للتمرير الداخلي: بنود التسليم */}
             <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
-              {/* شريط البحث في أرصدة وأمانات العميل المتاحة */}
+              {/* شريط البحث في أرصدة الحبوب ونواتج العميل المتاحة */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                     <Search className="size-3.5 text-primary" />
-                    <span>البحث في أصناف وأمانات العميل الجاهزة للتسليم</span>
+                    <span>البحث في أصناف الحبوب ونواتج العميل الجاهزة للتسليم</span>
                   </label>
                   <button
                     type="button"
@@ -693,7 +717,7 @@ function MillingDeliveryPage() {
                       {filteredAvailable.length === 0 ? (
                         <div className="py-3 text-center text-xs text-muted-foreground">
                           {available.length === 0
-                            ? "لا توجد أمانات أو نواتج مسجلة لهذا العميل في هذا المستودع."
+                            ? "لا توجد حبوب أو نواتج مسجلة لهذا العميل في هذا المستودع."
                             : "لا توجد نتائج مطابقة لنص البحث."}
                         </div>
                       ) : (
@@ -936,7 +960,7 @@ function MillingDeliveryPage() {
 
                             <div className="col-span-2 flex items-center justify-between rounded-xl bg-muted/40 px-3 py-2 text-xs border border-border/50">
                               <span className="text-[11px] text-muted-foreground">
-                                المتبقي بالأمانة:
+                                الرصيد المتبقي:
                               </span>
                               <span
                                 className={cn(
@@ -1034,16 +1058,16 @@ function MillingDeliveryPage() {
               {/* تنبيه الصرف بالسالب إن كان مفعّلاً */}
               {allowNegativeCustodyDelivery && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
-                  تسليم الحبوب بالسالب مفعّل. أي كمية تتجاوز رصيد الأمانات ستُسجّل كعجز على حساب العميل.
+                  تسليم الحبوب بالسالب مفعّل. أي كمية تتجاوز الرصيد المتاح ستُسجّل كعجز على حساب العميل.
                 </div>
               )}
 
-              {/* بيان حركة رصيد الأمانات (قبل وبعد التسليم) */}
+              {/* بيان حركة رصيد الحبوب والنواتج (قبل وبعد التسليم) */}
               <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
                     <Layers className="size-3.5 text-primary" />
-                    <span>بيان رصيد الأمانات (قبل وبعد التسليم)</span>
+                    <span>بيان أرصدة الحبوب والنواتج (قبل وبعد التسليم)</span>
                   </h4>
                   <span className="text-[10px] text-muted-foreground">
                     {available.length} صنف متاح
@@ -1053,8 +1077,8 @@ function MillingDeliveryPage() {
                 {available.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border/70 p-4 text-center text-xs text-muted-foreground">
                     {!customerId
-                      ? "اختر العميل لعرض حركة الأمانات"
-                      : "لا توجد أمانات أو نواتج مسجلة لهذا العميل"}
+                      ? "اختر العميل لعرض حركة الحبوب والنواتج"
+                      : "لا توجد حبوب أو نواتج مسجلة لهذا العميل"}
                   </div>
                 ) : (
                   <div className="space-y-1.5 max-h-52 overflow-y-auto pe-1">
@@ -1132,7 +1156,7 @@ function MillingDeliveryPage() {
               <div className="flex items-start gap-2 rounded-xl bg-muted/40 p-2.5 text-[11px] text-muted-foreground border border-border/50">
                 <ShieldCheck className="size-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">
-                  سند تسليم رسمي موثق ومطابق لنظام الحسابات والأمانات. يُطبع حرارياً ومتاح للإرسال عبر واتساب فوراً.
+                  سند تسليم رسمي موثق ومطابق لنظام الحسابات وأرصدة العميل. يُطبع حرارياً ومتاح للإرسال عبر واتساب فوراً.
                 </span>
               </div>
             </div>
@@ -1186,6 +1210,8 @@ function MillingDeliveryPage() {
               ticketNumber: deliverySuccess.number,
               status: "مسلّم",
               items: deliverySuccess.items,
+              fullRemainingBalances: deliverySuccess.fullRemainingBalances,
+              includeCustodyStatement: true,
             }}
           />
         )}

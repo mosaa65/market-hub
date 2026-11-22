@@ -770,7 +770,7 @@ function MillingIntakePage() {
                 (balances.data ?? []).some((b) => b.bags_balance > 0 || b.kg_balance > 0) && (
                   <div className="rounded-xl border border-border/70 bg-muted/20 p-2 space-y-1">
                     <span className="text-[10px] font-bold text-muted-foreground block">
-                      رصيد أمانات الحبوب الحالي للعميل في هذا المستودع:
+                      رصيد الحبوب الحالي للعميل في هذا المستودع:
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {(balances.data ?? [])

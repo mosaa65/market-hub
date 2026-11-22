@@ -128,6 +128,13 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
         remainingBags: item.remainingBags == null ? null : Number(item.remainingBags),
         remainingWeightKg: item.remainingWeightKg == null ? null : Number(item.remainingWeightKg),
       })),
+      includeCustodyStatement: options.milling.includeCustodyStatement,
+      fullRemainingBalances: options.milling.fullRemainingBalances?.map((b) => ({
+        name: b.name || "",
+        remainingBags: Number(b.remainingBags) || 0,
+        remainingWeightKg: Number(b.remainingWeightKg) || 0,
+        itemClass: b.itemClass,
+      })),
     };
   }
 

@@ -520,7 +520,7 @@ function MillingMillPage() {
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
-                    العميل صاحب الأمانة *
+                    العميل *
                   </label>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5">
                     <PartyPicker
@@ -637,11 +637,11 @@ function MillingMillPage() {
                   </div>
                 ) : grainBalances.length === 0 ? (
                   <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-center text-xs text-amber-700 dark:text-amber-300 font-semibold">
-                    لا توجد أمانات حبوب خام مودعة باسم هذا العميل في هذا المستودع.
+                    لا توجد حبوب خام مودعة باسم هذا العميل في هذا المستودع.
                   </div>
                 ) : (
                   <>
-                    {/* شريط البحث في أمانات حبوب العميل */}
+                    {/* شريط البحث في حبوب العميل */}
                     <div className="relative">
                       <div className="pointer-events-none absolute inset-y-0 start-0 flex items-center ps-3 text-muted-foreground">
                         <Search className="size-4" />
@@ -678,7 +678,7 @@ function MillingMillPage() {
                             setGrainSearchOpen(false);
                           }
                         }}
-                        placeholder="ابحث في أمانات حبوب العميل (اسم، كود، رصيد) أو اضغط Enter للإضافة…"
+                        placeholder="ابحث في حبوب العميل المتاحة (اسم، كود، رصيد) أو اضغط Enter للإضافة…"
                         className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-amber-500/50 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                       />
                       {grainSearchQuery ? (
@@ -699,7 +699,7 @@ function MillingMillPage() {
                       )}
                     </div>
 
-                    {/* قائمة نتائج البحث التسامحي لأمانات الحبوب */}
+                    {/* قائمة نتائج البحث التسامحي لحبوب العميل */}
                     {grainSearchOpen && (
                       <div
                         ref={grainSearchDropdownRef}
@@ -707,7 +707,7 @@ function MillingMillPage() {
                       >
                         {filteredGrainBalances.length === 0 ? (
                           <div className="p-3 text-center text-xs font-semibold text-muted-foreground">
-                            لا توجد أمانات حبوب مطابقة للبحث
+                            لا توجد حبوب مطابقة للبحث
                           </div>
                         ) : (
                           <div className="space-y-0.5">
@@ -1542,7 +1542,7 @@ function MillingMillPage() {
               {customerId && warehouseId && grainBalances.length > 0 && (
                 <div className="rounded-2xl border border-border/70 bg-muted/20 p-2.5 space-y-1.5">
                   <span className="text-[10px] font-bold text-muted-foreground block">
-                    المتبقي من أمانات العميل بعد هذه العملية:
+                    المتبقي من رصيد العميل بعد هذه العملية:
                   </span>
                   <div className="space-y-1">
                     {grainBalances.map((b) => {
