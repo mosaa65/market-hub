@@ -521,7 +521,7 @@ function BarcodesPage() {
               toast.success(lang === "ar" ? "تم اختيار المنتج" : "Product selected");
             } else {
               setSearch(scanned);
-              toast(
+              toast.info(
                 lang === "ar"
                   ? `الباركود ${scanned} غير مرتبط`
                   : `${scanned} not linked to any product`,

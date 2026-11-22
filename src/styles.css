@@ -1132,6 +1132,12 @@ ol[data-sonner-toaster].vortex-toaster-container {
     0 18px 40px -18px oklch(0.2 0.03 258 / 0.22), 0 4px 12px -4px oklch(0.2 0.03 258 / 0.08);
 }
 
+/* النوافذ المنبثقة (Dialog/Sheet) تعطّل اللمس على body؛ نُبقي الإشعارات قابلة
+   للتمرير والسحب والتوسيع حتى أثناء فتحها. */
+ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] {
+  pointer-events: auto;
+}
+
 /* ---- البطاقة ---- */
 ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast].vortex-toast-card {
   --vt-accent: var(--primary);
@@ -1269,6 +1275,7 @@ ol[data-sonner-toaster].vortex-toaster-container.vortex-toaster-container
 ol[data-sonner-toaster].vortex-toaster-container.vortex-toaster-container
   [data-sonner-toast][data-removed="true"]:not([data-swipe-out="true"]) {
   opacity: 0;
+  pointer-events: none;
 }
 
 /* أثناء السحب: بلا تأخير — يتبع الإصبع مباشرة */
