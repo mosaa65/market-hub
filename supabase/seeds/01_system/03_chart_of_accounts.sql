@@ -93,11 +93,26 @@ ON CONFLICT (code) DO UPDATE SET
   is_postable = false;
 
 INSERT INTO public.accounts
+  (code, name_ar, account_type, parent_id, is_system, is_postable, notes)
+SELECT v.code, v.name_ar, 'EXPENSE', p.id, true, false, v.notes
+FROM (VALUES
+  ('5250', 'تكاليف التصنيع والإنتاج', 'حساب تجميعي للتكاليف المباشرة القابلة للإسناد إلى إنتاج مخزون المنشأة.'),
+  ('5350', 'تكاليف خدمة الطحن', 'حساب تجميعي للتكاليف المقاسة لنشاط خدمة الطحن.')
+) AS v(code, name_ar, notes)
+JOIN public.accounts p ON p.code = CASE v.code WHEN '5250' THEN '5100' ELSE '5300' END
+ON CONFLICT (code) DO UPDATE
+  SET parent_id = EXCLUDED.parent_id,
+      name_ar = EXCLUDED.name_ar,
+      is_postable = false,
+      is_active = true;
+
+INSERT INTO public.accounts
   (code,  name_ar,                             account_type, is_system, is_postable, requires_reconciliation, notes)
 VALUES
 
   -- ═══ الأصول المتداولة ═══════════════════════════════════════════════════
   ('1101', 'النقدية بالصندوق',                  'ASSET', true,  true,  true,  NULL),
+  ('1132', 'سلف ودفعات مقدمة للموردين',          'ASSET', true, true, false, 'أصل متداول يفصل دفعات الموردين المقدمة عن ذمم الموردين.'),
   ('1111', 'حسابات البنوك',                      'ASSET', true,  true,  true,  'حساب تجميعي للتحويلات البنكية؛ تُضاف الحسابات البنكية الفعلية من إعدادات المنشأة.'),
   ('1131', 'المحافظ الإلكترونية',                'ASSET', true,  true,  true,  'حساب تجميعي للمحافظ؛ تُضاف المحافظ الفعلية من إعدادات المنشأة.'),
   ('1211', 'ذمم العملاء',                        'ASSET', true,  true,  false, 'ما هو مستحق لنا على العملاء مقابل مبيعات آجلة.'),
@@ -126,7 +141,7 @@ VALUES
 
   -- ═══ الخصوم ════════════════════════════════════════════════════════════
   ('2111', 'ذمم الموردين',                       'LIABILITY', true, true, false, 'ما هو مستحق علينا للموردين.'),
-  ('2121', 'أمانات العملاء',                     'LIABILITY', true, true, false, 'التزام مقابل بضاعة مملوكة للعملاء عندنا. يقابله أصل 1321.'),
+  ('2121', 'دفعات مقدمة من العملاء',              'LIABILITY', true, true, false, 'التزام مقابل المبالغ المقبوضة من العملاء قبل تسليم السلع أو الخدمات.'),
   ('2211', 'قروض بنكية قصيرة الأجل',             'LIABILITY', true, true, false, NULL),
   ('2221', 'مصروفات مستحقة الدفع',               'LIABILITY', true, true, false, 'مصروف استُهلك ولم يُسدد: رواتب مستحقة، فواتير خدمات لم تُدفع.'),
   ('2231', 'إيرادات مستحقة',                     'LIABILITY', true, true, false, 'إيراد تحقق ولم يُفوتر بعد.'),
@@ -149,14 +164,20 @@ VALUES
   ('5111', 'تكلفة المبيعات',                     'EXPENSE', true, true, false, 'يُقيَّد فيه ثمن البضاعة الخارجة من المخزون عند البيع.'),
 
   -- ── العمالة ────────────────────────────────────────────────────────────
-  -- 5211 يستخدمه محرّك الإنتاج لأجور العمالة المباشرة، فلا يُغيّر كوده.
+  -- تكاليف الإنتاج القابلة للقياس لها حسابات مستقلة تحت 5250.
   ('5211', 'أجور العمالة المباشرة',              'EXPENSE', true, true, false, 'أجور تُحمَّل مباشرةً على تكلفة الإنتاج.'),
+  ('5251', 'أجور عمالة الإنتاج',                  'EXPENSE', true, true, false, 'أجر يمكن تحديده مباشرة لتشغيلة إنتاج واحدة.'),
+  ('5252', 'وقود وديزل مباشر للإنتاج',            'EXPENSE', true, true, false, 'وقود مقاس ومستخدم مباشرة في تشغيلة إنتاج واحدة.'),
+  ('5253', 'مواد تعبئة غير مخزنية للإنتاج',       'EXPENSE', true, true, false, 'مواد تعبئة غير مدارة كمخزون ومخصصة لتشغيلة إنتاج واحدة.'),
+  ('5351', 'عمالة خدمة الطحن',                    'EXPENSE', true, true, false, 'عمالة يمكن تحديدها مباشرة لخدمة الطحن.'),
+  ('5352', 'طاقة ووقود خدمة الطحن',                'EXPENSE', true, true, false, 'طاقة أو وقود مقاس لنشاط خدمة الطحن.'),
+  ('5353', 'صيانة معدات خدمة الطحن',              'EXPENSE', true, true, false, 'صيانة مخصصة لمعدات خدمة الطحن فقط.'),
+  ('5354', 'مواد تشغيل خدمة الطحن',                'EXPENSE', true, true, false, 'مواد تشغيل مباشرة لخدمة الطحن.'),
   ('5221', 'رواتب إدارية',                       'EXPENSE', true, true, false, 'رواتب الموظفين الإداريين — مصروف الفترة لا تكلفة المنتج.'),
   ('5231', 'مكافآت وتأمينات اجتماعية',           'EXPENSE', true, true, false, NULL),
 
   -- ── التشغيل ────────────────────────────────────────────────────────────
-  -- 5311 يستخدمه محرّك الإنتاج للمصاريف غير المباشرة، فلا يُغيّر كوده.
-  ('5311', 'كهرباء ووقود',                       'EXPENSE', true, true, false, 'يشمل ما يُحمَّل على تكلفة الإنتاج من طاقة ووقود.'),
+  ('5311', 'كهرباء ومرافق عامة',                  'EXPENSE', true, true, false, 'مصروف فترة للطاقة والمرافق المشتركة؛ لا يوزع على تشغيلات قصيرة.'),
   ('5312', 'اتصالات وإنترنت',                     'EXPENSE', true, true, false, NULL),
   ('5313', 'إيجارات',                            'EXPENSE', true, true, false, 'إيجار الفترة. الإيجار المدفوع مقدمًا يُرسَّم في 1511 ثم يُستهلك هنا.'),
   ('5314', 'صيانة وإصلاح',                       'EXPENSE', true, true, false, NULL),
@@ -187,7 +208,7 @@ ON CONFLICT (code) DO NOTHING;
 UPDATE public.accounts child
    SET parent_id = parent.id
   FROM (VALUES
-    ('1101','1100'), ('1111','1100'), ('1131','1100'),
+    ('1101','1100'), ('1111','1100'), ('1131','1100'), ('1132','1200'),
     ('1211','1200'),
     ('1311','1300'), ('1312','1300'), ('1313','1300'), ('1314','1300'),
     ('1315','1300'), ('1316','1300'), ('1317','1300'), ('1321','1300'),
@@ -199,8 +220,10 @@ UPDATE public.accounts child
     ('3111','3100'), ('3211','3100'),
     ('3911','3900'), ('3921','3900'),
     ('4111','4100'), ('4211','4100'), ('4311','4100'), ('4911','4900'),
-    ('5111','5100'),
+    ('5111','5100'), ('5250','5100'),
     ('5211','5200'), ('5221','5200'), ('5231','5200'),
+    ('5251','5250'), ('5252','5250'), ('5253','5250'),
+    ('5350','5300'), ('5351','5350'), ('5352','5350'), ('5353','5350'), ('5354','5350'),
     ('5311','5300'), ('5312','5300'), ('5313','5300'), ('5314','5300'),
     ('5315','5300'), ('5316','5300'), ('5317','5300'), ('5318','5300'), ('5319','5300'),
     ('5411','5400'), ('5511','5400'), ('5611','5600'),
@@ -209,6 +232,26 @@ UPDATE public.accounts child
   JOIN public.accounts parent ON parent.code = links.parent_code
  WHERE child.code = links.child_code
    AND child.parent_id IS DISTINCT FROM parent.id;
+
+DO $verify_cost_accounts$
+DECLARE
+  v_invalid text[];
+BEGIN
+  SELECT array_agg(code ORDER BY code)
+    INTO v_invalid
+    FROM public.accounts
+   WHERE code IN ('5251','5252','5253','5351','5352','5353','5354')
+     AND (NOT is_active OR NOT is_postable OR account_type::text <> 'EXPENSE'
+       OR (code LIKE '525%' AND costing_scope <> 'MANUFACTURING')
+       OR (code LIKE '535%' AND costing_scope <> 'MILLING_SERVICE'));
+  IF v_invalid IS NOT NULL OR (
+    SELECT count(*) FROM public.accounts WHERE code IN ('5251','5252','5253','5351','5352','5353','5354')
+  ) <> 7 THEN
+    RAISE EXCEPTION 'Chart of accounts is missing or misclassifies direct cost accounts: %',
+      coalesce(array_to_string(v_invalid, ', '), 'required account missing');
+  END IF;
+END;
+$verify_cost_accounts$;
 
 -- حساب الشيكات التاريخي مطلوب لتسوية الشيكات المفتوحة القديمة فقط؛ لا يظهر
 -- كوسيلة دفع جديدة ولا يعيد إنشاء الحسابات البنكية/المحافظ المتقاعدة.

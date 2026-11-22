@@ -22,34 +22,10 @@ ALTER TABLE public.opening_balance_lines
   ADD COLUMN IF NOT EXISTS cashbox_id uuid REFERENCES public.cashboxes(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS bank_account_id uuid REFERENCES public.company_bank_accounts(id) ON DELETE SET NULL;
 
--- 1. غرس وتحديث حسابات السلف والدفعات المقدمة في شجرة الحسابات
-INSERT INTO public.accounts (code, name_ar, account_type, parent_id, is_system, is_postable, notes)
-VALUES
-  (
-    '1132',
-    'سلف ودفعات مقدمة للموردين',
-    'ASSET',
-    (SELECT id FROM public.accounts WHERE code = '1200' OR code = '1100' LIMIT 1),
-    true,
-    true,
-    'أصل متداول: دفعات وسلف مقدمة للموردين قبل استلام الفواتير والبضائع — يُفصل عن الذمم الدائنة.'
-  ),
-  (
-    '2121',
-    'دفعات مقدمة من العملاء',
-    'LIABILITY',
-    (SELECT id FROM public.accounts WHERE code = '2100' OR code = '2000' LIMIT 1),
-    true,
-    true,
-    'التزام متداول: مقبوضات ودفعات مقدمة من العملاء قبل تسليم البضاعة أو الفوترة.'
-  )
-ON CONFLICT (code) DO UPDATE SET
-  name_ar = EXCLUDED.name_ar,
-  account_type = EXCLUDED.account_type,
-  is_postable = true,
-  is_active = true;
+-- The account rows 1132 and 2121 are system chart data. They are defined once
+-- in seeds/01_system/03_chart_of_accounts.sql after migrations have completed.
 
--- 2. الدالة المركزية لإعادة احتساب رصيد المورد من حركات دفتر الأستاذ (supplier_ledger)
+-- 1. الدالة المركزية لإعادة احتساب رصيد المورد من حركات دفتر الأستاذ (supplier_ledger)
 CREATE OR REPLACE FUNCTION public.recalculate_supplier_balance(
   p_supplier_id uuid,
   p_reason text DEFAULT NULL::text

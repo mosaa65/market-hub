@@ -289,7 +289,7 @@ ALTER TABLE ONLY public.expense_attachments
 --
 
 ALTER TABLE ONLY public.expense_categories
-    ADD CONSTRAINT expense_categories_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id) ON DELETE SET NULL;
+    ADD CONSTRAINT expense_categories_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.accounts(id) ON DELETE RESTRICT;
 
 --
 -- Name: expense_entries expense_entries_cost_center_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: supabase_admin

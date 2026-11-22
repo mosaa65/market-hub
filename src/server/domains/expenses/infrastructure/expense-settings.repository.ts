@@ -37,7 +37,8 @@ export async function expenseCategoryManagement(
             a.code::text AS account_code, a.name_ar AS account_name_ar,
             a.costing_scope AS account_costing_scope
        FROM public.expense_categories c
-       LEFT JOIN public.accounts a ON a.id = c.account_id
+       JOIN public.accounts a ON a.id = c.account_id
+        AND a.account_type::text = 'EXPENSE' AND a.is_active AND a.is_postable
       ORDER BY c.sort_order, c.name`,
   );
   return rows;
@@ -143,30 +144,64 @@ export async function saveExpenseCategory(
     id?: string | null;
     name?: string | null;
     nameAr?: string | null;
+    accountId?: string | null;
     sortOrder?: number | null;
     notes?: string | null;
     isActive?: boolean | null;
   },
 ): Promise<ExpenseCategoryRow> {
-  const name = input.name?.trim() ? input.name.trim() : null;
+  // Use the Arabic label as the internal name only on creation when no
+  // separate internal name was provided. Updating nameAr must not rename name.
+  const name = input.name?.trim() || (!input.id ? input.nameAr?.trim() : null) || null;
+
+  const accountId = input.accountId?.trim() || null;
+  if (!input.id && !accountId) {
+    throw Object.assign(new Error("يجب ربط بند المصروف بحساب مصروف قابل للترحيل"), {
+      code: "22023",
+    });
+  }
+  if (accountId) {
+    const { rows } = await tx.query<{
+      account_type: string;
+      is_active: boolean;
+      is_postable: boolean;
+    }>(
+      `SELECT account_type::text AS account_type, is_active, is_postable
+         FROM public.accounts WHERE id = $1::uuid FOR SHARE`,
+      [accountId],
+    );
+    const account = rows[0];
+    if (
+      !account ||
+      account.account_type !== "EXPENSE" ||
+      account.is_active !== true ||
+      account.is_postable !== true
+    ) {
+      throw Object.assign(new Error("يجب اختيار حساب مصروف نشط وقابل للترحيل"), {
+        code: "22023",
+      });
+    }
+  }
 
   if (!input.id) {
     if (name === null) {
       throw Object.assign(new Error("A category needs a name"), { code: "22023" });
     }
     const { rows } = await tx.query<ExpenseCategoryRow>(
-      `INSERT INTO public.expense_categories (name, name_ar, sort_order, notes, created_by, is_active)
+      `INSERT INTO public.expense_categories (name, name_ar, account_id, sort_order, notes, created_by, is_active)
        VALUES ($1,
                nullif(btrim(coalesce($2, '')), ''),
-               coalesce($3, 100),
-               nullif(btrim(coalesce($4, '')), ''),
-               $5::uuid,
-               coalesce($6, true))
+               $3::uuid,
+               coalesce($4, 100),
+               nullif(btrim(coalesce($5, '')), ''),
+               $6::uuid,
+               coalesce($7, true))
        RETURNING id::text AS id, name, name_ar, notes, is_active,
                  account_id::text AS account_id, sort_order`,
       [
         name,
         input.nameAr ?? null,
+        accountId,
         input.sortOrder ?? null,
         input.notes ?? null,
         actor,
@@ -197,10 +232,11 @@ export async function saveExpenseCategory(
         SET name       = coalesce($2, name),
             name_ar    = CASE WHEN $3::text IS NULL THEN name_ar
                               ELSE nullif(btrim($3), '') END,
-            sort_order = coalesce($4, sort_order),
-            notes      = CASE WHEN $5::text IS NULL THEN notes
-                              ELSE nullif(btrim($5), '') END,
-            is_active  = coalesce($6, is_active)
+            account_id = coalesce(account_id, $4::uuid),
+            sort_order = coalesce($5, sort_order),
+            notes      = CASE WHEN $6::text IS NULL THEN notes
+                              ELSE nullif(btrim($6), '') END,
+            is_active  = coalesce($7, is_active)
       WHERE id = $1::uuid
       RETURNING id::text AS id, name, name_ar, notes, is_active,
                 account_id::text AS account_id, sort_order`,
@@ -208,6 +244,7 @@ export async function saveExpenseCategory(
       input.id,
       name,
       input.nameAr ?? null,
+      accountId,
       input.sortOrder ?? null,
       input.notes ?? null,
       input.isActive ?? null,
@@ -235,17 +272,10 @@ export async function deleteExpenseCategory(
   const used = Number(usedRows[0]?.n ?? 0);
 
   if (used > 0) {
-    const { rows } = await tx.query<ExpenseCategoryRow>(
-      `UPDATE public.expense_categories SET is_active = false WHERE id = $1::uuid
-       RETURNING id::text AS id, name, name_ar, notes, is_active,
-                 account_id::text AS account_id, sort_order`,
-      [categoryId],
+    throw Object.assign(
+      new Error("لا يمكن حذف بند مرتبط بمصروفات مسجلة؛ غيّر ربطه بالحساب بدل أرشفته"),
+      { code: "23503" },
     );
-    await insertAudit(tx, actor, "expense.category.archived", "expense_category", categoryId, {
-      reason: "in_use",
-      usage_count: used,
-    });
-    return rows[0];
   }
 
   const { rows } = await tx.query<ExpenseCategoryRow>(
@@ -269,8 +299,8 @@ export async function setExpenseCategoryAccount(
   categoryId: string | null,
   accountId: string | null,
 ): Promise<ExpenseCategoryRow> {
-  if (!categoryId) {
-    throw Object.assign(new Error("اختر تصنيف المصروف"), { code: "22023" });
+  if (!categoryId || !accountId) {
+    throw Object.assign(new Error("يجب ربط بند المصروف بحساب مصروف"), { code: "22023" });
   }
 
   let accountCode: string | null = null;

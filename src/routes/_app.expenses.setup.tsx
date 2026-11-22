@@ -1,8 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Building2, ShieldCheck, Tags } from "lucide-react";
+import { ArrowRight, ShieldCheck, Tags } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ExpenseCategoriesSection } from "@/components/settings/sections/expense-categories-section";
-import { ExpenseCostCentersSection } from "@/components/settings/sections/expense-cost-centers-section";
 import { ExpenseApprovalRulesSection } from "@/components/settings/sections/expense-approval-rules-section";
 import { ModuleGuard } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
@@ -10,12 +9,7 @@ import { useI18n } from "@/lib/i18n";
 
 export const Route = createFileRoute("/_app/expenses/setup")({
   validateSearch: (search: Record<string, unknown>) => ({
-    section:
-      search.section === "cost-centers"
-        ? "cost-centers"
-        : search.section === "approvals"
-          ? "approvals"
-          : "categories",
+    section: search.section === "approvals" ? "approvals" : "categories",
   }),
   head: () => ({ meta: [{ title: "إعدادات وبنود المصروفات — فورتكس ERP" }] }),
   component: () => (
@@ -39,11 +33,6 @@ function ExpenseSetupPage() {
       icon: Tags,
     },
     {
-      id: "cost-centers" as const,
-      label: isAr ? "مراكز التكلفة" : "Cost Centers",
-      icon: Building2,
-    },
-    {
       id: "approvals" as const,
       label: isAr ? "قواعد وسقوف الاعتماد" : "Approval Rules & Limits",
       icon: ShieldCheck,
@@ -56,8 +45,8 @@ function ExpenseSetupPage() {
         title={isAr ? "إعدادات وبنود المصروفات" : "Expense Setup & Items"}
         subtitle={
           isAr
-            ? "إدارة بنود المصروفات وربطها بدليل الحسابات ومراكز التكلفة وصلاحيات الاعتماد."
-            : "Manage expense items, posting accounts, cost centers, and approval thresholds."
+            ? "إدارة بنود المصروفات المرتبطة بحساباتها في الدليل وقواعد الاعتماد."
+            : "Manage expense items linked to ledger accounts and approval thresholds."
         }
         actions={
           <Link
@@ -71,27 +60,20 @@ function ExpenseSetupPage() {
         }
       />
 
-      {/* شرح النموذج المحاسبي: بند يحدد نوع المصروف، الحساب يحدد مكان القيد ويُربط آلياً، مركز التكلفة يحدد النشاط */}
-      <div className="grid gap-2 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-muted-foreground sm:grid-cols-3">
+      <div className="grid gap-2 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-muted-foreground sm:grid-cols-2">
         <p>
           <span className="font-bold text-foreground">{isAr ? "بند المصروف" : "Expense item"}</span>{" "}
           {isAr
-            ? "تصنيف المصروف الذي يراه المستخدم عند التسجيل (كهرباء، أجور، تعبئة)."
-            : "What the user picks when recording an expense."}
+            ? "اسم واضح يختاره المستخدم عند التسجيل، ويرتبط بحساب مصروف واحد في الدليل."
+            : "A clear label selected when recording an expense, linked to one expense account."}
         </p>
         <p>
           <span className="font-bold text-foreground">
-            {isAr ? "الحساب في الدليل" : "Ledger account"}
+            {isAr ? "حساب الدليل" : "Ledger account"}
           </span>{" "}
           {isAr
-            ? "حساب 5xxx الذي يُرحّل إليه القيد آلياً — يُربط عند إنشاء البند ولا يجوز تغييره بعد أول ترحيل حمايةً من أخطاء القيود."
-            : "The 5xxx account that journals post to automatically."}
-        </p>
-        <p>
-          <span className="font-bold text-foreground">{isAr ? "مركز التكلفة" : "Cost center"}</span>{" "}
-          {isAr
-            ? "النشاط أو الجهة التي تُحمّل عليها تكلفة البند (الطحن، الإدارة، مشروع…). اختياري وللتحليل."
-            : "Which activity absorbs the cost. Optional, for analysis."}
+            ? "هو الذي يحدد القيد ونطاق التكلفة؛ لا يحتاج المستخدم إلى اختيار مركز تكلفة."
+            : "Each category maps directly to an active posting expense account. Multiple categories can share one account."}
         </p>
       </div>
 
@@ -119,8 +101,6 @@ function ExpenseSetupPage() {
 
       {section === "categories" ? (
         <ExpenseCategoriesSection canEdit={canEdit} lang={lang} />
-      ) : section === "cost-centers" ? (
-        <ExpenseCostCentersSection canEdit={canEdit} lang={lang} />
       ) : (
         <ExpenseApprovalRulesSection canEdit={canEdit} lang={lang} />
       )}

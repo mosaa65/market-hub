@@ -81,7 +81,7 @@ function SettingsPage() {
       void navigate({
         to: "/expenses/setup",
         search: {
-          section: sectionFromUrl === "expense-cost-centers" ? "cost-centers" : "categories",
+          section: "categories",
         } as any,
         replace: true,
       });

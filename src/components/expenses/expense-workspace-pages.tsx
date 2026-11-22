@@ -300,15 +300,10 @@ export function ExpenseServiceCostingPage() {
   const lookups = useExpenseLookups();
   const [dateFrom, setDateFrom] = useState(startOfMonth());
   const [dateTo, setDateTo] = useState(today());
-  const [selectedCostCenterId, setSelectedCostCenterId] = useState("");
-  const defaultCenter =
-    lookups.data?.cost_centers.find((center) => center.code === "MILLING-SERVICE") ??
-    lookups.data?.cost_centers.find((center) => center.name_ar === "خدمة الطحن");
-  const costCenterId = selectedCostCenterId || defaultCenter?.id || null;
   const report = useMillingServiceCostReport(
     dateFrom || null,
     dateTo || null,
-    costCenterId,
+    null,
     Boolean(lookups.data),
   );
   const number = (value: number | string | null | undefined) => {
@@ -330,7 +325,7 @@ export function ExpenseServiceCostingPage() {
         }
       />
 
-      <section className="grid gap-3 rounded-2xl border border-border/70 bg-card/70 p-4 sm:grid-cols-3">
+      <section className="grid gap-3 rounded-2xl border border-border/70 bg-card/70 p-4 sm:grid-cols-2">
         <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
           {isAr ? "من تاريخ" : "From"}
           <input
@@ -351,23 +346,6 @@ export function ExpenseServiceCostingPage() {
             className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground"
           />
         </label>
-        <label className="space-y-1.5 text-xs font-semibold text-muted-foreground">
-          {isAr ? "مركز التكلفة" : "Cost center"}
-          <select
-            value={costCenterId ?? ""}
-            onChange={(event) => setSelectedCostCenterId(event.target.value)}
-            className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm font-normal text-foreground"
-          >
-            <option value="">
-              {isAr ? "خدمة الطحن (الافتراضي)" : "Milling service (default)"}
-            </option>
-            {(lookups.data?.cost_centers ?? []).map((center) => (
-              <option key={center.id} value={center.id}>
-                {isAr ? center.name_ar || center.name : center.name}
-              </option>
-            ))}
-          </select>
-        </label>
       </section>
 
       {report.isLoading ? (
@@ -382,8 +360,8 @@ export function ExpenseServiceCostingPage() {
         >
           <p>
             {isAr
-              ? "تعذر حساب التكلفة. تأكد من تطبيق ترحيل التقرير ومن وجود مركز خدمة الطحن."
-              : "Could not calculate costs. Check that the report migration is applied and a milling service cost center exists."}
+              ? "تعذر حساب التكلفة. تحقق من ترحيل التقرير وربط مصروفات الطحن بالحسابات المخصصة لها."
+              : "Could not calculate costs. Check the report migration and milling expense account mappings."}
           </p>
           <Button
             variant="outline"
@@ -416,12 +394,12 @@ export function ExpenseServiceCostingPage() {
             <CostMetric
               label={isAr ? "التكلفة الفعلية المتوسطة / كجم" : "Average actual cost / kg"}
               value={money(row.actual_cost_per_kg)}
-              hint={isAr ? "مصروفات المركز ÷ الوزن المطحون" : "Center expenses ÷ processed weight"}
+              hint={isAr ? "مصروفات حسابات الطحن ÷ الوزن المطحون" : "Milling account expenses ÷ processed weight"}
             />
             <CostMetric
               label={isAr ? "التكلفة الفعلية المتوسطة / كيس" : "Average actual cost / bag"}
               value={money(row.actual_cost_per_bag)}
-              hint={isAr ? "مصروفات المركز ÷ الأكياس المطحونة" : "Center expenses ÷ processed bags"}
+              hint={isAr ? "مصروفات حسابات الطحن ÷ الأكياس المطحونة" : "Milling account expenses ÷ processed bags"}
             />
             <CostMetric
               label={isAr ? "التكلفة التقديرية المسجلة" : "Captured estimated cost"}
@@ -482,8 +460,8 @@ export function ExpenseServiceCostingPage() {
               value={money(row.service_contribution_after_allocated_cost)}
               hint={
                 isAr
-                  ? "إيراد المستندات المسلّمة ناقص مصروفات المركز"
-                  : "Delivered-ticket revenue less cost-center expenses"
+                  ? "إيراد المستندات المسلّمة ناقص مصروفات حسابات الطحن"
+                  : "Delivered-ticket revenue less milling-account expenses"
               }
             />
           </div>
@@ -494,8 +472,8 @@ export function ExpenseServiceCostingPage() {
             <ul className="mt-2 list-disc space-y-1.5 ps-5 text-sm leading-6 text-muted-foreground">
               <li>
                 {isAr
-                  ? "التكلفة الفعلية = بنود المصروفات المرحلة المسندة إلى مركز خدمة الطحن، مع استبعاد ضريبة المدخلات القابلة للاسترداد."
-                  : "Actual cost sums posted expense lines assigned to the milling service cost center and excludes recoverable input tax."}
+                  ? "التكلفة الفعلية = بنود المصروفات المرحلة على حسابات خدمة الطحن، مع استبعاد ضريبة المدخلات القابلة للاسترداد."
+                  : "Actual cost sums posted expense lines mapped to milling-service accounts and excludes recoverable input tax."}
               </li>
               <li>
                 {isAr
@@ -514,16 +492,16 @@ export function ExpenseServiceCostingPage() {
               </li>
               <li>
                 {isAr
-                  ? "المساهمة التشغيلية للفترة تطرح مصروفات المركز من إيرادات فواتير الخدمة المكتملة فقط، ولا تشمل المصروفات العامة غير المسندة لهذا المركز."
-                  : "Period contribution subtracts center costs from completed-service invoice revenue only; general expenses outside this center are excluded."}
+                  ? "المساهمة التشغيلية للفترة تطرح مصروفات حسابات الطحن من إيرادات فواتير الخدمة المكتملة فقط، ولا تشمل المصروفات العامة."
+                  : "Period contribution subtracts milling-account costs from completed-service invoice revenue; general expenses are excluded."}
               </li>
             </ul>
             <Link
               to="/expenses/new"
-              search={{ costCenterId: costCenterId ?? undefined } as any}
+              search={{} as any}
               className="mt-4 inline-flex items-center text-sm font-semibold text-primary hover:underline"
             >
-              {isAr ? "تسجيل مصروف على مركز خدمة الطحن" : "Record a milling-service expense"}
+              {isAr ? "تسجيل مصروف خدمة الطحن" : "Record a milling-service expense"}
               <ArrowUpRight className="ms-1 size-4" />
             </Link>
           </div>
@@ -551,8 +529,8 @@ export function ExpenseGuidePage() {
       >
         <p>
           {isAr
-            ? "من إعدادات المصروفات أنشئ تصنيفًا واضحًا مثل أجور تشغيل أو كهرباء أو تعبئة، واربطه بحساب مصروف تحليلي قابل للترحيل. أنشئ مراكز تكلفة عند الحاجة. التصنيف يحدد نوع المصروف، والحساب يحدد مكان القيد، ومركز التكلفة يحدد النشاط الذي تحمّل المصروف."
-            : "In Expense setup, create clear categories such as operating wages, electricity or packaging and map each to a postable expense account. Add cost centers as needed. Category describes the expense, the account controls the journal, and the cost center identifies the activity charged."}
+            ? "من إعدادات المصروفات أنشئ بندًا واضحًا واربطه بحساب مصروف قابل للترحيل. الحساب في الدليل يحدد القيد ونطاق التكلفة تلقائيًا."
+            : "In Expense setup, create a clear item and map it to a postable expense account. The chart account controls the journal and cost scope."}
         </p>
         <Link
           to="/expenses/setup"
@@ -582,8 +560,8 @@ export function ExpenseGuidePage() {
           </li>
           <li>
             {isAr
-              ? "اختر مركز التكلفة للبنود المرتبطة بنشاط محدد. احفظ مسودة للمراجعة أو أرسلها للاعتماد."
-              : "Assign a cost center to lines belonging to a specific activity. Save a draft or submit it for approval."}
+              ? "اختر بند المصروف المرتبط بحسابه في دليل الحسابات. احفظ مسودة للمراجعة أو أرسلها للاعتماد."
+              : "Choose the expense item mapped to its chart account. Save a draft or submit it for approval."}
           </li>
           <li>
             {isAr
@@ -603,13 +581,13 @@ export function ExpenseGuidePage() {
         <ol className="list-decimal space-y-2 ps-5">
           <li>
             {isAr
-              ? "استخدم مركز التكلفة (خدمة الطحن). إن لم يظهر، أنشئه من إعدادات المصروفات بالرمز MILLING-SERVICE."
-              : "Use the Milling service cost center. If it is missing, create it in Expense setup with code MILLING-SERVICE."}
+              ? "يحسب التقرير مصروفات الطحن من الحسابات المخصصة لهذا النشاط؛ لا حاجة إلى مراكز تكلفة أو توزيع الفواتير العامة."
+              : "The report reads expenses from milling accounts; shared bills need no cost center or manual allocation."}
           </li>
           <li>
             {isAr
-              ? "سجّل حصة الطحن الفعلية من أجور العمال والطاقة والوقود والمستهلكات كمصروف، واربط كل بند بمركز خدمة الطحن. لا تحمّل عليه كامل إيجار المنشأة أو الإدارة؛ وزّع الجزء المتعلق بالخدمة فقط وبأساس ثابت."
-              : "Record the actual share of milling wages, energy, fuel and consumables as expenses, assigning each line to the service center. Do not charge all premises rent or administration to it; allocate only the service-related share on a consistent basis."}
+              ? "سجّل فقط أجور العمال والطاقة والوقود والمستهلكات التي يمكن قياسها لخدمة الطحن على حساباتها المخصصة. اترك الإيجار والكهرباء والصيانة المشتركة كمصروفات عامة."
+              : "Record only measurable labor, energy, fuel, and consumables for milling on their dedicated accounts. Keep shared rent, electricity, and maintenance as general expenses."}
           </li>
           <li>
             {isAr
@@ -618,8 +596,8 @@ export function ExpenseGuidePage() {
           </li>
           <li>
             {isAr
-              ? "افتح تحليل تكلفة خدمة الطحن. يقسم المصروفات المرحلة في المركز على كمية الطحن المنفذة في الفترة، ويعرض متوسط الكلفة لكل كيس ولكل كيلوجرام."
-              : "Open Milling service cost to divide posted center expenses by processed quantities for the period and view average cost per bag and kilogram."}
+              ? "افتح تحليل تكلفة خدمة الطحن. يقسم المصروفات المرحلة على حسابات الطحن على كمية الطحن المنفذة في الفترة."
+              : "Open Milling service cost to divide posted expenses from milling accounts by processed quantities."}
           </li>
         </ol>
         <Link
@@ -643,8 +621,8 @@ export function ExpenseGuidePage() {
       >
         <p>
           {isAr
-            ? "أمر الإنتاج نفسه هو وعاء التكلفة، لذلك لا يلزم مركز تكلفة لإنشائه. تُحمّل عليه فقط المصروفات المرتبطة بحسابات التصنيع تحت 5250 في دليل الحسابات. مركز التكلفة اختياري للتقارير أو توزيع المصاريف المشتركة."
-            : "The production order is the cost object, so it does not require a cost center. Only expenses mapped to manufacturing accounts under 5250 can be allocated. Cost centers are optional for shared cost analysis."}
+            ? "أمر الإنتاج نفسه هو وعاء التكلفة. تُحمّل عليه فقط المصروفات القابلة للقياس المرتبطة بحسابات التصنيع 5251–5253؛ لا توزّع عليه المصروفات العامة."
+            : "The production order itself is the cost object. Only measurable expenses mapped to accounts 5251–5253 are allocated; shared expenses are not distributed."}
         </p>
         <p>
           {isAr
@@ -682,15 +660,15 @@ export function ExpenseGuidePage() {
         </p>
         <p>
           {isAr
-            ? "عند استلام الحبوب تُحفظ لقطة من التقدير على المستند. بعد ذلك يحسب التقرير الفعلي من المصروفات المرحلة ومركز التكلفة. الفرق بينهما يساعد في ضبط التسعير؛ لا تعدّل التكلفة الفعلية يدويًا لمجرد مطابقة التقدير."
-            : "At intake, the estimate is snapshotted on the service document. The actual report later derives cost from posted expenses and the cost center. Use the variance to improve pricing; do not overwrite actual cost merely to match the estimate."}
+            ? "عند استلام الحبوب تُحفظ لقطة من التقدير على المستند. بعد ذلك يحسب التقرير الفعلي من المصروفات المرحلة على حسابات الطحن. استخدم الفرق لتحسين التسعير."
+            : "At intake, the estimate is snapshotted on the service document. The report derives actual cost from posted milling-account expenses."}
         </p>
       </GuideSection>
       <GuideSection title={isAr ? "حدود التقرير" : "Report limits"}>
         <p>
           {isAr
-            ? "التكلفة لكل كيس/كجم حاليًا متوسط للفترة. لا تُنسب الكهرباء أو أجور العامل بدقة إلى فاتورة عميل بعينها ما لم تُسجل ساعات العمل أو استهلاك الطاقة لكل عملية. ربط المصروف بالمركز للتحليل، ولا يغيّر مخزون الأمانات. فاتورة الخدمة الحالية ترحّل إيرادها عند إصدارها؛ هذا التقرير لا يؤجل الإيراد حتى الطحن أو التسليم."
-            : "Cost per bag/kg is a period average. Electricity and labor cannot be assigned precisely to one customer ticket without per-ticket hours or meter usage. The cost center is analytic and does not change custody inventory. The current service invoice posts revenue when issued; this report does not defer revenue until milling or delivery."}
+            ? "التكلفة لكل كيس/كجم متوسط للفترة، ويشمل فقط المصروفات المسجلة على حسابات خدمة الطحن. لا تُنسب المصروفات العامة إلى فاتورة عميل بعينها، ولا يغيّر التقرير مخزون الأمانات."
+            : "Cost per bag/kg is a period average and includes only expenses recorded to milling-service accounts. Shared expenses are not assigned to tickets, and the report does not change custody inventory."}
         </p>
       </GuideSection>
     </div>

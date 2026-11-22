@@ -294,25 +294,34 @@ export type Database = {
       };
       expense_categories: {
         Row: {
+          account_id: string;
           created_at: string;
           id: string;
+          is_active: boolean;
           name: string;
           name_ar: string | null;
-          production_cost_eligible: boolean;
+          notes: string | null;
+          sort_order: number;
         };
         Insert: {
+          account_id: string;
           created_at?: string;
           id?: string;
+          is_active?: boolean;
           name: string;
           name_ar?: string | null;
-          production_cost_eligible?: boolean;
+          notes?: string | null;
+          sort_order?: number;
         };
         Update: {
+          account_id?: string;
           created_at?: string;
           id?: string;
+          is_active?: boolean;
           name?: string;
           name_ar?: string | null;
-          production_cost_eligible?: boolean;
+          notes?: string | null;
+          sort_order?: number;
         };
         Relationships: [];
       };

@@ -1,17 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Landmark,
-  Lock,
-  Pencil,
-  Plus,
-  Search,
-  Tags,
-  X,
-} from "lucide-react";
+import { Check, CheckCircle2, Landmark, Lock, Pencil, Plus, Search, Tags, X } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -36,7 +25,6 @@ import {
   expenseCategoriesFn,
   expenseCategoryAccountsFn,
   saveExpenseCategoryFn,
-  setExpenseCategoryAccountFn,
 } from "@/functions/expenses/expense-settings";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { cn } from "@/lib/utils";
@@ -105,18 +93,14 @@ export function ExpenseCategoriesSection({
           id: input.id,
           name: input.name.trim(),
           nameAr: input.name_ar.trim(),
+          accountId: input.account_id || null,
           sortOrder: null,
           notes: input.notes.trim(),
           isActive: true,
         },
       });
-      const categoryId = input.id ?? saved?.id;
-      if (!categoryId) throw new Error("لم يتم إرجاع معرّف تصنيف المصروف");
-
-      await setExpenseCategoryAccountFn({
-        data: { categoryId, accountId: input.account_id || null },
-      });
-      return categoryId as string;
+      if (!saved?.id) throw new Error("لم يتم إرجاع معرّف تصنيف المصروف");
+      return saved.id as string;
     },
     onSuccess: async () => {
       toast.success(isAr ? "تم حفظ بند المصروف بنجاح" : "Expense category saved");
@@ -158,9 +142,7 @@ export function ExpenseCategoriesSection({
   });
 
   const openCreateDialog = () => {
-    // اختيار أول حساب مصروف افتراضي تلقائياً إن وُجد لتفادي البنود اليتيمة
-    const defaultAcc = accounts.data?.[0]?.id ?? "";
-    setForm({ ...emptyForm(), account_id: defaultAcc });
+    setForm(emptyForm());
     setDialogOpen(true);
   };
 
@@ -176,7 +158,11 @@ export function ExpenseCategoriesSection({
   };
 
   const filteredCategories = useMemo(() => {
-    const list = categories.data ?? [];
+    const list = (categories.data ?? []).filter(
+      (category) =>
+        Boolean(category.account_id) &&
+        Boolean(accounts.data?.some((account) => account.id === category.account_id)),
+    );
     if (!searchQuery.trim()) return list;
     const q = searchQuery.trim().toLowerCase();
     return list.filter((c) => {
@@ -197,8 +183,8 @@ export function ExpenseCategoriesSection({
             </CardTitle>
             <CardDescription className="mt-1">
               {isAr
-                ? "اربط كل بند بحساب مرحّل في دليل الحسابات. حسابات التصنيع وخدمة الطحن منفصلة في الدليل وتحدد مسار التكلفة تلقائيًا."
-                : "Map each item to a postable account. Separate manufacturing and milling service accounts in the chart determine the cost flow."}
+                ? "كل بند نشط مرتبط بحساب مصروف قابل للترحيل. يمكن إضافة أكثر من وصف للبند على الحساب نفسه عند الحاجة، ويحدد الحساب نطاق التكلفة تلقائيًا."
+                : "Every active item maps to a postable expense account. Multiple labels may share an account when useful; the account determines cost scope."}
             </CardDescription>
           </div>
 
@@ -238,11 +224,11 @@ export function ExpenseCategoriesSection({
         </div>
 
         {/* الجدول الاحترافي على نسق واجهة العملاء */}
-        {categories.isLoading ? (
+        {categories.isLoading || accounts.isLoading ? (
           <p className="py-8 text-center text-xs text-muted-foreground">
             {isAr ? "جارٍ تحميل البنود…" : "Loading items…"}
           </p>
-        ) : categories.error ? (
+        ) : categories.error || accounts.error ? (
           <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-xs text-destructive">
             {isAr ? "تعذر تحميل دليل بنود المصروفات." : "Could not load expense items."}
           </div>
@@ -300,12 +286,7 @@ export function ExpenseCategoriesSection({
                                 </span>
                               )}
                             </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                              <AlertTriangle className="size-3" />
-                              {isAr ? "غير مربوط بحساب" : "Unmapped"}
-                            </span>
-                          )}
+                          ) : null}
                         </td>
 
                         {/* الحالة */}
@@ -478,7 +459,9 @@ export function ExpenseCategoriesSection({
               <Button
                 type="button"
                 size="sm"
-                disabled={save.isPending || (!form.name.trim() && !form.name_ar.trim())}
+                disabled={
+                  save.isPending || (!form.name.trim() && !form.name_ar.trim()) || !form.account_id
+                }
                 loading={save.isPending}
                 onClick={() => save.mutate(form)}
                 className="rounded-xl font-bold"

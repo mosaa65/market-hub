@@ -41,6 +41,7 @@ const saveCategorySchema = z.object({
   id: z.string().uuid().nullable().optional(),
   name: z.string().nullable().optional(),
   nameAr: z.string().nullable().optional(),
+  accountId: z.string().uuid().nullable().optional(),
   sortOrder: z.number().int().nullable().optional(),
   notes: z.string().nullable().optional(),
   isActive: z.boolean().nullable().optional(),

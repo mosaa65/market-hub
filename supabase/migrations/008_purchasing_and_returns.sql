@@ -471,6 +471,10 @@ CREATE TABLE public.purchase_return_item_batch_allocations (
     CONSTRAINT purchase_return_item_batch_allocations_quantity_check CHECK ((quantity > (0)::numeric))
 );
 
+ALTER TABLE public.purchase_return_item_batch_allocations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY purchase_return_item_batch_allocations_staff_read ON public.purchase_return_item_batch_allocations
+  FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
+
 --
 -- Name: purchase_return_items; Type: TABLE; Schema: public; Owner: supabase_admin
 --

@@ -10,7 +10,7 @@
  * كل السيناريوهات تعمل داخل معاملة مُرجَعة ({ rollback: true }) فلا أثر على
  * قاعدة البذور. كلها مسار جديد (دوال القاعدة القديمة مُسقطة منذ 031).
  *
- * تشغيل: npm run test:server:phase13b (يتطلب SERVER_DATABASE_URL لـ 5433).
+ * تشغيل: npm run test:server:phase13b (يتبع المضيف والمنفذ في SERVER_DATABASE_URL).
  */
 import assert from "node:assert/strict";
 import net from "node:net";
@@ -42,6 +42,7 @@ import {
 } from "@/server/domains/accounting/application/tax-and-year-close.usecases";
 
 let failures = 0;
+let temporaryFixtureUserId: string | null = null;
 async function run(name: string, fn: () => Promise<void>) {
   try {
     await fn();
@@ -70,15 +71,45 @@ function tcpAlive(host: string, port: number): Promise<boolean> {
 const CLAIMS = (owner: string) => JSON.stringify({ sub: owner, role: "authenticated" });
 
 async function main() {
-  if (!(await tcpAlive("127.0.0.1", 5433))) {
-    console.log("⏭ قاعدة خط الأساس غير عاملة (5433) — تُتخطى اختبارات التكافؤ.");
+  const databaseUrl = new URL(process.env.SERVER_DATABASE_URL!);
+  const databaseHost = databaseUrl.hostname;
+  const databasePort = Number(databaseUrl.port || "5432");
+  if (!(await tcpAlive(databaseHost, databasePort))) {
+    console.log(`⏭ قاعدة الاختبار غير عاملة (${databaseHost}:${databasePort}) — تُتخطى اختبارات التكافؤ.`);
     return;
   }
   const pool = getPool();
   const { rows: ownerRows } = await pool.query<{ id: string }>(
     "SELECT user_id::text AS id FROM public.user_roles WHERE role='owner'::public.app_role LIMIT 1",
   );
-  const OWNER = ownerRows[0].id;
+  let OWNER = ownerRows[0]?.id;
+  if (!OWNER) {
+    // A clean new database has no customer staff account. Create a disposable
+    // manager fixture so the test exercises real permission paths without
+    // requiring seeded customer data or leaving a user behind.
+    OWNER = "11111111-1111-4111-8111-111111111113";
+    temporaryFixtureUserId = OWNER;
+    await pool.query(
+      `INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password,
+          email_confirmed_at, created_at, updated_at, raw_app_meta_data, raw_user_meta_data)
+       VALUES ($1::uuid, '00000000-0000-0000-0000-000000000000', 'authenticated',
+          'authenticated', 'phase13b-test@local.test', crypt('test123456', gen_salt('bf')),
+          now(), now(), now(), '{"provider":"email","providers":["email"]}', '{}')
+       ON CONFLICT (id) DO NOTHING`,
+      [OWNER],
+    );
+    await pool.query(
+      `INSERT INTO public.profiles (id, full_name, language, theme, is_active)
+       VALUES ($1::uuid, 'Phase 13b test', 'ar', 'light', true)
+       ON CONFLICT (id) DO UPDATE SET is_active = true`,
+      [OWNER],
+    );
+    await pool.query(
+      `INSERT INTO public.user_roles (user_id, role)
+       VALUES ($1::uuid, 'manager'::public.app_role) ON CONFLICT DO NOTHING`,
+      [OWNER],
+    );
+  }
   const session = { userId: OWNER, claims: { sub: OWNER, role: "authenticated" } };
 
   async function txWithClaims(fn: (tx: import("pg").PoolClient) => Promise<unknown>) {
@@ -90,10 +121,21 @@ async function main() {
 
   /* ─────────────────────────── 1. إعدادات المصاريف ─────────────────── */
 
-  await run("[13b] تصنيف مصروف: إنشاء ← إعادة تسمية ← أرشفة", async () => {
+  const { rows: expenseAccounts } = await pool.query<{ id: string }>(
+    `SELECT id::text FROM public.accounts
+      WHERE account_type::text='EXPENSE' AND is_active AND is_postable ORDER BY code LIMIT 1`,
+  );
+  assert.ok(expenseAccounts[0], "يوجد حساب مصروف قابل للترحيل");
+  await assert.rejects(
+    () => saveExpenseCategoryAction(session, { name: `UNMAPPED-${Date.now()}` }),
+    /يجب ربط بند المصروف بحساب مصروف قابل للترحيل/,
+  );
+
+  await run("[13b] تصنيف مصروف: إنشاء ← إعادة تسمية ← حذف فعلي", async () => {
     const created = await saveExpenseCategoryAction(session, {
       name: `T-${Date.now()}`,
       nameAr: "تصنيف تكافؤ",
+      accountId: expenseAccounts[0].id,
       sortOrder: 210,
     });
     assert.ok(created.id);
@@ -106,20 +148,22 @@ async function main() {
     assert.equal(renamed.name_ar, "تصنيف تكافؤ مُحدَّث");
     assert.equal(renamed.name, created.name, "الاسم لا يتغير بلا تمريره");
 
-    // مستخدم في سطر؟ لا — يُحذف فعلياً (لا أرشيف).
+    // غير مستخدم، لذلك يُحذف فعلياً بلا أرشفة.
     const removed = await deleteExpenseCategoryAction(session, created.id);
     assert.equal(removed.id, created.id);
   });
 
   await run("[13b] ربط تصنيف بحساب مصروف قابل للترحيل + رفض غير المصروف", async () => {
-    const created = await saveExpenseCategoryAction(session, { name: `A-${Date.now()}` });
-    const { rows: expAcc } = await pool.query<{ id: string }>(
-      `SELECT id::text FROM public.accounts
-        WHERE account_type::text='EXPENSE' AND is_active AND is_postable ORDER BY code LIMIT 1`,
+    const created = await saveExpenseCategoryAction(session, {
+      name: `A-${Date.now()}`,
+      accountId: expenseAccounts[0].id,
+    });
+    const linked = await setExpenseCategoryAccountAction(
+      session,
+      created.id,
+      expenseAccounts[0].id,
     );
-    assert.ok(expAcc[0], "يوجد حساب مصروف قابل للترحيل");
-    const linked = await setExpenseCategoryAccountAction(session, created.id, expAcc[0].id);
-    assert.equal(linked.account_id, expAcc[0].id);
+    assert.equal(linked.account_id, expenseAccounts[0].id);
 
     const { rows: assetAcc } = await pool.query<{ id: string }>(
       `SELECT id::text FROM public.accounts
@@ -323,6 +367,11 @@ async function main() {
     });
   });
 
+  if (temporaryFixtureUserId) {
+    await pool.query("DELETE FROM public.audit_logs WHERE actor_id = $1::uuid", [temporaryFixtureUserId]);
+    await pool.query("DELETE FROM auth.users WHERE id = $1::uuid", [temporaryFixtureUserId]);
+    temporaryFixtureUserId = null;
+  }
   await closePool();
   if (failures > 0) {
     console.error(`\n${failures} فشل`);
@@ -334,6 +383,15 @@ async function main() {
 
 main().catch(async (err) => {
   console.error(err);
+  if (temporaryFixtureUserId) {
+    try {
+      await getPool().query("DELETE FROM public.audit_logs WHERE actor_id = $1::uuid", [temporaryFixtureUserId]);
+      await getPool().query("DELETE FROM auth.users WHERE id = $1::uuid", [temporaryFixtureUserId]);
+      temporaryFixtureUserId = null;
+    } catch (cleanupErr) {
+      console.error("Failed to remove temporary test user", cleanupErr);
+    }
+  }
   await closePool();
   process.exitCode = 1;
 });

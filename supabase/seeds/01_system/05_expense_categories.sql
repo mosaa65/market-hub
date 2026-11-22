@@ -33,15 +33,14 @@ BEGIN;
 -- كل صف: (اسم، اسم عربي، ترتيب، كود الحساب المحاسبي)
 -- الحساب يُحلّ باستعلام فرعي على الكود، فلا معرّف ثابت في الملف.
 INSERT INTO public.expense_categories (
-  name, name_ar, sort_order, is_active, account_id, production_cost_eligible
+  name, name_ar, sort_order, is_active, account_id
 )
 SELECT
   v.name,
   v.name_ar,
   v.sort_order,
   true,
-  (SELECT id FROM public.accounts WHERE code = v.account_code),
-  false
+  (SELECT id FROM public.accounts WHERE code = v.account_code)
 FROM (VALUES
   ('إيجارات',          'إيجارات',           10, '5313'),
   ('رواتب وأجور',       'رواتب وأجور',        20, '5221'),
@@ -57,7 +56,8 @@ FROM (VALUES
 ) AS v(name, name_ar, sort_order, account_code)
 ON CONFLICT (name) DO UPDATE
   SET name_ar = EXCLUDED.name_ar,
-      sort_order = EXCLUDED.sort_order;
+      sort_order = EXCLUDED.sort_order,
+      account_id = EXCLUDED.account_id;
 
 -- ── التحقق: كل تصنيف يجب أن يكون له حساب ────────────────────────────────
 -- تصنيف بلا حساب يعني مصروفًا يقع على الحساب الافتراضي بلا اختيار المالك،

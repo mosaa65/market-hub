@@ -381,7 +381,6 @@ export function ExpenseDetailDrawer({
             {/* ------------------------------------------ dimensions */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Meta label={t("expenses.field.warehouse")} value={entry.warehouse_name} />
-              <Meta label={t("expenses.field.cost_center")} value={entry.cost_center_name} />
               <Meta label={t("expenses.field.project")} value={entry.project_name} />
               <Meta
                 label={ar ? "رقم فاتورة المورد" : "Supplier invoice"}
@@ -670,7 +669,7 @@ function LinesTab({ detail }: { detail: ExpenseDetail }) {
             <th className="px-3 py-2 text-start font-medium">{t("expenses.field.description")}</th>
             <th className="px-3 py-2 text-start font-medium">{t("expenses.field.category")}</th>
             <th className="hidden px-3 py-2 text-start font-medium sm:table-cell">
-              {t("expenses.field.cost_center")}
+              {t("expenses.field.project")}
             </th>
             <th className="hidden px-3 py-2 text-end font-medium md:table-cell">
               {t("common.tax")}
@@ -693,7 +692,7 @@ function LinesTab({ detail }: { detail: ExpenseDetail }) {
                   : line.category_name || "—"}
               </td>
               <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">
-                {line.cost_center_name ?? line.project_name ?? "—"}
+                {line.project_name ?? "—"}
               </td>
               <td className="hidden px-3 py-2 text-end tabular-nums text-muted-foreground md:table-cell">
                 {Number(line.tax_amount) > 0 ? moneyCell(line.tax_amount) : "—"}

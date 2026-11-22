@@ -91,6 +91,7 @@ export interface SaveExpenseCategoryInput {
   id?: string | null;
   name?: string | null;
   nameAr?: string | null;
+  accountId?: string | null;
   sortOrder?: number | null;
   notes?: string | null;
   isActive?: boolean | null;

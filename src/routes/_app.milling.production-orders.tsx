@@ -3,7 +3,6 @@ import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-ro
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Boxes,
-  Building2,
   Calculator,
   Check,
   ClipboardList,
@@ -139,17 +138,6 @@ export function ProductionOrderHistoryPage() {
       ),
   });
 
-  const centersById = useMemo(
-    () =>
-      new Map(
-        (query.data?.centers ?? []).map((center) => [
-          center.id,
-          isRtl ? center.name_ar || center.name : center.name || center.name_ar,
-        ]),
-      ),
-    [query.data?.centers, isRtl],
-  );
-
   const warehousesById = useMemo(
     () =>
       new Map<string, string | null>(
@@ -280,20 +268,7 @@ export function ProductionOrderHistoryPage() {
 
   // خيارات الفلاتر في الشريط
   const filterDefinitions: FilterDefinition[] = useMemo(() => {
-    const defs: FilterDefinition[] = [
-      {
-        key: "cost_center",
-        label: isRtl ? "مركز التكلفة" : "Cost Center",
-        type: "select",
-        options: [
-          { value: "all", label: isRtl ? "جميع المراكز" : "All Centers" },
-          ...(query.data?.centers ?? []).map((c) => ({
-            value: c.id,
-            label: (isRtl ? c.name_ar || c.name : c.name || c.name_ar) ?? c.id,
-          })),
-        ],
-      },
-    ];
+    const defs: FilterDefinition[] = [];
 
     const warehouses = ((query.data as any)?.warehouses ?? []) as {
       id: string;
@@ -330,18 +305,7 @@ export function ProductionOrderHistoryPage() {
       if (statusTab === "other" && (order.status === "POSTED" || order.status === "REVERSED"))
         return false;
 
-      // 2. فلتر مركز التكلفة
-      const centerFilter = filters.cost_center;
-      if (
-        centerFilter &&
-        typeof centerFilter === "string" &&
-        centerFilter !== "all" &&
-        order.cost_center_id !== centerFilter
-      ) {
-        return false;
-      }
-
-      // 3. فلتر المستودع
+      // 2. فلتر المستودع
       const whFilter = filters.warehouse;
       if (
         whFilter &&
@@ -352,14 +316,13 @@ export function ProductionOrderHistoryPage() {
         return false;
       }
 
-      // 4. البحث النصي الفوري
+      // 3. البحث النصي الفوري
       if (normalizedSearch) {
-        const centerName = centersById.get(order.cost_center_id ?? "") ?? "";
         const whName = warehousesById.get(order.warehouse_id) ?? "";
         const notes = order.notes ?? "";
         const revReason = order.reversal_reason ?? "";
         const searchable =
-          `${order.order_number} ${centerName} ${whName} ${order.production_date} ${notes} ${revReason}`.toLocaleLowerCase(
+          `${order.order_number} ${whName} ${order.production_date} ${notes} ${revReason}`.toLocaleLowerCase(
             "ar",
           );
         if (!searchable.includes(normalizedSearch)) return false;
@@ -379,11 +342,6 @@ export function ProductionOrderHistoryPage() {
             return (
               (new Date(a.production_date).getTime() - new Date(b.production_date).getTime()) * dir
             );
-          case "cost_center": {
-            const cA = centersById.get(a.cost_center_id ?? "") ?? "";
-            const cB = centersById.get(b.cost_center_id ?? "") ?? "";
-            return cA.localeCompare(cB, "ar") * dir;
-          }
           case "status":
             return a.status.localeCompare(b.status) * dir;
           case "material_cost":
@@ -418,7 +376,7 @@ export function ProductionOrderHistoryPage() {
     });
 
     return list;
-  }, [query.data?.orders, search, statusTab, filters, sort, sortKey, centersById, warehousesById]);
+  }, [query.data?.orders, search, statusTab, filters, sort, sortKey, warehousesById]);
 
   // تعريف أعمدة الجدول الكلاسيكي: دمج رقم التشغيلة والتاريخ والوقت في عمود واحد متناسق
   const tableColumns = useMemo<DataTableColumn<ProductionOrderSummary>[]>(() => {
@@ -457,21 +415,6 @@ export function ProductionOrderHistoryPage() {
               size="sm"
               showTime={false}
             />
-          </div>
-        ),
-      },
-      {
-        key: "cost_center",
-        header: isRtl ? "مركز التكلفة" : "Cost Center",
-        sortable: true,
-        width: "w-[160px]",
-        sortValue: (o) => centersById.get(o.cost_center_id ?? "") ?? "",
-        cell: (order) => (
-          <div className="flex items-center gap-1.5 py-0.5">
-            <Building2 className="size-3.5 shrink-0 text-muted-foreground/70" />
-            <span className="truncate text-xs font-medium text-foreground">
-              {centersById.get(order.cost_center_id ?? "") ?? "—"}
-            </span>
           </div>
         ),
       },
@@ -612,7 +555,6 @@ export function ProductionOrderHistoryPage() {
     hasMultiWarehouse,
     copiedOrderId,
     copyOrderNumber,
-    centersById,
     warehousesById,
     statusLabel,
     canReverse,
@@ -713,8 +655,8 @@ export function ProductionOrderHistoryPage() {
             value: search,
             onValueChange: setSearch,
             placeholder: isRtl
-              ? "ابحث برقم التشغيلة، مركز التكلفة، ملاحظات... (/)"
-              : "Search run #, cost center, notes... (/)",
+              ? "ابحث برقم التشغيلة، المستودع أو الملاحظات... (/)"
+              : "Search run #, warehouse, or notes... (/)",
             resultCount: filteredRows.length,
           }}
           filters={{
@@ -786,7 +728,6 @@ export function ProductionOrderHistoryPage() {
             ),
           }}
           renderCard={(order) => {
-            const centerName = centersById.get(order.cost_center_id ?? "");
             const warehouseName = warehousesById.get(order.warehouse_id);
 
             return (
@@ -844,14 +785,8 @@ export function ProductionOrderHistoryPage() {
                     </div>
                   </div>
 
-                  {/* بيانات المركز والمستودع */}
+                  {/* بيانات المستودع */}
                   <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-                    <div className="flex items-center gap-1.5">
-                      <Building2 className="size-3.5 shrink-0 text-muted-foreground/70" />
-                      <span className="truncate font-medium text-foreground">
-                        {centerName || (isRtl ? "مركز غير محدد" : "Unspecified center")}
-                      </span>
-                    </div>
                     {hasMultiWarehouse && warehouseName && (
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
@@ -943,8 +878,6 @@ export function ProductionOrderHistoryPage() {
             );
           }}
           renderListRow={(order) => {
-            const centerName = centersById.get(order.cost_center_id ?? "");
-
             return (
               <div
                 key={order.id}
@@ -981,7 +914,6 @@ export function ProductionOrderHistoryPage() {
                         size="sm"
                         showTime={false}
                       />
-                      {centerName && <span>• {centerName}</span>}
                     </div>
                   </div>
                 </div>

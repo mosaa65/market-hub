@@ -146,9 +146,36 @@ CREATE TABLE public.accounts (
     is_postable boolean DEFAULT true NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     requires_reconciliation boolean DEFAULT false NOT NULL,
+    costing_scope text DEFAULT 'GENERAL'::text NOT NULL,
     notes text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT accounts_costing_scope_check CHECK ((costing_scope = ANY (ARRAY['GENERAL'::text, 'MANUFACTURING'::text, 'MILLING_SERVICE'::text])))
 );
+
+CREATE FUNCTION public.assign_account_costing_scope_from_parent()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+BEGIN
+  IF NEW.code = '5250' THEN
+    NEW.costing_scope := 'MANUFACTURING';
+  ELSIF NEW.code = '5350' THEN
+    NEW.costing_scope := 'MILLING_SERVICE';
+  ELSIF NEW.parent_id IS NOT NULL THEN
+    SELECT p.costing_scope INTO NEW.costing_scope
+      FROM public.accounts p WHERE p.id = NEW.parent_id;
+    NEW.costing_scope := coalesce(NEW.costing_scope, 'GENERAL');
+  ELSE
+    NEW.costing_scope := 'GENERAL';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER trg_accounts_costing_scope
+BEFORE INSERT OR UPDATE OF code, parent_id ON public.accounts
+FOR EACH ROW EXECUTE FUNCTION public.assign_account_costing_scope_from_parent();
 
 --
 -- Name: amortization_lines; Type: TABLE; Schema: public; Owner: supabase_admin

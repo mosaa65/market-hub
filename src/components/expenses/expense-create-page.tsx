@@ -2,7 +2,7 @@
  * Expense Create Page — Standardized 2-Column Responsive Layout.
  *
  * Designed like the POS and Custody interfaces:
- * - Right column: Core expense details (Simple financial amount, category picker, cost center, memo, date).
+ * - Right column: Core expense details (amount, category, memo, and date).
  * - Left column: Payment method selector (DynamicPaymentSelector) and summary card with direct actions.
  * - Removed redundant payee selector (no platform admin leakage).
  * - Standardized inputs and typography matching the whole system.
@@ -101,10 +101,8 @@ const selectClass =
   "h-10 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-xs font-semibold text-foreground transition focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20";
 
 export function ExpenseCreatePage({
-  initialCostCenterId,
   initialCategoryId,
 }: {
-  initialCostCenterId?: string;
   initialCategoryId?: string;
 }) {
   const { lang } = useI18n();
@@ -116,10 +114,7 @@ export function ExpenseCreatePage({
   const { currencySymbol } = useCompanyCurrency();
   const canDirectApproveAndPost = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
 
-  const [header, setHeader] = useState<ExpenseFormHeader>(() => ({
-    ...blankHeader(),
-    cost_center_id: initialCostCenterId ?? "",
-  }));
+  const [header, setHeader] = useState<ExpenseFormHeader>(() => blankHeader());
   const [lines, setLines] = useState<ExpenseLineDraft[]>([
     blankLine({ category_id: initialCategoryId ?? "" }),
   ]);
@@ -164,7 +159,7 @@ export function ExpenseCreatePage({
       }
     }
     return result;
-  }, [lookups.data?.categories, initialCostCenterId, ar, primaryLine.category_id]);
+  }, [lookups.data?.categories, ar, primaryLine.category_id]);
 
   const selectedCategory = useMemo(() => {
     return lookups.data?.categories?.find((c) => c.id === primaryLine.category_id);
@@ -178,10 +173,6 @@ export function ExpenseCreatePage({
   const selectedAccountLabel = selectedCategory?.account_code
     ? `${selectedCategory.account_code}${selectedCategory.account_name_ar ? ` · ${selectedCategory.account_name_ar}` : ""}`
     : null;
-
-  const selectedCostCenter = useMemo(() => {
-    return lookups.data?.cost_centers?.find((cc) => cc.id === header.cost_center_id);
-  }, [lookups.data?.cost_centers, header.cost_center_id]);
 
   const setHeaderField = useCallback(
     <K extends keyof ExpenseFormHeader>(key: K, value: ExpenseFormHeader[K]) => {
@@ -500,25 +491,6 @@ export function ExpenseCreatePage({
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {/* مركز التكلفة */}
-              <div>
-                <label className="mb-1.5 block text-xs font-bold text-foreground">
-                  {ar ? "مركز التكلفة" : "Cost Center"}
-                </label>
-                <select
-                  value={header.cost_center_id}
-                  onChange={(e) => setHeaderField("cost_center_id", e.target.value)}
-                  className={selectClass}
-                >
-                  <option value="">{ar ? "بدون مركز تكلفة (عام)" : "General (No center)"}</option>
-                  {(lookups.data?.cost_centers ?? []).map((cc) => (
-                    <option key={cc.id} value={cc.id}>
-                      {ar ? cc.name_ar || cc.name : cc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               {/* تاريخ المصروف */}
               <div>
                 <label className="mb-1.5 block text-xs font-bold text-foreground">
@@ -643,18 +615,6 @@ export function ExpenseCreatePage({
                 <span>{ar ? "التصنيف:" : "Category:"}</span>
                 <span className="font-semibold text-foreground truncate max-w-[180px]">
                   {selectedCategoryName || "—"}
-                </span>
-              </div>
-              <div className="flex justify-between items-center text-muted-foreground">
-                <span>{ar ? "مركز التكلفة:" : "Cost Center:"}</span>
-                <span className="font-semibold text-foreground">
-                  {selectedCostCenter
-                    ? ar
-                      ? selectedCostCenter.name_ar || selectedCostCenter.name
-                      : selectedCostCenter.name
-                    : ar
-                      ? "عام"
-                      : "General"}
                 </span>
               </div>
               <div className="flex justify-between items-center text-muted-foreground">

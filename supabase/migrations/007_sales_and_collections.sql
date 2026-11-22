@@ -635,6 +635,10 @@ CREATE TABLE public.sales_invoice_item_batch_allocations (
     CONSTRAINT sales_invoice_item_batch_allocations_quantity_check CHECK ((quantity > (0)::numeric))
 );
 
+ALTER TABLE public.sales_invoice_item_batch_allocations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY sales_invoice_item_batch_allocations_staff_read ON public.sales_invoice_item_batch_allocations
+  FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
+
 --
 -- Name: sales_invoice_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
@@ -670,6 +674,10 @@ CREATE TABLE public.sales_return_item_batch_allocations (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT sales_return_item_batch_allocations_quantity_check CHECK ((quantity > (0)::numeric))
 );
+
+ALTER TABLE public.sales_return_item_batch_allocations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY sales_return_item_batch_allocations_staff_read ON public.sales_return_item_batch_allocations
+  FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
 
 --
 -- Name: sales_return_items; Type: TABLE; Schema: public; Owner: supabase_admin

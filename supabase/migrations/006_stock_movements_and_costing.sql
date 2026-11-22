@@ -1797,3 +1797,31 @@ COMMENT ON VIEW public.inventory_low_stock IS 'Company stock rows plus zero rows
 GRANT SELECT ON TABLE public.inventory_low_stock TO authenticated;
 
 GRANT SELECT ON TABLE public.inventory_low_stock TO service_role;
+
+-- Cost evaluation audit is part of the costing domain schema. It is deliberately
+-- empty on a new installation; operational entries are written by the app.
+CREATE TABLE public.costing_audit_log (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    created_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
+    product_id uuid NOT NULL REFERENCES public.products(id) ON DELETE CASCADE,
+    warehouse_id uuid NOT NULL REFERENCES public.warehouses(id) ON DELETE CASCADE,
+    method public.costing_method NOT NULL,
+    direction text NOT NULL,
+    quantity numeric(18,3) DEFAULT 0 NOT NULL,
+    incoming_cost numeric(18,4),
+    valuation_cost numeric(18,4),
+    quantity_after numeric(18,3),
+    value_after numeric(18,2),
+    source_type text,
+    source_id uuid,
+    created_at timestamptz DEFAULT now() NOT NULL
+);
+CREATE INDEX idx_costing_audit_log_product
+  ON public.costing_audit_log (product_id, created_at DESC);
+ALTER TABLE public.costing_audit_log ENABLE ROW LEVEL SECURITY;
+CREATE POLICY costing_audit_log_read ON public.costing_audit_log
+  FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
+CREATE POLICY costing_audit_log_insert ON public.costing_audit_log
+  FOR INSERT TO authenticated WITH CHECK (public.is_staff(auth.uid()));
+GRANT ALL ON TABLE public.costing_audit_log TO service_role, postgres;
+GRANT SELECT, INSERT ON TABLE public.costing_audit_log TO authenticated;

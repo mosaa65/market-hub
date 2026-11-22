@@ -841,7 +841,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     titleAr: "إعدادات المصروفات",
     titleEn: "Expense Settings",
     descriptionAr: "إدارة بنود المصروفات ومراكز التكلفة وقواعد الاعتماد",
-    descriptionEn: "Manage expense categories and cost centers in the expenses section",
+    descriptionEn: "Manage expense categories and their linked ledger accounts",
     keywords: withSynonyms(
       ["تصنيفات المصروفات", "مراكز التكلفة", "إعدادات المصروفات", "expense setup"],
       SEARCH_SYNONYMS.settings,

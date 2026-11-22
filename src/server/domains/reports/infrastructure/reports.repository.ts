@@ -530,7 +530,10 @@ export async function expenseLookups(tx: PoolClient, includeArchived: boolean): 
             FROM public.expense_lines l
            WHERE l.category_id = c.id
         ) u ON true
-        WHERE $1 OR c.is_active
+        WHERE ($1 OR c.is_active)
+          AND a.id IS NOT NULL
+          AND a.account_type::text = 'EXPENSE'
+          AND a.is_active AND a.is_postable
       ), '[]'::jsonb),
       'warehouses', COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
@@ -596,9 +599,7 @@ export async function millingServiceCostReport(
   }
   const { rows } = await tx.query(
     `WITH center AS (
-       SELECT cc.id::text AS id, coalesce(cc.name_ar, cc.name) AS label
-         FROM public.expense_cost_centers cc
-        WHERE cc.id = $3::uuid AND cc.is_active
+       SELECT NULL::text AS id, 'خدمة الطحن'::text AS label
      ), expense_totals AS (
        SELECT coalesce(sum(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END), 0)::text AS amount,
               count(DISTINCT e.id)::text AS document_count
@@ -606,8 +607,7 @@ export async function millingServiceCostReport(
          JOIN public.expense_entries e ON e.id = l.entry_id
          LEFT JOIN public.expense_categories c ON c.id = l.category_id
          LEFT JOIN public.accounts a ON a.id = c.account_id
-        WHERE coalesce(l.cost_center_id, e.cost_center_id) = $3::uuid
-          AND a.costing_scope IS DISTINCT FROM 'MANUFACTURING'
+        WHERE a.costing_scope = 'MILLING_SERVICE'
           AND e.status = ANY (ARRAY['POSTED','PARTIALLY_PAID','PAID','CLOSED']::public.expense_status[])
           AND ($1::date IS NULL OR e.expense_date >= $1::date)
           AND ($2::date IS NULL OR e.expense_date <= $2::date)
@@ -658,7 +658,7 @@ export async function millingServiceCostReport(
                  THEN round(estimates.kg_amount::numeric / estimates.kg::numeric, 4)::text END AS estimated_cost_per_kg,
             (completed.revenue::numeric - expense_totals.amount::numeric)::text AS service_contribution_after_allocated_cost
        FROM center CROSS JOIN expense_totals CROSS JOIN milling CROSS JOIN estimates CROSS JOIN completed`,
-    [a.dateFrom, a.dateTo, a.costCenterId],
+    [a.dateFrom, a.dateTo],
   );
   return (rows[0] as Record<string, unknown>) ?? null;
 }

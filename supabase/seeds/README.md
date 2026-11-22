@@ -30,9 +30,9 @@ supabase/seeds/
 │   ├── 07_document_numbering.sql إعداد ترقيم المستندات
 │   ├── 08_payment_methods.sql   طرق الدفع + إعداد المنشأة الافتراضي
 │   ├── 09_essential_partners.sql شركاء النظام الأساسيون
-│   ├── 10_production_expense_defaults.sql مركز الإنتاج وتصنيفات تكاليف الإنتاج الافتراضية
+│   ├── 10_production_expense_defaults.sql بنود التكلفة المباشرة المرتبطة بحساباتها
 │   ├── 11_accounting_periods.sql فترات السنة الحالية
-│   ├── 12_milling_reference.sql أنواع الحبوب ومركز خدمة الطحن
+│   ├── 12_milling_reference.sql أنواع الحبوب المرجعية
 │   └── 13_storage_buckets.sql حاوية النسخ الاحتياطي الخاصة
 │
 ├── 02_company/                  ← يدوي، مرة واحدة لكل عميل

@@ -110,7 +110,6 @@ function lineGross(line: ExpenseLineDraft): number | null {
 export function ExpenseFormDialog({
   open,
   onOpenChange,
-  initialCostCenterId,
   initialCategoryId,
   lookups,
   lookupsError,
@@ -121,7 +120,6 @@ export function ExpenseFormDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialCostCenterId?: string;
   initialCategoryId?: string;
   lookups: ExpenseLookups | undefined;
   lookupsError?: Error | null;
@@ -214,9 +212,9 @@ export function ExpenseFormDialog({
 
       // اشتقاق النمط من المستند نفسه: الآجل له تاريخ استحقاق إلزامي.
       setOpMode(entry.due_date ? "ACCRUAL_INVOICE" : "CASH_PAYMENT");
-      setShowAdvanced(Boolean(entry.warehouse_id || entry.cost_center_id || entry.project_id));
+      setShowAdvanced(Boolean(entry.warehouse_id || entry.project_id));
     } else {
-      setHeader({ ...blankHeader(), cost_center_id: initialCostCenterId ?? "" });
+      setHeader(blankHeader());
       idempotencyKeyRef.current = createRequestKey();
       setLines([blankLine({ category_id: initialCategoryId ?? "" })]);
       setOpMode("CASH_PAYMENT");
@@ -224,14 +222,14 @@ export function ExpenseFormDialog({
       setSettlement({ method: "cash", paymentMethodId: "cash" });
       setAccountId("");
       setAccountLabel("");
-      setShowAdvanced(Boolean(initialCostCenterId));
+      setShowAdvanced(false);
       // يبقى الاعتماد والترحيل المباشر اختياراً صريحاً ولا يُفعّل تلقائياً.
     }
 
     setDirty(false);
     const handle = setTimeout(() => amountInputRef.current?.focus(), 80);
     return () => clearTimeout(handle);
-  }, [open, editing, initialCostCenterId, initialCategoryId]);
+  }, [open, editing, initialCategoryId]);
 
   const primaryLine = lines[0] ?? blankLine();
   const enteredAmount = lineGross(primaryLine) ?? 0;
@@ -267,7 +265,7 @@ export function ExpenseFormDialog({
       }
     }
     return result;
-  }, [lookups?.categories, initialCostCenterId, ar, primaryLine.category_id, editing?.lines]);
+  }, [lookups?.categories, ar, primaryLine.category_id, editing?.lines]);
 
   const selectedCategory = useMemo(() => {
     return lookups?.categories?.find((c) => c.id === primaryLine.category_id);
@@ -1238,7 +1236,7 @@ export function ExpenseFormDialog({
             <span className="flex items-center gap-2">
               <Landmark className="size-3.5 text-muted-foreground" />
               {ar
-                ? "خيارات محاسبية إضافية (المستودع، مركز التكلفة، الملاحظات)"
+                ? "خيارات محاسبية إضافية (المستودع والملاحظات)"
                 : "Additional Dimensions"}
             </span>
             <ChevronDown
@@ -1247,7 +1245,7 @@ export function ExpenseFormDialog({
           </button>
 
           {showAdvanced && (
-            <div className="mt-3 grid gap-3 border-t border-border/50 pt-3 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3 border-t border-border/50 pt-3 sm:grid-cols-1">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                   {ar ? "المستودع / الفرع" : "Warehouse"}
@@ -1267,24 +1265,6 @@ export function ExpenseFormDialog({
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-                  {ar ? "مركز التكلفة" : "Cost Center"}
-                </label>
-                <select
-                  value={header.cost_center_id}
-                  onChange={(e) => setHeaderField("cost_center_id", e.target.value)}
-                  className={cn(selectClass, "h-9 text-xs")}
-                >
-                  <option value="">{ar ? "اختر مركز التكلفة…" : "Select cost center…"}</option>
-                  {(lookups?.cost_centers ?? []).map((cc) => (
-                    <option key={cc.id} value={cc.id}>
-                      {ar ? cc.name_ar || cc.name : cc.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-2">
                 <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                   {ar ? "ملاحظات داخلية (اختياري)" : "Internal Notes"}
                 </label>

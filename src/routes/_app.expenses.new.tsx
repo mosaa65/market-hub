@@ -5,8 +5,7 @@ import { ModuleGuard } from "@/lib/modules";
 export const Route = createFileRoute("/_app/expenses/new")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { costCenterId?: string; categoryId?: string } => ({
-    costCenterId: typeof search.costCenterId === "string" ? search.costCenterId : undefined,
+  ): { categoryId?: string } => ({
     categoryId: typeof search.categoryId === "string" ? search.categoryId : undefined,
   }),
   head: () => ({ meta: [{ title: "تسجيل مصروف جديد — فورتكس ERP" }] }),
@@ -14,10 +13,10 @@ export const Route = createFileRoute("/_app/expenses/new")({
 });
 
 function ExpenseNewRoute() {
-  const { costCenterId, categoryId } = Route.useSearch();
+  const { categoryId } = Route.useSearch();
   return (
     <ModuleGuard moduleId="expenses">
-      <ExpenseCreatePage initialCostCenterId={costCenterId} initialCategoryId={categoryId} />
+      <ExpenseCreatePage initialCategoryId={categoryId} />
     </ModuleGuard>
   );
 }

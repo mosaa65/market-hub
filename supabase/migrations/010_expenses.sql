@@ -84,15 +84,39 @@ CREATE TABLE public.expense_categories (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
     name_ar text,
-    account_id uuid,
+    account_id uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     sort_order integer DEFAULT 100 NOT NULL,
     notes text,
     created_by uuid,
-    production_cost_eligible boolean DEFAULT false NOT NULL,
     CONSTRAINT expense_categories_created_by_fkey FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL
 );
+
+CREATE FUNCTION public.validate_expense_category_account()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_type text;
+  v_active boolean;
+  v_postable boolean;
+BEGIN
+  SELECT account_type::text, is_active, is_postable
+    INTO v_type, v_active, v_postable
+    FROM public.accounts WHERE id = NEW.account_id;
+  IF NOT FOUND OR v_type <> 'EXPENSE' OR NOT v_active OR NOT v_postable THEN
+    RAISE EXCEPTION 'Expense categories must map to an active postable expense account'
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER expense_categories_account_valid
+BEFORE INSERT OR UPDATE OF account_id ON public.expense_categories
+FOR EACH ROW EXECUTE FUNCTION public.validate_expense_category_account();
 
 --
 -- Name: expense_actor(); Type: FUNCTION; Schema: public; Owner: supabase_admin
@@ -389,6 +413,14 @@ CREATE TABLE public.expense_approval_rules (
     CONSTRAINT expense_approval_rules_required_role_rank_check CHECK ((required_role_rank = ANY (ARRAY[40, 50])))
 );
 
+ALTER TABLE public.expense_approval_rules ENABLE ROW LEVEL SECURITY;
+CREATE POLICY expense_approval_rules_staff_read ON public.expense_approval_rules
+  FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
+CREATE POLICY expense_approval_rules_manage ON public.expense_approval_rules
+  FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'owner'::public.app_role) OR public.has_role(auth.uid(), 'manager'::public.app_role))
+  WITH CHECK (public.has_role(auth.uid(), 'owner'::public.app_role) OR public.has_role(auth.uid(), 'manager'::public.app_role));
+
 --
 -- Name: tg_expense_capture_approval_rank(); Type: FUNCTION; Schema: public; Owner: supabase_admin
 --
@@ -541,6 +573,14 @@ CREATE TABLE public.expense_ledger_account_mappings (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT expense_ledger_account_mappings_role_check CHECK ((role = ANY (ARRAY['INPUT_TAX'::text, 'SUPPLIER_PAYABLE'::text, 'EMPLOYEE_PAYABLE'::text, 'OTHER_PAYABLE'::text])))
 );
+
+ALTER TABLE public.expense_ledger_account_mappings ENABLE ROW LEVEL SECURITY;
+CREATE POLICY expense_ledger_account_mappings_staff_read ON public.expense_ledger_account_mappings
+  FOR SELECT TO authenticated USING (public.is_staff(auth.uid()));
+CREATE POLICY expense_ledger_account_mappings_manage ON public.expense_ledger_account_mappings
+  FOR ALL TO authenticated
+  USING (public.has_role(auth.uid(), 'owner'::public.app_role) OR public.has_role(auth.uid(), 'manager'::public.app_role))
+  WITH CHECK (public.has_role(auth.uid(), 'owner'::public.app_role) OR public.has_role(auth.uid(), 'manager'::public.app_role));
 
 --
 -- Name: expense_lines; Type: TABLE; Schema: public; Owner: supabase_admin

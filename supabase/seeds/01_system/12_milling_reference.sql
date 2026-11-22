@@ -24,12 +24,4 @@ VALUES
    'يُطحن جافاً — حساس للرطوبة')
 ON CONFLICT (name_ar) DO NOTHING;
 
-INSERT INTO public.expense_cost_centers (code, name, name_ar, is_active)
-SELECT 'MILLING-SERVICE', 'Milling service', 'خدمة الطحن', true
-WHERE NOT EXISTS (
-  SELECT 1 FROM public.expense_cost_centers
-  WHERE upper(coalesce(code, '')) = 'MILLING-SERVICE'
-     OR name_ar = 'خدمة الطحن'
-);
-
 COMMIT;
