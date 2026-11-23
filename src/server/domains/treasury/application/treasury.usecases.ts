@@ -17,6 +17,7 @@ import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
 import { createJournalEntryInner } from "@/server/domains/accounting/application/accounting.usecases";
 import {
   applyAdvanceAllocation,
+  applyCustomerCreditToOldInvoices,
   businessNow,
   businessTimestamp,
   businessToday,
@@ -125,10 +126,16 @@ export async function recordCustomerPaymentInner(
   const customerBalance = await customerBalanceLock(tx, input.customerId);
   if (customerBalance === null) throw new BusinessRuleError("Customer is unavailable");
 
+  const creditAppliedToOldInvoices = await applyCustomerCreditToOldInvoices(tx, {
+    customerId: input.customerId,
+    invoices: await openInvoicesForCustomer(tx, input.customerId),
+    createdBy: userId,
+  });
+
   /*
    * رصيد الدفتر مطلوب الآن لسقف التحصيل أيضاً: المتاح للتحصيل = متبقي الفواتير +
-   * الرصيد الدائن القابل للاستهلاك. بدون ذلك كان عميل عنده رصيد دائن يُمنع من
-   * تحصيل فاتورته رغم أن ماله يستحق الخصم.
+   * الرصيد الدائن القابل للاستهلاك، مع احتساب ما خُصص للتو للفواتير القديمة.
+   * بذلك لا يتغير سقف التحصيل لمجرد تثبيت تخصيص رصيد كان موجودًا مسبقًا.
    */
   const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
 
@@ -171,7 +178,7 @@ export async function recordCustomerPaymentInner(
      */
     const outstanding = await customerOutstandingOnInvoices(tx, input.customerId);
     const credit = roundN(Math.max(0, -ledgerBalance), 2);
-    const collectible = roundN(outstanding + credit, 2);
+    const collectible = roundN(outstanding + credit + creditAppliedToOldInvoices, 2);
     if (collectible > 0 && amount > collectible + 0.001) {
       throw new BusinessRuleError(
         `التحصيل (${amount.toFixed(2)}) يتجاوز المتبقي على الفواتير (${outstanding.toFixed(2)}) والرصيد الدائن (${credit.toFixed(2)})`,
@@ -206,7 +213,10 @@ export async function recordCustomerPaymentInner(
     customerId: input.customerId,
     paymentId,
     amount,
-    invoices: openInvoices,
+    // This helper advances paid values in memory while recording the immutable
+    // allocation. Keep the posting snapshot untouched for the actual invoice
+    // updates and overflow calculation below.
+    invoices: openInvoices.map((invoice) => ({ ...invoice })),
     createdBy: userId,
     preferredInvoiceId: input.invoiceId ?? null,
   });
@@ -362,6 +372,12 @@ export async function recordCustomerPaymentSplitsInner(
   const customerBalance = await customerBalanceLock(tx, input.customerId);
   if (customerBalance === null) throw new BusinessRuleError("Customer is unavailable");
 
+  const creditAppliedToOldInvoices = await applyCustomerCreditToOldInvoices(tx, {
+    customerId: input.customerId,
+    invoices: await openInvoicesForCustomer(tx, input.customerId),
+    createdBy: userId,
+  });
+
   const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
 
   // التحقق من الأقساط (مرور أول)
@@ -399,11 +415,11 @@ export async function recordCustomerPaymentSplitsInner(
       throw new BusinessRuleError("Invoice has no outstanding balance");
     }
   } else {
-    // نفس المعادلة في المسار المجزأ: متبقي الفواتير + الرصيد الدائن المتاح.
+    // نفس السقف في المسار المجزأ بعد تثبيت تخصيص الائتمان السابق للفواتير.
     const outstanding = await customerOutstandingOnInvoices(tx, input.customerId);
     const ledgerBalanceForSplit = await customerLedgerBalance(tx, input.customerId);
     const creditForSplit = roundN(Math.max(0, -ledgerBalanceForSplit), 2);
-    const collectible = roundN(outstanding + creditForSplit, 2);
+    const collectible = roundN(outstanding + creditForSplit + creditAppliedToOldInvoices, 2);
     if (collectible > 0 && total > collectible + 0.001) {
       throw new BusinessRuleError(
         `التحصيل (${total.toFixed(2)}) يتجاوز المتبقي على الفواتير (${outstanding.toFixed(2)}) والرصيد الدائن (${creditForSplit.toFixed(2)})`,
@@ -650,8 +666,13 @@ export async function recordCustomerAdvancePaymentInner(
   const docDate = input.paymentDate ?? (await businessToday(tx));
   const occurred = await occurredAt(tx, docDate);
 
-  // Treat a customer advance as a receipt against the oldest open invoices
-  // first. Any portion left after this allocation remains a customer credit.
+  // Consume previously held opening/advance credit on old invoices first;
+  // only then apply the newly received cash to the oldest remaining invoice.
+  await applyCustomerCreditToOldInvoices(tx, {
+    customerId: input.customerId,
+    invoices: await openInvoicesForCustomer(tx, input.customerId),
+    createdBy: userId,
+  });
   const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
   await applyAdvanceAllocation(tx, openInvoices, amount);
 

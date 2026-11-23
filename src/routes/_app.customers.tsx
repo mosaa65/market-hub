@@ -136,6 +136,9 @@ interface CustomerActivityItem {
   date: string;
   amount: number;
   kind: "sale" | "payment";
+  movementKind: CustomerMovement["kind"];
+  debit: number;
+  credit: number;
   invoiceNumber?: string;
   paid?: number;
   remaining?: number;
@@ -734,6 +737,9 @@ function CustomersPage() {
           date: row.occurredAt,
           amount: row.amount,
           kind: row.kind === "invoice" ? "sale" : "payment",
+          movementKind: row.kind,
+          debit: row.debit,
+          credit: row.credit,
           invoiceNumber: row.reference ?? undefined,
           paid: row.invoice?.paid,
           remaining: row.invoice?.remaining,
@@ -908,7 +914,7 @@ function CustomersPage() {
     const paymentItems = activity.filter((a) => a.kind === "payment");
     const totalPurchases = invoiceItems.reduce((s, a) => s + a.amount, 0);
     const totalPayments = paymentItems.reduce((s, a) => s + a.amount, 0);
-    const lastActivity = activity.length > 0 ? activity[0].date : null;
+    const lastActivity = activity.length > 0 ? activity[activity.length - 1].date : null;
     return {
       invoiceItems,
       paymentItems,
@@ -1689,6 +1695,23 @@ function CustomersPage() {
                   </p>
                 ) : (
                   items.map((item) => {
+                    const isOpeningCredit =
+                      item.movementKind === "opening" && item.credit > item.debit;
+                    const isOpeningDebit =
+                      item.movementKind === "opening" && item.debit > item.credit;
+                    const isRefund = item.movementKind === "refund";
+                    const amountTone = isOpeningCredit || isRefund
+                      ? "text-rose-600 dark:text-rose-300"
+                      : isOpeningDebit
+                        ? "text-amber-600 dark:text-amber-300"
+                        : "text-emerald-600 dark:text-emerald-300";
+                    const cardTone = isOpeningCredit || isRefund
+                      ? "border-rose-500/25"
+                      : isOpeningDebit
+                        ? "border-amber-500/25"
+                        : item.kind === "sale"
+                          ? "border-border/80"
+                          : "border-emerald-500/25";
                     const statusTone =
                       item.paymentStatus === "paid"
                         ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
@@ -1717,9 +1740,7 @@ function CustomersPage() {
                     return (
                       <article
                         key={item.id}
-                        className={`overflow-hidden rounded-xl border bg-card shadow-2xs ${
-                          item.kind === "sale" ? "border-border/80" : "border-emerald-500/25"
-                        }`}
+                        className={`overflow-hidden rounded-xl border bg-card shadow-2xs ${cardTone}`}
                       >
                         <div className="flex items-center justify-between gap-2.5 px-3 py-2 sm:px-3.5 sm:py-2.5">
                           <div className="flex min-w-0 items-center gap-2.5">
@@ -1727,7 +1748,11 @@ function CustomersPage() {
                               className={`grid size-7.5 shrink-0 place-items-center rounded-lg ${
                                 item.kind === "sale"
                                   ? "bg-primary/10 text-primary"
-                                  : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                                  : isOpeningCredit || isRefund
+                                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                                    : isOpeningDebit
+                                      ? "bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                                      : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
                               }`}
                             >
                               {item.kind === "sale" ? (
@@ -1752,8 +1777,8 @@ function CustomersPage() {
                               {statusText}
                             </span>
                           ) : (
-                            <span className="font-mono text-xs font-black tabular-nums text-emerald-600 dark:text-emerald-300">
-                              <Ltr>{money(item.amount)}</Ltr>
+                            <span className={`font-mono text-xs font-black tabular-nums ${amountTone}`}>
+                              <Ltr>{`${isOpeningCredit || isRefund ? "−" : isOpeningDebit ? "+" : ""}${money(item.amount)}`}</Ltr>
                             </span>
                           )}
                         </div>
@@ -1811,7 +1836,15 @@ function CustomersPage() {
                           ) : (
                             <div className="flex items-center justify-between text-[11px]">
                               <span className="text-muted-foreground text-[10px]">
-                                {item.invoiceNumber
+                                {isOpeningCredit
+                                  ? lang === "ar"
+                                    ? "رصيد دائن مستحق للعميل"
+                                    : "Opening credit owed to customer"
+                                  : isOpeningDebit
+                                    ? lang === "ar"
+                                      ? "رصيد مدين مستحق على العميل"
+                                      : "Opening debit owed by customer"
+                                    : item.invoiceNumber
                                   ? lang === "ar"
                                     ? `فاتورة ${item.invoiceNumber}`
                                     : `Invoice ${item.invoiceNumber}`
@@ -1819,7 +1852,7 @@ function CustomersPage() {
                                     ? "سند قبض نقدي"
                                     : "Cash receipt"}
                               </span>
-                              <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-300">
+                              <span className={`font-mono text-xs font-bold ${amountTone}`}>
                                 <Ltr>{money(item.amount)}</Ltr>
                               </span>
                             </div>

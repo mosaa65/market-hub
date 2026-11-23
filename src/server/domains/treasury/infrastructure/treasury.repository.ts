@@ -588,12 +588,182 @@ export async function persistCustomerPaymentAllocationsForAmount(
   }
 }
 
-/** Attribute advance credit consumed by a new invoice to the original receipt vouchers. */
+interface OpeningCreditSource {
+  id: string;
+  available: number;
+}
+
+async function availableCustomerOpeningCredits(
+  tx: PoolClient,
+  customerId: string,
+): Promise<OpeningCreditSource[]> {
+  const { rows } = await tx.query<{
+    id: string;
+    credit: string;
+    allocated: string;
+    effective_date: string;
+  }>(
+    `SELECT source.id::text, source.effective_date::text,
+            coalesce(sum(l.credit - l.debit), 0)::text AS credit,
+            coalesce((SELECT sum(a.amount)
+                        FROM public.customer_opening_credit_allocations a
+                       WHERE a.opening_balance_id = source.id), 0)::text AS allocated
+       FROM public.customer_ledger l
+       LEFT JOIN public.opening_balance_documents reversal
+         ON l.reference_type = 'opening_balance_reversal'
+        AND reversal.id = l.reference_id
+       JOIN public.opening_balance_documents source
+         ON source.id = coalesce(reversal.reverses_document_id, l.reference_id)
+      WHERE l.customer_id = $1::uuid
+        AND l.reference_type IN ('opening_balance', 'opening_balance_reversal')
+      GROUP BY source.id, source.effective_date
+      ORDER BY source.effective_date, source.id`,
+    [customerId],
+  );
+  const { rows: legacyRows } = await tx.query<{ untracked_opening_use: string }>(
+    `SELECT greatest(0,
+       coalesce((SELECT sum(l.debit - l.credit)
+                   FROM public.customer_ledger l
+                  WHERE l.customer_id = $1::uuid
+                    AND l.source_key LIKE 'advance_settle:%'), 0)
+       - coalesce((SELECT sum(a.amount)
+                     FROM public.customer_payment_allocations a
+                     JOIN public.customer_ledger l
+                       ON l.reference_type = 'sales_invoice'
+                      AND l.reference_id = a.invoice_id
+                      AND l.source_key LIKE 'advance_settle:%'
+                    WHERE a.customer_id = $1::uuid), 0)
+       - coalesce((SELECT sum(a.amount)
+                     FROM public.customer_opening_credit_allocations a
+                     JOIN public.customer_ledger l
+                       ON l.reference_type = 'sales_invoice'
+                      AND l.reference_id = a.invoice_id
+                      AND l.source_key LIKE 'advance_settle:%'
+                    WHERE a.customer_id = $1::uuid), 0)
+     )::text AS untracked_opening_use`,
+    [customerId],
+  );
+  let legacyUse = Number(legacyRows[0]?.untracked_opening_use ?? 0);
+  return rows.flatMap((row) => {
+    let available = Math.max(0, Number(row.credit) - Number(row.allocated));
+    const legacyTake = Math.min(available, legacyUse);
+    available = roundN(available - legacyTake, 2);
+    legacyUse = roundN(legacyUse - legacyTake, 2);
+    return available > 0 ? [{ id: row.id, available }] : [];
+  });
+}
+
+async function persistOpeningCreditAllocation(
+  tx: PoolClient,
+  args: { customerId: string; sourceId: string; invoiceId: string; amount: number; createdBy: string },
+): Promise<void> {
+  if (args.amount <= 0) return;
+  await tx.query(
+    `INSERT INTO public.customer_opening_credit_allocations
+       (customer_id, opening_balance_id, invoice_id, amount, created_by)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::uuid)
+     ON CONFLICT (opening_balance_id, invoice_id)
+     DO UPDATE SET amount = customer_opening_credit_allocations.amount + EXCLUDED.amount`,
+    [args.customerId, args.sourceId, args.invoiceId, roundN(args.amount, 2), args.createdBy],
+  );
+}
+
+/** Apply unused customer credit to old invoices in FIFO order without another ledger movement. */
+export async function applyCustomerCreditToOldInvoices(
+  tx: PoolClient,
+  args: {
+    customerId: string;
+    invoices: Array<{ id: string; total: number; paid: number }>;
+    createdBy: string;
+  },
+): Promise<number> {
+  const sources = await availableCustomerOpeningCredits(tx, args.customerId);
+  const { rows: payments } = await tx.query<{
+    id: string;
+    amount: string;
+    allocated: string;
+  }>(
+    `SELECT p.id::text, p.amount::text,
+            coalesce((SELECT sum(a.amount)
+                        FROM public.customer_payment_allocations a
+                       WHERE a.payment_id = p.id), 0)::text AS allocated
+       FROM public.customer_payments p
+      WHERE p.customer_id = $1::uuid AND p.allocation_tracking = true
+        AND p.transaction_type <> 'refund'
+        AND p.amount > coalesce((SELECT sum(a.amount)
+                                  FROM public.customer_payment_allocations a
+                                 WHERE a.payment_id = p.id), 0)
+      ORDER BY p.payment_date, p.created_at, p.id
+      FOR UPDATE OF p`,
+    [args.customerId],
+  );
+  const paymentSources = payments.map((payment) => ({
+    id: payment.id,
+    available: roundN(Number(payment.amount) - Number(payment.allocated), 2),
+  }));
+  let appliedTotal = 0;
+  for (const invoice of args.invoices) {
+    let invoiceRemaining = roundN(Math.max(0, invoice.total - invoice.paid), 2);
+    for (const source of sources) {
+      if (invoiceRemaining <= 0) break;
+      const take = roundN(Math.min(invoiceRemaining, source.available), 2);
+      if (take <= 0) continue;
+      await persistOpeningCreditAllocation(tx, {
+        customerId: args.customerId,
+        sourceId: source.id,
+        invoiceId: invoice.id,
+        amount: take,
+        createdBy: args.createdBy,
+      });
+      await creditInvoicePayment(tx, invoice.id, take);
+      invoice.paid = roundN(invoice.paid + take, 2);
+      invoiceRemaining = roundN(invoiceRemaining - take, 2);
+      source.available = roundN(source.available - take, 2);
+      appliedTotal = roundN(appliedTotal + take, 2);
+    }
+    for (const payment of paymentSources) {
+      if (invoiceRemaining <= 0) break;
+      const take = roundN(Math.min(invoiceRemaining, payment.available), 2);
+      if (take <= 0) continue;
+      await persistCustomerPaymentAllocation(tx, {
+        customerId: args.customerId,
+        paymentId: payment.id,
+        invoiceId: invoice.id,
+        amount: take,
+        createdBy: args.createdBy,
+      });
+      await creditInvoicePayment(tx, invoice.id, take);
+      invoice.paid = roundN(invoice.paid + take, 2);
+      invoiceRemaining = roundN(invoiceRemaining - take, 2);
+      payment.available = roundN(payment.available - take, 2);
+      appliedTotal = roundN(appliedTotal + take, 2);
+    }
+  }
+  return appliedTotal;
+}
+
+/** Attribute advance credit consumed by an invoice to opening credit, then receipt vouchers. */
 export async function allocateCustomerCreditToInvoice(
   tx: PoolClient,
   args: { customerId: string; invoiceId: string; amount: number; createdBy: string },
 ): Promise<number> {
+  const sources = await availableCustomerOpeningCredits(tx, args.customerId);
   let remaining = roundN(args.amount, 2);
+  for (const source of sources) {
+    if (remaining <= 0) break;
+    const take = roundN(Math.min(remaining, source.available), 2);
+    if (take <= 0) continue;
+    await persistOpeningCreditAllocation(tx, {
+      customerId: args.customerId,
+      sourceId: source.id,
+      invoiceId: args.invoiceId,
+      amount: take,
+      createdBy: args.createdBy,
+    });
+    source.available = roundN(source.available - take, 2);
+    remaining = roundN(remaining - take, 2);
+  }
+  if (remaining <= 0) return 0;
   const { rows } = await tx.query<{ id: string; amount: string; allocated: string }>(
     `SELECT p.id::text, p.amount::text,
             coalesce((SELECT sum(a.amount) FROM public.customer_payment_allocations a

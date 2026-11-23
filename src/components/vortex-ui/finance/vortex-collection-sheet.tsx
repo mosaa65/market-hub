@@ -128,9 +128,7 @@ export function VortexCollectionSheet({
 
   const currentBalance = customer?.balance || 0;
   const payAmount = parseFloat(amount) || 0;
-  const remaining = Math.max(0, currentBalance - payAmount);
   const balanceAfterPayment = currentBalance - payAmount;
-  const isOverpayment = collectionMode === "receivable" && payAmount > currentBalance;
   const { methods: paymentMethods, isLoading: paymentMethodsLoading } = usePaymentMethodsForContext(
     "customer_collection",
     { includeCredit: false },
@@ -242,7 +240,7 @@ export function VortexCollectionSheet({
       paymentMethods.find((item) => item.legacyValue === method) ??
       paymentMethods[0];
     const paymentMethodId = resolvedMethod?.id ?? settlement.paymentMethodId ?? method;
-    if (!customer || payAmount <= 0 || isOverpayment || (needsReference && !effectiveReference))
+    if (!customer || payAmount <= 0 || (needsReference && !effectiveReference))
       return;
 
     const trimmedReference = effectiveReference;
@@ -295,7 +293,10 @@ export function VortexCollectionSheet({
         customerName: customer.name,
         customerPhone: customer.phone || undefined,
         amount: payAmount,
-        remainingBalance: collectionMode === "advance" ? balanceAfterPayment : remaining,
+        remainingBalance:
+          collectionMode === "advance"
+            ? balanceAfterPayment
+            : Math.max(0, currentBalance - payAmount),
         method: paymentMethodId,
         collectionMode,
         date: toSystemDigits(displayDate),
@@ -596,7 +597,7 @@ export function VortexCollectionSheet({
             <p className="px-1 pt-2 text-[11px] text-muted-foreground">
               {collectionMode === "advance"
                 ? "تسدد الفواتير المستحقة من الأقدم إلى الأحدث، ويُسجل أي فائض كرصيد مقدم للعميل."
-                : "يُمنع تجاوز الرصيد المستحق، وتُوزع الدفعة العامة من الأقدم إلى الأحدث."}
+                : "يتحقق النظام من الفواتير المفتوحة والرصيد الدائن، ثم يوزع السداد من الأقدم إلى الأحدث."}
             </p>
           </div>
 
@@ -652,16 +653,16 @@ export function VortexCollectionSheet({
           </div>
 
           <div>
-            {payAmount > 0 && collectionMode === "receivable" && (
-              <div className="text-[11px] text-muted-foreground flex justify-between px-1">
-                <span>المتبقي بعد التحصيل:</span>
-                <span className="font-bold font-mono text-foreground">{money(remaining)}</span>
-              </div>
-            )}
-            {payAmount > 0 && collectionMode === "advance" && (
-              <div className="text-[11px] text-emerald-700 dark:text-emerald-400 flex justify-between px-1">
-                <span>رصيد العميل بعد الدفعة:</span>
-                <span className="font-bold font-mono">{money(balanceAfterPayment)}</span>
+            {payAmount > 0 && (
+              <div className={`flex justify-between px-1 text-[11px] ${balanceAfterPayment < 0 ? "text-rose-600 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}>
+                <span>
+                  {balanceAfterPayment < 0
+                    ? "الرصيد الدائن المتوقع للعميل:"
+                    : balanceAfterPayment > 0
+                      ? "المتبقي المستحق على العميل:"
+                      : "الرصيد المتوقع بعد السداد:"}
+                </span>
+                <span className="font-bold font-mono">{money(Math.abs(balanceAfterPayment))}</span>
               </div>
             )}
           </div>
@@ -705,7 +706,7 @@ export function VortexCollectionSheet({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || isPosting || payAmount <= 0 || isOverpayment}
+              disabled={isSubmitting || isPosting || payAmount <= 0}
               className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               dir="rtl"
             >

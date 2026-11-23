@@ -240,6 +240,9 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
   const invoicedInLedger = new Set<string>();
   for (const row of ledgerRowsList) {
     if (row.source_key?.startsWith("customer_refund_sign_fix:") === true) continue;
+    // تسوية الرصيد الدائن على فاتورة لها سطر مستقل في sales_invoices.
+    // عرض هذا القيد كسطر حركة إضافي يجعل الفاتورة تظهر مرتين في ملف العميل.
+    if (row.source_key?.startsWith("advance_settle:") === true) continue;
     const referenceType = row.reference_type;
     const isAdvanceReceipt = row.source_key?.startsWith("advance-payment:") === true;
     const kind = isRefundRow(row.source_key)
@@ -262,7 +265,7 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     let amount = round2(debit || credit);
 
     if (referenceType === "sales_invoice" && row.reference_id) {
-      invoicedInLedger.add(row.reference_id);
+      if (kind === "invoice") invoicedInLedger.add(row.reference_id);
       const inv = invoiceById.get(row.reference_id);
       if (inv) {
         reference = inv.invoice_number;

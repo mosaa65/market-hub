@@ -20,8 +20,10 @@ import { withTransaction } from "@/server/shared/db/transaction";
 import { postStockDelta } from "@/server/domains/stock/application/engine";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
 import {
+  applyCustomerCreditToOldInvoices,
   allocateCustomerCreditToInvoice,
   customerLedgerBalance,
+  openInvoicesForCustomer,
 } from "@/server/domains/treasury/infrastructure/treasury.repository";
 import {
   applyLoyaltyPoints,
@@ -386,6 +388,14 @@ export async function createSaleInner(
     );
     if (!rows[0]) throw new BusinessRuleError("Selected customer is unavailable");
     systemCustomer = rows[0].is_system === true;
+    // أي ائتمان غير مستخدم يُسدد الفواتير السابقة أولاً وبالترتيب FIFO.
+    // تطبيق التخصيص لا يضيف حركة دفتر ثانية: أصل الفاتورة والرصيد الدائن
+    // موجودان مسبقاً في دفتر العميل، ونحن نثبت فقط مصدر السداد وحالة الفاتورة.
+    await applyCustomerCreditToOldInvoices(tx, {
+      customerId: input.customerId,
+      invoices: await openInvoicesForCustomer(tx, input.customerId),
+      createdBy: userId,
+    });
     // The ledger is the source of truth; customers.balance is only a cache.
     customerBalance = await customerLedgerBalance(tx, input.customerId);
   }
