@@ -476,6 +476,31 @@ export const OPENING_BALANCES_COLUMNS: ColumnRegistry = {
 };
 
 /** All registries by screen id. */
+export const DAILY_JOURNAL_COLUMNS: ColumnRegistry = {
+  id: "daily-journal",
+  columns: [
+    {
+      key: "entry",
+      labelAr: "رقم القيد والتاريخ",
+      labelEn: "Entry & date",
+      essential: true,
+      defaultVisible: true,
+    },
+    { key: "source", labelAr: "المصدر", labelEn: "Source", defaultVisible: true },
+    { key: "debit", labelAr: "الحساب المدين", labelEn: "Debit account", defaultVisible: true },
+    { key: "credit", labelAr: "الحساب الدائن", labelEn: "Credit account", defaultVisible: true },
+    { key: "amount", labelAr: "المبلغ", labelEn: "Amount", essential: true, defaultVisible: true },
+    { key: "memo", labelAr: "البيان", labelEn: "Memo", defaultVisible: true },
+    {
+      key: "actions",
+      labelAr: "الإجراءات",
+      labelEn: "Actions",
+      essential: true,
+      defaultVisible: true,
+    },
+  ],
+};
+
 export const TREASURY_REGISTERS_COLUMNS: ColumnRegistry = {
   id: "treasury-registers",
   columns: [
@@ -618,6 +643,7 @@ export const TREASURY_VOUCHERS_COLUMNS: ColumnRegistry = {
 export const COLUMN_REGISTRIES: Record<string, ColumnRegistry> = {
   "treasury-vouchers": TREASURY_VOUCHERS_COLUMNS,
   "treasury-registers": TREASURY_REGISTERS_COLUMNS,
+  "daily-journal": DAILY_JOURNAL_COLUMNS,
   products: PRODUCTS_COLUMNS,
   "custody-products": CUSTODY_PRODUCTS_COLUMNS,
   inventory: INVENTORY_COLUMNS,
