@@ -20,7 +20,7 @@ param(
   [string]$Name = "",
   [int]$Keep = 5,
   [string]$OutDir = "C:\Backups\VortexDB",
-  [string]$Container = "supabase-db",
+  [string]$Container = "vortex-erp-premium-db",
   [string]$DbUser = "postgres",
   [string]$Database = "postgres"
 )

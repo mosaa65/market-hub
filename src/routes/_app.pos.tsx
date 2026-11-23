@@ -75,7 +75,7 @@ import type { CustomerContext, InvoiceContext } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { usePaymentPanel } from "@/components/payments/payment-panel";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
-import { resolvePaidAmount } from "@/lib/payments/payment-rules";
+import { projectCustomerBalance, resolvePaidAmount } from "@/lib/payments/payment-rules";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import {
@@ -2007,7 +2007,10 @@ function POSPage() {
     customers,
   });
   const advanceApplied = isSplitPayment
-    ? Math.min(Math.max(0, -Number(selectedCustomer?.balance ?? 0)), Math.max(0, total - cashTender))
+    ? Math.min(
+        Math.max(0, -Number(selectedCustomer?.balance ?? 0)),
+        Math.max(0, total - cashTender),
+      )
     : singlePayment.advanceApplied;
   const effectivePaid = isSplitPayment
     ? Math.min(total, Math.round((cashTender + advanceApplied) * 100) / 100)
@@ -2026,8 +2029,11 @@ function POSPage() {
             ? "لا يمكن تسجيل دين على العميل النقدي"
             : "The cash customer cannot carry a balance"
           : selectedCustomer?.credit_limit != null &&
-              Number(selectedCustomer.balance ?? 0) + remainingDebt >
-                Number(selectedCustomer.credit_limit)
+              projectCustomerBalance(
+                Number(selectedCustomer.balance ?? 0),
+                advanceApplied,
+                remainingDebt,
+              ) > Number(selectedCustomer.credit_limit)
             ? lang === "ar"
               ? "المبلغ المتبقي يتجاوز حد ائتمان العميل"
               : "The remaining balance exceeds the customer's credit limit"
@@ -2162,7 +2168,12 @@ function POSPage() {
         if (cashTender >= total && total > 0 && finalMethod === "credit") {
           // إذا كان المدفوع يغطي الإجمالي بالكامل، لا يمكن أن تكون الفاتورة "آجل"
           finalMethod = "cash";
-        } else if (cashTender === 0 && advanceApplied === 0 && total > 0 && finalMethod !== "credit") {
+        } else if (
+          cashTender === 0 &&
+          advanceApplied === 0 &&
+          total > 0 &&
+          finalMethod !== "credit"
+        ) {
           // إذا لم يُدفع أي مبلغ، فالفاتورة دين آجل بالكامل
           finalMethod = "credit";
         }
@@ -3768,7 +3779,8 @@ function POSPage() {
                   ...(advanceApplied > 0
                     ? [
                         {
-                          label: lang === "ar" ? "المخصوم من رصيد العميل" : "Applied customer credit",
+                          label:
+                            lang === "ar" ? "المخصوم من رصيد العميل" : "Applied customer credit",
                           value: money(advanceApplied),
                         },
                       ]

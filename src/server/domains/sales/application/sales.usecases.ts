@@ -17,6 +17,7 @@ import type { PoolClient } from "pg";
 import { AuthorizationError, BusinessRuleError } from "@/server/shared/errors/domain-error";
 import type { ServerSession } from "@/server/shared/auth/session";
 import { withTransaction } from "@/server/shared/db/transaction";
+import { postCustomerCreditSettlementInner } from "@/server/domains/accounting/application/accounting.usecases";
 import { postStockDelta } from "@/server/domains/stock/application/engine";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
 import {
@@ -395,6 +396,16 @@ export async function createSaleInner(
       customerId: input.customerId,
       invoices: await openInvoicesForCustomer(tx, input.customerId),
       createdBy: userId,
+      onApplied: (allocation) =>
+        postCustomerCreditSettlementInner(tx, session, {
+          customerId: input.customerId!,
+          invoiceId: allocation.invoiceId,
+          amount: allocation.amount,
+          liabilityAccountCode: allocation.liabilityAccountCode,
+          entryDate: input.saleDate ?? new Date().toISOString().slice(0, 10),
+          creditSourceType: allocation.sourceType,
+          creditSourceId: allocation.sourceId,
+        }).then(() => undefined),
     });
     // The ledger is the source of truth; customers.balance is only a cache.
     customerBalance = await customerLedgerBalance(tx, input.customerId);
@@ -743,7 +754,8 @@ export function createSale(
       [invoiceId],
     );
     const invoice = rows[0];
-    if (!invoice) throw new BusinessRuleError("The sale was posted but its invoice could not be reloaded");
+    if (!invoice)
+      throw new BusinessRuleError("The sale was posted but its invoice could not be reloaded");
     return {
       invoiceId,
       invoiceNumber: invoice.invoice_number,

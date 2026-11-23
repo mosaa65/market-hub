@@ -14,7 +14,10 @@ import { AuthorizationError, BusinessRuleError } from "@/server/shared/errors/do
 import type { ServerSession } from "@/server/shared/auth/session";
 import { withTransaction } from "@/server/shared/db/transaction";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
-import { createJournalEntryInner } from "@/server/domains/accounting/application/accounting.usecases";
+import {
+  createJournalEntryInner,
+  postCustomerCreditSettlementInner,
+} from "@/server/domains/accounting/application/accounting.usecases";
 import {
   applyAdvanceAllocation,
   applyCustomerCreditToOldInvoices,
@@ -130,6 +133,17 @@ export async function recordCustomerPaymentInner(
     customerId: input.customerId,
     invoices: await openInvoicesForCustomer(tx, input.customerId),
     createdBy: userId,
+    onApplied: async (allocation) => {
+      await postCustomerCreditSettlementInner(tx, session, {
+        customerId: input.customerId,
+        invoiceId: allocation.invoiceId,
+        amount: allocation.amount,
+        liabilityAccountCode: allocation.liabilityAccountCode,
+        entryDate: docDate,
+        creditSourceType: allocation.sourceType,
+        creditSourceId: allocation.sourceId,
+      });
+    },
   });
 
   /*
@@ -376,6 +390,17 @@ export async function recordCustomerPaymentSplitsInner(
     customerId: input.customerId,
     invoices: await openInvoicesForCustomer(tx, input.customerId),
     createdBy: userId,
+    onApplied: async (allocation) => {
+      await postCustomerCreditSettlementInner(tx, session, {
+        customerId: input.customerId,
+        invoiceId: allocation.invoiceId,
+        amount: allocation.amount,
+        liabilityAccountCode: allocation.liabilityAccountCode,
+        entryDate: docDate,
+        creditSourceType: allocation.sourceType,
+        creditSourceId: allocation.sourceId,
+      });
+    },
   });
 
   const ledgerBalance = await customerLedgerBalance(tx, input.customerId);
@@ -672,6 +697,17 @@ export async function recordCustomerAdvancePaymentInner(
     customerId: input.customerId,
     invoices: await openInvoicesForCustomer(tx, input.customerId),
     createdBy: userId,
+    onApplied: async (allocation) => {
+      await postCustomerCreditSettlementInner(tx, session, {
+        customerId: input.customerId,
+        invoiceId: allocation.invoiceId,
+        amount: allocation.amount,
+        liabilityAccountCode: allocation.liabilityAccountCode,
+        entryDate: docDate,
+        creditSourceType: allocation.sourceType,
+        creditSourceId: allocation.sourceId,
+      });
+    },
   });
   const openInvoices = await openInvoicesForCustomer(tx, input.customerId);
   await applyAdvanceAllocation(tx, openInvoices, amount);

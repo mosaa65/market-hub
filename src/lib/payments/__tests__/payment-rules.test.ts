@@ -120,6 +120,40 @@ function resolve(input: {
   assert.equal(r.projectedBalance, 1400);
 }
 
+/* ── 6b. A customer advance offsets a credit sale before testing the limit ── */
+{
+  const customerWithAdvance = {
+    id: "advance-customer",
+    name: "عميل له دفعة مقدمة",
+    balance: -85,
+    credit_limit: 100,
+  };
+  const fullyCovered = resolvePayment({
+    total: 50,
+    method: "credit",
+    paidRaw: "0",
+    customerId: customerWithAdvance.id,
+    customers: [customerWithAdvance],
+  });
+  assert.equal(fullyCovered.advanceApplied, 50);
+  assert.equal(fullyCovered.paid, 50);
+  assert.equal(fullyCovered.remaining, 0);
+  assert.equal(fullyCovered.projectedBalance, -35);
+  assert.equal(fullyCovered.payable, true);
+
+  const partlyCovered = resolvePayment({
+    total: 100,
+    method: "credit",
+    paidRaw: "0",
+    customerId: customerWithAdvance.id,
+    customers: [customerWithAdvance],
+  });
+  assert.equal(partlyCovered.advanceApplied, 85);
+  assert.equal(partlyCovered.remaining, 15);
+  assert.equal(partlyCovered.projectedBalance, 15);
+  assert.equal(partlyCovered.payable, true);
+}
+
 /* ── 7. Cash tender above the total is CHANGE, not an error ── */
 {
   const r = resolve({ total: 1000, method: "cash", paid: "1500" });

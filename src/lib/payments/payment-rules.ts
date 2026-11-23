@@ -71,6 +71,15 @@ export function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** Final customer ledger balance after applying held credit and booking any remainder as debt. */
+export function projectCustomerBalance(
+  currentBalance: number,
+  advanceApplied: number,
+  remainingDebt: number,
+): number {
+  return roundMoney(currentBalance + advanceApplied + remainingDebt);
+}
+
 export interface ResolvePaymentInput {
   total: number;
   /** Catalogue id (e.g. "kuraimi_bank") or a residual ENUM value. */
@@ -133,8 +142,10 @@ export function resolvePayment({
   const debtWithoutCustomer = remaining > 0 && !customer;
   const debtOnSystemCustomer = remaining > 0 && isSystemCustomer;
 
-  const projectedBalance = roundMoney(
-    Number(customer?.balance ?? 0) + advanceApplied + remaining,
+  const projectedBalance = projectCustomerBalance(
+    Number(customer?.balance ?? 0),
+    advanceApplied,
+    remaining,
   );
   const rawLimit = customer?.credit_limit;
   const creditLimit =

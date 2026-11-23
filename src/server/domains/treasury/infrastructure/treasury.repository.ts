@@ -542,7 +542,13 @@ export async function applyAdvanceAllocation(
 /** Persist a receipt's actual invoice allocation; this record never changes when invoice balances change. */
 export async function persistCustomerPaymentAllocation(
   tx: PoolClient,
-  args: { customerId: string; paymentId: string; invoiceId: string; amount: number; createdBy: string },
+  args: {
+    customerId: string;
+    paymentId: string;
+    invoiceId: string;
+    amount: number;
+    createdBy: string;
+  },
 ): Promise<void> {
   if (args.amount <= 0) return;
   await tx.query(
@@ -591,6 +597,7 @@ export async function persistCustomerPaymentAllocationsForAmount(
 interface OpeningCreditSource {
   id: string;
   available: number;
+  liabilityAccountCode: string;
 }
 
 async function availableCustomerOpeningCredits(
@@ -602,8 +609,15 @@ async function availableCustomerOpeningCredits(
     credit: string;
     allocated: string;
     effective_date: string;
+    liability_account_code: string;
   }>(
     `SELECT source.id::text, source.effective_date::text,
+            coalesce((SELECT max(nullif(line.ledger_account_code, ''))
+                        FROM public.opening_balance_lines line
+                       WHERE line.document_id = source.id
+                         AND line.customer_id = $1::uuid
+                         AND line.section = 'RECEIVABLE' AND line.side = 'CREDIT'), '2121')
+              AS liability_account_code,
             coalesce(sum(l.credit - l.debit), 0)::text AS credit,
             coalesce((SELECT sum(a.amount)
                         FROM public.customer_opening_credit_allocations a
@@ -649,13 +663,21 @@ async function availableCustomerOpeningCredits(
     const legacyTake = Math.min(available, legacyUse);
     available = roundN(available - legacyTake, 2);
     legacyUse = roundN(legacyUse - legacyTake, 2);
-    return available > 0 ? [{ id: row.id, available }] : [];
+    return available > 0
+      ? [{ id: row.id, available, liabilityAccountCode: row.liability_account_code }]
+      : [];
   });
 }
 
 async function persistOpeningCreditAllocation(
   tx: PoolClient,
-  args: { customerId: string; sourceId: string; invoiceId: string; amount: number; createdBy: string },
+  args: {
+    customerId: string;
+    sourceId: string;
+    invoiceId: string;
+    amount: number;
+    createdBy: string;
+  },
 ): Promise<void> {
   if (args.amount <= 0) return;
   await tx.query(
@@ -675,6 +697,13 @@ export async function applyCustomerCreditToOldInvoices(
     customerId: string;
     invoices: Array<{ id: string; total: number; paid: number }>;
     createdBy: string;
+    onApplied?: (allocation: {
+      invoiceId: string;
+      amount: number;
+      sourceId: string;
+      sourceType: "opening_balance" | "customer_payment";
+      liabilityAccountCode: string;
+    }) => Promise<void>;
   },
 ): Promise<number> {
   const sources = await availableCustomerOpeningCredits(tx, args.customerId);
@@ -700,6 +729,7 @@ export async function applyCustomerCreditToOldInvoices(
   const paymentSources = payments.map((payment) => ({
     id: payment.id,
     available: roundN(Number(payment.amount) - Number(payment.allocated), 2),
+    liabilityAccountCode: "2121",
   }));
   let appliedTotal = 0;
   for (const invoice of args.invoices) {
@@ -716,6 +746,13 @@ export async function applyCustomerCreditToOldInvoices(
         createdBy: args.createdBy,
       });
       await creditInvoicePayment(tx, invoice.id, take);
+      await args.onApplied?.({
+        invoiceId: invoice.id,
+        amount: take,
+        sourceId: source.id,
+        sourceType: "opening_balance",
+        liabilityAccountCode: source.liabilityAccountCode,
+      });
       invoice.paid = roundN(invoice.paid + take, 2);
       invoiceRemaining = roundN(invoiceRemaining - take, 2);
       source.available = roundN(source.available - take, 2);
@@ -733,6 +770,13 @@ export async function applyCustomerCreditToOldInvoices(
         createdBy: args.createdBy,
       });
       await creditInvoicePayment(tx, invoice.id, take);
+      await args.onApplied?.({
+        invoiceId: invoice.id,
+        amount: take,
+        sourceId: payment.id,
+        sourceType: "customer_payment",
+        liabilityAccountCode: payment.liabilityAccountCode,
+      });
       invoice.paid = roundN(invoice.paid + take, 2);
       invoiceRemaining = roundN(invoiceRemaining - take, 2);
       payment.available = roundN(payment.available - take, 2);

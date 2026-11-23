@@ -184,6 +184,48 @@ export async function createJournalEntryInner(
   return entryId;
 }
 
+/** Clear held customer credit against an already-posted receivable invoice. */
+export async function postCustomerCreditSettlementInner(
+  tx: PoolClient,
+  session: ServerSession,
+  input: {
+    customerId: string;
+    invoiceId: string;
+    amount: number;
+    liabilityAccountCode: string;
+    entryDate: string;
+    creditSourceType: "opening_balance" | "customer_payment";
+    creditSourceId: string;
+  },
+): Promise<string> {
+  const amount = roundN(input.amount, 2);
+  if (amount <= 0) throw new BusinessRuleError("Customer credit settlement must be positive");
+  const { rows } = await tx.query<{ id: string }>("SELECT gen_random_uuid()::text AS id");
+  return createJournalEntryInner(tx, session, {
+    memo: `تسوية رصيد دائن على فاتورة ${input.invoiceId} من ${input.creditSourceType} ${input.creditSourceId}`,
+    entryDate: input.entryDate,
+    sourceType: "customer_credit_settlement",
+    sourceId: rows[0].id,
+    isSystem: true,
+    lines: [
+      {
+        account_code: input.liabilityAccountCode,
+        debit: amount,
+        partner_type: "customer",
+        partner_id: input.customerId,
+        memo: "تخفيض التزام الرصيد الدائن للعميل",
+      },
+      {
+        account_code: "1211",
+        credit: amount,
+        partner_type: "customer",
+        partner_id: input.customerId,
+        memo: "تسوية ذمم فاتورة مبيعات قائمة",
+      },
+    ],
+  });
+}
+
 export function createJournalEntry(
   session: ServerSession,
   input: CreateJournalEntryInput,
