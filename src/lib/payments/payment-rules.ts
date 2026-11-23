@@ -45,6 +45,7 @@ export interface PaymentResolution {
   isCash: boolean;
   total: number;
   paid: number;
+  advanceApplied: number;
   remaining: number;
   /** Cash handed over above the total. */
   change: number;
@@ -107,6 +108,7 @@ export function resolvePayment({
   const isCredit = Boolean(definition?.isCreditTerm) || method === "credit";
   const isCash = definition?.ledgerKind === "CASH" || method === "cash";
   const totalN = Math.max(0, roundMoney(total));
+  const customer = customers?.find((c) => c.id === customerId);
 
   const isPaidEmpty = paidRaw.trim() === "";
   const typed = isPaidEmpty ? NaN : Number(paidRaw);
@@ -115,7 +117,10 @@ export function resolvePayment({
 
   // 1. A credit term collects nothing now. Anything else defaults to "paid in
   //    full" when the field is left empty — the counter's usual case.
-  const paid = isCredit ? 0 : Math.min(paidAmount, totalN);
+  const cashPaid = isCredit ? 0 : Math.min(paidAmount, totalN);
+  const availableAdvance = Math.max(0, -Number(customer?.balance ?? 0));
+  const advanceApplied = roundMoney(Math.min(availableAdvance, totalN - cashPaid));
+  const paid = roundMoney(cashPaid + advanceApplied);
 
   // 2. Above the total is CHANGE on cash, and an error on anything else.
   const overTender = !isCredit && !isPaidEmpty && Number.isFinite(typed) && typed > totalN;
@@ -124,12 +129,13 @@ export function resolvePayment({
 
   const remaining = Math.max(0, roundMoney(totalN - paid));
 
-  const customer = customers?.find((c) => c.id === customerId);
   const isSystemCustomer = Boolean(customer?.is_system);
   const debtWithoutCustomer = remaining > 0 && !customer;
   const debtOnSystemCustomer = remaining > 0 && isSystemCustomer;
 
-  const projectedBalance = roundMoney(Number(customer?.balance ?? 0) + remaining);
+  const projectedBalance = roundMoney(
+    Number(customer?.balance ?? 0) + advanceApplied + remaining,
+  );
   const rawLimit = customer?.credit_limit;
   const creditLimit =
     rawLimit === null || rawLimit === undefined || Number(rawLimit) <= 0 ? null : Number(rawLimit);
@@ -158,6 +164,7 @@ export function resolvePayment({
     isCash,
     total: totalN,
     paid,
+    advanceApplied,
     remaining,
     change,
     isOverpaid,

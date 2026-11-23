@@ -20,6 +20,10 @@ import { withTransaction } from "@/server/shared/db/transaction";
 import { postStockDelta } from "@/server/domains/stock/application/engine";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
 import {
+  allocateCustomerCreditToInvoice,
+  customerLedgerBalance,
+} from "@/server/domains/treasury/infrastructure/treasury.repository";
+import {
   applyLoyaltyPoints,
   applyReturnCreditToInvoice,
   balanceAndPostReturn,
@@ -382,7 +386,8 @@ export async function createSaleInner(
     );
     if (!rows[0]) throw new BusinessRuleError("Selected customer is unavailable");
     systemCustomer = rows[0].is_system === true;
-    customerBalance = Number(rows[0].balance ?? 0);
+    // The ledger is the source of truth; customers.balance is only a cache.
+    customerBalance = await customerLedgerBalance(tx, input.customerId);
   }
 
   // سلف ودفعات العميل المقدمة: إذا كان رصيد العميل دائنًا (سالبًا)، يمتلك دفعة مقدمة
@@ -412,7 +417,11 @@ export async function createSaleInner(
     );
   }
   if (outstanding > 0 && input.customerId) {
-    const allowed = await customerCreditLimitAllows(tx, input.customerId, outstanding);
+    const allowed = await customerCreditLimitAllows(
+      tx,
+      input.customerId,
+      roundN(appliedAdvance + outstanding, 2),
+    );
     if (!allowed) {
       throw new BusinessRuleError(
         `Credit limit exceeded: current balance 0, requested debt ${outstanding}, limit 0`,
@@ -458,6 +467,15 @@ export async function createSaleInner(
     createdBy: userId,
     createdAt: postedAt,
   });
+
+  if (input.customerId && appliedAdvance > 0) {
+    await allocateCustomerCreditToInvoice(tx, {
+      customerId: input.customerId,
+      invoiceId,
+      amount: appliedAdvance,
+      createdBy: userId,
+    });
+  }
 
   // سطور الفاتورة وحركات المخزون
   for (const c of computed) {
@@ -706,10 +724,23 @@ async function insertLine(
 export function createSale(
   session: ServerSession,
   input: CreateSaleInput,
-): Promise<{ invoiceId: string }> {
-  return withTransaction((tx) =>
-    createSaleInner(tx, session, input).then((invoiceId) => ({ invoiceId })),
-  );
+): Promise<{ invoiceId: string; invoiceNumber: string; total: number; paid: number }> {
+  return withTransaction(async (tx) => {
+    const invoiceId = await createSaleInner(tx, session, input);
+    const { rows } = await tx.query<{ invoice_number: string; total: string; paid: string }>(
+      `SELECT invoice_number, total::text, paid::text
+         FROM public.sales_invoices WHERE id = $1::uuid`,
+      [invoiceId],
+    );
+    const invoice = rows[0];
+    if (!invoice) throw new BusinessRuleError("The sale was posted but its invoice could not be reloaded");
+    return {
+      invoiceId,
+      invoiceNumber: invoice.invoice_number,
+      total: Number(invoice.total),
+      paid: Number(invoice.paid),
+    };
+  });
 }
 
 // ── create_sales_return ─────────────────────────────────────────────────────

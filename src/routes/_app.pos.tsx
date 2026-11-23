@@ -1995,9 +1995,7 @@ function POSPage() {
   // إذا كانت وسيلة الدفع "آجل" وترك حقل المدفوع فارغاً، فالافتراضي هو 0 (دين بالكامل)
   // أما في الوسائل الأخرى (نقدي/بطاقة/تحويل/محفظة)، فالفارغ يعني سداد كامل المبلغ تلقائياً
   const singlePaidNum = resolvePaidAmount(total, paymentMethod, paid, paidManuallyEdited);
-  const effectivePaid = isSplitPayment ? splitPaidTotal : singlePaidNum;
-  const isOverpaid = effectivePaid > total;
-  const remainingDebt = Math.max(0, Math.round((total - effectivePaid) * 100) / 100);
+  const cashTender = isSplitPayment ? splitPaidTotal : singlePaidNum;
 
   // P1-4: the shared engine's verdict on the NON-split payment. The till keeps
   // its own split allocation (two tenders by design), but a single tender now
@@ -2008,6 +2006,14 @@ function POSPage() {
     state: { method: paymentMethod, paidRaw: paid, customerId },
     customers,
   });
+  const advanceApplied = isSplitPayment
+    ? Math.min(Math.max(0, -Number(selectedCustomer?.balance ?? 0)), Math.max(0, total - cashTender))
+    : singlePayment.advanceApplied;
+  const effectivePaid = isSplitPayment
+    ? Math.min(total, Math.round((cashTender + advanceApplied) * 100) / 100)
+    : singlePayment.paid;
+  const isOverpaid = isSplitPayment ? cashTender > total : singlePayment.isOverpaid;
+  const remainingDebt = Math.max(0, Math.round((total - effectivePaid) * 100) / 100);
   const selectedSingleMethod = posPaymentMethods.find((method) => method.id === paymentMethod);
   const splitDebtBlockReason =
     isSplitPayment && remainingDebt > 0
@@ -2153,10 +2159,10 @@ function POSPage() {
 
       // تصحيح منطقي نهائي للوسيلة قبل الإرسال لمنع التناقض:
       if (!isSplitPayment) {
-        if (effectivePaid >= total && total > 0 && finalMethod === "credit") {
+        if (cashTender >= total && total > 0 && finalMethod === "credit") {
           // إذا كان المدفوع يغطي الإجمالي بالكامل، لا يمكن أن تكون الفاتورة "آجل"
           finalMethod = "cash";
-        } else if (effectivePaid === 0 && total > 0 && finalMethod !== "credit") {
+        } else if (cashTender === 0 && advanceApplied === 0 && total > 0 && finalMethod !== "credit") {
           // إذا لم يُدفع أي مبلغ، فالفاتورة دين آجل بالكامل
           finalMethod = "credit";
         }
@@ -2210,6 +2216,8 @@ function POSPage() {
 
       let invoiceId: string;
       let invoiceNumber: string;
+      let recordedPaid = effectivePaid;
+      let recordedRemainingDebt = remainingDebt;
 
       if (typeof navigator !== "undefined" && !navigator.onLine) {
         throw new Error(
@@ -2237,17 +2245,17 @@ function POSPage() {
                   ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
                   : null,
             paymentMethodId: selectedSingleMethod?.id ?? null,
-            paid: Math.min(Math.max(effectivePaid, 0), total),
+            paid: Math.min(Math.max(cashTender, 0), total),
             discount: discountN,
             note: finalNote as any,
             saleDate: saleDate,
             paymentSplits: (isSplitPayment
               ? paymentSplits
-              : finalMethod === "cheque" && effectivePaid > 0
+              : finalMethod === "cheque" && cashTender > 0
                 ? [
                     {
                       method: "cheque",
-                      amount: Math.min(effectivePaid, total),
+                      amount: Math.min(cashTender, total),
                       paymentMethodId: selectedSingleMethod?.id ?? "cheque",
                       cashboxId: null,
                       bankAccountId: null,
@@ -2269,6 +2277,8 @@ function POSPage() {
           },
         });
         invoiceId = res.invoiceId;
+        recordedPaid = Math.min(Math.max(Number(res.paid ?? effectivePaid), 0), total);
+        recordedRemainingDebt = Math.max(0, Math.round((total - recordedPaid) * 100) / 100);
         const { data: inv } = await supabase
           .from("sales_invoices")
           .select("invoice_number")
@@ -2314,8 +2324,8 @@ function POSPage() {
         // الوحيد الذي يضمن اسماً واحداً في كل الشاشات والمستندات.
         payment: paymentMethodLabel(finalMethod as LegacyPaymentValue, lang === "ar" ? "ar" : "en"),
         status:
-          remainingDebt > 0
-            ? effectivePaid > 0
+          recordedRemainingDebt > 0
+            ? recordedPaid > 0
               ? lang === "ar"
                 ? "جزئي"
                 : "Partial"
@@ -2330,7 +2340,7 @@ function POSPage() {
         tax: taxTotal,
         discount: discountN,
         total,
-        paid: Math.min(Math.max(effectivePaid, 0), total),
+        paid: recordedPaid,
         lines: cart.map((l) => ({
           product: l.name,
           unit: l.uom_label || undefined,
@@ -2354,15 +2364,15 @@ function POSPage() {
         id: invoiceId,
         number: invoiceNumber,
         total,
-        paid: Math.min(Math.max(effectivePaid, 0), total),
-        remaining: remainingDebt,
+        paid: recordedPaid,
+        remaining: recordedRemainingDebt,
         currency: cur,
         customer: saleCustomer
           ? {
               id: saleCustomer.id,
               name: saleCustomer.name,
               phone: saleCustomer.phone ?? null,
-              balance: remainingDebt,
+              balance: recordedRemainingDebt,
               creditLimit: saleCustomer.credit_limit ?? undefined,
               hasLedgerActivity: true,
             }
@@ -2380,11 +2390,11 @@ function POSPage() {
           tax: taxTotal,
           discount: discountN,
           total,
-          paid: Math.min(Math.max(effectivePaid, 0), total),
-          remaining: remainingDebt,
+          paid: recordedPaid,
+          remaining: recordedRemainingDebt,
           status:
-            remainingDebt > 0
-              ? effectivePaid > 0
+            recordedRemainingDebt > 0
+              ? recordedPaid > 0
                 ? lang === "ar"
                   ? "جزئي"
                   : "Partial"
@@ -2428,7 +2438,7 @@ function POSPage() {
           discount: invoiceDoc.discount,
           total: invoiceDoc.total,
           paid: invoiceDoc.paid,
-          balance: remainingDebt,
+          balance: recordedRemainingDebt,
           currency: invoiceDoc.currency,
           notes: invoiceDoc.notes,
           company: invoiceDoc.company,
@@ -3752,9 +3762,17 @@ function POSPage() {
                 ]}
                 highlightRows={[
                   {
-                    label: lang === "ar" ? "المبلغ المدفوع" : "Amount paid",
+                    label: lang === "ar" ? "إجمالي المسدد" : "Total settled",
                     value: money(effectivePaid),
                   },
+                  ...(advanceApplied > 0
+                    ? [
+                        {
+                          label: lang === "ar" ? "المخصوم من رصيد العميل" : "Applied customer credit",
+                          value: money(advanceApplied),
+                        },
+                      ]
+                    : []),
                   ...(remainingDebt > 0
                     ? [
                         {

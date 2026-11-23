@@ -68,6 +68,7 @@ interface CustomerPaymentRow {
   cashbox_id?: string | null;
   bank_account_id?: string | null;
   payment_method_id?: string | null;
+  transaction_type?: "receipt" | "advance" | "refund" | null;
   customers: { name: string } | null;
   customer_payment_splits?: CustomerPaymentSplitRow[] | null;
 }
@@ -156,15 +157,24 @@ export function customerPaymentToCashEntry(
 ): LedgerEntry {
   const who = row.customers?.name ?? (lang === "ar" ? "عميل" : "Customer");
   const settlementId = movementSettlementId(row);
+  const isRefund = row.transaction_type === "refund";
   return {
     id: `cp:${row.id}`,
     // نستخدم created_at لأنه يحمل الوقت الفعلي، و payment_date تاريخ فقط
     occurredAt: row.created_at || `${row.payment_date}T00:00:00Z`,
     kind: "payment",
-    debit: Number(row.amount ?? 0),
-    credit: 0,
+    debit: isRefund ? 0 : Number(row.amount ?? 0),
+    credit: isRefund ? Number(row.amount ?? 0) : 0,
     reference: null,
-    description: row.note || (lang === "ar" ? `تحصيل من ${who}` : `Collection from ${who}`),
+    description:
+      row.note ||
+      (isRefund
+        ? lang === "ar"
+          ? `استرداد إلى ${who}`
+          : `Refund to ${who}`
+        : lang === "ar"
+          ? `تحصيل من ${who}`
+          : `Collection from ${who}`),
     referenceId: row.id,
     referenceType: "customer_payment",
     meta: {
@@ -475,7 +485,7 @@ export async function loadCashStatement(
     (supabase as any)
       .from("customer_payments")
       .select(
-        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, customers(name)",
+        "id, customer_id, invoice_id, amount, payment_method, payment_date, note, created_at, cashbox_id, bank_account_id, payment_method_id, transaction_type, customers(name)",
       )
       .order("created_at", { ascending: true }),
     (supabase as any)

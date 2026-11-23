@@ -115,6 +115,7 @@ export interface SalesInvoiceResult {
   invoiceId?: string;
   invoiceNumber?: string;
   total?: number;
+  paid?: number;
 }
 
 /* ------------------------------------------------------------------ reads */
@@ -460,7 +461,7 @@ export async function createSalesInvoice(
 
     const { data: inv } = await db
       .from("sales_invoices")
-      .select("invoice_number, total")
+      .select("invoice_number, total, paid")
       .eq("id", invoiceId)
       .maybeSingle();
 
@@ -469,6 +470,7 @@ export async function createSalesInvoice(
       invoiceId,
       invoiceNumber: inv?.invoice_number ?? invoiceId.slice(0, 8),
       total: Number(inv?.total ?? 0),
+      paid: Number(inv?.paid ?? res.paid ?? 0),
     };
   } catch (err: any) {
     return { ok: false, message: err.message || "تعذّر إصدار الفاتورة." };

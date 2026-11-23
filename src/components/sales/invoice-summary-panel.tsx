@@ -73,6 +73,7 @@ export interface InvoiceSummaryPanelProps {
   onDiscountChange: (value: string) => void;
   total: number;
   effectivePaid: number;
+  advanceApplied?: number;
   remaining: number;
   change: number;
   remainingError: string | null;
@@ -116,6 +117,7 @@ export function InvoiceSummaryPanel({
   discount,
   onDiscountChange,
   effectivePaid,
+  advanceApplied = 0,
   remaining,
   change,
   remainingError,
@@ -394,6 +396,14 @@ export function InvoiceSummaryPanel({
             ]}
             highlightRows={[
               { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
+              ...(advanceApplied > 0
+                ? [
+                    {
+                      label: isRtl ? "المخصوم من رصيد العميل" : "Applied customer credit",
+                      value: `−${money(advanceApplied)}`,
+                    },
+                  ]
+                : []),
               {
                 label: isRtl ? "المتبقي / الآجل" : "Remaining / Credit",
                 value: money(remaining),

@@ -300,10 +300,14 @@ export async function customerCreditLimitAllows(
     `SELECT EXISTS (
        SELECT 1 FROM public.customers c
        LEFT JOIN public.company_settings s ON s.id = 1
+       LEFT JOIN LATERAL (
+         SELECT coalesce(sum(l.debit - l.credit), 0) AS ledger_balance
+           FROM public.customer_ledger l WHERE l.customer_id = c.id
+       ) ledger ON true
        WHERE c.id = $1::uuid
          AND (coalesce(s.enforce_customer_credit_limit, false) IS NOT TRUE
            OR coalesce(c.credit_limit, 0) = 0
-           OR coalesce(c.balance, 0) + greatest(coalesce($2::numeric, 0), 0) <= c.credit_limit)
+           OR coalesce(ledger.ledger_balance, 0) + greatest(coalesce($2::numeric, 0), 0) <= c.credit_limit)
      ) AS ok`,
     [customerId, newDue],
   );

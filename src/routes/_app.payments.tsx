@@ -39,10 +39,11 @@ import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { getPaymentMethodDefinition, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { AmountInput } from "@/components/ui/amount-input";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
@@ -86,6 +87,11 @@ interface CustomerPaymentRecord {
   payment_date: string;
   note: string | null;
   payment_reference: string | null;
+  transaction_type?: "receipt" | "advance" | "refund" | null;
+  customer_payment_allocations?: Array<{
+    amount: number;
+    sales_invoices?: { invoice_number: string | null } | null;
+  }>;
   cashbox_id: string | null;
   bank_account_id: string | null;
   created_at: string;
@@ -255,14 +261,15 @@ function CustomerReceiptsPage() {
   const fetchPayments = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      const { data, error } = await (supabase as any)
         .from("customer_payments")
         .select(
           `
           id, customer_id, invoice_id, amount, payment_method, payment_date, note,
-          payment_reference, cashbox_id, bank_account_id, created_at,
+          payment_reference, transaction_type, cashbox_id, bank_account_id, created_at,
           customers ( id, name, phone, balance ),
-          sales_invoices ( id, invoice_number, total, paid )
+          sales_invoices ( id, invoice_number, total, paid ),
+          customer_payment_allocations ( amount, sales_invoices ( invoice_number ) )
         `,
         )
         .order("created_at", { ascending: false })
@@ -420,21 +427,23 @@ function CustomerReceiptsPage() {
 
   // Metrics
   const metrics = useMemo(() => {
-    const totalAmount = payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const signedAmount = (p: CustomerPaymentRecord) =>
+      (p.transaction_type === "refund" ? -1 : 1) * (Number(p.amount) || 0);
+    const totalAmount = payments.reduce((acc, p) => acc + signedAmount(p), 0);
     const count = payments.length;
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const todayPayments = payments.filter((p) => p.payment_date === todayStr);
-    const todayAmount = todayPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    const todayAmount = todayPayments.reduce((acc, p) => acc + signedAmount(p), 0);
     const todayCount = todayPayments.length;
 
     const cashAmount = payments
       .filter((p) => p.payment_method === "cash")
-      .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      .reduce((acc, p) => acc + signedAmount(p), 0);
 
     const bankAmount = payments
       .filter((p) => p.payment_method !== "cash")
-      .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      .reduce((acc, p) => acc + signedAmount(p), 0);
 
     return {
       totalAmount,
@@ -458,12 +467,15 @@ function CustomerReceiptsPage() {
       return;
     }
 
+    const selectedMethodId = settlement.paymentMethodId || method;
+    const selectedMethod = getPaymentMethodDefinition(selectedMethodId);
     const isElectronicMethod =
-      method === "bank_transfer" ||
-      method === "mobile_money" ||
+      selectedMethod?.ledgerKind === "BANK" ||
+      selectedMethod?.ledgerKind === "WALLET" ||
       settlement.method === "bank_transfer" ||
-      settlement.paymentMethodId === "bank_transfer" ||
-      settlement.paymentMethodId === "mobile_money";
+      settlement.method === "mobile_money" ||
+      method === "bank_transfer" ||
+      method === "mobile_money";
 
     if (isElectronicMethod && !settlement.reference?.trim()) {
       toast.error(
@@ -486,12 +498,12 @@ function CustomerReceiptsPage() {
           customerId: selectedCustomerId,
           invoiceId: selectedInvoiceId || null,
           amount: numAmount,
-          method: settlement.paymentMethodId || method,
+          method: selectedMethodId,
           paymentDate,
           note: combinedNote || null,
           cashboxId: settlement.cashboxId || null,
           bankAccountId: settlement.bankAccountId || null,
-          paymentMethodId: settlement.paymentMethodId || null,
+          paymentMethodId: selectedMethodId,
           paymentReference: settlement.reference?.trim() || null,
         },
       });
@@ -514,7 +526,7 @@ function CustomerReceiptsPage() {
 
       // Show luxury success modal with direct print and WhatsApp options
       const custObj = customers.find((c) => c.id === selectedCustomerId);
-      const remainingCustBal = Math.max(0, (custObj?.balance ?? 0) - numAmount);
+      const remainingCustBal = Number(custObj?.balance ?? 0) - numAmount;
 
       setSuccessReceipt({
         id: res.paymentId,
@@ -523,7 +535,7 @@ function CustomerReceiptsPage() {
         currency: currencySymbol,
         customerName: custObj?.name || "عميل",
         customerPhone: custObj?.phone || null,
-        method: paymentMethodLabel(method, isAr ? "ar" : "en"),
+        method: paymentMethodLabel(selectedMethodId, isAr ? "ar" : "en"),
         paymentDate,
         notes: note.trim() || undefined,
         remainingBalance: remainingCustBal,
@@ -822,13 +834,35 @@ function CustomerReceiptsPage() {
                       {/* Linked Invoice & Reference */}
                       <td className="px-3 py-3 whitespace-nowrap">
                         <div className="flex flex-col gap-1 items-start">
-                          {p.sales_invoices ? (
+                          {p.transaction_type === "refund" ? (
+                            <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                              {isAr ? "صرف رصيد للعميل" : "Credit paid back"}
+                            </span>
+                          ) : p.customer_payment_allocations?.length ? (
+                            <div className="flex flex-wrap gap-1">
+                              {p.customer_payment_allocations.map((allocation, index) => (
+                                <span key={`${p.id}:${index}`} className="font-mono text-[11px] font-bold text-foreground/80 px-1.5 py-0.5 rounded bg-muted">
+                                  #{toSystemDigits(allocation.sales_invoices?.invoice_number ?? "—")} · {money(Number(allocation.amount))}
+                                </span>
+                              ))}
+                            </div>
+                          ) : p.sales_invoices ? (
                             <span className="font-mono text-[11px] font-bold text-foreground/80 px-1.5 py-0.5 rounded bg-muted">
                               #{toSystemDigits(p.sales_invoices.invoice_number)}
                             </span>
                           ) : (
                             <span className="text-[11px] text-muted-foreground/70">
-                              {isAr ? "دفعة على الحساب" : "Account deposit"}
+                              {p.transaction_type === "refund"
+                                ? isAr
+                                  ? "استرداد رصيد للعميل"
+                                  : "Customer credit refund"
+                                : p.transaction_type === "advance"
+                                  ? isAr
+                                    ? "دفعة مقدمة"
+                                    : "Advance receipt"
+                                  : isAr
+                                    ? "دفعة على الحساب"
+                                    : "Account deposit"}
                             </span>
                           )}
                           {p.payment_reference && (
@@ -857,8 +891,8 @@ function CustomerReceiptsPage() {
 
                       {/* Amount */}
                       <td className="px-4 py-3 text-end whitespace-nowrap">
-                        <div className="font-mono text-sm font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                          {money(Number(p.amount))} {currencySymbol}
+                        <div className={cn("font-mono text-sm font-extrabold tabular-nums", p.transaction_type === "refund" ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400")}>
+                          {p.transaction_type === "refund" ? "−" : "+"}{money(Number(p.amount))} {currencySymbol}
                         </div>
                       </td>
 
@@ -1097,53 +1131,48 @@ function CustomerReceiptsPage() {
             </div>
           )}
 
-          {/* Amount Input */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-foreground block">
-              {isAr ? "المبلغ المقبوض *" : "Collected Amount *"}
-            </label>
-            <AmountInput
-              value={amount === "" ? null : Number(amount)}
-              onValueChange={(val) => setAmount(val != null ? String(val) : "")}
-              placeholder="0.00"
-              className="h-12 text-lg font-mono font-bold"
-            />
-          </div>
+          {/* Amount and tender are aligned as a single payment row. */}
+          <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <label className="block text-xs font-bold text-foreground">
+                {isAr ? "المبلغ المقبوض *" : "Collected Amount *"}
+              </label>
+              <AmountInput
+                value={amount === "" ? null : Number(amount)}
+                onValueChange={(val) => setAmount(val != null ? String(val) : "")}
+                placeholder="0.00"
+                className="h-12 w-full text-lg font-mono font-bold"
+              />
+            </div>
 
-          {/* Payment Method & Cashbox / Bank / Reference Selector */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-foreground block">
-              {isAr ? "طريقة ومصدر القبض *" : "Payment Method & Destination *"}
-            </label>
-            <DynamicPaymentSelector
-              context="customer_collection"
-              includeCredit={false}
-              value={method}
-              onChange={(nextMethod) => {
-                setMethod(nextMethod);
-                setSettlement((prev) => ({
-                  ...prev,
-                  method: nextMethod,
-                  paymentMethodId: nextMethod,
-                }));
-              }}
-              settlement={settlement}
-              onSettlementChange={setSettlement}
-              disabled={saving}
-            />
+            <div className="min-w-0 space-y-1.5">
+              <label className="block text-xs font-bold text-foreground">
+                {isAr ? "طريقة ومصدر القبض *" : "Payment Method & Destination *"}
+              </label>
+              <DynamicPaymentSelector
+                context="customer_collection"
+                includeCredit={false}
+                value={method}
+                onChange={setMethod}
+                settlement={settlement}
+                onSettlementChange={setSettlement}
+                disabled={saving}
+                className="w-full"
+                triggerClassName="h-12 w-full rounded-xl"
+              />
+            </div>
           </div>
 
           {/* Payment Date & Notes */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-foreground block">
-                {isAr ? "تاريخ السند *" : "Receipt Date *"}
-              </label>
-              <input
-                type="date"
+              <PosDatePicker
                 value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                className="w-full h-11 rounded-2xl border border-border/80 bg-card px-3 text-xs font-bold text-foreground focus:outline-none"
+                onChange={setPaymentDate}
+                lang={isAr ? "ar" : "en"}
+                label={isAr ? "تاريخ السند *" : "Receipt Date *"}
+                controlClassName="h-11 w-full rounded-xl"
+                disabled={saving}
               />
             </div>
 

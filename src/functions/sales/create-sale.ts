@@ -52,6 +52,6 @@ export const createSaleFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(inputSchema.parse)
   .handler(async ({ data, context }) => {
-    const { invoiceId } = await createSale(sessionFromContext(context), data);
-    return { ok: true as const, invoiceId };
+    const invoice = await createSale(sessionFromContext(context), data);
+    return { ok: true as const, ...invoice };
   });

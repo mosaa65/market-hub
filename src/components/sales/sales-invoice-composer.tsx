@@ -237,6 +237,7 @@ export function SalesInvoiceComposer() {
     id: string;
     number: string;
     total: number;
+    paid: number;
     doc: InvoiceDoc;
   } | null>(null);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
@@ -614,6 +615,7 @@ export function SalesInvoiceComposer() {
     customers,
   });
   const effectivePaid = payment.paid;
+  const cashPaid = Math.max(0, payment.paid - payment.advanceApplied);
   const remaining = payment.remaining;
 
   /* ------------------------------------------------------------ submit */
@@ -683,7 +685,7 @@ export function SalesInvoiceComposer() {
         paymentMethod: toLegacyPaymentValue(
           paymentSplits.length > 1 ? "split" : paymentMethod,
         ) as PaymentMethod,
-        paid: effectivePaid,
+        paid: cashPaid,
         discount: discountN,
         paymentSplits: paymentSplits.length > 1 ? paymentSplits : null,
         // The settlement trail (split allocation, transfer reference) belongs on
@@ -726,6 +728,9 @@ export function SalesInvoiceComposer() {
       // never a second, made-up "عميل نقدي" when the real cash row exists.
       const customerName = selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in");
       const warehouse = warehouses.find((w) => w.id === warehouseId);
+      const actualTotal = result.total ?? total;
+      const actualPaid = result.paid ?? effectivePaid;
+      const actualRemaining = Math.max(0, actualTotal - actualPaid);
 
       const resolvedPaymentLabel =
         paymentSplits.length > 1
@@ -751,8 +756,8 @@ export function SalesInvoiceComposer() {
           : undefined,
         payment: resolvedPaymentLabel,
         status:
-          remaining > 0
-            ? effectivePaid > 0
+          actualRemaining > 0
+            ? actualPaid > 0
               ? isRtl
                 ? "جزئي"
                 : "Partial"
@@ -765,8 +770,8 @@ export function SalesInvoiceComposer() {
         subtotal,
         tax: 0,
         discount: discountN,
-        total: result.total ?? total,
-        paid: effectivePaid,
+        total: actualTotal,
+        paid: actualPaid,
         lines: lines.map((l) => ({
           product: l.name,
           unit: l.kind === "catalog" ? l.unit_label || undefined : undefined,
@@ -780,7 +785,8 @@ export function SalesInvoiceComposer() {
       setLastInvoice({
         id: result.invoiceId ?? "",
         number: result.invoiceNumber ?? "",
-        total: result.total ?? total,
+        total: actualTotal,
+        paid: actualPaid,
         doc,
       });
       setSuccessModalOpen(true);
@@ -1065,6 +1071,7 @@ export function SalesInvoiceComposer() {
                   onDiscountChange={setDiscount}
                   total={total}
                   effectivePaid={effectivePaid}
+                  advanceApplied={payment.advanceApplied}
                   remaining={remaining}
                   change={payment.change}
                   date={invoiceDate}
@@ -1194,8 +1201,8 @@ export function SalesInvoiceComposer() {
                   date: new Date().toISOString().split("T")[0],
                   subtotal: lastInvoice.total,
                   total: lastInvoice.total,
-                  paid: Number(paid || 0),
-                  remaining: Math.max(0, lastInvoice.total - Number(paid || 0)),
+                  paid: lastInvoice.paid,
+                  remaining: Math.max(0, lastInvoice.total - lastInvoice.paid),
                 }
               : null
           }

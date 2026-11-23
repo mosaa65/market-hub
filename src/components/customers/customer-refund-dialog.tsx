@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { Label } from "@/components/ui/label";
 import { AmountInput } from "@/components/commerce/amount-input";
 import { useI18n } from "@/lib/i18n";
@@ -36,6 +37,7 @@ interface TreasuryVesselOption {
   id: string;
   name: string;
   account_code?: string | null;
+  kind?: "BANK" | "WALLET";
 }
 
 /**
@@ -49,7 +51,7 @@ function useRefundVessels(enabled: boolean) {
     staleTime: 60_000,
     queryFn: async () => {
       const db = supabase as any;
-      const [cashboxes, banks] = await Promise.all([
+      const [cashboxes, accounts] = await Promise.all([
         db
           .from("cashboxes")
           .select("id,name_ar,name_en,is_default,is_active")
@@ -57,7 +59,7 @@ function useRefundVessels(enabled: boolean) {
           .order("is_default", { ascending: false }),
         db
           .from("company_bank_accounts")
-          .select("id,name_ar,bank_name,is_default,is_active")
+          .select("id,name_ar,bank_name,kind,is_default,is_active")
           .eq("is_active", true)
           .order("is_default", { ascending: false }),
       ]);
@@ -65,11 +67,21 @@ function useRefundVessels(enabled: boolean) {
         id: row.id,
         name: row.name_ar || row.name_en || row.id,
       }));
-      const bank: TreasuryVesselOption[] = (banks.data ?? []).map((row: any) => ({
-        id: row.id,
-        name: row.name_ar || row.bank_name || row.id,
-      }));
-      return { cash, bank };
+      const bank: TreasuryVesselOption[] = (accounts.data ?? [])
+        .filter((row: any) => row.kind === "BANK")
+        .map((row: any) => ({
+          id: row.id,
+          name: row.name_ar || row.bank_name || row.id,
+          kind: row.kind,
+        }));
+      const wallet: TreasuryVesselOption[] = (accounts.data ?? [])
+        .filter((row: any) => row.kind === "WALLET")
+        .map((row: any) => ({
+          id: row.id,
+          name: row.name_ar || row.bank_name || row.id,
+          kind: row.kind,
+        }));
+      return { cash, bank, wallet };
     },
   });
 }
@@ -95,7 +107,7 @@ export function CustomerRefundDialog({
   const vessels = useRefundVessels(open);
 
   const [amountStr, setAmountStr] = useState("");
-  const [method, setMethod] = useState<"cash" | "bank_transfer">("cash");
+  const [method, setMethod] = useState<"cash" | "bank_transfer" | "mobile_money">("cash");
   const [vesselId, setVesselId] = useState("");
   const [date, setDate] = useState(today());
   const [note, setNote] = useState("");
@@ -113,7 +125,12 @@ export function CustomerRefundDialog({
   }, [open, available]);
 
   const options = useMemo(
-    () => (method === "cash" ? (vessels.data?.cash ?? []) : (vessels.data?.bank ?? [])),
+    () =>
+      method === "cash"
+        ? (vessels.data?.cash ?? [])
+        : method === "mobile_money"
+          ? (vessels.data?.wallet ?? [])
+          : (vessels.data?.bank ?? []),
     [method, vessels.data],
   );
   useEffect(() => {
@@ -138,7 +155,7 @@ export function CustomerRefundDialog({
           paymentMethod: method,
           paymentMethodId: method,
           cashboxId: method === "cash" ? vesselId || null : null,
-          bankAccountId: method === "bank_transfer" ? vesselId || null : null,
+          bankAccountId: method !== "cash" ? vesselId || null : null,
           paymentDate: date,
           notes: note.trim() || null,
         },
@@ -206,8 +223,8 @@ export function CustomerRefundDialog({
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             {isAr
-              ? `سحب مبلغ من رصيد «${customerName}» الدائن نقداً أو تحويلاً. يُخصم من رصيده ويُصرف من الصندوق أو البنك.`
-              : `Pay out part of ${customerName}'s credit balance from the cashbox or bank.`}
+              ? `صرف جزء من رصيد «${customerName}» الدائن نقداً أو عبر البنك أو المحفظة. يُخصم من رصيده ويخرج من الوعاء المحدد.`
+              : `Pay out part of ${customerName}'s credit balance from a cashbox, bank account, or wallet.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -247,11 +264,12 @@ export function CustomerRefundDialog({
             <Label className="text-xs font-bold">
               {isAr ? "طريقة الصرف *" : "Payout method *"}
             </Label>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(
                 [
                   { key: "cash", label: isAr ? "نقداً من الصندوق" : "Cash" },
                   { key: "bank_transfer", label: isAr ? "تحويل بنكي" : "Bank transfer" },
+                  { key: "mobile_money", label: isAr ? "محفظة إلكترونية" : "E-wallet" },
                 ] as const
               ).map((choice) => (
                 <button
@@ -277,9 +295,13 @@ export function CustomerRefundDialog({
                 ? isAr
                   ? "الصندوق"
                   : "Cashbox"
-                : isAr
-                  ? "الحساب البنكي"
-                  : "Bank account"}
+                : method === "mobile_money"
+                  ? isAr
+                    ? "المحفظة المستلمة"
+                    : "Wallet"
+                  : isAr
+                    ? "الحساب البنكي"
+                    : "Bank account"}
             </Label>
             <select
               value={vesselId}
@@ -304,24 +326,20 @@ export function CustomerRefundDialog({
             {!vessels.isLoading && options.length === 0 && (
               <p className="text-[11px] text-amber-700 dark:text-amber-400">
                 {isAr
-                  ? "لا يوجد صندوق/بنك نشط مطابق؛ سيُستخدم الوعاء الافتراضي في الخادم."
+                  ? "لا يوجد صندوق أو بنك أو محفظة نشطة مطابقة؛ سيُستخدم الوعاء الافتراضي في الخادم."
                   : "No active vessel found; the server default will be used."}
               </p>
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="refund-date" className="text-xs font-bold">
-                {isAr ? "التاريخ *" : "Date *"}
-              </Label>
-              <Input
-                id="refund-date"
-                type="date"
+              <PosDatePicker
                 value={date}
-                max={today()}
-                onChange={(event) => setDate(event.target.value)}
-                className="h-10 rounded-xl text-xs"
+                onChange={setDate}
+                lang={isAr ? "ar" : "en"}
+                label={isAr ? "التاريخ *" : "Date *"}
+                controlClassName="h-10 w-full rounded-xl"
               />
             </div>
             <div className="space-y-1.5">

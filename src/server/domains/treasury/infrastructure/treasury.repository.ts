@@ -355,6 +355,7 @@ export interface InsertCustomerPaymentArgs {
   bankAccountId: string | null;
   paymentMethodId: string | null;
   paymentReference: string | null;
+  transactionType?: "receipt" | "advance" | "refund";
 }
 
 export async function insertCustomerPayment(
@@ -364,10 +365,11 @@ export async function insertCustomerPayment(
   const { rows } = await tx.query<{ id: string }>(
     `INSERT INTO public.customer_payments (
        customer_id, invoice_id, amount, payment_method, payment_date, note, created_by,
-       cashbox_id, bank_account_id, payment_method_id, payment_reference
+       cashbox_id, bank_account_id, payment_method_id, payment_reference, transaction_type,
+       allocation_tracking
      )
      VALUES ($1::uuid, $2::uuid, $3::numeric, $4::public.payment_method, $5::date, $6,
-             $7::uuid, $8::uuid, $9::uuid, $10, $11)
+             $7::uuid, $8::uuid, $9::uuid, $10, $11, $12, true)
      RETURNING id::text AS id`,
     [
       a.customerId,
@@ -381,6 +383,7 @@ export async function insertCustomerPayment(
       a.bankAccountId,
       a.paymentMethodId,
       a.paymentReference,
+      a.transactionType ?? "receipt",
     ],
   );
   return rows[0].id;
@@ -412,6 +415,7 @@ export async function insertCustomerLedgerPayment(
   args: {
     customerId: string;
     credit: number;
+    debit?: number;
     referenceId: string;
     occurredAt: Date;
     createdBy: string;
@@ -422,14 +426,15 @@ export async function insertCustomerLedgerPayment(
 ): Promise<void> {
   await tx.query(
     `INSERT INTO public.customer_ledger(
-       customer_id, entry_type, credit, reference_id, reference_type,
+       customer_id, entry_type, debit, credit, reference_id, reference_type,
        occurred_at, created_by, source_key, note
      )
-     VALUES ($1::uuid, $2::text, $3::numeric, $4::uuid, 'customer_payment', $5, $6::uuid, $7::text, $8::text)
+     VALUES ($1::uuid, $2::text, $3::numeric, $4::numeric, $5::uuid, 'customer_payment', $6, $7::uuid, $8::text, $9::text)
      ON CONFLICT (source_key) DO NOTHING`,
     [
       args.customerId,
       args.entryType ?? "payment",
+      args.debit ?? 0,
       args.credit,
       args.referenceId,
       args.occurredAt,
@@ -532,6 +537,93 @@ export async function applyAdvanceAllocation(
     );
     rem = roundN(rem - allocation, 2);
   }
+}
+
+/** Persist a receipt's actual invoice allocation; this record never changes when invoice balances change. */
+export async function persistCustomerPaymentAllocation(
+  tx: PoolClient,
+  args: { customerId: string; paymentId: string; invoiceId: string; amount: number; createdBy: string },
+): Promise<void> {
+  if (args.amount <= 0) return;
+  await tx.query(
+    `INSERT INTO public.customer_payment_allocations
+       (customer_id, payment_id, invoice_id, amount, created_by)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::uuid)
+     ON CONFLICT (payment_id, invoice_id) DO NOTHING`,
+    [args.customerId, args.paymentId, args.invoiceId, roundN(args.amount, 2), args.createdBy],
+  );
+}
+
+export async function persistCustomerPaymentAllocationsForAmount(
+  tx: PoolClient,
+  args: {
+    customerId: string;
+    paymentId: string;
+    amount: number;
+    invoices: Array<{ id: string; total: number; paid: number }>;
+    createdBy: string;
+    preferredInvoiceId?: string | null;
+  },
+): Promise<void> {
+  let remaining = roundN(args.amount, 2);
+  const ordered = args.preferredInvoiceId
+    ? [
+        ...args.invoices.filter((invoice) => invoice.id === args.preferredInvoiceId),
+        ...args.invoices.filter((invoice) => invoice.id !== args.preferredInvoiceId),
+      ]
+    : args.invoices;
+  for (const invoice of ordered) {
+    if (remaining <= 0) break;
+    const take = Math.min(remaining, Math.max(0, invoice.total - invoice.paid));
+    if (take <= 0) continue;
+    await persistCustomerPaymentAllocation(tx, {
+      customerId: args.customerId,
+      paymentId: args.paymentId,
+      invoiceId: invoice.id,
+      amount: take,
+      createdBy: args.createdBy,
+    });
+    invoice.paid = roundN(invoice.paid + take, 2);
+    remaining = roundN(remaining - take, 2);
+  }
+}
+
+/** Attribute advance credit consumed by a new invoice to the original receipt vouchers. */
+export async function allocateCustomerCreditToInvoice(
+  tx: PoolClient,
+  args: { customerId: string; invoiceId: string; amount: number; createdBy: string },
+): Promise<number> {
+  let remaining = roundN(args.amount, 2);
+  const { rows } = await tx.query<{ id: string; amount: string; allocated: string }>(
+    `SELECT p.id::text, p.amount::text,
+            coalesce((SELECT sum(a.amount) FROM public.customer_payment_allocations a
+                       WHERE a.payment_id = p.id), 0)::text AS allocated
+       FROM public.customer_payments p
+      WHERE p.customer_id = $1::uuid AND p.allocation_tracking = true
+        AND p.transaction_type <> 'refund'
+        AND p.amount > coalesce((SELECT sum(a.amount) FROM public.customer_payment_allocations a
+                                  WHERE a.payment_id = p.id), 0)
+      ORDER BY p.payment_date, p.created_at, p.id
+      FOR UPDATE OF p`,
+    [args.customerId],
+  );
+  let allocatedTotal = 0;
+  for (const payment of rows) {
+    if (remaining <= 0) break;
+    const available = roundN(Number(payment.amount) - Number(payment.allocated), 2);
+    const take = Math.min(remaining, available);
+    if (take <= 0) continue;
+    await persistCustomerPaymentAllocation(tx, {
+      customerId: args.customerId,
+      paymentId: payment.id,
+      invoiceId: args.invoiceId,
+      amount: take,
+      createdBy: args.createdBy,
+    });
+    remaining = roundN(remaining - take, 2);
+    allocatedTotal = roundN(allocatedTotal + take, 2);
+  }
+  return allocatedTotal;
 }
 
 export async function createJournalEntry(

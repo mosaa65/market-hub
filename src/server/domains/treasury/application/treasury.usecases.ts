@@ -37,6 +37,7 @@ import {
   insertChequeRegister,
   insertCustomerLedgerPayment,
   insertCustomerPayment,
+  persistCustomerPaymentAllocationsForAmount,
   insertCustomerPaymentSplit,
   insertSupplierLedgerPayment,
   insertSupplierPayment,
@@ -201,6 +202,15 @@ export async function recordCustomerPaymentInner(
     paymentReference: input.paymentReference ?? input.chequeNumber ?? null,
   });
 
+  await persistCustomerPaymentAllocationsForAmount(tx, {
+    customerId: input.customerId,
+    paymentId,
+    amount,
+    invoices: openInvoices,
+    createdBy: userId,
+    preferredInvoiceId: input.invoiceId ?? null,
+  });
+
   await insertCustomerLedgerPayment(tx, {
     customerId: input.customerId,
     credit: amount,
@@ -243,7 +253,7 @@ export async function recordCustomerPaymentInner(
     await applyAdvanceAllocation(tx, openInvoices, amount);
   }
 
-  const currentReceivable = Math.max(0, customerBalance ?? 0);
+  const currentReceivable = Math.max(0, ledgerBalance);
   const receivablePortion = Math.min(amount, currentReceivable);
   const advancePortion = roundN(amount - receivablePortion, 2);
 
@@ -411,8 +421,9 @@ export async function recordCustomerPaymentSplitsInner(
   const allocatedInvoiceId = directAllocation ? input.invoiceId! : null;
 
   let remaining = total;
-  let remainingReceivable = Math.max(0, customerBalance ?? 0);
+  let remainingReceivable = Math.max(0, ledgerBalance);
   let lastId: string | null = null;
+  const recordedPayments: Array<{ paymentId: string; amount: number }> = [];
   for (const s of input.splits) {
     const methodId = s.methodId ?? s.method ?? "";
     const stored = await resolveWritablePaymentMethod(tx, methodId, "customer_collection", true);
@@ -450,6 +461,7 @@ export async function recordCustomerPaymentSplitsInner(
       paymentReference: s.reference ?? null,
     });
     lastId = paymentId;
+    recordedPayments.push({ paymentId, amount: splitAmount });
 
     await insertCustomerPaymentSplit(tx, {
       customerId: input.customerId,
@@ -543,6 +555,16 @@ export async function recordCustomerPaymentSplitsInner(
   } else {
     await applyAdvanceAllocation(tx, openInvoices, remaining);
   }
+  for (const recorded of recordedPayments) {
+    await persistCustomerPaymentAllocationsForAmount(tx, {
+      customerId: input.customerId,
+      paymentId: recorded.paymentId,
+      amount: recorded.amount,
+      invoices: openInvoices,
+      createdBy: userId,
+      preferredInvoiceId: input.invoiceId ?? null,
+    });
+  }
   remaining = 0;
 
   await recalculateCustomerBalance(
@@ -620,10 +642,13 @@ export async function recordCustomerAdvancePaymentInner(
     throw new BusinessRuleError("Customer is unavailable");
   }
   // قفل صف العميل كما في الأصل (PERFORM ... FOR UPDATE)
-  const custBal = await customerBalanceLock(tx, input.customerId);
+  const lockedCustomerBalance = await customerBalanceLock(tx, input.customerId);
+  if (lockedCustomerBalance === null) throw new BusinessRuleError("Customer is unavailable");
+  const priorLedgerBalance = await customerLedgerBalance(tx, input.customerId);
 
   const amount = roundN(input.amount, 2);
   const docDate = input.paymentDate ?? (await businessToday(tx));
+  const occurred = await occurredAt(tx, docDate);
 
   // Treat a customer advance as a receipt against the oldest open invoices
   // first. Any portion left after this allocation remains a customer credit.
@@ -642,20 +667,22 @@ export async function recordCustomerAdvancePaymentInner(
     bankAccountId: vessel.bankAccountId,
     paymentMethodId: methodId,
     paymentReference: input.paymentReference ?? null,
+    transactionType: "advance",
   });
 
-  await tx.query(
-    `UPDATE public.customers
-        SET balance = round(coalesce(balance, 0) - $2::numeric, 2), updated_at = now()
-      WHERE id = $1::uuid`,
-    [input.customerId, amount.toFixed(2)],
-  );
+  await persistCustomerPaymentAllocationsForAmount(tx, {
+    customerId: input.customerId,
+    paymentId,
+    amount,
+    invoices: openInvoices,
+    createdBy: userId,
+  });
 
   await insertCustomerLedgerPayment(tx, {
     customerId: input.customerId,
     credit: amount,
     referenceId: paymentId,
-    occurredAt: new Date(`${docDate}T00:00:00Z`),
+    occurredAt: occurred,
     createdBy: userId,
     sourceKey: `advance-payment:${paymentId}`,
     note: input.note?.trim() || "دفعة مقدمة",
@@ -663,7 +690,7 @@ export async function recordCustomerAdvancePaymentInner(
   });
 
   // T-10: قيد الدفعة المقدمة — يعتمد الحساب المحلول للوعاء/الطريقة بدل الحساب العام فقط
-  const currentReceivable = Math.max(0, custBal ?? 0);
+  const currentReceivable = Math.max(0, priorLedgerBalance);
   const receivablePortion = Math.min(amount, currentReceivable);
   const advancePortion = roundN(amount - receivablePortion, 2);
 
@@ -717,6 +744,13 @@ export async function recordCustomerAdvancePaymentInner(
       journal_entry_id: journalId,
     },
   });
+
+  await recalculateCustomerBalance(
+    tx,
+    input.customerId,
+    `دفعة مقدمة — ${paymentId}`,
+    "document_repost",
+  );
 
   return paymentId;
 }
@@ -953,7 +987,7 @@ export async function recordSupplierPaymentInner(
  * استعلامات)، ولا توجد أي طريقة لإخراجه نقداً أو تحويلاً — فيبقى المال حبيس
  * حساب العميل، وكل محاولة «تحصيل» تزيد الرصيد الدائن بدل أن تُنقصه.
  *
- * الحساب: مدين 2121 (ذمة/سلفة للعميل) بالمبلغ، دائن وعاء الصرف (صندوق/بنك).
+ * الحساب: مدين 2121 (رصيد العميل المستحق) بالمبلغ، دائن وعاء الصرف (صندوق/بنك/محفظة).
  * هذا هو عكس قيد التحصيل (Dr صندوق / Cr 1211) لأن الأثر عكسي تماماً.
  *
  * الضوابط: المبلغ لا يتجاوز الرصيد الدائن الفعلي من الدفتر، ولا يُسمح
@@ -1019,8 +1053,8 @@ export async function refundCustomerCreditInner(
   if (canonicalMethod === "credit") {
     throw new BusinessRuleError("الاسترداد لا يقبل «آجل» — اختر صندوقاً أو حساباً بنكياً");
   }
-  if (canonicalMethod !== "cash" && canonicalMethod !== "bank_transfer") {
-    throw new BusinessRuleError("الاسترداد يقبل الصندوق أو التحويل البنكي فقط");
+  if (!(["cash", "bank_transfer", "mobile_money"] as string[]).includes(canonicalMethod)) {
+    throw new BusinessRuleError("الاسترداد يقبل الصندوق أو البنك أو المحفظة فقط");
   }
 
   const vessel = await resolveSettlementVessel(tx, {
@@ -1046,14 +1080,11 @@ export async function refundCustomerCreditInner(
     throw new BusinessRuleError(`A refund cannot be dated in the future (${paymentDate})`);
   }
   const receiptNumber = await nextCustomerReceiptNumber(tx);
+  const occurred = await occurredAt(tx, paymentDate);
   const note = input.notes?.trim() || `استرداد رصيد دائن ${receiptNumber}`;
 
-  /*
-   * الصف يُسجّل في customer_payments ليظهر في سجل العميل وفي الخزينة، ويتميّز
-   * بمبلغه المرجعي. الدفتر يحمل قيداً من نوع 'refund' (غير مسموح في قيد
-   * customer_ledger) — لذلك نكتب 'credit' مع بيان صريح، ويبقى الأثر محسوباً
-   * لأن القيد في الدفتر دائن (سالب).
-   */
+  // يظهر الاسترداد في سجل العميل والخزينة كحركة صرف، ويُسجل مديناً في دفتر
+  // العميل لتخفيض الرصيد الدائن، مقابل قيد 2121 مديناً ووعاء الصرف دائناً.
   const refundId = await insertCustomerPayment(tx, {
     customerId: input.customerId,
     invoiceId: null,
@@ -1066,13 +1097,15 @@ export async function refundCustomerCreditInner(
     bankAccountId: vessel.bankAccountId,
     paymentMethodId: input.paymentMethodId ?? normalizedLookup,
     paymentReference: receiptNumber,
+    transactionType: "refund",
   });
 
   await insertCustomerLedgerPayment(tx, {
     customerId: input.customerId,
-    credit: amount,
+    debit: amount,
+    credit: 0,
     referenceId: refundId,
-    occurredAt: new Date(`${paymentDate}T00:00:00Z`),
+    occurredAt: occurred,
     createdBy: userId,
     sourceKey: `customer_refund:${refundId}`,
     note: `${note} — استرداد نقدي للعميل`,
@@ -1096,7 +1129,7 @@ export async function refundCustomerCreditInner(
       {
         account_code: account,
         credit: amount,
-        memo: `صرف نقدي من ${canonicalMethod === "bank_transfer" ? "البنك" : "الصندوق"}`,
+        memo: `صرف للعميل من ${canonicalMethod === "cash" ? "الصندوق" : canonicalMethod === "mobile_money" ? "المحفظة" : "البنك"}`,
       },
     ],
   });

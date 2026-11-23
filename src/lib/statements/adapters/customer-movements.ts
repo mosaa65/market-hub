@@ -60,7 +60,7 @@ export interface CustomerMovement {
     paid: number;
     remaining: number;
   } | null;
-  /** على أي فواتير وُزّع هذا السند (FIFO) — للسندات فقط */
+  /** الفواتير التي خُصص لها هذا السند كما سُجلت وقت الترحيل */
   appliedInvoices: CustomerMovementAllocation[] | null;
   /** ما لم يُخصَّص من السند وبقي رصيدًا دائنًا للعميل */
   retainedCredit: number;
@@ -107,9 +107,16 @@ interface PaymentRow {
   invoice_id: string | null;
   amount: number | string | null;
   payment_date: string;
+  created_at: string;
   note: string | null;
   payment_method: string | null;
   sales_invoices?: { invoice_number: string | null } | null;
+}
+
+interface PaymentAllocationRow {
+  payment_id: string;
+  invoice_id: string;
+  amount: number | string | null;
 }
 
 const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
@@ -146,63 +153,15 @@ function paymentStatusOf(total: number, paid: number): CustomerMovement["payment
 }
 
 /**
- * يوزّع سندات القبض على الفواتير المفتوحة بالترتيب الزمني (FIFO) — نفس قاعدة
- * محرك التحصيل في الباك اند — ليعرض كل سند الفواتير التي سددها فعليًا.
+ * يقرأ تخصيصات السندات المسجلة وقت الترحيل؛ لا يعيد توزيعها حسب الأرصدة الحالية
+ * حتى لا تتغير روابط السندات القديمة عند سداد فاتورة لاحقًا.
  */
-function allocateReceipts(
-  invoiceFacts: Map<string, InvoiceRow>,
-  payments: PaymentRow[],
-): Map<string, CustomerMovementAllocation[]> {
-  const open = [...invoiceFacts.values()]
-    .filter((inv) => inv.status !== "cancelled" && inv.status !== "returned")
-    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-    .map((inv) => ({
-      id: inv.id,
-      number: inv.invoice_number ?? "—",
-      remaining: Math.max(0, Number(inv.total ?? 0) - Number(inv.paid ?? 0)),
-    }));
-
-  const result = new Map<string, CustomerMovementAllocation[]>();
-  const ordered = [...payments].sort(
-    (a, b) => new Date(a.payment_date).getTime() - new Date(b.payment_date).getTime(),
-  );
-
-  for (const payment of ordered) {
-    let remaining = Number(payment.amount ?? 0);
-    const applied: CustomerMovementAllocation[] = [];
-
-    if (payment.invoice_id) {
-      const target = open.find((row) => row.id === payment.invoice_id);
-      if (target && target.remaining > 0.005) {
-        const take = Math.min(remaining, target.remaining);
-        target.remaining = round2(target.remaining - take);
-        remaining = round2(remaining - take);
-        applied.push({ invoiceId: target.id, invoiceNumber: target.number, amount: round2(take) });
-      }
-    }
-
-    for (const row of open) {
-      if (remaining <= 0.005) break;
-      if (row.remaining <= 0.005) continue;
-      const take = Math.min(remaining, row.remaining);
-      row.remaining = round2(row.remaining - take);
-      remaining = round2(remaining - take);
-      applied.push({ invoiceId: row.id, invoiceNumber: row.number, amount: round2(take) });
-    }
-
-    result.set(payment.id, applied);
-  }
-  return result;
-}
-
 function kindOf(entryType: string, referenceType: string | null): CustomerMovementKind {
   if (referenceType === "opening_balance") return "opening";
   if (entryType === "sale") return "invoice";
   if (entryType === "payment") return "receipt";
   /*
-   * استرداد الرصيد الدائن يُكتب بنوع 'credit' في الدفتر (النوع المسموح فقط)،
-   * ويُميَّز عبر source_key الذى يبدأ بـ customer_refund. بدونه كان يظهر
-   * «تسوية» مجهولة بدل «استرداد نقدي».
+   * يميز المصدر الاسترداد لأن نوع الدفتر وحده لا يصف اتجاه هذا المستند.
    */
   return "adjustment";
 }
@@ -235,15 +194,21 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     supabase
       .from("customer_payments")
       .select(
-        "id, invoice_id, amount, payment_date, note, payment_method, sales_invoices(invoice_number)",
+        "id, invoice_id, amount, payment_date, created_at, note, payment_method, sales_invoices(invoice_number)",
       )
       .eq("customer_id", customerId)
       .order("payment_date", { ascending: true }),
   ]);
+  const allocationRes = await (supabase as any)
+    .from("customer_payment_allocations")
+    .select("payment_id, invoice_id, amount")
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: true });
 
   if (ledgerRes.error) throw new Error(ledgerRes.error.message);
   if (invoicesRes.error) throw invoicesRes.error;
   if (paymentsRes.error) throw paymentsRes.error;
+  if (allocationRes.error) throw allocationRes.error;
 
   const ledgerRowsList = (ledgerRes.data ?? []) as LedgerRow[];
   const invoiceRows = (invoicesRes.data ?? []) as unknown as InvoiceRow[];
@@ -251,19 +216,43 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
 
   const invoiceById = new Map(invoiceRows.map((row) => [row.id, row]));
   const paymentById = new Map(paymentRows.map((row) => [row.id, row]));
-  const allocations = allocateReceipts(invoiceById, paymentRows);
+  const correctedLegacyRefunds = new Set(
+    ledgerRowsList
+      .map((row) => row.source_key)
+      .filter((key): key is string => key?.startsWith("customer_refund_sign_fix:") === true)
+      .map((key) => key.slice("customer_refund_sign_fix:".length)),
+  );
+  const allocations = new Map<string, CustomerMovementAllocation[]>();
+  for (const allocation of (allocationRes.data ?? []) as PaymentAllocationRow[]) {
+    const invoice = invoiceById.get(allocation.invoice_id);
+    if (!invoice) continue;
+    const current = allocations.get(allocation.payment_id) ?? [];
+    current.push({
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoice_number ?? "—",
+      amount: round2(Number(allocation.amount ?? 0)),
+    });
+    allocations.set(allocation.payment_id, current);
+  }
 
   const movements: CustomerMovement[] = [];
   /** فواتير لها سطر بيع في الدفتر — لتفادي التكرار عند الإكمال */
   const invoicedInLedger = new Set<string>();
-  /** حقيقة «دفعة مقدمة استُهلكت في فاتورة» مكتملة من الدفتر نفسه */
-  const advanceSettled = new Set<string>();
-
   for (const row of ledgerRowsList) {
+    if (row.source_key?.startsWith("customer_refund_sign_fix:") === true) continue;
     const referenceType = row.reference_type;
-    const kind = isRefundRow(row.source_key) ? "refund" : kindOf(row.entry_type, referenceType);
-    const debit = abs(row.debit);
-    const credit = abs(row.credit);
+    const isAdvanceReceipt = row.source_key?.startsWith("advance-payment:") === true;
+    const kind = isRefundRow(row.source_key)
+      ? "refund"
+      : isAdvanceReceipt
+        ? "receipt"
+        : kindOf(row.entry_type, referenceType);
+    let debit = abs(row.debit);
+    let credit = abs(row.credit);
+    if (isRefundRow(row.source_key) && row.reference_id && correctedLegacyRefunds.has(row.reference_id)) {
+      debit = credit;
+      credit = 0;
+    }
 
     let reference: string | null = null;
     let tenderBreakdown: string | null = null;
@@ -274,9 +263,6 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
 
     if (referenceType === "sales_invoice" && row.reference_id) {
       invoicedInLedger.add(row.reference_id);
-      if (kind === "adjustment" && debit > 0) {
-        advanceSettled.add(row.reference_id);
-      }
       const inv = invoiceById.get(row.reference_id);
       if (inv) {
         reference = inv.invoice_number;
@@ -315,7 +301,10 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
 
     movements.push({
       id: `ledger:${row.id}`,
-      occurredAt: row.occurred_at,
+      occurredAt:
+        isRefundRow(row.source_key) && row.reference_id && correctedLegacyRefunds.has(row.reference_id)
+          ? (paymentById.get(row.reference_id)?.created_at ?? row.occurred_at)
+          : row.occurred_at,
       kind,
       amount,
       debit: round2(debit),
