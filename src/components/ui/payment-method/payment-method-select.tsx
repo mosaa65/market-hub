@@ -460,21 +460,9 @@ export function PaymentMethodSelect({
         return;
       }
     }
-    // التمرير بالأسهم بين طرق الدفع مباشرة بالكيبورد
-    if (["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"].includes(event.key)) {
+    // افتح القائمة بالأسهم العمودية فقط؛ التنقل بين الخيارات يكون ↑ / ↓.
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (!open && options.length > 0) {
-        const currentIndex = options.findIndex((m) => m.id === selected?.id);
-        const isNext = isAr
-          ? event.key === "ArrowLeft" || event.key === "ArrowDown"
-          : event.key === "ArrowRight" || event.key === "ArrowDown";
-        let nextIndex = currentIndex + (isNext ? 1 : -1);
-        if (nextIndex >= options.length) nextIndex = 0;
-        if (nextIndex < 0) nextIndex = options.length - 1;
-        const nextMethod = options[nextIndex];
-        if (nextMethod) choose(nextMethod);
-        return;
-      }
       setOpen(true);
       return;
     }
