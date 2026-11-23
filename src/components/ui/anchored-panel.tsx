@@ -164,6 +164,10 @@ export function AnchoredPanel({
       data-anchored-panel=""
       style={style}
       className={className}
+      // The panel is portaled to document.body. Keep its pointer interaction
+      // from reaching a surrounding Dialog/Drawer's outside-dismiss listener;
+      // otherwise pointer selection can unmount the panel before click fires.
+      onPointerDown={(event) => event.stopPropagation()}
       // لوحة عائمة على الشاشة: لا تُقصّ من مكوّن أب.
     >
       {children}

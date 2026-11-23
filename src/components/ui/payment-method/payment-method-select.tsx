@@ -710,7 +710,6 @@ export function PaymentMethodSelect({
                     role="option"
                     aria-selected={isSelected}
                     onMouseEnter={() => setActiveIndex(index)}
-                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       choose(method);
                       const trigger =
@@ -769,7 +768,6 @@ export function PaymentMethodSelect({
                   role="option"
                   aria-selected={isSplitMode}
                   onMouseEnter={() => setActiveIndex(splitOptionIndex)}
-                  onMouseDown={(event) => event.preventDefault()}
                   onClick={chooseSplit}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors",
