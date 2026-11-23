@@ -45,6 +45,26 @@ const invoiceReturnInputSchema = z.object({
   items: z.array(lineSchema).min(1),
 });
 
+const catalogInputSchema = z.object({
+  invoiceId: z.string().uuid().nullable().optional(),
+  warehouseId: z.string().uuid(),
+  customerId: z.string().uuid().nullable().optional(),
+  refundMethod: refundMethodSchema,
+  note: z.string().nullable().optional(),
+  returnDate: dateSchema,
+  items: z
+    .array(
+      z.object({
+        invoiceItemId: z.string().uuid().nullable().optional(),
+        productId: z.string().uuid(),
+        quantity: z.number().positive(),
+        uomId: z.string().uuid().nullable().optional(),
+        unitPrice: z.number().nonnegative().nullable().optional(),
+      }),
+    )
+    .min(1),
+});
+
 export const createSalesReturnFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(invoiceReturnInputSchema.parse)
