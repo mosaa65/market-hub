@@ -858,8 +858,8 @@ export async function insertOutputBatch(
 
 // ── القيود ─────────────────────────────────────────────────────────────────
 
-/** post_journal_entry حرفيًا (009): create_journal_entry ثم رقم صريح. */
-export async function postJournalEntryWithNumber(
+/** ينشئ قيد إنتاج عبر مولّد اليومية الموحد. */
+export async function postJournalEntry(
   tx: PoolClient,
   session: ServerSession,
   a: {
@@ -867,7 +867,6 @@ export async function postJournalEntryWithNumber(
     memo: string;
     sourceType: string;
     sourceId: string;
-    entryNumber: string;
     lines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string }>;
   },
 ): Promise<string> {
@@ -880,10 +879,6 @@ export async function postJournalEntryWithNumber(
     isSystem: true,
     lines: a.lines,
   });
-  await tx.query("UPDATE public.journal_entries SET entry_number = $2 WHERE id = $1::uuid", [
-    entryId,
-    a.entryNumber,
-  ]);
   return entryId;
 }
 

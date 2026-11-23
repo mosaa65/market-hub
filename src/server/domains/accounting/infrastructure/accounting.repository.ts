@@ -39,8 +39,7 @@ export async function assertPeriodOpen(tx: PoolClient, date: string | null): Pro
 
 export async function nextJournalNumber(tx: PoolClient, date: string): Promise<string> {
   const { rows } = await tx.query<{ n: string }>(
-    `SELECT 'JE-' || to_char($1::date, 'YYYYMMDD') || '-' ||
-            lpad(nextval('public.journal_entry_seq')::text, 4, '0') AS n`,
+    "SELECT public.next_journal_number($1::date) AS n",
     [date],
   );
   return rows[0].n;

@@ -11,8 +11,8 @@
  *  - فاتورة إجماليها صفر: تُرحَّل بلا قيد وتكتمل تكلفة صفرية (RETURN NULL).
  *  - التحصيل: مجزأ (تساوي المجموع مع paid إلزامي) أو مفرد عبر
  *    resolve_document_settlement_account، والآجل 1211 مع partner، والضريبة 2311.
- *  - القيد برقم صريح JE-SI-<رقم الفاتورة> (سلوك post_journal_entry المنقول)،
- *    ثم COGS: 5111 مدين مقابل مخزون فئات الصنف، وموازنة الكسور على آخر سطر
+ *  - أرقام القيود من مولّد يومية موحد؛ مرجع الفاتورة ونوع المصدر محفوظان
+ *    منفصلين على القيد. ثم COGS: 5111 مدين مقابل مخزون فئات الصنف، وموازنة الكسور على آخر سطر
  *    دائن، ورفض عدم توازن التكلفة برسالة "تكلفة المبيعات حسب فئة المخزون غير متزنة".
  */
 import type { PoolClient } from "pg";
@@ -108,7 +108,7 @@ async function postSalesInvoiceCogsInner(
     throw new BusinessRuleError("تكلفة المبيعات حسب فئة المخزون غير متزنة");
   }
 
-  const entryId = await createJournalEntryInner(tx, session, {
+  await createJournalEntryInner(tx, session, {
     memo: `تكلفة البضاعة المباعة - فاتورة ${invoiceNumber}`,
     entryDate,
     sourceType: "sales_invoice_cogs",
@@ -116,11 +116,6 @@ async function postSalesInvoiceCogsInner(
     isSystem: true,
     lines: lines as never,
   });
-  // رقم القيد الصريح كما في post_journal_entry المنقولة (009).
-  await tx.query("UPDATE public.journal_entries SET entry_number = $2 WHERE id = $1::uuid", [
-    entryId,
-    `JE-COGS-${invoiceNumber}`,
-  ]);
 }
 
 export async function postSalesInvoiceInner(
@@ -369,7 +364,7 @@ export async function postSalesInvoiceInner(
     });
   }
 
-  // إنشاء وترحيل القيد برقم صريح (سلوك post_journal_entry المنقولة).
+  // إنشاء القيد عبر مولّد الترقيم الموحد.
   const entryId = await createJournalEntryInner(tx, session, {
     memo: `ترحيل فاتورة مبيعات ${invoiceNumber}`,
     entryDate: inv.created_date,
@@ -378,11 +373,6 @@ export async function postSalesInvoiceInner(
     isSystem: true,
     lines: lines as never,
   });
-  await tx.query("UPDATE public.journal_entries SET entry_number = $2 WHERE id = $1::uuid", [
-    entryId,
-    `JE-SI-${invoiceNumber}`,
-  ]);
-
   // ترحيل تكلفة المبيعات حسب فئة الصنف.
   await postSalesInvoiceCogsInner(tx, session, invoiceId, inv.created_date, invoiceNumber);
 

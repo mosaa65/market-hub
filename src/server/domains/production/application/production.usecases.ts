@@ -4,7 +4,7 @@
  * smart_manufacture، convert_stock، قراءة التاريخ والتفاصيل ومصادر التكلفة —
  * مطابقة لدوال 013/005/009/010 الأصلية حرفيًا (التحقق، الترتيب، الأقفال، الرسائل).
  *
- * القيود عبر محرك المرحلة 9 (createJournalEntryInner + رقم صريح = post_journal_entry)
+ * القيود عبر محرك المرحلة 9 (createJournalEntryInner + مولّد اليومية الموحد)
  * والحركة عبر محرك المرحلة 4 (postStockDelta TS) — لا اعتماد خلفي على دالة القاعدة.
  */
 import type { PoolClient } from "pg";
@@ -54,7 +54,7 @@ import {
   outputBatchStillIntact,
   outputHasDownstreamUse,
   markOrderReversed,
-  postJournalEntryWithNumber,
+  postJournalEntry,
   productionExpenseLineAvailable,
   productionInventoryAccountCode,
   productionMassInKg,
@@ -418,12 +418,11 @@ export async function completeProductionOrderInner(
         memo: `صرف مخزون للتشغيلة ${order.orderNumber}`,
       });
     }
-    await postJournalEntryWithNumber(tx, session, {
+    await postJournalEntry(tx, session, {
       entryDate: order.productionDate,
       memo: `صرف مواد لتشغيلة إنتاج ${order.orderNumber}`,
       sourceType: "production_material_issue",
       sourceId: order.id,
-      entryNumber: `JE-PM-${order.orderNumber}`,
       lines,
     });
   }
@@ -478,12 +477,11 @@ export async function completeProductionOrderInner(
       note: e.note ?? null,
       createdBy: userId,
     });
-    const allocationJournalId = await postJournalEntryWithNumber(tx, session, {
+    const allocationJournalId = await postJournalEntry(tx, session, {
       entryDate: order.productionDate,
       memo: `رسملة تكلفة إنتاج من المصروف ${(await readEntryReference(tx, line.entryId)) ?? ""}`,
       sourceType: "production_expense_allocation",
       sourceId: allocationId,
-      entryNumber: `JE-PEX-${allocationId.replace(/-/g, "")}`,
       lines: [
         {
           account_code: "1312",
@@ -819,12 +817,11 @@ export async function completeProductionOrderInner(
     credit: totalWip,
     memo: `إقفال الإنتاج تحت التنفيذ - ${order.orderNumber}`,
   });
-  await postJournalEntryWithNumber(tx, session, {
+  await postJournalEntry(tx, session, {
     entryDate: order.productionDate,
     memo: `إقفال تشغيلة إنتاج ${order.orderNumber}`,
     sourceType: "production_completion",
     sourceId: order.id,
-    entryNumber: `JE-PO-${order.orderNumber}`,
     lines: finalLines,
   });
 
@@ -1481,12 +1478,11 @@ export async function smartManufactureInner(
     memo: `سحب قمح خام للتصنيع (${ref})`,
   });
 
-  await postJournalEntryWithNumber(tx, session, {
+  await postJournalEntry(tx, session, {
     entryDate: new Date().toISOString().slice(0, 10),
     memo: `تصنيع ذكي ${ref}${input.notes ? " — " + input.notes : ""}`,
     sourceType: "smart_manufacture",
     sourceId: docId,
-    entryNumber: await nextJournalNumberForSmart(tx),
     lines: journalLines,
   });
 
@@ -1516,17 +1512,6 @@ export async function smartManufactureInner(
     },
   });
   return ref;
-}
-
-async function nextJournalNumberForSmart(tx: PoolClient): Promise<string> {
-  // الأصل يترك create_journal_entry يولّد JE-YYYYMMDD ثم لا يفرض رقمًا صريحًا.
-  // نحاكي ذلك بتسلسل عام للأرشفة اليدوية عبر next_journal_number من القاعدة
-  // (نفس الدالة التي يستخدمها محرك 9 داخليًا).
-  const { rows } = await tx.query<{ n: string }>(
-    `SELECT 'JE-' || to_char(CURRENT_DATE, 'YYYYMMDD') || '-' ||
-            lpad(nextval('public.journal_number_seq')::text, 4, '0') AS n`,
-  );
-  return rows[0].n;
 }
 
 async function newDocId(tx: PoolClient): Promise<string> {
