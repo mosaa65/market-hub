@@ -1,6 +1,8 @@
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { ModuleGuard } from "@/lib/modules";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { UserRound, Sparkles, CheckCircle2, Clock, AlertCircle, RotateCcw, Banknote, ScaleIcon } from "lucide-react";
+import { loadSupplierMovements, type SupplierMovement, type SupplierMovementsResult } from "@/lib/statements/adapters/supplier-movements";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -59,12 +61,18 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/suppliers")({
   head: () => ({ meta: [{ title: "الموردون — فورتيكس ERP" }] }),
-  component: () => (
+  component: SuppliersRouteContent,
+});
+
+function SuppliersRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/suppliers") return <Outlet />;
+  return (
     <ModuleGuard moduleId="purchases">
       <SuppliersPage />
     </ModuleGuard>
-  ),
-});
+  );
+}
 
 type Supplier = SupplierRecord & {
   balance: number;
@@ -89,11 +97,10 @@ function SuppliersPage() {
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
-  const [supplierActivity, setSupplierActivity] = useState<
-    { label: string; date: string; amount: number; kind: "purchase" | "payment" }[]
-  >([]);
+  const [supplierActivity, setSupplierActivity] = useState<SupplierMovement[]>([]);
+  const [movementsSummary, setMovementsSummary] = useState<SupplierMovementsResult | null>(null);
   const [activityLoading, setActivityLoading] = useState(false);
-  const [activityFilter, setActivityFilter] = useState<"all" | "purchases" | "payments">("all");
+  const [activityFilter, setActivityFilter] = useState<"all" | "purchases" | "payments" | "returns">("all");
 
   /*
    * Column-header sorting for the classic table, kept separate from the
@@ -399,42 +406,13 @@ function SuppliersPage() {
     async (supplier: Supplier) => {
       setSelectedSupplier(supplier);
       setSupplierActivity([]);
+      setMovementsSummary(null);
       setActivityFilter("all");
       setActivityLoading(true);
       try {
-        const [purchaseResult, paymentResult] = await Promise.all([
-          supabase
-            .from("purchase_invoices")
-            .select("invoice_number,created_at,total")
-            .eq("supplier_id", supplier.id)
-            .order("created_at", { ascending: false })
-            .limit(30),
-          (supabase as any)
-            .from("supplier_payments")
-            .select("payment_date,amount,payment_method")
-            .eq("supplier_id", supplier.id)
-            .order("payment_date", { ascending: false })
-            .limit(30),
-        ]);
-        if (purchaseResult.error) throw purchaseResult.error;
-        if (paymentResult.error) throw paymentResult.error;
-
-        setSupplierActivity(
-          [
-            ...(purchaseResult.data ?? []).map((purchase) => ({
-              label: `${isRtl ? "فاتورة شراء" : "Purchase invoice"} ${purchase.invoice_number ?? ""}`,
-              date: purchase.created_at,
-              amount: Number(purchase.total ?? 0),
-              kind: "purchase" as const,
-            })),
-            ...((paymentResult.data as any[]) ?? []).map((payment: any) => ({
-              label: `${isRtl ? "سند صرف" : "Payment voucher"}${payment.payment_method ? ` · ${payment.payment_method}` : ""}`,
-              date: payment.payment_date,
-              amount: Number(payment.amount ?? 0),
-              kind: "payment" as const,
-            })),
-          ].sort((left, right) => new Date(right.date).getTime() - new Date(left.date).getTime()),
-        );
+        const result = await loadSupplierMovements(supplier.id);
+        setSupplierActivity(result.movements);
+        setMovementsSummary(result);
       } catch (cause) {
         console.error("Failed to load supplier activity", cause);
         toast.error(isRtl ? "تعذر تحميل حركات المورد" : "Could not load supplier activity");
@@ -446,13 +424,34 @@ function SuppliersPage() {
   );
 
   const supplierActivityTotals = useMemo(() => {
-    const purchases = supplierActivity.filter((entry) => entry.kind === "purchase");
-    const payments = supplierActivity.filter((entry) => entry.kind === "payment");
+    const totalPurchases =
+      movementsSummary?.totalPurchases ??
+      supplierActivity
+        .filter((entry) => entry.kind === "invoice")
+        .reduce((sum, entry) => sum + entry.amount, 0);
+    const totalPaid =
+      movementsSummary?.totalPaid ??
+      supplierActivity
+        .filter((entry) => entry.kind === "payment")
+        .reduce((sum, entry) => sum + entry.amount, 0);
+    const totalRemaining =
+      movementsSummary?.totalRemaining ??
+      supplierActivity
+        .filter((entry) => entry.kind === "invoice")
+        .reduce((sum, entry) => sum + (entry.invoice?.remaining ?? 0), 0);
+    const totalReturns =
+      movementsSummary?.totalReturns ??
+      supplierActivity
+        .filter((entry) => entry.kind === "return")
+        .reduce((sum, entry) => sum + entry.amount, 0);
+
     return {
-      purchases: purchases.reduce((sum, entry) => sum + entry.amount, 0),
-      payments: payments.reduce((sum, entry) => sum + entry.amount, 0),
+      purchases: totalPurchases,
+      payments: totalPaid,
+      remaining: totalRemaining,
+      returns: totalReturns,
     };
-  }, [supplierActivity]);
+  }, [supplierActivity, movementsSummary]);
 
   /*
    * Classic table columns.
@@ -581,6 +580,21 @@ function SuppliersPage() {
               </span>
             ) : (
               <>
+                <IconButton
+                  size="sm"
+                  variant="outline"
+                  tooltip
+                  ariaLabel={isRtl ? "الملف الشخصي" : "Profile"}
+                  icon={<UserRound className="size-3.5 text-primary" />}
+                  round
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void navigate({
+                      to: "/suppliers/$supplierId",
+                      params: { supplierId: r.id },
+                    });
+                  }}
+                />
                 <IconButton
                   size="sm"
                   variant="outline"
@@ -866,54 +880,115 @@ function SuppliersPage() {
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedSupplier(null)}
-                aria-label={isRtl ? "إغلاق تفاصيل المورد" : "Close supplier details"}
-                className="grid size-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void navigate({
+                      to: "/suppliers/$supplierId",
+                      params: { supplierId: selectedSupplier.id },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary/20 active:scale-95 cursor-pointer"
+                >
+                  <UserRound className="size-3.5" />
+                  <span>{isRtl ? "الملف الشخصي" : "Profile"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSupplier(null)}
+                  aria-label={isRtl ? "إغلاق تفاصيل المورد" : "Close supplier details"}
+                  className="grid size-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
             </header>
 
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
+              {/* ─── Financial KPI Cards ─── */}
               <section className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-xl border border-border/70 bg-surface/60 p-3">
+                <div
+                  className={`rounded-xl border p-3 ${
+                    Number(selectedSupplier.balance) > 0
+                      ? "border-amber-500/25 bg-amber-500/5"
+                      : Number(selectedSupplier.balance) < 0
+                        ? "border-emerald-500/25 bg-emerald-500/5"
+                        : "border-border/70 bg-surface/60"
+                  }`}
+                >
                   <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "الرصيد الحالي" : "Current balance"}
+                    {Number(selectedSupplier.balance) > 0
+                      ? isRtl
+                        ? "المستحق للمورد (علينا)"
+                        : "Due to supplier"
+                      : Number(selectedSupplier.balance) < 0
+                        ? isRtl
+                          ? "دفعة مقدمة (فائض لصالحنا)"
+                          : "Advance to supplier"
+                        : isRtl
+                          ? "الحساب متزن"
+                          : "Settled"}
                   </p>
                   <p
                     className={`mt-1 truncate font-mono text-base font-black ${balanceTone(Number(selectedSupplier.balance))}`}
                   >
-                    {money(Number(selectedSupplier.balance))}
+                    <Ltr>{money(Math.abs(Number(selectedSupplier.balance)))}</Ltr>
                   </p>
                 </div>
-                <div className="rounded-xl border border-border/70 bg-surface/60 p-3">
+
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
                   <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "عدد الحركات المحملة" : "Loaded activity"}
+                    {isRtl ? "إجمالي التوريدات" : "Total purchases"}
                   </p>
-                  <p className="mt-1 font-mono text-base font-black text-foreground">
-                    {toSystemDigits(String(supplierActivity.length))}
+                  <p className="mt-1 truncate font-mono text-base font-black text-primary">
+                    <Ltr>{money(supplierActivityTotals.purchases)}</Ltr>
                   </p>
-                </div>
-                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
-                  <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "الفواتير" : "Purchases"}
-                  </p>
-                  <p className="mt-1 truncate font-mono text-sm font-bold text-amber-700 dark:text-amber-300">
-                    {money(supplierActivityTotals.purchases)}
+                  <p className="text-[10px] text-muted-foreground">
+                    {supplierActivity.filter((r) => r.kind === "invoice").length}{" "}
+                    {isRtl ? "فاتورة شراء" : "invoices"}
                   </p>
                 </div>
+
                 <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
                   <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "المدفوعات" : "Payments"}
+                    {isRtl ? "المسدد للمورد" : "Total paid"}
                   </p>
-                  <p className="mt-1 truncate font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300">
-                    {money(supplierActivityTotals.payments)}
+                  <p className="mt-1 truncate font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
+                    <Ltr>{money(supplierActivityTotals.payments)}</Ltr>
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {isRtl ? "مسدد الفواتير وسندات الصرف" : "Vouchers & paid"}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
+                  <p className="text-[11px] text-muted-foreground">
+                    {isRtl ? "المتبقي المطلوب سداده" : "Remaining dues"}
+                  </p>
+                  <p className="mt-1 truncate font-mono text-base font-black text-amber-700 dark:text-amber-300">
+                    <Ltr>{money(supplierActivityTotals.remaining)}</Ltr>
+                  </p>
+                  <p className="text-[10px] text-muted-foreground">
+                    {isRtl ? "فواتير بانتظار السداد" : "Open invoice balances"}
                   </p>
                 </div>
               </section>
 
+              {/* ─── تنبيه الدفعة المقدمة ─── */}
+              {Number(selectedSupplier.balance) < 0 && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
+                  <Sparkles className="mt-0.5 size-4 shrink-0 text-sky-500" />
+                  <p className="leading-relaxed">
+                    {isRtl
+                      ? "المورد لديه دفعة مقدمة / رصيد دائن لصالحنا. أي فواتير شراء آجلة جديدة ستُخصم من هذا الرصيد تلقائياً."
+                      : "Supplier has an advance credit. Any new purchases will be offset automatically."}
+                  </p>
+                </div>
+              )}
+
+              {/* ─── بيانات التواصل ─── */}
               <section className="space-y-2 rounded-xl border border-border/70 p-3.5">
                 <h3 className="text-xs font-bold text-foreground">
                   {isRtl ? "بيانات التواصل" : "Contact details"}
@@ -953,86 +1028,236 @@ function SuppliersPage() {
                 )}
               </section>
 
+              {/* ─── سجل الحركات الموحّدة ─── */}
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold text-foreground">
-                    {isRtl ? "آخر الحركات" : "Recent activity"}
+                    {isRtl ? "سجل الحركات" : "Movements Log"}
                   </h3>
                   <div className="flex items-center gap-1 rounded-full border border-border/70 bg-surface/60 p-0.5">
                     {(
                       [
                         ["all", isRtl ? "الكل" : "All"],
-                        ["purchases", isRtl ? "المشتريات" : "Purchases"],
-                        ["payments", isRtl ? "المدفوعات" : "Payments"],
+                        ["purchases", isRtl ? "فواتير الشراء" : "Purchases"],
+                        ["payments", isRtl ? "سندات الصرف" : "Payments"],
+                        ["returns", isRtl ? "المرتجعات" : "Returns"],
                       ] as const
                     ).map(([filter, label]) => (
                       <button
                         key={filter}
                         type="button"
-                        onClick={() => setActivityFilter(filter)}
-                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${activityFilter === filter ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                        onClick={() => setActivityFilter(filter as any)}
+                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                          activityFilter === filter
+                            ? "bg-primary text-primary-foreground"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
                       >
                         {label}
                       </button>
                     ))}
                   </div>
                 </div>
+
                 {activityLoading ? (
                   <div className="flex items-center justify-center gap-2 rounded-xl border border-border/70 p-8 text-xs text-muted-foreground">
-                    <Loader2 className="size-4 animate-spin" />{" "}
-                    {isRtl ? "جارٍ تحميل الحركات…" : "Loading activity…"}
+                    <Loader2 className="size-4 animate-spin text-primary" />{" "}
+                    {isRtl ? "جارٍ تحميل حركات المورد…" : "Loading activity…"}
                   </div>
-                ) : supplierActivity.filter(
-                    (entry) =>
-                      activityFilter === "all" ||
-                      entry.kind === (activityFilter === "purchases" ? "purchase" : "payment"),
-                  ).length === 0 ? (
+                ) : supplierActivity.filter((entry) => {
+                    if (activityFilter === "all") return true;
+                    if (activityFilter === "purchases") return entry.kind === "invoice";
+                    if (activityFilter === "payments") return entry.kind === "payment";
+                    if (activityFilter === "returns") return entry.kind === "return";
+                    return true;
+                  }).length === 0 ? (
                   <p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                    {isRtl ? "لا توجد حركات مسجلة" : "No recorded activity"}
+                    {isRtl ? "لا توجد حركات مسجلة في هذا التصنيف" : "No recorded activity"}
                   </p>
                 ) : (
-                  <div className="divide-y divide-border/60 rounded-xl border border-border/70">
+                  <div className="space-y-2">
                     {supplierActivity
-                      .filter(
-                        (entry) =>
-                          activityFilter === "all" ||
-                          entry.kind === (activityFilter === "purchases" ? "purchase" : "payment"),
-                      )
-                      .map((entry, index) => (
-                        <div
-                          key={`${entry.kind}-${entry.date}-${index}`}
-                          className="flex items-center justify-between gap-3 p-3"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <span
-                              className={`grid size-8 shrink-0 place-items-center rounded-lg ${entry.kind === "purchase" ? "bg-amber-500/10 text-amber-600" : "bg-emerald-500/10 text-emerald-600"}`}
-                            >
-                              {entry.kind === "purchase" ? (
-                                <FileText className="size-4" />
-                              ) : (
-                                <Wallet className="size-4" />
-                              )}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-foreground">
-                                {entry.label}
-                              </p>
-                              <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                                {formatFormalDate(entry.date, { isRtl })}
-                              </p>
+                      .filter((entry) => {
+                        if (activityFilter === "all") return true;
+                        if (activityFilter === "purchases") return entry.kind === "invoice";
+                        if (activityFilter === "payments") return entry.kind === "payment";
+                        if (activityFilter === "returns") return entry.kind === "return";
+                        return true;
+                      })
+                      .map((entry) => {
+                        const isInvoice = entry.kind === "invoice";
+                        const isPayment = entry.kind === "payment";
+                        const isReturn = entry.kind === "return";
+
+                        return (
+                          <div
+                            key={entry.id}
+                            className={`rounded-xl border p-3 text-xs transition ${
+                              isInvoice
+                                ? "border-border/70 bg-card"
+                                : isPayment
+                                  ? "border-emerald-500/25 bg-emerald-500/[0.02]"
+                                  : isReturn
+                                    ? "border-sky-500/25 bg-sky-500/[0.02]"
+                                    : "border-purple-500/25 bg-purple-500/[0.02]"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex min-w-0 items-center gap-2.5">
+                                <span
+                                  className={`grid size-7 shrink-0 place-items-center rounded-lg ${
+                                    isInvoice
+                                      ? "bg-primary/10 text-primary"
+                                      : isPayment
+                                        ? "bg-emerald-500/10 text-emerald-600"
+                                        : isReturn
+                                          ? "bg-sky-500/10 text-sky-600"
+                                          : "bg-purple-500/10 text-purple-600"
+                                  }`}
+                                >
+                                  {isInvoice ? (
+                                    <Receipt className="size-3.5" />
+                                  ) : isPayment ? (
+                                    <Banknote className="size-3.5" />
+                                  ) : isReturn ? (
+                                    <RotateCcw className="size-3.5" />
+                                  ) : (
+                                    <ScaleIcon className="size-3.5" />
+                                  )}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="truncate font-bold text-foreground">
+                                      {isInvoice
+                                        ? isRtl
+                                          ? "فاتورة شراء"
+                                          : "Purchase"
+                                        : isPayment
+                                          ? isRtl
+                                            ? "سند صرف دفعة"
+                                            : "Payment"
+                                          : isReturn
+                                            ? isRtl
+                                              ? "مرتجع مشتريات"
+                                              : "Return"
+                                            : isRtl
+                                              ? "رصيد افتتاحي / تسوية"
+                                              : "Adjustment"}
+                                    </p>
+                                    {entry.reference && (
+                                      <span className="font-mono text-[11px] font-semibold text-primary">
+                                        {entry.reference}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                                    <Ltr>{formatFormalDate(entry.occurredAt, { isRtl })}</Ltr>
+                                    {entry.paymentMethod && (
+                                      <span className="ms-1.5 inline-flex rounded bg-muted px-1 text-[9px]">
+                                        {entry.paymentMethod}
+                                      </span>
+                                    )}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="text-end">
+                                {isInvoice ? (
+                                  <div>
+                                    <span className="font-mono text-xs font-bold text-foreground">
+                                      <Ltr>{money(entry.amount)}</Ltr>
+                                    </span>
+                                    <div className="mt-0.5">
+                                      <span
+                                        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.2 text-[9px] font-bold ${
+                                          entry.paymentStatus === "paid"
+                                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+                                            : entry.paymentStatus === "partial"
+                                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-300"
+                                              : "bg-rose-500/10 text-rose-600 dark:text-rose-300"
+                                        }`}
+                                      >
+                                        {entry.paymentStatus === "paid"
+                                          ? isRtl
+                                            ? "مسددة"
+                                            : "Paid"
+                                          : entry.paymentStatus === "partial"
+                                            ? isRtl
+                                              ? "جزئي"
+                                              : "Partial"
+                                            : isRtl
+                                              ? "غير مسددة"
+                                              : "Unpaid"}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div>
+                                    <span className="font-mono text-xs font-black text-emerald-600 dark:text-emerald-300">
+                                      −<Ltr>{money(entry.amount)}</Ltr>
+                                    </span>
+                                    <p className="text-[9px] text-muted-foreground">
+                                      {isPayment
+                                        ? isRtl
+                                          ? "سداد"
+                                          : "Payment"
+                                        : isReturn
+                                          ? isRtl
+                                            ? "مرتجع"
+                                            : "Return"
+                                          : isRtl
+                                            ? "تسوية"
+                                            : "Adjustment"}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
                             </div>
+
+                            {isInvoice && entry.invoice && (
+                              <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-1.5 text-[10px] font-mono text-muted-foreground">
+                                <span>
+                                  {isRtl ? "المسدد: " : "Paid: "}
+                                  <b className="text-emerald-600 dark:text-emerald-300">
+                                    <Ltr>{money(entry.invoice.paid)}</Ltr>
+                                  </b>
+                                </span>
+                                <span>
+                                  {isRtl ? "المتبقي: " : "Due: "}
+                                  <b className={entry.invoice.remaining > 0 ? "text-amber-600 dark:text-amber-300" : ""}>
+                                    <Ltr>{money(entry.invoice.remaining)}</Ltr>
+                                  </b>
+                                </span>
+                              </div>
+                            )}
+
+                            {entry.description && (
+                              <p className="mt-1 text-[10px] text-muted-foreground italic">
+                                {entry.description}
+                              </p>
+                            )}
                           </div>
-                          <span className="shrink-0 font-mono text-xs font-bold text-foreground">
-                            {money(entry.amount)}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                   </div>
                 )}
               </section>
             </div>
 
             <footer className="flex shrink-0 flex-wrap gap-2 border-t border-border/70 bg-background/95 p-3.5">
+              <button
+                type="button"
+                onClick={() =>
+                  void navigate({
+                    to: "/suppliers/$supplierId",
+                    params: { supplierId: selectedSupplier.id },
+                  })
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 text-xs font-bold text-primary hover:bg-primary/20 transition active:scale-95 cursor-pointer"
+              >
+                <UserRound className="size-4" />
+                <span>{isRtl ? "الملف الشخصي للمورد" : "Full Profile"}</span>
+              </button>
               {selectedSupplier.phone && (
                 <WhatsAppButton
                   phone={selectedSupplier.phone}
@@ -1143,6 +1368,20 @@ function SupplierRowActions({
 
   return (
     <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
+      <IconButton
+        size="sm"
+        variant="outline"
+        tooltip
+        ariaLabel={isAr ? "الملف الشخصي الكامل" : "Supplier Profile"}
+        icon={<UserRound className="size-3.5 text-primary" />}
+        round
+        onClick={() => {
+          void navigate({
+            to: "/suppliers/$supplierId",
+            params: { supplierId: supplier.id },
+          });
+        }}
+      />
       <IconButton
         size="sm"
         variant="outline"

@@ -99,6 +99,7 @@ import { Route as AppReportsSuppliersRouteImport } from './routes/_app.reports.s
 import { Route as AppSalesInvoiceNewRouteImport } from './routes/_app.sales-invoice.new'
 import { Route as AppSalesReturnsNewRouteImport } from './routes/_app.sales-returns.new'
 import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.statements.$entityType'
+import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app.suppliers.$supplierId'
 import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
 
 const IndexRoute = IndexRouteImport.update({
@@ -559,6 +560,11 @@ const AppStatementsEntityTypeRoute = AppStatementsEntityTypeRouteImport.update({
   path: '/statements/$entityType',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSuppliersSupplierIdRoute = AppSuppliersSupplierIdRouteImport.update({
+  id: '/$supplierId',
+  path: '/$supplierId',
+  getParentRoute: () => AppSuppliersRoute,
+} as any)
 const AppTreasuryVouchersRoute = AppTreasuryVouchersRouteImport.update({
   id: '/vouchers',
   path: '/vouchers',
@@ -613,7 +619,7 @@ export interface FileRoutesByFullPath {
   '/settlements': typeof AppSettlementsRoute
   '/stock-settlement': typeof AppStockSettlementRoute
   '/supplier-ledger': typeof AppSupplierLedgerRoute
-  '/suppliers': typeof AppSuppliersRoute
+  '/suppliers': typeof AppSuppliersRouteWithChildren
   '/tax-declarations': typeof AppTaxDeclarationsRoute
   '/transfers': typeof AppTransfersRoute
   '/treasury': typeof AppTreasuryRouteWithChildren
@@ -655,6 +661,7 @@ export interface FileRoutesByFullPath {
   '/sales-invoice/new': typeof AppSalesInvoiceNewRoute
   '/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
+  '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
 }
 export interface FileRoutesByTo {
@@ -705,7 +712,7 @@ export interface FileRoutesByTo {
   '/settlements': typeof AppSettlementsRoute
   '/stock-settlement': typeof AppStockSettlementRoute
   '/supplier-ledger': typeof AppSupplierLedgerRoute
-  '/suppliers': typeof AppSuppliersRoute
+  '/suppliers': typeof AppSuppliersRouteWithChildren
   '/tax-declarations': typeof AppTaxDeclarationsRoute
   '/transfers': typeof AppTransfersRoute
   '/treasury': typeof AppTreasuryRouteWithChildren
@@ -747,6 +754,7 @@ export interface FileRoutesByTo {
   '/sales-invoice/new': typeof AppSalesInvoiceNewRoute
   '/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
+  '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
 }
 export interface FileRoutesById {
@@ -799,7 +807,7 @@ export interface FileRoutesById {
   '/_app/settlements': typeof AppSettlementsRoute
   '/_app/stock-settlement': typeof AppStockSettlementRoute
   '/_app/supplier-ledger': typeof AppSupplierLedgerRoute
-  '/_app/suppliers': typeof AppSuppliersRoute
+  '/_app/suppliers': typeof AppSuppliersRouteWithChildren
   '/_app/tax-declarations': typeof AppTaxDeclarationsRoute
   '/_app/transfers': typeof AppTransfersRoute
   '/_app/treasury': typeof AppTreasuryRouteWithChildren
@@ -841,6 +849,7 @@ export interface FileRoutesById {
   '/_app/sales-invoice/new': typeof AppSalesInvoiceNewRoute
   '/_app/sales-returns/new': typeof AppSalesReturnsNewRoute
   '/_app/statements/$entityType': typeof AppStatementsEntityTypeRoute
+  '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
 }
 export interface FileRouteTypes {
@@ -935,6 +944,7 @@ export interface FileRouteTypes {
     | '/sales-invoice/new'
     | '/sales-returns/new'
     | '/statements/$entityType'
+    | '/suppliers/$supplierId'
     | '/treasury/vouchers'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1027,6 +1037,7 @@ export interface FileRouteTypes {
     | '/sales-invoice/new'
     | '/sales-returns/new'
     | '/statements/$entityType'
+    | '/suppliers/$supplierId'
     | '/treasury/vouchers'
   id:
     | '__root__'
@@ -1120,6 +1131,7 @@ export interface FileRouteTypes {
     | '/_app/sales-invoice/new'
     | '/_app/sales-returns/new'
     | '/_app/statements/$entityType'
+    | '/_app/suppliers/$supplierId'
     | '/_app/treasury/vouchers'
   fileRoutesById: FileRoutesById
 }
@@ -1761,6 +1773,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStatementsEntityTypeRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/suppliers/$supplierId': {
+      id: '/_app/suppliers/$supplierId'
+      path: '/$supplierId'
+      fullPath: '/suppliers/$supplierId'
+      preLoaderRoute: typeof AppSuppliersSupplierIdRouteImport
+      parentRoute: typeof AppSuppliersRoute
+    }
     '/_app/treasury/vouchers': {
       id: '/_app/treasury/vouchers'
       path: '/vouchers'
@@ -1935,6 +1954,18 @@ const AppSalesReturnsRouteWithChildren = AppSalesReturnsRoute._addFileChildren(
   AppSalesReturnsRouteChildren,
 )
 
+interface AppSuppliersRouteChildren {
+  AppSuppliersSupplierIdRoute: typeof AppSuppliersSupplierIdRoute
+}
+
+const AppSuppliersRouteChildren: AppSuppliersRouteChildren = {
+  AppSuppliersSupplierIdRoute: AppSuppliersSupplierIdRoute,
+}
+
+const AppSuppliersRouteWithChildren = AppSuppliersRoute._addFileChildren(
+  AppSuppliersRouteChildren,
+)
+
 interface AppTreasuryRouteChildren {
   AppTreasuryVouchersRoute: typeof AppTreasuryVouchersRoute
 }
@@ -1993,7 +2024,7 @@ interface AppRouteChildren {
   AppSettlementsRoute: typeof AppSettlementsRoute
   AppStockSettlementRoute: typeof AppStockSettlementRoute
   AppSupplierLedgerRoute: typeof AppSupplierLedgerRoute
-  AppSuppliersRoute: typeof AppSuppliersRoute
+  AppSuppliersRoute: typeof AppSuppliersRouteWithChildren
   AppTaxDeclarationsRoute: typeof AppTaxDeclarationsRoute
   AppTransfersRoute: typeof AppTransfersRoute
   AppTreasuryRoute: typeof AppTreasuryRouteWithChildren
@@ -2050,7 +2081,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettlementsRoute: AppSettlementsRoute,
   AppStockSettlementRoute: AppStockSettlementRoute,
   AppSupplierLedgerRoute: AppSupplierLedgerRoute,
-  AppSuppliersRoute: AppSuppliersRoute,
+  AppSuppliersRoute: AppSuppliersRouteWithChildren,
   AppTaxDeclarationsRoute: AppTaxDeclarationsRoute,
   AppTransfersRoute: AppTransfersRoute,
   AppTreasuryRoute: AppTreasuryRouteWithChildren,
