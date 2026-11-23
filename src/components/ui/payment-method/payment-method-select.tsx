@@ -454,9 +454,10 @@ export function PaymentMethodSelect({
     if (disabled) return;
     if (event.key === "Enter") {
       event.preventDefault();
-      // إذا كانت القائمة مغلقة، الضغط على Enter ينتقل فوراً إلى الحقل التالي (المبلغ المدفوع)
       if (!open) {
-        moveFieldFocus(event.currentTarget, "next");
+        // Enter opens the picker; selection with Enter happens on the focused
+        // option. Advancing here skipped the payment methods entirely.
+        setOpen(true);
         return;
       }
     }

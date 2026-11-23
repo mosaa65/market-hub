@@ -70,6 +70,8 @@ export function AnchoredPanel({
     const anchor = anchorRef.current;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
+    const dialog = anchor.closest<HTMLElement>('[role="dialog"]');
+    const dialogRect = dialog?.getBoundingClientRect();
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
 
@@ -101,14 +103,25 @@ export function AnchoredPanel({
     left = Math.max(VIEWPORT_MARGIN, Math.min(left, viewportW - width - VIEWPORT_MARGIN));
 
     setStyle({
-      position: "fixed",
-      left: Math.round(left),
+      // Keep popups opened inside a modal inside that modal's DOM layer. This
+      // prevents Dialog/Drawer from treating option taps as outside clicks and
+      // lets its focus scope keep keyboard focus in the popup.
+      position: dialogRect ? "absolute" : "fixed",
+      left: Math.round(dialogRect ? left - dialogRect.left : left),
       width: Math.round(width),
-      ...(placement === "bottom"
-        ? { top: Math.round(rect.bottom + GAP) }
-        : { bottom: Math.round(viewportH - rect.top + GAP) }),
+      ...(dialogRect
+        ? {
+            top: Math.round(
+              placement === "bottom"
+                ? rect.bottom - dialogRect.top + GAP
+                : rect.top - dialogRect.top - height - GAP,
+            ),
+          }
+        : placement === "bottom"
+          ? { top: Math.round(rect.bottom + GAP) }
+          : { bottom: Math.round(viewportH - rect.top + GAP) }),
       maxHeight: Math.round(height),
-      zIndex: 60,
+      zIndex: 100,
     });
   }, [anchorRef, preferredHeight, minHeight, minWidth, maxWidth]);
 
@@ -158,6 +171,9 @@ export function AnchoredPanel({
 
   if (!open || !style) return null;
 
+  const portalContainer =
+    anchorRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body;
+
   return createPortal(
     <div
       ref={panelRef}
@@ -172,6 +188,6 @@ export function AnchoredPanel({
     >
       {children}
     </div>,
-    document.body,
+    portalContainer,
   );
 }
