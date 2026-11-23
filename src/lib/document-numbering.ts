@@ -169,23 +169,40 @@ export interface FormatOptions {
   at?: Date;
 }
 
+export type FormattedSegmentKind =
+  "prefix" | "year" | "month" | "day" | "seq" | "separator" | "literal";
+
+export interface FormattedNumberSegment {
+  kind: FormattedSegmentKind;
+  value: string;
+}
+
+function resolveSeparator(separator?: string): string {
+  return separator && separator.length > 0 ? separator : "-";
+}
+
+function formatSeq(sequence: number, padding: number): string {
+  const safePadding = Math.max(0, Math.min(padding || 0, 8));
+  return safePadding > 0 && String(sequence).length < safePadding
+    ? String(sequence).padStart(safePadding, "0")
+    : String(sequence);
+}
+
 /**
- * Pure formatter — the TypeScript twin of the SQL function.
+ * Pure formatter — the TypeScript twin of the SQL function (`fn_format_document_number`).
  *
- *   {SEQ}                        prefix INV, seq 1   -> "INV-1"
- *   {PREFIX}-{SEQ}               seq 125            -> "INV-125"
- *   {YYYY}-{MM}-{DD}-{SEQ}       seq 125            -> "2026-10-08-125"
+ *   {SEQ}                        prefix INV, seq 1               -> "1"
+ *   {PREFIX}-{SEQ}               prefix INV, sep "-", seq 125    -> "INV-125"
+ *   {PREFIX}-{SEQ}               prefix INV, sep "/", seq 125    -> "INV/125"
+ *   {YYYY}-{MM}-{DD}-{SEQ}       sep "-", seq 125                -> "2026-10-08-125"
  */
 export function formatDocumentNumber(sequence: number, options: FormatOptions): string {
-  const { prefix = "", format = "{SEQ}", padding = 0, separator = "-" } = options;
+  const { prefix = "", format = "{SEQ}", padding = 0 } = options;
+  const sep = resolveSeparator(options.separator);
   const at = options.at ?? new Date();
+  const seqText = formatSeq(sequence, padding);
 
-  const seqText =
-    padding > 0 && String(sequence).length < padding
-      ? String(sequence).padStart(padding, "0")
-      : String(sequence);
-
-  let result = format;
+  let result = format || "{SEQ}";
   result = result.split("{PREFIX}").join(prefix);
   result = result.split("{YYYY}").join(String(at.getFullYear()));
   result = result.split("{YY}").join(pad2(at.getFullYear() % 100));
@@ -193,16 +210,77 @@ export function formatDocumentNumber(sequence: number, options: FormatOptions): 
   result = result.split("{DD}").join(pad2(at.getDate()));
   result = result.split("{SEQ}").join(seqText);
 
-  // Collapse runs of the separator (an unused date token leaves one behind)
-  // and trim the edges, exactly like the SQL implementation.
-  if (separator) {
-    const escaped = separator.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    result = result.replace(new RegExp(`${escaped}{2,}`, "g"), separator);
-    result = result.replace(new RegExp(`^${escaped}+|${escaped}+$`, "g"), "");
+  // Mirror SQL fn_format_document_number: normalize canonical "-" separators to chosen separator.
+  if (sep !== "-") {
+    result = result.split("-").join(sep);
   }
+
+  // Collapse runs of the separator (an empty prefix or unused token leaves one behind)
+  // and trim the edges, exactly like the SQL implementation.
+  const escaped = sep.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  result = result.replace(new RegExp(`${escaped}{2,}`, "g"), sep);
+  result = result.replace(new RegExp(`^${escaped}+|${escaped}+$`, "g"), "");
 
   result = result.trim();
   return result || seqText;
+}
+
+/**
+ * Break a formatted document number into color-coded segments for the live UI preview.
+ * Joining the returned segment values reproduces `formatDocumentNumber` output.
+ */
+export function segmentDocumentNumber(
+  sequence: number,
+  options: FormatOptions,
+): FormattedNumberSegment[] {
+  const { prefix = "", format = "{SEQ}", padding = 0 } = options;
+  const sep = resolveSeparator(options.separator);
+  const at = options.at ?? new Date();
+  const seqText = formatSeq(sequence, padding);
+  const parts = parseFormatParts(format || "{SEQ}");
+
+  const raw: FormattedNumberSegment[] = [];
+
+  for (const part of parts) {
+    if (part === "{PREFIX}") {
+      const value = sep !== "-" ? prefix.split("-").join(sep) : prefix;
+      if (value) raw.push({ kind: "prefix", value });
+    } else if (part === "{YYYY}") {
+      raw.push({ kind: "year", value: String(at.getFullYear()) });
+    } else if (part === "{YY}") {
+      raw.push({ kind: "year", value: pad2(at.getFullYear() % 100) });
+    } else if (part === "{MM}") {
+      raw.push({ kind: "month", value: pad2(at.getMonth() + 1) });
+    } else if (part === "{DD}") {
+      raw.push({ kind: "day", value: pad2(at.getDate()) });
+    } else if (part === "{SEQ}") {
+      raw.push({ kind: "seq", value: seqText });
+    } else {
+      const normalized = sep !== "-" ? part.split("-").join(sep) : part;
+      const isOnlySep = normalized === sep || normalized.split(sep).every((s) => s === "");
+      if (normalized) {
+        raw.push({
+          kind: isOnlySep ? "separator" : "literal",
+          value: isOnlySep ? sep : normalized,
+        });
+      }
+    }
+  }
+
+  // Collapse adjacent separators and trim leading/trailing separators to mirror SQL behavior.
+  const collapsed: FormattedNumberSegment[] = [];
+  for (const seg of raw) {
+    if (seg.kind === "separator") {
+      if (collapsed.length === 0) continue;
+      if (collapsed[collapsed.length - 1]?.kind === "separator") continue;
+    }
+    collapsed.push(seg);
+  }
+  while (collapsed.length > 0 && collapsed[collapsed.length - 1]?.kind === "separator") {
+    collapsed.pop();
+  }
+
+  return collapsed.length > 0 ? collapsed : [{ kind: "seq", value: seqText }];
 }
 
 export type NumberingFormatSource = Pick<
@@ -217,6 +295,21 @@ export function previewDocumentNumber(
   at: Date = new Date(),
 ): string {
   return formatDocumentNumber(sequence, {
+    prefix: row.prefix,
+    format: row.format_tokens,
+    padding: row.padding,
+    separator: row.separator,
+    at,
+  });
+}
+
+/** Build color-coded segments for one configuration row. */
+export function previewDocumentNumberSegments(
+  row: NumberingFormatSource,
+  sequence: number,
+  at: Date = new Date(),
+): FormattedNumberSegment[] {
+  return segmentDocumentNumber(sequence, {
     prefix: row.prefix,
     format: row.format_tokens,
     padding: row.padding,

@@ -985,14 +985,25 @@ export function AppearanceSection({ canEdit = true }: AppearanceSectionProps) {
               <div className="text-xs font-bold text-foreground flex items-center justify-between">
                 <span>{isAr ? "موضع ظهور الإشعارات" : "Toast Screen Position"}</span>
                 <span className="text-[10px] text-primary font-medium">
-                  {isAr ? "علوي (مفضل للهواتف)" : "Top (Mobile friendly)"}
+                  {isAr ? "على الجوال تتوسط الشاشة دائماً" : "Always centered on mobile"}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: "top-center" as ToastPositionType, ar: "أعلى الوسط", en: "Top Center" },
                   { id: "top-right" as ToastPositionType, ar: "أعلى اليمين", en: "Top Right" },
+                  { id: "top-center" as ToastPositionType, ar: "أعلى الوسط", en: "Top Center" },
                   { id: "top-left" as ToastPositionType, ar: "أعلى اليسار", en: "Top Left" },
+                  {
+                    id: "bottom-right" as ToastPositionType,
+                    ar: "أسفل اليمين",
+                    en: "Bottom Right",
+                  },
+                  {
+                    id: "bottom-center" as ToastPositionType,
+                    ar: "أسفل الوسط",
+                    en: "Bottom Center",
+                  },
+                  { id: "bottom-left" as ToastPositionType, ar: "أسفل اليسار", en: "Bottom Left" },
                 ].map((pos) => {
                   const active = toastPosition === pos.id;
                   return (
@@ -1108,6 +1119,43 @@ export function AppearanceSection({ canEdit = true }: AppearanceSectionProps) {
                 <span>{isAr ? "إرشادات وتعليمات (أزرق)" : "Info Toast"}</span>
               </button>
             </div>
+
+            {/* تجربة المكدس: عدة إشعارات متتالية لمعاينة التكديس والتوسع */}
+            <button
+              type="button"
+              onClick={() => {
+                const samples = isAr
+                  ? [
+                      ["success", "تم حفظ فاتورة المبيعات #1042"],
+                      ["info", "تمت مزامنة المخزون مع الفروع"],
+                      ["warning", "الكمية المتبقية من الصنف أقل من الحد الأدنى"],
+                      ["success", "تم ترحيل سند القبض #318"],
+                      ["info", "يوجد تحديث جديد لأسعار الموردين"],
+                    ]
+                  : [
+                      ["success", "Sales invoice #1042 saved"],
+                      ["info", "Inventory synced across branches"],
+                      ["warning", "Remaining item quantity is below the minimum"],
+                      ["success", "Receipt voucher #318 posted"],
+                      ["info", "New supplier prices are available"],
+                    ];
+                samples.forEach(([kind, msg], i) => {
+                  window.setTimeout(() => {
+                    if (kind === "success") toast.success(msg);
+                    else if (kind === "warning") toast.warning(msg);
+                    else toast.info(msg);
+                  }, i * 350);
+                });
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3.5 rounded-xl text-xs font-bold transition-all border border-border/70 bg-surface text-muted-foreground hover:text-foreground hover:border-primary/40"
+            >
+              <Sparkles className="h-4 w-4 text-primary shrink-0" />
+              <span>
+                {isAr
+                  ? "تجربة التكديس (5 إشعارات متتالية — مرّر أو المس المكدس لتوسيعه)"
+                  : "Test stacking (5 toasts — hover or tap the stack to expand)"}
+              </span>
+            </button>
           </div>
         </CardContent>
       </Card>
