@@ -148,14 +148,14 @@ export function AppearanceSection({ canEdit = true }: AppearanceSectionProps) {
                         ? MODE_VARIANTS[modeVariant].name_ar
                         : MODE_VARIANTS[modeVariant].name_en
                       : isAr
-                        ? "نهاري رخامي"
-                        : "Light Alabaster"}
+                        ? "نهاري معتمد"
+                        : "Default Light"}
                 </span>
               </div>
               <div className="text-xs text-muted-foreground mt-0.5">
                 {isAr
-                  ? "اختر الدرجة المناسبة: نهاري رخامي، فخم عاجي، أبيض نقي، ليلي أصلي، رمادي فحمي، أو معتم عميق."
-                  : "Pick a variant: alabaster, ivory, pure white, classic dark, charcoal, or deep midnight."}
+                  ? "اختر الدرجة المناسبة: أبيض بورسلان، فخم عاجي، أبيض نقي، ليلي أصلي، رمادي فحمي، أو معتم عميق."
+                  : "Pick a variant: porcelain, ivory, pure white, classic dark, charcoal, or deep midnight."}
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2 shrink-0">

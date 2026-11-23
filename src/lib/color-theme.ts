@@ -488,18 +488,38 @@ export const MODE_VARIANTS: Record<ModeVariantId, ModeVariantDefinition> = {
 
 export const MODE_VARIANT_STORAGE_KEY = "vortex_mode_variant";
 export const DEFAULT_MODE_VARIANT: ModeVariantId = "porcelain";
+export const DEFAULT_DARK_MODE_VARIANT: ModeVariantId = "slate";
 
-/** قراءة الدرجة المحفوظة من التخزين المحلي مع التحقق من الصحة.
- *  الافتراضي أصبح «أبيض بورسلان فاخر» — والدافئ الأصلي يبقى خياراً متاحاً. */
-export function readStoredModeVariant(): ModeVariantId {
-  if (typeof window === "undefined") return "porcelain";
+/** The approved default variant for each display mode. */
+export function defaultModeVariantFor(theme: "light" | "dark"): ModeVariantId {
+  return theme === "dark" ? DEFAULT_DARK_MODE_VARIANT : DEFAULT_MODE_VARIANT;
+}
+
+/** Prevent a light palette from being applied to dark mode (or vice versa). */
+export function compatibleModeVariant(
+  theme: "light" | "dark",
+  variant: ModeVariantId | string | null | undefined,
+): ModeVariantId {
+  if (
+    variant &&
+    variant in MODE_VARIANTS &&
+    MODE_VARIANTS[variant as ModeVariantId].base === theme
+  ) {
+    return variant as ModeVariantId;
+  }
+  return defaultModeVariantFor(theme);
+}
+
+/** قراءة الدرجة المحفوظة بما يطابق الوضع؛ نهار بورسلان وليلي رمادي فحمي افتراضياً. */
+export function readStoredModeVariant(theme: "light" | "dark" = "light"): ModeVariantId {
+  if (typeof window === "undefined") return defaultModeVariantFor(theme);
   try {
     const val = localStorage.getItem(MODE_VARIANT_STORAGE_KEY) as ModeVariantId | null;
-    if (val && val in MODE_VARIANTS) return val;
+    if (val && val in MODE_VARIANTS) return compatibleModeVariant(theme, val);
   } catch {
     /* fallback */
   }
-  return "porcelain";
+  return defaultModeVariantFor(theme);
 }
 
 /**
@@ -668,6 +688,9 @@ export interface UserThemePreferences {
   colorArchive: ArchivedColor[];
   /** درجة عرض النظام (الافتراضي/الفخم/النقي/الرمادي/المعتم) */
   modeVariant?: ModeVariantId;
+  /** حفظ درجة كل وضع حتى يعود التبديل إلى اختيار المستخدم السابق. */
+  lightModeVariant?: ModeVariantId;
+  darkModeVariant?: ModeVariantId;
   /** نوع الخط المختار للواجهة */
   fontTheme?: import("./font-theme").FontThemeId;
   updatedAt: number;
@@ -689,7 +712,15 @@ export function serializeUserThemePreferences(prefs: UserThemePreferences): stri
     accentTheme: prefs.accentTheme,
     customColor: prefs.customColor,
     colorArchive: prefs.colorArchive,
-    modeVariant: prefs.modeVariant || DEFAULT_MODE_VARIANT,
+    modeVariant: compatibleModeVariant(prefs.theme, prefs.modeVariant),
+    lightModeVariant: compatibleModeVariant(
+      "light",
+      prefs.lightModeVariant ?? (prefs.theme === "light" ? prefs.modeVariant : undefined),
+    ),
+    darkModeVariant: compatibleModeVariant(
+      "dark",
+      prefs.darkModeVariant ?? (prefs.theme === "dark" ? prefs.modeVariant : undefined),
+    ),
     fontTheme: prefs.fontTheme || "ibm-plex",
     updatedAt: prefs.updatedAt || Date.now(),
   });
@@ -731,10 +762,15 @@ export function parseUserThemePreferences(raw: unknown): UserThemePreferences | 
 
     const updatedAt = typeof data.updatedAt === "number" ? data.updatedAt : Date.now();
 
-    const modeVariant: ModeVariantId =
-      typeof data.modeVariant === "string" && data.modeVariant in MODE_VARIANTS
-        ? data.modeVariant
-        : "porcelain";
+    const modeVariant = compatibleModeVariant(theme, data.modeVariant);
+    const lightModeVariant = compatibleModeVariant(
+      "light",
+      data.lightModeVariant ?? (theme === "light" ? modeVariant : undefined),
+    );
+    const darkModeVariant = compatibleModeVariant(
+      "dark",
+      data.darkModeVariant ?? (theme === "dark" ? modeVariant : undefined),
+    );
 
     const fontTheme = typeof data.fontTheme === "string" ? (data.fontTheme as any) : "ibm-plex";
 
@@ -744,6 +780,8 @@ export function parseUserThemePreferences(raw: unknown): UserThemePreferences | 
       customColor,
       colorArchive,
       modeVariant,
+      lightModeVariant,
+      darkModeVariant,
       fontTheme,
       updatedAt,
     };

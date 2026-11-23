@@ -16,7 +16,8 @@ import {
   DEFAULT_ACCENT_THEME,
   DEFAULT_COLOR_ARCHIVE,
   DEFAULT_CUSTOM_HEX,
-  DEFAULT_MODE_VARIANT,
+  compatibleModeVariant,
+  defaultModeVariantFor,
   GUEST_PREFERENCES_KEY,
   MODE_VARIANTS,
   THEME_SYNC_BROADCAST_CHANNEL,
@@ -104,7 +105,7 @@ function readPreferencesForUserOrGuest(userId: string | null): UserThemePreferen
       accentTheme: DEFAULT_ACCENT_THEME,
       customColor: DEFAULT_CUSTOM_HEX,
       colorArchive: DEFAULT_COLOR_ARCHIVE,
-      modeVariant: DEFAULT_MODE_VARIANT,
+      modeVariant: defaultModeVariantFor(DEFAULT_THEME),
       fontTheme: DEFAULT_FONT_THEME,
       updatedAt: Date.now(),
     };
@@ -122,12 +123,13 @@ function readPreferencesForUserOrGuest(userId: string | null): UserThemePreferen
   }
 
   // fallback to root keys
+  const theme = readStoredTheme();
   return {
-    theme: readStoredTheme(),
+    theme,
     accentTheme: readStoredAccentTheme(),
     customColor: readStoredCustomHex(),
     colorArchive: readStoredColorArchive(),
-    modeVariant: readStoredModeVariant(),
+    modeVariant: readStoredModeVariant(theme),
     fontTheme: readStoredFontTheme(),
     updatedAt: Date.now(),
   };
@@ -145,7 +147,10 @@ function persistPreferencesLocally(userId: string | null, prefs: UserThemePrefer
     localStorage.setItem(ACCENT_STORAGE_KEY, prefs.accentTheme);
     localStorage.setItem(CUSTOM_COLOR_STORAGE_KEY, prefs.customColor);
     localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(prefs.colorArchive));
-    localStorage.setItem(MODE_VARIANT_STORAGE_KEY, prefs.modeVariant || "porcelain");
+    localStorage.setItem(
+      MODE_VARIANT_STORAGE_KEY,
+      compatibleModeVariant(prefs.theme, prefs.modeVariant),
+    );
     localStorage.setItem(FONT_STORAGE_KEY, prefs.fontTheme || DEFAULT_FONT_THEME);
   } catch {
     /* quota or private mode */
@@ -157,7 +162,7 @@ export function applyTheme(
   theme: Theme,
   accentId: AccentThemeId = readStoredAccentTheme(),
   customHex: string = readStoredCustomHex(),
-  modeVariant: ModeVariantId = readStoredModeVariant(),
+  modeVariant: ModeVariantId = readStoredModeVariant(theme),
   fontTheme: FontThemeId = readStoredFontTheme(),
 ): void {
   if (typeof document === "undefined") return;
@@ -170,7 +175,7 @@ export function applyTheme(
   if (meta) meta.setAttribute("content", theme === "dark" ? "#101218" : "#FDFDFE");
 
   // تطبيق درجة العرض (فخم/نقي/رمادي/معتم) — الافتراضي بدون كلاس
-  applyModeVariant(modeVariant);
+  applyModeVariant(compatibleModeVariant(theme, modeVariant));
 
   // تطبيق متغيرات لون الثيم
   applyAccentThemeVariables(accentId, theme, customHex);
@@ -204,10 +209,11 @@ export const THEME_BOOT_SCRIPT = `(function(){
       r.style.setProperty("--font-arabic", fm[f]);
     }
 
-    // درجة عرض العرض (بورسلان/فخم/نقي/رمادي/معتم) — الافتراضي: أبيض بورسلان فاخر
-    var v = localStorage.getItem("${MODE_VARIANT_STORAGE_KEY}") || "porcelain";
+    // درجة العرض الافتراضية: أبيض بورسلان للنهار ورمادي فحمي لليل.
+    var v = localStorage.getItem("${MODE_VARIANT_STORAGE_KEY}") || (t === "dark" ? "slate" : "porcelain");
     var vc = { "porcelain": "light-porcelain", "luxe": "light-luxe", "pure": "light-pure", "sand": "light-sand", "mist": "light-mist", "slate": "dark-slate", "deep": "dark-deep", "navy": "dark-navy", "cocoa": "dark-cocoa" };
     var vb = { "porcelain": "light", "luxe": "light", "pure": "light", "sand": "light", "mist": "light", "slate": "dark", "deep": "dark", "navy": "dark", "cocoa": "dark" };
+    if (vb[v] && vb[v] !== t) { v = t === "dark" ? "slate" : "porcelain"; }
     // لا تضف كلاس الدرجة إلا إذا كان وضعها الأساسي مطابقاً للسمة الحالية،
     // وإلا يبقى كلاس فاتح فوق .dark (أو العكس) فينكسر التباين.
     if (vc[v] && vb[v] === t) { r.classList.add(vc[v]); }
@@ -286,7 +292,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const [theme, setThemeState] = useState<Theme>(initialPrefs.theme);
   const [modeVariant, setModeVariantState] = useState<ModeVariantId>(
-    initialPrefs.modeVariant || readStoredModeVariant(),
+    compatibleModeVariant(
+      initialPrefs.theme,
+      initialPrefs.modeVariant || readStoredModeVariant(initialPrefs.theme),
+    ),
+  );
+  const [lightModeVariant, setLightModeVariantState] = useState<ModeVariantId>(
+    compatibleModeVariant(
+      "light",
+      initialPrefs.lightModeVariant ??
+        (initialPrefs.theme === "light" ? initialPrefs.modeVariant : undefined),
+    ),
+  );
+  const [darkModeVariant, setDarkModeVariantState] = useState<ModeVariantId>(
+    compatibleModeVariant(
+      "dark",
+      initialPrefs.darkModeVariant ??
+        (initialPrefs.theme === "dark" ? initialPrefs.modeVariant : undefined),
+    ),
   );
   const [fontTheme, setFontThemeState] = useState<FontThemeId>(
     initialPrefs.fontTheme || readStoredFontTheme(),
@@ -301,9 +324,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const cloudSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
+  const localPreferenceRevisionRef = useRef(0);
   const stateRef = useRef({
     theme,
     modeVariant,
+    lightModeVariant,
+    darkModeVariant,
     fontTheme,
     accentTheme,
     customColor,
@@ -314,6 +340,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   stateRef.current = {
     theme,
     modeVariant,
+    lightModeVariant,
+    darkModeVariant,
     fontTheme,
     accentTheme,
     customColor,
@@ -342,7 +370,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           accentTheme: prefs.accentTheme,
           customColor: prefs.customColor,
           colorArchive: prefs.colorArchive,
-          modeVariant: prefs.modeVariant || DEFAULT_MODE_VARIANT,
+          modeVariant: compatibleModeVariant(prefs.theme, prefs.modeVariant),
+          lightModeVariant: compatibleModeVariant("light", prefs.lightModeVariant),
+          darkModeVariant: compatibleModeVariant("dark", prefs.darkModeVariant),
           fontTheme: prefs.fontTheme || DEFAULT_FONT_THEME,
           updatedAt: prefs.updatedAt || Date.now(),
         };
@@ -391,11 +421,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // حفظ محلي وإطلاق المزامنة
   const commitPreferences = useCallback(
     (newPrefs: UserThemePreferences, currentUserId: string | null) => {
-      persistPreferencesLocally(currentUserId, newPrefs);
-      broadcastChange(newPrefs, currentUserId);
+      localPreferenceRevisionRef.current += 1;
+      const prefs: UserThemePreferences = {
+        ...newPrefs,
+        modeVariant: compatibleModeVariant(newPrefs.theme, newPrefs.modeVariant),
+        lightModeVariant: compatibleModeVariant(
+          "light",
+          newPrefs.lightModeVariant ??
+            (newPrefs.theme === "light" ? newPrefs.modeVariant : stateRef.current.lightModeVariant),
+        ),
+        darkModeVariant: compatibleModeVariant(
+          "dark",
+          newPrefs.darkModeVariant ??
+            (newPrefs.theme === "dark" ? newPrefs.modeVariant : stateRef.current.darkModeVariant),
+        ),
+      };
+      persistPreferencesLocally(currentUserId, prefs);
+      broadcastChange(prefs, currentUserId);
 
       if (currentUserId) {
-        syncToCloud(currentUserId, newPrefs);
+        syncToCloud(currentUserId, prefs);
       } else {
         setSyncStatus("local");
       }
@@ -407,17 +452,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback(
     (next: Theme) => {
       setThemeState(next);
-      // إصلاح تعارض الدرجة مع السمة: لو تبديلنا light↔dark والدرة المحفوظة
-      // من الوضع الآخر، تبقى كلاسها (مثلاً .light-luxe) مفعل فوق .dark
-      // فيعطي خلفية فاتحة بنص أبيض. نُرجع الدرجة للافتراضي لتطابق الوضع الجديد.
-      let nextVariant = stateRef.current.modeVariant;
-      if (MODE_VARIANTS[nextVariant] && MODE_VARIANTS[nextVariant].base !== next) {
-        nextVariant = next === "light" ? DEFAULT_MODE_VARIANT : "default";
-        setModeVariantState(nextVariant);
-      }
+      // استعد درجة هذا الوضع نفسها، بدلاً من فرض ثيم فاتح افتراضي عند كل تبديل.
+      const nextVariant =
+        next === "dark" ? stateRef.current.darkModeVariant : stateRef.current.lightModeVariant;
+      setModeVariantState(nextVariant);
       const prefs: UserThemePreferences = {
         theme: next,
         modeVariant: nextVariant,
+        lightModeVariant: stateRef.current.lightModeVariant,
+        darkModeVariant: stateRef.current.darkModeVariant,
         fontTheme: stateRef.current.fontTheme,
         accentTheme: stateRef.current.accentTheme,
         customColor: stateRef.current.customColor,
@@ -432,10 +475,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   /** تحديث درجة عرض النظام (الافتراضي/الفخم/النقي/الرمادي/المعتم) */
   const setModeVariant = useCallback(
     (variant: ModeVariantId) => {
+      const nextTheme = MODE_VARIANTS[variant].base;
+      const nextLightModeVariant =
+        nextTheme === "light" ? variant : stateRef.current.lightModeVariant;
+      const nextDarkModeVariant = nextTheme === "dark" ? variant : stateRef.current.darkModeVariant;
+      setThemeState(nextTheme);
       setModeVariantState(variant);
+      setLightModeVariantState(nextLightModeVariant);
+      setDarkModeVariantState(nextDarkModeVariant);
       const prefs: UserThemePreferences = {
-        theme: stateRef.current.theme,
+        theme: nextTheme,
         modeVariant: variant,
+        lightModeVariant: nextLightModeVariant,
+        darkModeVariant: nextDarkModeVariant,
         fontTheme: stateRef.current.fontTheme,
         accentTheme: stateRef.current.accentTheme,
         customColor: stateRef.current.customColor,
@@ -583,6 +635,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     async (user: any) => {
       if (!user || !user.id) return;
       const uid = user.id;
+      const revisionAtStart = localPreferenceRevisionRef.current;
       setUserId(uid);
       setSyncStatus("syncing");
 
@@ -620,12 +673,70 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             return false;
           }
         })();
+        const cloudHasExplicitLightVariant = (() => {
+          try {
+            const obj = typeof rawCloud === "string" ? JSON.parse(rawCloud) : rawCloud;
+            return Boolean(
+              obj && typeof obj === "object" && typeof obj.lightModeVariant === "string",
+            );
+          } catch {
+            return false;
+          }
+        })();
+        const cloudHasExplicitDarkVariant = (() => {
+          try {
+            const obj = typeof rawCloud === "string" ? JSON.parse(rawCloud) : rawCloud;
+            return Boolean(
+              obj && typeof obj === "object" && typeof obj.darkModeVariant === "string",
+            );
+          } catch {
+            return false;
+          }
+        })();
+
+        // لا تسمح لاستجابة تسجيل دخول بطيئة أن تعيد وضعاً قديماً فوق اختيار
+        // أجراه المستخدم للتو من زر الهيدر أو صفحة المظهر.
+        if (localPreferenceRevisionRef.current !== revisionAtStart) {
+          const latestLocalPrefs: UserThemePreferences = {
+            theme: stateRef.current.theme,
+            modeVariant: compatibleModeVariant(
+              stateRef.current.theme,
+              stateRef.current.modeVariant,
+            ),
+            lightModeVariant: stateRef.current.lightModeVariant,
+            darkModeVariant: stateRef.current.darkModeVariant,
+            fontTheme: stateRef.current.fontTheme,
+            accentTheme: stateRef.current.accentTheme,
+            customColor: stateRef.current.customColor,
+            colorArchive: stateRef.current.colorArchive,
+            updatedAt: Date.now(),
+          };
+          persistPreferencesLocally(uid, latestLocalPrefs);
+          syncToCloud(uid, latestLocalPrefs);
+          return;
+        }
 
         if (cloudPrefs) {
           // إذا لم تكن السحابة تحتوي على modeVariant صريح (بيانات قديمة)، نحافظ على درجة المستخدم المحلية
           if (!cloudHasExplicitVariant) {
-            cloudPrefs.modeVariant =
-              cachedLocal.modeVariant || readStoredModeVariant() || DEFAULT_MODE_VARIANT;
+            cloudPrefs.modeVariant = compatibleModeVariant(
+              cloudPrefs.theme,
+              cachedLocal.modeVariant || readStoredModeVariant(cloudPrefs.theme),
+            );
+          }
+          if (!cloudHasExplicitLightVariant) {
+            cloudPrefs.lightModeVariant = compatibleModeVariant(
+              "light",
+              cachedLocal.lightModeVariant ??
+                (cachedLocal.theme === "light" ? cachedLocal.modeVariant : undefined),
+            );
+          }
+          if (!cloudHasExplicitDarkVariant) {
+            cloudPrefs.darkModeVariant = compatibleModeVariant(
+              "dark",
+              cachedLocal.darkModeVariant ??
+                (cachedLocal.theme === "dark" ? cachedLocal.modeVariant : undefined),
+            );
           }
           // إذا كانت التفضيلات السحابية أحدث أو موجودة، نعتمدها
           if (!cachedLocal || cloudPrefs.updatedAt >= cachedLocal.updatedAt) {
@@ -638,7 +749,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           // لا توجد تفضيلات سحابية بعد (مستخدم جديد) -> نرفع التفضيلات الحالية فوراً
           const initialToUpload: UserThemePreferences = {
             theme: stateRef.current.theme,
-            modeVariant: stateRef.current.modeVariant || DEFAULT_MODE_VARIANT,
+            modeVariant: compatibleModeVariant(
+              stateRef.current.theme,
+              stateRef.current.modeVariant,
+            ),
+            lightModeVariant: stateRef.current.lightModeVariant,
+            darkModeVariant: stateRef.current.darkModeVariant,
             fontTheme: stateRef.current.fontTheme || DEFAULT_FONT_THEME,
             accentTheme: stateRef.current.accentTheme,
             customColor: stateRef.current.customColor,
@@ -649,12 +765,24 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           resolvedPrefs = initialToUpload;
         }
 
-        const nextVariant = resolvedPrefs.modeVariant || DEFAULT_MODE_VARIANT;
+        const nextVariant = compatibleModeVariant(resolvedPrefs.theme, resolvedPrefs.modeVariant);
+        const nextLightModeVariant = compatibleModeVariant(
+          "light",
+          resolvedPrefs.lightModeVariant ??
+            (resolvedPrefs.theme === "light" ? nextVariant : undefined),
+        );
+        const nextDarkModeVariant = compatibleModeVariant(
+          "dark",
+          resolvedPrefs.darkModeVariant ??
+            (resolvedPrefs.theme === "dark" ? nextVariant : undefined),
+        );
         const nextFont = resolvedPrefs.fontTheme || DEFAULT_FONT_THEME;
 
         // تطبيق التفضيلات المعتمَدة كاملة دون إسقاط modeVariant أو fontTheme
         setThemeState(resolvedPrefs.theme);
         setModeVariantState(nextVariant);
+        setLightModeVariantState(nextLightModeVariant);
+        setDarkModeVariantState(nextDarkModeVariant);
         setFontThemeState(nextFont);
         setAccentThemeState(resolvedPrefs.accentTheme);
         setCustomColorState(resolvedPrefs.customColor);
@@ -669,6 +797,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         persistPreferencesLocally(uid, {
           ...resolvedPrefs,
           modeVariant: nextVariant,
+          lightModeVariant: nextLightModeVariant,
+          darkModeVariant: nextDarkModeVariant,
           fontTheme: nextFont,
         });
 
@@ -687,10 +817,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setUserId(null);
     setSyncStatus("local");
     const guestPrefs = readPreferencesForUserOrGuest(null);
-    const guestVariant = guestPrefs.modeVariant || DEFAULT_MODE_VARIANT;
+    const guestVariant = compatibleModeVariant(guestPrefs.theme, guestPrefs.modeVariant);
+    const guestLightVariant = compatibleModeVariant(
+      "light",
+      guestPrefs.lightModeVariant ?? (guestPrefs.theme === "light" ? guestVariant : undefined),
+    );
+    const guestDarkVariant = compatibleModeVariant(
+      "dark",
+      guestPrefs.darkModeVariant ?? (guestPrefs.theme === "dark" ? guestVariant : undefined),
+    );
     const guestFont = guestPrefs.fontTheme || DEFAULT_FONT_THEME;
     setThemeState(guestPrefs.theme);
     setModeVariantState(guestVariant);
+    setLightModeVariantState(guestLightVariant);
+    setDarkModeVariantState(guestDarkVariant);
     setFontThemeState(guestFont);
     setAccentThemeState(guestPrefs.accentTheme);
     setCustomColorState(guestPrefs.customColor);
@@ -705,6 +845,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     persistPreferencesLocally(null, {
       ...guestPrefs,
       modeVariant: guestVariant,
+      lightModeVariant: guestLightVariant,
+      darkModeVariant: guestDarkVariant,
       fontTheme: guestFont,
     });
   }, []);
@@ -719,6 +861,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const currentPrefs: UserThemePreferences = {
       theme: stateRef.current.theme,
       modeVariant: stateRef.current.modeVariant,
+      lightModeVariant: stateRef.current.lightModeVariant,
+      darkModeVariant: stateRef.current.darkModeVariant,
       fontTheme: stateRef.current.fontTheme,
       accentTheme: stateRef.current.accentTheme,
       customColor: stateRef.current.customColor,
@@ -739,10 +883,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         channel.onmessage = (event) => {
           const { userId: msgUserId, prefs } = event.data || {};
           if (msgUserId === stateRef.current.userId && prefs) {
-            const v = prefs.modeVariant || DEFAULT_MODE_VARIANT;
+            const v = compatibleModeVariant(prefs.theme, prefs.modeVariant);
+            const lightVariant = compatibleModeVariant(
+              "light",
+              prefs.lightModeVariant ?? (prefs.theme === "light" ? v : undefined),
+            );
+            const darkVariant = compatibleModeVariant(
+              "dark",
+              prefs.darkModeVariant ?? (prefs.theme === "dark" ? v : undefined),
+            );
             const f = prefs.fontTheme || DEFAULT_FONT_THEME;
             setThemeState(prefs.theme);
             setModeVariantState(v);
+            setLightModeVariantState(lightVariant);
+            setDarkModeVariantState(darkVariant);
             setFontThemeState(f);
             setAccentThemeState(prefs.accentTheme);
             setCustomColorState(prefs.customColor);
@@ -765,10 +919,20 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
         e.key === FONT_STORAGE_KEY
       ) {
         const activePrefs = readPreferencesForUserOrGuest(stateRef.current.userId);
-        const v = activePrefs.modeVariant || DEFAULT_MODE_VARIANT;
+        const v = compatibleModeVariant(activePrefs.theme, activePrefs.modeVariant);
+        const lightVariant = compatibleModeVariant(
+          "light",
+          activePrefs.lightModeVariant ?? (activePrefs.theme === "light" ? v : undefined),
+        );
+        const darkVariant = compatibleModeVariant(
+          "dark",
+          activePrefs.darkModeVariant ?? (activePrefs.theme === "dark" ? v : undefined),
+        );
         const f = activePrefs.fontTheme || DEFAULT_FONT_THEME;
         setThemeState(activePrefs.theme);
         setModeVariantState(v);
+        setLightModeVariantState(lightVariant);
+        setDarkModeVariantState(darkVariant);
         setFontThemeState(f);
         setAccentThemeState(activePrefs.accentTheme);
         setCustomColorState(activePrefs.customColor);
@@ -855,7 +1019,16 @@ export function useTheme(): ThemeContextValue {
   if (ctx) return ctx;
   // خارج المزوّد (اختبارات معزولة):
   const fallbackPrefs = readPreferencesForUserOrGuest(null);
-  const fallbackVariant = fallbackPrefs.modeVariant || DEFAULT_MODE_VARIANT;
+  const fallbackVariant = compatibleModeVariant(fallbackPrefs.theme, fallbackPrefs.modeVariant);
+  const fallbackLightVariant = compatibleModeVariant(
+    "light",
+    fallbackPrefs.lightModeVariant ??
+      (fallbackPrefs.theme === "light" ? fallbackVariant : undefined),
+  );
+  const fallbackDarkVariant = compatibleModeVariant(
+    "dark",
+    fallbackPrefs.darkModeVariant ?? (fallbackPrefs.theme === "dark" ? fallbackVariant : undefined),
+  );
   const fallbackFont = fallbackPrefs.fontTheme || DEFAULT_FONT_THEME;
   return {
     theme: fallbackPrefs.theme,
@@ -864,7 +1037,7 @@ export function useTheme(): ThemeContextValue {
         t,
         fallbackPrefs.accentTheme,
         fallbackPrefs.customColor,
-        fallbackVariant,
+        t === "dark" ? fallbackDarkVariant : fallbackLightVariant,
         fallbackFont,
       ),
     toggleTheme: () => {
@@ -873,7 +1046,7 @@ export function useTheme(): ThemeContextValue {
         next,
         fallbackPrefs.accentTheme,
         fallbackPrefs.customColor,
-        fallbackVariant,
+        next === "dark" ? fallbackDarkVariant : fallbackLightVariant,
         fallbackFont,
       );
     },
