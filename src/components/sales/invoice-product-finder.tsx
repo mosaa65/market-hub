@@ -122,8 +122,6 @@ export function InvoiceProductFinder({
     setQuery("");
     setOpen(false);
     setActiveIndex(0);
-    // التركيز يعود للبحث فورًا: بند تلو الآخر بلا رفع اليد.
-    inputRef.current?.focus();
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {

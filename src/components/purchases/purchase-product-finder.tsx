@@ -122,7 +122,6 @@ export function PurchaseProductFinder({
     setQuery("");
     setOpen(false);
     setActiveIndex(0);
-    inputRef.current?.focus();
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {

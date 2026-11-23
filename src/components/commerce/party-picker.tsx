@@ -32,6 +32,7 @@ interface PartyPickerProps {
   className?: string;
   kind: "customer" | "supplier";
   autoFocus?: boolean;
+  openOnFocus?: boolean;
   onSelectForward?: () => void;
   id?: string;
 }
@@ -112,12 +113,14 @@ export function PartyPicker({
   className = "",
   kind,
   autoFocus = false,
+  openOnFocus = false,
   onSelectForward,
   id,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const pointerFocusRef = useRef(false);
   const isArabic = lang === "ar";
   const selected = options.find((option) => option.id === value);
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
@@ -186,6 +189,18 @@ export function PartyPicker({
           aria-label={label}
           aria-expanded={open}
           data-form-nav
+          data-party-picker={kind}
+          onPointerDown={() => {
+            pointerFocusRef.current = true;
+            requestAnimationFrame(() => {
+              pointerFocusRef.current = false;
+            });
+          }}
+          onFocus={() => {
+            // Keyboard navigation opens the chooser. Pointer clicks keep the
+            // normal click-to-toggle behavior.
+            if (openOnFocus && !pointerFocusRef.current) setOpen(true);
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();

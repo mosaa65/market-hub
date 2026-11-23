@@ -68,6 +68,8 @@ export function PurchaseInvoiceComposer() {
   const [warehouseId, setWarehouseId] = useState("");
   const [products, setProducts] = useState<PurchasableProduct[]>([]);
   const [cart, setCart] = useState<PurchaseCartLine[]>([]);
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
+  const [focusLineRequest, setFocusLineRequest] = useState(0);
 
   // Payment & Details
   const [paymentMethod, setPaymentMethod] = useState("cash");
@@ -338,14 +340,14 @@ export function PurchaseInvoiceComposer() {
   }, [total, paymentMethod]);
 
   // Adding product to cart
-  const handlePickProduct = useCallback((product: PurchasableProduct, uomId?: string) => {
-    setCart((prev) => {
+  const handlePickProduct = useCallback(
+    (product: PurchasableProduct, uomId?: string) => {
       const uom = uomId
         ? product.purchase_uoms.find((u) => u.unit_id === uomId)
         : (product.purchase_uoms.find((u) => u.is_default_purchase) ??
-           product.purchase_uoms.find((u) => u.unit_id === product.default_purchase_uom_id) ??
-           product.purchase_uoms.find((u) => u.unit_id === product.unit_id) ??
-           product.purchase_uoms[0]);
+          product.purchase_uoms.find((u) => u.unit_id === product.default_purchase_uom_id) ??
+          product.purchase_uoms.find((u) => u.unit_id === product.unit_id) ??
+          product.purchase_uoms[0]);
       const factor = uom?.factor_to_base ?? product.default_purchase_factor ?? 1;
       const uomLabel = uom?.label ?? product.default_unit_label ?? product.base_unit_label ?? "";
       const baseCost = Number(product.cost_price || product.base_cost_price || 0);
@@ -356,36 +358,39 @@ export function PurchaseInvoiceComposer() {
             ? Math.round(baseCost * factor * 100) / 100
             : 0;
       const targetUomId = uom?.unit_id ?? product.default_purchase_uom_id ?? product.unit_id;
-
-      const existingIndex = prev.findIndex(
+      const existingLine = cart.find(
         (line) => line.product.id === product.id && line.uomId === targetUomId,
       );
+      const lineKey = existingLine?.lineKey ?? `${product.id}-${targetUomId ?? "base"}-${Date.now()}`;
+      setFocusLineKey(lineKey);
+      setFocusLineRequest((request) => request + 1);
 
-      if (existingIndex >= 0) {
-        const next = [...prev];
-        const curr = next[existingIndex];
-        const currQty = Number(curr.quantity) || 0;
-        next[existingIndex] = {
-          ...curr,
-          quantity: currQty + 1,
+      setCart((prev) => {
+        const existingIndex = prev.findIndex(
+          (line) => line.product.id === product.id && line.uomId === targetUomId,
+        );
+        if (existingIndex >= 0) {
+          const next = [...prev];
+          const curr = next[existingIndex];
+          next[existingIndex] = { ...curr, quantity: (Number(curr.quantity) || 0) + 1 };
+          return next;
+        }
+
+        const newLine: PurchaseCartLine = {
+          lineKey,
+          product,
+          quantity: 1,
+          unitPrice: price,
+          uomId: targetUomId,
+          uomFactor: factor,
+          uomLabel,
+          quantityIncrement: uom?.quantity_increment ?? 1,
         };
-        return next;
-      }
-
-      const newLine: PurchaseCartLine = {
-        lineKey: `${product.id}-${targetUomId ?? "base"}-${Date.now()}`,
-        product,
-        quantity: 1,
-        unitPrice: price,
-        uomId: targetUomId,
-        uomFactor: factor,
-        uomLabel,
-        quantityIncrement: uom?.quantity_increment ?? 1,
-      };
-
-      return [...prev, newLine];
-    });
-  }, []);
+        return [...prev, newLine];
+      });
+    },
+    [cart],
+  );
 
   // Update line
   const handleUpdateLine = useCallback((index: number, patch: Partial<PurchaseCartLine>) => {
@@ -853,6 +858,8 @@ export function PurchaseInvoiceComposer() {
               ) : (
                 <PurchaseLinesGrid
                   lines={cart}
+                  focusLineKey={focusLineKey}
+                  focusLineRequest={focusLineRequest}
                   isRtl={isRtl}
                   onUpdate={handleUpdateLine}
                   unitOptionsFor={unitOptionsForLine}
@@ -861,14 +868,11 @@ export function PurchaseInvoiceComposer() {
                   onMove={handleMoveLine}
                   onRequestAdd={focusFinder}
                   deleteShortcutHint={isRtl ? "Alt+Delete للحذف" : "Alt+Delete to remove"}
-                  onExitForward={() => {
-                    // Move focus into summary panel paid input or submit button
-                    const paidInput = scopeRef.current?.querySelector(
-                      "[data-summary-paid-input]",
-                    ) as HTMLInputElement | null;
-                    paidInput?.focus();
-                    paidInput?.select();
-                  }}
+                  onExitForward={() =>
+                    scopeRef.current
+                      ?.querySelector<HTMLElement>("[data-party-picker='supplier']")
+                      ?.focus()
+                  }
                 />
               )}
             </div>

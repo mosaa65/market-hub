@@ -19,7 +19,7 @@ import { ItemRoleBadge } from "@/components/item-role-badge";
  * المفاتيح (تُدار هنا لأنها داخل نطاق التنقل العام، فتمنعه من سحبها)
  * ════════════════════════════════════════════
  *   ↑ / ↓            التنقل بين البنود (الصف النشط)
- *   Enter            حفظ القيمة والانتقال للخلية التالية (وآخر سعر ينتقل للعميل)
+ *   Enter            حفظ القيمة والانتقال للخلية التالية (وآخر سعر ينتقل لاختيار العميل)
  *   Shift+Enter      الرجوع للخلية السابقة
  *   Alt+↑ / Alt+↓    تحريك البند أعلى/أسفل في المستند
  *   Delete (فارغ)    حذف الصف النشط
@@ -36,6 +36,8 @@ export interface UnitOption {
 
 export interface InvoiceLinesGridProps {
   lines: PosCartLine[];
+  focusLineKey?: string | null;
+  focusLineRequest?: number;
   isRtl: boolean;
   onUpdate: (index: number, patch: Partial<PosCartLine>) => void;
   /** وحدات البيع المتاحة للسطر (من `product.sale_uoms` + الأساسية). */
@@ -48,8 +50,7 @@ export interface InvoiceLinesGridProps {
   /** يُركّز البحث لإضافة بند أوّل عندما يكون المستند فارغًا. */
   onRequestAdd?: () => void;
   /**
-   * Enter بعد آخر سعر: الرحلة تكتمل إلى عمود القرار (السداد ← الإصدار)
-   * بدل أن تعود إلى البحث. هذا ما يجعل المستند يُملأ ويُصدَر بلا فأرة.
+   * Enter بعد آخر سعر: ينتقل إلى اختيار العميل بدل الرجوع لبحث المنتجات.
    */
   onExitForward?: () => void;
 }
@@ -62,6 +63,8 @@ interface CellHandle {
 
 export function InvoiceLinesGrid({
   lines,
+  focusLineKey,
+  focusLineRequest = 0,
   isRtl,
   onUpdate,
   unitOptionsFor,
@@ -73,6 +76,7 @@ export function InvoiceLinesGrid({
   onExitForward,
 }: InvoiceLinesGridProps) {
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
+  const handledFocusRequestRef = React.useRef(0);
   const [activeRow, setActiveRow] = React.useState<number | null>(null);
 
   const register = (row: number, field: "qty" | "price") => (el: HTMLInputElement | null) => {
@@ -80,6 +84,14 @@ export function InvoiceLinesGrid({
     if (el) cellRefs.current.set(key, { row, field, el });
     else cellRefs.current.delete(key);
   };
+
+  React.useEffect(() => {
+    if (!focusLineKey || focusLineRequest <= handledFocusRequestRef.current) return;
+    handledFocusRequestRef.current = focusLineRequest;
+    const row = lines.findIndex((line) => line.key === focusLineKey);
+    if (row < 0) return;
+    requestAnimationFrame(() => focusCell(row, "qty"));
+  }, [focusLineKey, focusLineRequest, lines]);
 
   function focusCell(row: number, field: "qty" | "price") {
     const handle = cellRefs.current.get(`${row}:${field}`);
@@ -388,7 +400,7 @@ export function InvoiceLinesGrid({
                       onClick={() => onRemove(index)}
                       title={isRtl ? "حذف البند" : "Remove line"}
                       aria-label={isRtl ? `حذف البند ${index + 1}` : `Remove line ${index + 1}`}
-                      className="grid size-7 place-items-center rounded-lg text-muted-foreground/60 opacity-0 transition hover:bg-rose-500/10 hover:text-rose-500 focus-visible:opacity-100 group-hover:opacity-100"
+                      className="grid size-7 place-items-center rounded-lg text-muted-foreground/70 transition hover:bg-rose-500/10 hover:text-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/40"
                     >
                       <Trash2 className="size-3.5" />
                     </button>

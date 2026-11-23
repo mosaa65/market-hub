@@ -223,6 +223,8 @@ export function SalesInvoiceComposer() {
 
   // Document lines
   const [cart, setCart] = useState<PosCartLine[]>([]);
+  const [focusLineKey, setFocusLineKey] = useState<string | null>(null);
+  const [focusLineRequest, setFocusLineRequest] = useState(0);
   const [pendingBatch, setPendingBatch] = useState<{
     product: SellableProduct;
     uomId?: string;
@@ -347,10 +349,13 @@ export function SalesInvoiceComposer() {
           return;
         }
       }
+      const lineKey = newLineKey();
+      setFocusLineKey(lineKey);
+      setFocusLineRequest((request) => request + 1);
       setCart((current) => [
         ...current,
         {
-          key: newLineKey(),
+          key: lineKey,
           product,
           quantity: "1",
           unitPrice: String(selectedUom?.sale_price ?? product.sale_price ?? 0),
@@ -1002,6 +1007,8 @@ export function SalesInvoiceComposer() {
                     ) : (
                       <InvoiceLinesGrid
                         lines={cart}
+                        focusLineKey={focusLineKey}
+                        focusLineRequest={focusLineRequest}
                         isRtl={isRtl}
                         onUpdate={updateLine}
                         unitOptionsFor={unitOptionsFor}
@@ -1013,7 +1020,7 @@ export function SalesInvoiceComposer() {
                         onExitForward={() =>
                           // Enter بعد آخر بند: إلى عمود القرار (المدفوع) بلا فأرة.
                           rootRef.current
-                            ?.querySelector<HTMLElement>("[data-summary-panel] [data-form-nav]")
+                            ?.querySelector<HTMLElement>("[data-party-picker='customer']")
                             ?.focus()
                         }
                       />

@@ -214,6 +214,7 @@ export function InvoiceSummaryPanel({
               label={isRtl ? "العميل" : "Customer"}
               emptyLabel={isRtl ? "اختر العميل…" : "Select customer…"}
               kind="customer"
+              openOnFocus
               className="flex-1"
             />
             {onNewCustomer && (

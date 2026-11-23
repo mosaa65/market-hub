@@ -173,6 +173,7 @@ export function PurchaseSummaryPanel({
               label={isRtl ? "المورد" : "Supplier"}
               emptyLabel={isRtl ? "اختر المورد…" : "Select supplier…"}
               kind="supplier"
+              openOnFocus
               className="flex-1"
             />
             {onNewSupplier && (
