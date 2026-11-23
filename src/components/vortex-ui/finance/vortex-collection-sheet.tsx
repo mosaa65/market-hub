@@ -12,7 +12,6 @@ import {
   Sparkles,
   Edit3,
   Phone,
-  CalendarDays,
   Wallet,
   X,
 } from "lucide-react";
@@ -27,6 +26,9 @@ import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { PaymentMethodPicker } from "@/components/ui/payment-method";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { AmountInput } from "@/components/ui/amount-input";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { useI18n } from "@/lib/i18n";
+import { todayKey } from "@/lib/time/business-date";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import {
@@ -96,14 +98,14 @@ export function VortexCollectionSheet({
   initialInvoiceId,
 }: VortexCollectionSheetProps) {
   const { postPayment, isPosting } = useFinancialPosting();
+  const { lang } = useI18n();
   const [amount, setAmount] = useState<string>("");
-  const [method, setMethod] = useState<PaymentMethod>("cash");
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
     paymentMethodId: "cash",
   });
   const [collectionMode, setCollectionMode] = useState<CollectionMode>("receivable");
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(todayKey);
   const [notes, setNotes] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [receipt, setReceipt] = useState<CollectionReceipt | null>(null);
@@ -116,10 +118,9 @@ export function VortexCollectionSheet({
 
   React.useEffect(() => {
     setAmount("");
-    setMethod("cash");
     setSettlement({ method: "cash", paymentMethodId: "cash" });
     setCollectionMode("receivable");
-    setPaymentDate(new Date().toISOString().slice(0, 10));
+    setPaymentDate(todayKey());
     setNotes("");
     setReceipt(null);
     setIsEditingMessage(false);
@@ -129,6 +130,9 @@ export function VortexCollectionSheet({
   const currentBalance = customer?.balance || 0;
   const payAmount = parseFloat(amount) || 0;
   const balanceAfterPayment = currentBalance - payAmount;
+  // Settlement is the single source of truth so the visible method and the
+  // method submitted to treasury cannot drift apart.
+  const method = settlement.paymentMethodId || settlement.method || "cash";
   const { methods: paymentMethods, isLoading: paymentMethodsLoading } = usePaymentMethodsForContext(
     "customer_collection",
     { includeCredit: false },
@@ -141,9 +145,15 @@ export function VortexCollectionSheet({
 
   React.useEffect(() => {
     if (paymentMethods.length === 0) return;
-    const activeMethod = paymentMethods.find((item) => item.id === method) ?? paymentMethods[0];
-
-    if (method !== activeMethod.id) setMethod(activeMethod.id);
+    const activeMethod =
+      paymentMethods.find(
+        (item) => item.id === settlement.paymentMethodId || item.legacyValue === settlement.method,
+      ) ?? paymentMethods[0];
+    if (
+      settlement.paymentMethodId === activeMethod.id &&
+      settlement.method === activeMethod.legacyValue
+    )
+      return;
     setSettlement((current) => {
       if (current.paymentMethodId === activeMethod.id) return current;
       return {
@@ -158,7 +168,7 @@ export function VortexCollectionSheet({
         reference: "",
       };
     });
-  }, [method, paymentMethods]);
+  }, [paymentMethods, settlement.method, settlement.paymentMethodId]);
 
   React.useEffect(() => {
     if (needsReference) return;
@@ -240,8 +250,7 @@ export function VortexCollectionSheet({
       paymentMethods.find((item) => item.legacyValue === method) ??
       paymentMethods[0];
     const paymentMethodId = resolvedMethod?.id ?? settlement.paymentMethodId ?? method;
-    if (!customer || payAmount <= 0 || (needsReference && !effectiveReference))
-      return;
+    if (!customer || payAmount <= 0 || (needsReference && !effectiveReference)) return;
 
     const trimmedReference = effectiveReference;
     const trimmedNotes = notes.trim();
@@ -611,17 +620,44 @@ export function VortexCollectionSheet({
                 methods={paymentMethods}
                 loading={paymentMethodsLoading}
                 value={method}
-                onChange={(selectedMethod) => setMethod(selectedMethod.id)}
+                onChange={(selectedMethod) =>
+                  setSettlement((current) => ({
+                    ...current,
+                    method: selectedMethod.legacyValue,
+                    paymentMethodId: selectedMethod.id,
+                    cashboxId: null,
+                    cashboxName: null,
+                    bankAccountId: null,
+                    bankAccountName: null,
+                    chartAccountId: selectedMethod.defaultAccount?.id ?? null,
+                    reference: "",
+                    paymentReference: null,
+                    chequeNumber: null,
+                    chequeBank: null,
+                    chequeDueDate: null,
+                    chequeDrawer: null,
+                    cheque: null,
+                  }))
+                }
                 settlement={settlement}
                 onSettlementChange={(next) =>
-                  setSettlement((current) =>
-                    current.paymentMethodId !== next.paymentMethodId
-                      ? { ...next, reference: "" }
+                  setSettlement(
+                    method !== next.paymentMethodId
+                      ? {
+                          ...next,
+                          reference: "",
+                          paymentReference: null,
+                          chequeNumber: null,
+                          chequeBank: null,
+                          chequeDueDate: null,
+                          chequeDrawer: null,
+                        }
                       : next,
                   )
                 }
                 includeCredit={false}
                 className="w-full min-w-0"
+                triggerClassName="h-9"
               />
             </div>
 
@@ -654,7 +690,9 @@ export function VortexCollectionSheet({
 
           <div>
             {payAmount > 0 && (
-              <div className={`flex justify-between px-1 text-[11px] ${balanceAfterPayment < 0 ? "text-rose-600 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}>
+              <div
+                className={`flex justify-between px-1 text-[11px] ${balanceAfterPayment < 0 ? "text-rose-600 dark:text-rose-300" : "text-amber-700 dark:text-amber-300"}`}
+              >
                 <span>
                   {balanceAfterPayment < 0
                     ? "الرصيد الدائن المتوقع للعميل:"
@@ -669,17 +707,13 @@ export function VortexCollectionSheet({
 
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-foreground">تاريخ السند</label>
-            <div className="relative">
-              <CalendarDays className="pointer-events-none absolute start-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="date"
-                value={paymentDate}
-                max={new Date().toISOString().slice(0, 10)}
-                onChange={(e) => setPaymentDate(e.target.value)}
-                required
-                className="w-full h-11 rounded-2xl border border-border bg-card ps-11 pe-4 text-xs font-medium text-foreground focus:border-primary focus:outline-none transition"
-              />
-            </div>
+            <PosDatePicker
+              value={paymentDate}
+              onChange={setPaymentDate}
+              lang={lang}
+              label="تاريخ السند"
+              className="w-full"
+            />
           </div>
 
           {/* Notes */}
