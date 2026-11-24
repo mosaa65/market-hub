@@ -43,6 +43,10 @@ export interface PurchaseLinesGridProps {
   onRequestAdd?: () => void;
   onExitForward?: () => void;
   deleteShortcutHint?: string;
+  allocatedCostsMap?: Map<
+    string,
+    { allocatedPerUnit: number; totalAllocated: number; effectiveUnitCost: number }
+  >;
 }
 
 interface CellHandle {
@@ -64,6 +68,7 @@ export function PurchaseLinesGrid({
   onRequestAdd,
   onExitForward,
   deleteShortcutHint,
+  allocatedCostsMap,
 }: PurchaseLinesGridProps) {
   const cellRefs = React.useRef<Map<string, CellHandle>>(new Map());
   const handledFocusRequestRef = React.useRef(0);
@@ -353,6 +358,25 @@ export function PurchaseLinesGrid({
                           isRtl ? `سعر شراء البند ${index + 1}` : `Cost of line ${index + 1}`
                         }
                       />
+                      {(() => {
+                        const alloc = allocatedCostsMap?.get(line.lineKey);
+                        if (!alloc || alloc.allocatedPerUnit <= 0) return null;
+                        return (
+                          <div
+                            className="mt-1 flex items-center justify-end gap-1 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400"
+                            title={
+                              isRtl
+                                ? `التكلفة المحملة بعد الشحن: ${money(alloc.effectiveUnitCost)} (+${money(alloc.allocatedPerUnit)} للوحدة)`
+                                : `Landed cost: ${money(alloc.effectiveUnitCost)} (+${money(alloc.allocatedPerUnit)}/unit)`
+                            }
+                          >
+                            <span className="text-[9px] font-normal text-muted-foreground">
+                              {isRtl ? "المحملة:" : "Landed:"}
+                            </span>
+                            <span>{toSystemDigits(money(alloc.effectiveUnitCost))}</span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </td>
 
@@ -361,6 +385,20 @@ export function PurchaseLinesGrid({
                     <span className="font-mono text-[13px] font-bold tabular-nums text-foreground">
                       {toSystemDigits(money(lineAmount))}
                     </span>
+                    {(() => {
+                      const alloc = allocatedCostsMap?.get(line.lineKey);
+                      if (!alloc || alloc.totalAllocated <= 0) return null;
+                      return (
+                        <div
+                          className="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400"
+                          title={
+                            isRtl ? "نصيب البند من التكاليف الإضافية" : "Allocated landed costs"
+                          }
+                        >
+                          +{toSystemDigits(money(alloc.totalAllocated))}
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   {/* إجراء حذف */}
