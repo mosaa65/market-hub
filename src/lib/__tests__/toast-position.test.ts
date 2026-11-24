@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {
   DEFAULT_TOAST_POSITION,
   POSITION_STORAGE_KEY,
+  computeStackedDuration,
   getStoredToastPosition,
+  getToastSwipeDirections,
   setStoredToastPosition,
 } from "../toast-sound.js";
 
@@ -38,5 +40,17 @@ assert.equal(getStoredToastPosition(), "bottom-left");
 // 4. Garbage values fall back to top-right
 store.set(POSITION_STORAGE_KEY, "middle-nowhere");
 assert.equal(getStoredToastPosition(), "top-right");
+
+// 5. Stacked duration prevents buried toasts from expiring immediately while respecting explicit duration
+assert.equal(computeStackedDuration(3600, 0), 3600);
+assert.equal(computeStackedDuration(3600, 2), 6000);
+assert.equal(computeStackedDuration(3600, 10), 8400);
+assert.equal(computeStackedDuration(3600, 3, 2000), 2000);
+
+// 6. Swipe directions match mobile and desktop placement
+assert.deepEqual(getToastSwipeDirections("top-center", true), ["top", "right", "left"]);
+assert.deepEqual(getToastSwipeDirections("bottom-center", true), ["bottom", "right", "left"]);
+assert.deepEqual(getToastSwipeDirections("top-right", false), ["right", "top"]);
+assert.deepEqual(getToastSwipeDirections("bottom-left", false), ["left", "bottom"]);
 
 console.log("toast-position tests passed");
