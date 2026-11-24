@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --host 0.0.0.0 --port 3000 --strictPort",
+    "backend:dev": "npm --prefix backend run start:dev",
+    "backend:build": "npm --prefix backend run build",
+    "backend:test": "npm --prefix backend run test:e2e",
+    "backend:openapi": "npm --prefix backend run generate:openapi",
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",

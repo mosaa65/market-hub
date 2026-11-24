@@ -1,0 +1,252 @@
+import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
+import { BusinessRuleError } from "@/core/errors/domain-error";
+import {
+  StockRepository,
+  roundN,
+  type StockKeys,
+} from "../infrastructure/stock.repository";
+
+export interface StockDeltaArgs extends StockKeys {
+  signedQty: number;
+  unitCost: number | null;
+  movementKind:
+  | "RECEIPT"
+  | "ISSUE"
+  | "ADJUSTMENT"
+  | "OPENING"
+  | "TRANSFER_IN"
+  | "TRANSFER_OUT"
+  | "PRODUCTION";
+  sourceType: string | null;
+  sourceId: string | null;
+  note: string | null;
+  actorId: string | null;
+  movementTypeLegacy: string | null;
+}
+
+function legacyMovementType(kind: StockDeltaArgs["movementKind"]): string {
+  switch (kind) {
+    case "RECEIPT":
+      return "purchase";
+    case "ISSUE":
+      return "sale";
+    case "TRANSFER_IN":
+      return "transfer_in";
+    case "TRANSFER_OUT":
+      return "transfer_out";
+    default:
+      return "adjustment";
+  }
+}
+
+@Injectable()
+export class StockEngine {
+  constructor(private readonly stockRepo: StockRepository) { }
+
+  /**
+   * حساب وتطبيق التكلفة الفعلية للحركة (Moving Average Cost Layer)
+   */
+  async applyCostMovement(
+    tx: PoolClient,
+    a: Omit<StockDeltaArgs, "movementTypeLegacy">,
+  ): Promise<void> {
+    if (a.signedQty === 0) return;
+    if (a.signedQty !== roundN(a.signedQty, 3)) {
+      throw new BusinessRuleError(
+        "Stock movement quantity exceeds the supported precision of three decimal places",
+      );
+    }
+    if (!a.productId || !a.warehouseId) {
+      throw new BusinessRuleError("Item and location are required to value a movement");
+    }
+
+    const method =
+      a.ownerType === "COMPANY"
+        ? ((await this.stockRepo.companyCostingMethod(tx)) ?? "MOVING_AVERAGE")
+        : "MOVING_AVERAGE";
+
+    if (a.ownerType === "COMPANY" && method !== "MOVING_AVERAGE") {
+      throw new BusinessRuleError(
+        `Company stock posting is blocked because the saved costing method (${method}) is not supported. Switch to MOVING_AVERAGE in Stock Settings before posting stock documents.`,
+      );
+    }
+
+    const before = await this.stockRepo.lockCostLayer(tx, a);
+    const qty0 = before.qty;
+    const val0 = before.value;
+    const qty1 = roundN(qty0 + a.signedQty, 3);
+
+    let incomingCost: number | null = null;
+    let outCost: number | null = null;
+    let txCost: number;
+    let val1: number;
+
+    if (a.signedQty > 0) {
+      if (a.unitCost !== null) incomingCost = a.unitCost;
+      else if (qty0 > 0) incomingCost = roundN(val0 / qty0, 4);
+      else incomingCost = await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId);
+      const eff = incomingCost ?? 0;
+      val1 = val0 + roundN(a.signedQty * eff, 2);
+      txCost = incomingCost ?? 0;
+    } else {
+      if (qty0 > 0) outCost = roundN(val0 / qty0, 4);
+      else outCost = (await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
+      val1 = val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 2);
+      txCost = outCost ?? 0;
+    }
+
+    // تصفير القيمة الإجمالية فوراً عند وصول الكمية للصفر لمنع بقاء أي كسور وهمية
+    if (qty1 === 0) {
+      val1 = 0;
+    } else if (qty0 < 0 && qty1 > 0) {
+      val1 = roundN(qty1 * (incomingCost ?? 0), 2);
+    }
+
+    await this.stockRepo.upsertCostLayer(tx, a, {
+      qty1,
+      val1,
+      method,
+      lastUnitCost: a.unitCost ?? incomingCost ?? outCost ?? 0,
+    });
+
+    if (a.ownerType === "COMPANY") {
+      const { rows: avgRows } = await tx.query<{ avg_cost: string | null }>(
+        `SELECT CASE WHEN sum(l.quantity) > 0
+                     THEN round(sum(l.total_value) / sum(l.quantity), 4)::text
+                     ELSE NULL END AS avg_cost
+           FROM public.item_cost_layers l
+          WHERE l.product_id = $1::uuid AND l.owner_type = 'COMPANY'`,
+        [a.productId],
+      );
+      const companyAvgCost =
+        avgRows[0]?.avg_cost !== null && avgRows[0]?.avg_cost !== undefined
+          ? Number(avgRows[0].avg_cost)
+          : roundN(a.unitCost ?? incomingCost ?? outCost ?? 0, 4);
+
+      if (companyAvgCost > 0) {
+        await tx.query(
+          `UPDATE public.products
+              SET cost_price = $1,
+                  updated_at = now()
+            WHERE id = $2::uuid`,
+          [companyAvgCost, a.productId],
+        );
+      }
+    }
+
+    await this.stockRepo.insertCostTransaction(tx, {
+      productId: a.productId,
+      warehouseId: a.warehouseId,
+      ownerType: a.ownerType,
+      ownerId: a.ownerId,
+      direction: a.signedQty > 0 ? "IN" : "OUT",
+      absQty: Math.abs(a.signedQty),
+      txCost,
+      value: roundN(Math.abs(a.signedQty) * txCost, 2),
+      method,
+      qty0,
+      val0,
+      qty1,
+      val1,
+      sourceType: a.sourceType,
+      sourceId: a.sourceId,
+      note: a.note,
+    });
+
+    await this.stockRepo.insertCostAudit(tx, {
+      actorId: a.actorId,
+      productId: a.productId,
+      warehouseId: a.warehouseId,
+      method,
+      direction: a.signedQty > 0 ? "IN" : "OUT",
+      absQty: Math.abs(a.signedQty),
+      incomingCost: a.signedQty > 0 ? a.unitCost : null,
+      valuationCost: a.signedQty > 0 ? incomingCost : outCost,
+      qty1,
+      val1,
+      sourceType: a.sourceType,
+      sourceId: a.sourceId,
+    });
+  }
+
+  /**
+   * حركة مخزون موقعة ذرية (مكافئ post_stock_delta)
+   */
+  async postStockDelta(tx: PoolClient, a: StockDeltaArgs): Promise<void> {
+    if (a.signedQty === 0) return;
+    if (a.signedQty !== roundN(a.signedQty, 3)) {
+      throw new BusinessRuleError(
+        "Stock movement quantity exceeds the supported precision of three decimal places",
+      );
+    }
+    if (!a.productId || !a.warehouseId) {
+      throw new BusinessRuleError("Item and warehouse are required for a stock movement");
+    }
+
+    const allowNegativeSales = await this.stockRepo.companyAllowsNegativeSales(tx);
+    const permittedNegativeIssue =
+      allowNegativeSales &&
+      a.ownerType === "COMPANY" &&
+      a.movementKind === "ISSUE" &&
+      a.sourceType === "sales_invoice";
+
+    const movementType = a.movementTypeLegacy ?? legacyMovementType(a.movementKind);
+
+    const { nature, policy } = await this.stockRepo.itemNatureAndPolicy(tx, a.productId);
+    if (nature === "SERVICE" || policy !== "TRACKED") {
+      throw new BusinessRuleError(
+        `Item ${a.productId} does not hold company stock (nature ${nature ?? "?"}, policy ${policy ?? "?"})`,
+      );
+    }
+
+    const before = await this.stockRepo.lockInventoryQty(tx, a);
+    const after = roundN(before + a.signedQty, 3);
+    if (after < 0 && !permittedNegativeIssue) {
+      throw new BusinessRuleError(
+        `Insufficient stock for item ${a.productId} in warehouse ${a.warehouseId}: available ${before.toFixed(3)}, requested ${Math.abs(a.signedQty)}`,
+      );
+    }
+
+    await this.stockRepo.upsertInventory(tx, a, after);
+
+    const val0 = await this.stockRepo.costLayerValue(tx, a);
+
+    await this.stockRepo.setStockEngine(tx, true);
+    let movementId: string;
+    try {
+      movementId = await this.stockRepo.insertStockMovement(tx, {
+        productId: a.productId,
+        warehouseId: a.warehouseId,
+        movementType,
+        signedQty: a.signedQty,
+        unitCost: a.unitCost,
+        reference: (a.sourceType ?? "") + (a.sourceId ? ":" + a.sourceId : ""),
+        note: a.note,
+        createdBy: a.actorId,
+        movementKind: a.movementKind,
+        sourceType: a.sourceType,
+        sourceId: a.sourceId,
+        ownerType: a.ownerType,
+        ownerId: a.ownerId,
+        adjustmentReason:
+          movementType === "adjustment"
+            ? a.note?.trim() || a.sourceType?.trim() || "Stock adjustment"
+            : null,
+      });
+
+      await this.applyCostMovement(tx, a);
+
+      const val1 = await this.stockRepo.costLayerValue(tx, a);
+      const totalCost =
+        a.signedQty > 0 ? roundN(Math.abs(val1 - val0), 2) : roundN(Math.abs(val0 - val1), 2);
+      await this.stockRepo.updateMovementCosts(tx, movementId, totalCost, a.signedQty);
+    } finally {
+      try {
+        await this.stockRepo.setStockEngine(tx, false);
+      } catch {
+        // Ignored
+      }
+    }
+  }
+}

@@ -1,0 +1,205 @@
+import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
+import { TransactionRunner } from "@/core/database/transaction-runner";
+import { ServerSession } from "@/core/auth/session-context";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  ValidationError,
+  NotFoundError,
+} from "@/core/errors/domain-error";
+import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
+import {
+  AccountingRepository,
+  roundN,
+  type JournalLineInput,
+} from "../infrastructure/accounting.repository";
+import {
+  CreateJournalEntryDto,
+  ReverseJournalEntryDto,
+  SetPeriodStatusDto,
+} from "../dto/journal-entry.dto";
+
+@Injectable()
+export class AccountingService {
+  constructor(
+    private readonly txRunner: TransactionRunner,
+    private readonly accountingRepo: AccountingRepository,
+    private readonly identityRepo: IdentityRepository,
+  ) { }
+
+  async createJournalEntry(
+    session: ServerSession,
+    input: CreateJournalEntryDto,
+  ): Promise<{ entryId: string; entryNumber: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      if (!input.isSystem) {
+        const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+        const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+        if (!isOwner && !isAccountant) {
+          throw new AuthorizationError("Only an owner or accountant may create manual journal entries");
+        }
+      }
+      return this.createJournalEntryInner(tx, session, input);
+    });
+  }
+
+  /**
+   * تنفيذ إنشاء القيد المحاسبي المتوازن داخل معاملة ذرية ممرّرة
+   */
+  async createJournalEntryInner(
+    tx: PoolClient,
+    session: ServerSession,
+    input: CreateJournalEntryDto,
+  ): Promise<{ entryId: string; entryNumber: string }> {
+    const memo = input.memo?.trim();
+    if (!memo) throw new ValidationError("Memo is required");
+    if (!input.lines || input.lines.length < 2) {
+      throw new ValidationError("A journal entry requires at least two lines");
+    }
+
+    // Check fiscal period
+    if (!input.isReversal) {
+      await this.accountingRepo.assertPeriodOpen(tx, input.entryDate || null);
+    }
+
+    // Calculate totals
+    let totalDebit = 0;
+    let totalCredit = 0;
+    const cleanLines: JournalLineInput[] = [];
+
+    for (const l of input.lines) {
+      const d = roundN(Number(l.debit ?? 0), 2);
+      const c = roundN(Number(l.credit ?? 0), 2);
+      if (d < 0 || c < 0) {
+        throw new ValidationError("Debit and credit amounts cannot be negative");
+      }
+      if (d === 0 && c === 0) continue;
+      if (d > 0 && c > 0) {
+        throw new ValidationError("A single journal line cannot have both debit and credit");
+      }
+      totalDebit = roundN(totalDebit + d, 2);
+      totalCredit = roundN(totalCredit + c, 2);
+      cleanLines.push({
+        account_code: l.account_code,
+        debit: d,
+        credit: c,
+        partner_type: l.partner_type ?? null,
+        partner_id: l.partner_id ?? null,
+        memo: l.memo ?? null,
+      });
+    }
+
+    if (totalDebit === 0) {
+      throw new ValidationError("Journal entry must have non-zero amounts");
+    }
+    if (totalDebit !== totalCredit) {
+      throw new BusinessRuleError(
+        `Journal entry is out of balance: debit ${totalDebit.toFixed(2)}, credit ${totalCredit.toFixed(2)}`,
+      );
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const dateStr = input.entryDate ?? todayStr;
+    const entryNumber = await this.accountingRepo.nextJournalNumber(tx, dateStr);
+
+    const entryId = await this.accountingRepo.insertJournalEntry(tx, {
+      entryNumber,
+      entryDate: dateStr,
+      memo,
+      sourceType: input.sourceType ?? null,
+      sourceId: input.sourceId ?? null,
+      isSystem: Boolean(input.isSystem),
+      createdBy: session.userId,
+    });
+
+    const insertedCount = await this.accountingRepo.insertJournalLines(tx, entryId, cleanLines);
+    if (insertedCount !== cleanLines.length) {
+      throw new BusinessRuleError("Some account codes could not be resolved or are invalid");
+    }
+
+    await this.accountingRepo.finalizeEntry(tx, entryId, totalDebit, totalCredit);
+
+    await this.accountingRepo.insertAudit(tx, "accounting.journal.created", "journal_entry", entryId, session.userId, {
+      entry_number: entryNumber,
+      memo,
+      total: totalDebit,
+      is_system: input.isSystem,
+    });
+
+    return { entryId, entryNumber };
+  }
+
+  async reverseJournalEntry(
+    session: ServerSession,
+    input: ReverseJournalEntryDto,
+  ): Promise<{ reversalId: string; reversalNumber: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isAccountant) {
+        throw new AuthorizationError("Only an owner or accountant may reverse journal entries");
+      }
+
+      const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
+      if (!entry) throw new NotFoundError("journal entry", input.entryId);
+      if (entry.status !== "POSTED") {
+        throw new BusinessRuleError(`Only posted entries can be reversed (status: ${entry.status})`);
+      }
+
+      const origLines = await this.accountingRepo.entryLines(tx, input.entryId);
+      // Flip lines: debit becomes credit, credit becomes debit
+      const reversedLines = origLines.map((l) => ({
+        account_code: l.account_code,
+        debit: l.credit,
+        credit: l.debit,
+        partner_type: l.partner_type,
+        partner_id: l.partner_id,
+        memo: `Reversal: ${input.reason}`,
+      }));
+
+      const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
+      const revResult = await this.createJournalEntryInner(tx, session, {
+        memo,
+        entryDate: input.reversalDate || entry.entry_date,
+        sourceType: "journal_entry",
+        sourceId: input.entryId,
+        isSystem: false,
+        isReversal: true,
+        lines: reversedLines,
+      });
+
+      await this.accountingRepo.markReversed(tx, input.entryId, revResult.entryId);
+      return { reversalId: revResult.entryId, reversalNumber: revResult.entryNumber };
+    });
+  }
+
+  async setPeriodStatus(session: ServerSession, input: SetPeriodStatusDto): Promise<void> {
+    await this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isAccountant) {
+        throw new AuthorizationError("Only an owner or accountant may manage fiscal periods");
+      }
+
+      const period = await this.accountingRepo.lockFiscalPeriod(tx, input.periodId);
+      if (!period) throw new NotFoundError("fiscal period", input.periodId);
+
+      await this.accountingRepo.updateFiscalPeriodStatus(
+        tx,
+        input.periodId,
+        input.status,
+        input.status === "CLOSED" ? session.userId : null,
+      );
+
+      await this.accountingRepo.insertAudit(
+        tx,
+        "accounting.period.status_changed",
+        "fiscal_period",
+        input.periodId,
+        session.userId,
+        { status: input.status },
+      );
+    });
+  }
+}

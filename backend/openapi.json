@@ -1,0 +1,1286 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "HealthController_getHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "الخادم وقاعدة البيانات يعملان بشكل طبيعي"
+          }
+        },
+        "summary": "فحص جاهزية الخادم وقاعدة البيانات وسرعة الاستجابة",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/identity/set-profile-active": {
+      "post": {
+        "operationId": "IdentityController_setProfileActive",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProfileActiveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تحديث حالة الحساب بنجاح",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetProfileActiveResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تنشيط أو تعطيل حساب مستخدم (مقتصر على المالك أو مدير المنصة)",
+        "tags": [
+          "Identity"
+        ]
+      }
+    },
+    "/api/catalog/document-numbering": {
+      "post": {
+        "operationId": "CatalogController_setDocumentNumbering",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDocumentNumberingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تحديث ترقيم المستندات بنجاح",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetDocumentNumberingResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تحديث قواعد وترقيم المستندات (المالك والمدير فقط)",
+        "tags": [
+          "Catalog"
+        ]
+      }
+    },
+    "/api/accounting/journal-entries": {
+      "post": {
+        "operationId": "AccountingController_createJournalEntry",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJournalEntryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء القيد وترحيله بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء قيد محاسبي يدوي متوازن (المالك والمحاسب فقط)",
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
+    "/api/accounting/journal-entries/reverse": {
+      "post": {
+        "operationId": "AccountingController_reverseJournalEntry",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseJournalEntryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم عكس القيد بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "عكس قيد محاسبي مُرحّل (المالك والمحاسب فقط)",
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
+    "/api/accounting/fiscal-periods/status": {
+      "post": {
+        "operationId": "AccountingController_setPeriodStatus",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPeriodStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تغيير حالة الفترة بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "فتح أو إقفال فترة مالية",
+        "tags": [
+          "Accounting"
+        ]
+      }
+    },
+    "/api/stock/direct-in": {
+      "post": {
+        "operationId": "StockController_directStockIn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectStockInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم الإدخال المخزني بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إدخال مخزني مباشر مع حساب التكلفة (مستودع/مدير/مالك)",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/stock/transfers": {
+      "post": {
+        "operationId": "StockController_createStockTransfer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء وترحيل المناقلة بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء مناقلة مخزنية ذرية بين مستودعين",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/stock/adjustments": {
+      "post": {
+        "operationId": "StockController_postStockAdjustment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم ترحيل التسوية المخزنية بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ترحيل تسوية مخزنية مع القيد المحاسبي التوازني التلقائي",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/stock/costing-method": {
+      "post": {
+        "operationId": "StockController_setCompanyCostingMethod",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostingMethodDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم حفظ طريقة التكلفة بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تحديد طريقة التكلفة المعتمدة للمنشأة (المالك فقط)",
+        "tags": [
+          "Stock"
+        ]
+      }
+    },
+    "/api/inventory/batch-settings": {
+      "post": {
+        "operationId": "InventoryController_saveBatchSettings",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveBatchSettingsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم حفظ الإعدادات بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "حفظ وتحديث إعدادات الدفعات للمنشأة (المالك والمدير فقط)",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/inventory/batches": {
+      "post": {
+        "operationId": "InventoryController_saveBatch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveBatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم حفظ الدفعة بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء أو تحديث دفعة منتج مع مزامنة المخزون",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/inventory/batches/delete": {
+      "post": {
+        "operationId": "InventoryController_deleteBatch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteBatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم حذف الدفعة بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "حذف دفعة منتج وتعديل رصيد المخزون",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/inventory/products/check-references": {
+      "post": {
+        "operationId": "InventoryController_checkProductReferences",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteProductGuardDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم فحص المراجع بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "فحص مراجع وحركات المنتج قبل الحذف",
+        "tags": [
+          "Inventory"
+        ]
+      }
+    },
+    "/api/sales": {
+      "post": {
+        "operationId": "SalesController_createSale",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSaleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء الفاتورة بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء فاتورة بيع ذرية مع قيود المخزون والحسابات",
+        "tags": [
+          "Sales"
+        ]
+      }
+    },
+    "/api/sales/returns": {
+      "post": {
+        "operationId": "SalesController_createSalesReturn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSalesReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء المرتجع بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء مرتجع مبيعات ذري مع إعادة المخزون",
+        "tags": [
+          "Sales"
+        ]
+      }
+    },
+    "/api/sales/loyalty/adjust": {
+      "post": {
+        "operationId": "SalesController_adjustLoyalty",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustLoyaltyDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تحديث نقاط الولاء بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تعديل رصيد نقاط الولاء للعميل (اكتساب/استبدال/تعديل)",
+        "tags": [
+          "Sales"
+        ]
+      }
+    },
+    "/api/treasury/customer-payments": {
+      "post": {
+        "operationId": "TreasuryController_recordCustomerPayment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordCustomerPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم تسجيل سند القبض بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تسجيل سند قبض من عميل مع قيد اليومية وتحديث الرصيد",
+        "tags": [
+          "Treasury"
+        ]
+      }
+    },
+    "/api/treasury/supplier-payments": {
+      "post": {
+        "operationId": "TreasuryController_recordSupplierPayment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordSupplierPaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم تسجيل سند الصرف بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تسجيل سند صرف لمورد مع قيد اليومية وتحديث الرصيد",
+        "tags": [
+          "Treasury"
+        ]
+      }
+    },
+    "/api/treasury/cheques/clear": {
+      "post": {
+        "operationId": "TreasuryController_clearCheque",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearChequeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تحصيل الشيك بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تحصيل شيك بنكي وترحيل قيد التحصيل",
+        "tags": [
+          "Treasury"
+        ]
+      }
+    },
+    "/api/treasury/cheques/bounce": {
+      "post": {
+        "operationId": "TreasuryController_bounceCheque",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BounceChequeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تسجيل ارتداد الشيك بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تسجيل ارتداد شيك وإلغاء أثر السداد",
+        "tags": [
+          "Treasury"
+        ]
+      }
+    },
+    "/api/treasury/recalculate-customer-balance": {
+      "post": {
+        "operationId": "TreasuryController_recalculateCustomerBalance",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecalcCustomerBalanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تمت إعادة احتساب الرصيد بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إعادة احتساب وتدقيق رصيد العميل من دفتر الأستاذ",
+        "tags": [
+          "Treasury"
+        ]
+      }
+    },
+    "/api/purchasing/invoices": {
+      "post": {
+        "operationId": "PurchasingController_createPurchase",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePurchaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء فاتورة المشتريات بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء فاتورة مشتريات ذرية مع توريد المخزون وحساب التكلفة",
+        "tags": [
+          "Purchasing"
+        ]
+      }
+    },
+    "/api/purchasing/returns": {
+      "post": {
+        "operationId": "PurchasingController_createPurchaseReturn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePurchaseReturnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء مرتجع المشتريات بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء مرتجع مشتريات ذري وخصم المخزون",
+        "tags": [
+          "Purchasing"
+        ]
+      }
+    },
+    "/api/expenses": {
+      "post": {
+        "operationId": "ExpensesController_createExpense",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم إنشاء المصروف بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "إنشاء مستند مصروف جديد (مسودة أو إرسال فوري)",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses/submit": {
+      "post": {
+        "operationId": "ExpensesController_submitExpense",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم رفع المصروف للاعتماد"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "رفع المصروف للاعتماد",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses/decide": {
+      "post": {
+        "operationId": "ExpensesController_decideExpense",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم تسجيل قرار الاعتماد بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "اعتماد أو رفض المصروف (المالك والمدير فقط)",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses/post": {
+      "post": {
+        "operationId": "ExpensesController_postExpense",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostExpenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم ترحيل المصروف بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ترحيل المصروف المعتمد وإنشاء قيد الاستحقاق اليومي",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/expenses/payments": {
+      "post": {
+        "operationId": "ExpensesController_recordExpensePayment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExpensePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم سداد المصروف بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "سداد مصروف مرحل مع قيد التسوية اليومي",
+        "tags": [
+          "Expenses"
+        ]
+      }
+    },
+    "/api/production/orders": {
+      "post": {
+        "operationId": "ProductionController_createAndPostOrder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductionOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم ترحيل أمر الإنتاج بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تنفيذ وترحيل أمر إنتاج كامل (صرف خامات + مخرجات تامة + قيد محاسبي)",
+        "tags": [
+          "Production"
+        ]
+      }
+    },
+    "/api/production/orders/reverse": {
+      "post": {
+        "operationId": "ProductionController_reverseOrder",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseProductionOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم عكس أمر الإنتاج بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "عكس أمر إنتاج مرحل",
+        "tags": [
+          "Production"
+        ]
+      }
+    },
+    "/api/milling/custody/intake": {
+      "post": {
+        "operationId": "MillingController_custodyIntake",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustodyIntakeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم تسجيل استلام أمانات الحبوب بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "استلام حبوب أمانات من عميل وتوثيق الوزن والأكياس",
+        "tags": [
+          "Milling"
+        ]
+      }
+    },
+    "/api/milling/custody/process": {
+      "post": {
+        "operationId": "MillingController_custodyMilling",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustodyMillingDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تمت معالجة الطحن بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "طحن حبوب الأمانات وتحويلها إلى نواتج (دقيق/ردة) في رصيد العميل",
+        "tags": [
+          "Milling"
+        ]
+      }
+    },
+    "/api/milling/custody/delivery": {
+      "post": {
+        "operationId": "MillingController_custodyDelivery",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustodyDeliveryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "تم توثيق تسليم الأمانات بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "تسليم نواتج الطحن أو الأمانات للعميل وخصمها من الرصيد",
+        "tags": [
+          "Milling"
+        ]
+      }
+    },
+    "/api/reports/chart-of-accounts-tree": {
+      "get": {
+        "operationId": "ReportsController_getChartOfAccountsTree",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "تم جلب شجرة الحسابات بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "شجرة الحسابات الهرمية كاملة (دليل الحسابات)",
+        "tags": [
+          "Reports"
+        ]
+      }
+    },
+    "/api/reports/supplier-statement": {
+      "post": {
+        "operationId": "ReportsController_getSupplierStatement",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierStatementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "تم جلب كشف الحساب بنجاح"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "كشف حساب مورد تحليلي مع الرصيد التراكمي الجاري",
+        "tags": [
+          "Reports"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Vortex ERP API",
+    "description": "High-Performance Backend Services for Vortex ERP",
+    "version": "2.0.0",
+    "contact": {}
+  },
+  "tags": [
+    {
+      "name": "System",
+      "description": "فحوصات النظام والاتصال"
+    },
+    {
+      "name": "Identity",
+      "description": "إدارة المستخدمين والأدوار والملفات الشخصية"
+    },
+    {
+      "name": "Catalog",
+      "description": "الكتالوج والأصناف والترقيم والتسلسلات"
+    },
+    {
+      "name": "Sales",
+      "description": "المبيعات ونقاط البيع والمرتجعات والولاء"
+    },
+    {
+      "name": "Stock",
+      "description": "المخزون والتسويات وحساب التكلفة والتحويلات"
+    },
+    {
+      "name": "Purchasing",
+      "description": "المشتريات وتكاليف الشحن والتوريد"
+    },
+    {
+      "name": "Treasury",
+      "description": "الخزينة والمقبوضات والمدفوعات والشيكات"
+    },
+    {
+      "name": "Accounting",
+      "description": "القيود اليومية والأصول والضرائب والإقفال"
+    },
+    {
+      "name": "Expenses",
+      "description": "دورة حياة المصروفات والاعتمادات"
+    },
+    {
+      "name": "Production",
+      "description": "أوامر الإنتاج والتصنيع وحساب الكلفة"
+    },
+    {
+      "name": "Milling",
+      "description": "أمانات وعمليات الطحن ونواتج الحبوب"
+    },
+    {
+      "name": "Reports",
+      "description": "التقارير المالية والتحليلية والنسخ الاحتياطي"
+    }
+  ],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "SetProfileActiveDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetProfileActiveResponseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetDocumentNumberingDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetDocumentNumberingResponseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateJournalEntryDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReverseJournalEntryDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SetPeriodStatusDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "DirectStockInDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "StockTransferDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "StockAdjustmentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CostingMethodDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SaveBatchSettingsDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SaveBatchDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "DeleteBatchDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "DeleteProductGuardDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateSaleDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateSalesReturnDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "AdjustLoyaltyDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RecordCustomerPaymentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RecordSupplierPaymentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ClearChequeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "BounceChequeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RecalcCustomerBalanceDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreatePurchaseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreatePurchaseReturnDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SubmitExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "DecideExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "PostExpenseDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RecordExpensePaymentDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CreateProductionOrderDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "ReverseProductionOrderDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CustodyIntakeDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CustodyMillingDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CustodyDeliveryDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "SupplierStatementDto": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

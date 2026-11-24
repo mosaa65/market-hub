@@ -31,7 +31,7 @@ import { WarehousePicker, type WarehouseOption } from "@/components/warehouse/wa
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { SupplierFormDialog } from "@/components/contacts/supplier-form-dialog";
 import { toLegacyPaymentValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
-import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { executePurchase } from "@/lib/api/purchasing-bridge";
 import type { PrintRequest } from "@/lib/printing";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
@@ -545,24 +545,22 @@ export function PurchaseInvoiceComposer() {
       let purchaseId: string;
       try {
         purchaseId = (
-          await createPurchaseFn({
-            data: {
-              warehouseId,
-              supplierId,
-              paymentMethod: toLegacyPaymentValue(paymentMethod),
-              paid: paidNum,
-              discount: discountNum,
-              note: note || null,
-              items: cart.map((l) => ({
-                productId: l.product.id,
-                quantity: Number(l.quantity) || 0,
-                unitCost: Number(l.unitPrice) || 0,
-                uomId: l.uomId,
-                taxRate: Number(l.product.tax_rate) || 0,
-                batchNumber: l.batchNumber?.trim() || null,
-                expiryDate: l.expiryDate || null,
-              })),
-            },
+          await executePurchase({
+            warehouseId,
+            supplierId,
+            paymentMethod: toLegacyPaymentValue(paymentMethod),
+            paid: paidNum,
+            discount: discountNum,
+            note: note || null,
+            items: cart.map((l) => ({
+              productId: l.product.id,
+              quantity: Number(l.quantity) || 0,
+              unitCost: Number(l.unitPrice) || 0,
+              uomId: l.uomId,
+              taxRate: Number(l.product.tax_rate) || 0,
+              batchNumber: l.batchNumber?.trim() || null,
+              expiryDate: l.expiryDate || null,
+            })),
           })
         ).invoiceId;
       } catch (fnErr: any) {

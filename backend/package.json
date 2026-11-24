@@ -1,0 +1,39 @@
+{
+  "name": "vortex-erp-backend",
+  "version": "1.0.0",
+  "description": "High-Performance Standalone NestJS Fastify Backend for Vortex ERP",
+  "private": true,
+  "scripts": {
+    "build": "nest build",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main",
+    "generate:openapi": "node scripts/generate-openapi.js",
+    "test": "vitest run",
+    "test:e2e": "node test-routes.js"
+  },
+  "dependencies": {
+    "@fastify/static": "^10.1.2",
+    "@nestjs/common": "^11.0.10",
+    "@nestjs/core": "^11.0.10",
+    "@nestjs/platform-fastify": "^11.0.10",
+    "@nestjs/swagger": "^11.0.5",
+    "dotenv": "^16.4.7",
+    "fastify": "^5.2.1",
+    "nestjs-zod": "^4.3.1",
+    "pg": "^8.13.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.4",
+    "@nestjs/schematics": "^11.0.1",
+    "@types/node": "^22.13.4",
+    "@types/pg": "^8.11.11",
+    "source-map-support": "^0.5.21",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,65 @@
+import { NestFactory } from "@nestjs/core";
+import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { ZodValidationPipe } from "nestjs-zod";
+import * as dotenv from "dotenv";
+import { AppModule } from "./app.module";
+import { GlobalExceptionFilter } from "./core/errors/filters/global-exception.filter";
+
+// Load environment variables from project root (.env) if present
+dotenv.config({ path: "../.env" });
+dotenv.config();
+
+async function bootstrap() {
+  const adapter = new FastifyAdapter({
+    logger: process.env.NODE_ENV !== "production",
+  });
+
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
+
+  // Global API Prefix
+  app.setGlobalPrefix("api");
+
+  // Enable CORS
+  app.enableCors({
+    origin: true,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  });
+
+  // Global Filters & Pipes
+  app.useGlobalFilters(new GlobalExceptionFilter());
+  app.useGlobalPipes(new ZodValidationPipe());
+
+  // Swagger Documentation Setup
+  const config = new DocumentBuilder()
+    .setTitle("Vortex ERP API")
+    .setDescription("High-Performance Backend Services for Vortex ERP")
+    .setVersion("2.0.0")
+    .addBearerAuth()
+    .addTag("System", "فحوصات النظام والاتصال")
+    .addTag("Identity", "إدارة المستخدمين والأدوار والملفات الشخصية")
+    .addTag("Catalog", "الكتالوج والأصناف والترقيم والتسلسلات")
+    .addTag("Sales", "المبيعات ونقاط البيع والمرتجعات والولاء")
+    .addTag("Stock", "المخزون والتسويات وحساب التكلفة والتحويلات")
+    .addTag("Purchasing", "المشتريات وتكاليف الشحن والتوريد")
+    .addTag("Treasury", "الخزينة والمقبوضات والمدفوعات والشيكات")
+    .addTag("Accounting", "القيود اليومية والأصول والضرائب والإقفال")
+    .addTag("Expenses", "دورة حياة المصروفات والاعتمادات")
+    .addTag("Production", "أوامر الإنتاج والتصنيع وحساب الكلفة")
+    .addTag("Milling", "أمانات وعمليات الطحن ونواتج الحبوب")
+    .addTag("Reports", "التقارير المالية والتحليلية والنسخ الاحتياطي")
+    .build();
+
+  const document = SwaggerModule.createDocument(app, config);
+  SwaggerModule.setup("api/docs", app, document);
+
+  const port = Number(process.env.PORT || 3001);
+  const host = process.env.HOST || "0.0.0.0";
+
+  await app.listen(port, host);
+  console.log(`🚀 Vortex ERP NestJS Backend running on: http://localhost:${port}/api`);
+  console.log(`📖 Swagger API Documentation available at: http://localhost:${port}/api/docs`);
+}
+
+void bootstrap();

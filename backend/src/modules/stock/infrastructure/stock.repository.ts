@@ -1,0 +1,436 @@
+import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
+
+export function roundN(value: number, digits: number): number {
+  const f = Math.pow(10, digits);
+  const r = Math.round(Math.abs(value) * f) / f;
+  return value < 0 ? -r : r;
+}
+
+export interface StockKeys {
+  productId: string;
+  warehouseId: string;
+  ownerType: string;
+  ownerId: string | null;
+}
+
+export interface ItemPolicyFacts {
+  nature: string | null;
+  policy: string | null;
+}
+
+export interface InsertMovementArgs {
+  productId: string;
+  warehouseId: string;
+  movementType: string;
+  signedQty: number;
+  unitCost: number | null;
+  reference: string | null;
+  note: string | null;
+  createdBy: string | null;
+  movementKind: string;
+  sourceType: string | null;
+  sourceId: string | null;
+  ownerType: string;
+  ownerId: string | null;
+  adjustmentReason: string | null;
+}
+
+@Injectable()
+export class StockRepository {
+  async companyCostingMethod(tx: PoolClient): Promise<string | null> {
+    const { rows } = await tx.query<{ costing_method: string | null }>(
+      "SELECT costing_method FROM public.company_settings WHERE id = 1 FOR SHARE",
+    );
+    return rows[0]?.costing_method ?? null;
+  }
+
+  async companyAllowsNegativeSales(tx: PoolClient): Promise<boolean> {
+    const { rows } = await tx.query<{ allow_negative_sales: boolean | null }>(
+      "SELECT allow_negative_sales FROM public.company_settings WHERE id = 1 FOR SHARE",
+    );
+    return rows[0]?.allow_negative_sales ?? false;
+  }
+
+  async itemNatureAndPolicy(tx: PoolClient, productId: string): Promise<ItemPolicyFacts> {
+    const { rows } = await tx.query<{ nature: string | null; policy: string | null }>(
+      `SELECT p.item_nature::text AS nature, public.item_effective_policy(p.id)::text AS policy
+         FROM public.products p WHERE p.id = $1::uuid`,
+      [productId],
+    );
+    return rows[0] ?? { nature: null, policy: null };
+  }
+
+  async lockInventoryQty(tx: PoolClient, k: StockKeys): Promise<number> {
+    const { rows } = await tx.query<{ quantity: string | null }>(
+      `SELECT quantity FROM public.inventory
+        WHERE product_id = $1::uuid AND warehouse_id = $2::uuid
+          AND owner_type = $3::public.owner_type
+          AND owner_id IS NOT DISTINCT FROM $4::uuid
+        FOR UPDATE`,
+      [k.productId, k.warehouseId, k.ownerType, k.ownerId],
+    );
+    return rows[0] ? Number(rows[0].quantity) : 0;
+  }
+
+  async upsertInventory(tx: PoolClient, k: StockKeys, quantity: number): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.inventory (product_id, warehouse_id, owner_type, owner_id, quantity)
+       VALUES ($1::uuid, $2::uuid, $3::public.owner_type, $4::uuid, $5::numeric)
+       ON CONFLICT (product_id, warehouse_id, owner_type, owner_id)
+       DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now()`,
+      [k.productId, k.warehouseId, k.ownerType, k.ownerId, String(quantity)],
+    );
+  }
+
+  async lockCostLayer(tx: PoolClient, k: StockKeys): Promise<{ qty: number; value: number }> {
+    const { rows } = await tx.query<{ quantity: string | null; total_value: string | null }>(
+      `SELECT quantity, total_value FROM public.item_cost_layers
+        WHERE product_id = $1::uuid AND warehouse_id = $2::uuid
+          AND owner_type = $3::public.owner_type
+          AND owner_id IS NOT DISTINCT FROM $4::uuid
+        FOR UPDATE`,
+      [k.productId, k.warehouseId, k.ownerType, k.ownerId],
+    );
+    return {
+      qty: rows[0] ? Number(rows[0].quantity) : 0,
+      value: rows[0] ? Number(rows[0].total_value) : 0,
+    };
+  }
+
+  async costLayerValue(tx: PoolClient, k: StockKeys): Promise<number> {
+    const { rows } = await tx.query<{ total_value: string | null }>(
+      `SELECT total_value FROM public.item_cost_layers
+        WHERE product_id = $1::uuid AND warehouse_id = $2::uuid
+          AND owner_type = $3::public.owner_type
+          AND owner_id IS NOT DISTINCT FROM $4::uuid`,
+      [k.productId, k.warehouseId, k.ownerType, k.ownerId],
+    );
+    return rows[0] ? Number(rows[0].total_value) : 0;
+  }
+
+  async upsertCostLayer(
+    tx: PoolClient,
+    k: StockKeys,
+    data: { qty1: number; val1: number; method: string; lastUnitCost: number },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.item_cost_layers
+         (product_id, warehouse_id, owner_type, owner_id, quantity, total_value, costing_method, last_unit_cost, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3::public.owner_type, $4::uuid, $5::numeric, $6::numeric, $7, $8::numeric, now())
+       ON CONFLICT (product_id, warehouse_id, owner_type, owner_id)
+       DO UPDATE SET quantity = EXCLUDED.quantity, total_value = EXCLUDED.total_value,
+                     costing_method = EXCLUDED.costing_method, last_unit_cost = EXCLUDED.last_unit_cost,
+                     updated_at = now()`,
+      [
+        k.productId,
+        k.warehouseId,
+        k.ownerType,
+        k.ownerId,
+        String(data.qty1),
+        String(data.val1),
+        data.method,
+        String(data.lastUnitCost),
+      ],
+    );
+  }
+
+  async productCostPrice(tx: PoolClient, productId: string, _warehouseId?: string): Promise<number | null> {
+    const { rows } = await tx.query<{ cost_price: string | null }>(
+      "SELECT cost_price FROM public.products WHERE id = $1::uuid",
+      [productId],
+    );
+    return rows[0]?.cost_price !== null && rows[0]?.cost_price !== undefined
+      ? Number(rows[0].cost_price)
+      : null;
+  }
+
+  async setStockEngine(tx: PoolClient, on: boolean): Promise<void> {
+    await tx.query("SELECT set_config('app.stock_engine', $1, true)", [on ? "on" : "off"]);
+  }
+
+  async insertStockMovement(tx: PoolClient, args: InsertMovementArgs): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.stock_movements
+         (product_id, warehouse_id, movement_type, quantity, unit_cost, reference,
+          note, created_by, movement_kind, source_type, source_id, owner_type, owner_id, adjustment_reason)
+       VALUES ($1::uuid, $2::uuid, $3::public.movement_type, $4::numeric, $5::numeric,
+               $6, $7, $8::uuid, $9::public.stock_movement_kind, $10, $11::uuid,
+               $12::public.owner_type, $13::uuid, $14)
+       RETURNING id::text AS id`,
+      [
+        args.productId,
+        args.warehouseId,
+        args.movementType,
+        String(args.signedQty),
+        args.unitCost !== null ? String(args.unitCost) : null,
+        args.reference,
+        args.note,
+        args.createdBy,
+        args.movementKind,
+        args.sourceType,
+        args.sourceId,
+        args.ownerType,
+        args.ownerId,
+        args.adjustmentReason,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async updateMovementCosts(
+    tx: PoolClient,
+    movementId: string,
+    totalCost: number,
+    qty: number,
+  ): Promise<void> {
+    const unitCost = qty !== 0 ? roundN(totalCost / Math.abs(qty), 4) : 0;
+    await tx.query(
+      `UPDATE public.stock_movements
+          SET total_cost = $2::numeric,
+              unit_cost = CASE WHEN unit_cost IS NULL OR unit_cost = 0 THEN $3::numeric ELSE unit_cost END
+        WHERE id = $1::uuid`,
+      [movementId, String(totalCost), String(unitCost)],
+    );
+  }
+
+  async insertCostTransaction(
+    tx: PoolClient,
+    t: {
+      productId: string;
+      warehouseId: string;
+      ownerType: string;
+      ownerId: string | null;
+      direction: "IN" | "OUT";
+      absQty: number;
+      txCost: number;
+      value: number;
+      method: string;
+      qty0: number;
+      val0: number;
+      qty1: number;
+      val1: number;
+      sourceType: string | null;
+      sourceId: string | null;
+      note: string | null;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.item_cost_transactions
+         (product_id, warehouse_id, owner_type, owner_id, direction, quantity, unit_cost, total_value,
+          costing_method, qty_before, val_before, qty_after, val_after, source_type, source_id, note)
+       VALUES ($1::uuid, $2::uuid, $3::public.owner_type, $4::uuid, $5, $6::numeric, $7::numeric, $8::numeric,
+               $9, $10::numeric, $11::numeric, $12::numeric, $13::numeric, $14, $15::uuid, $16)`,
+      [
+        t.productId,
+        t.warehouseId,
+        t.ownerType,
+        t.ownerId,
+        t.direction,
+        String(t.absQty),
+        String(t.txCost),
+        String(t.value),
+        t.method,
+        String(t.qty0),
+        String(t.val0),
+        String(t.qty1),
+        String(t.val1),
+        t.sourceType,
+        t.sourceId,
+        t.note,
+      ],
+    );
+  }
+
+  async insertCostAudit(
+    tx: PoolClient,
+    a: {
+      actorId: string | null;
+      productId: string;
+      warehouseId: string;
+      method: string;
+      direction: "IN" | "OUT";
+      absQty: number;
+      incomingCost: number | null;
+      valuationCost: number | null;
+      qty1: number;
+      val1: number;
+      sourceType: string | null;
+      sourceId: string | null;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+       VALUES ($1::uuid, 'cost_movement.applied', 'product', $2::uuid,
+         jsonb_build_object(
+           'warehouse_id', $3::uuid,
+           'method', $4::text,
+           'direction', $5::text,
+           'quantity', $6::numeric,
+           'incoming_cost', $7::numeric,
+           'valuation_cost', $8::numeric,
+           'qty_after', $9::numeric,
+           'val_after', $10::numeric,
+           'source_type', $11::text,
+           'source_id', $12::uuid
+         ))`,
+      [
+        a.actorId,
+        a.productId,
+        a.warehouseId,
+        a.method,
+        a.direction,
+        String(a.absQty),
+        a.incomingCost !== null ? String(a.incomingCost) : null,
+        a.valuationCost !== null ? String(a.valuationCost) : null,
+        String(a.qty1),
+        String(a.val1),
+        a.sourceType,
+        a.sourceId,
+      ],
+    );
+  }
+
+  async nextStockAdjustmentNumber(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.next_stock_adjustment_number() AS n",
+    );
+    return rows[0].n;
+  }
+
+  async insertStockAdjustment(
+    tx: PoolClient,
+    args: {
+      documentNumber: string;
+      warehouseId: string;
+      effectiveDate: string;
+      reason: string;
+      note: string | null;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.stock_adjustments
+         (document_number, warehouse_id, effective_date, reason, note, total_value, created_by)
+       VALUES ($1, $2::uuid, $3::date, $4, $5, 0, $6::uuid)
+       RETURNING id::text AS id`,
+      [
+        args.documentNumber,
+        args.warehouseId,
+        args.effectiveDate,
+        args.reason,
+        args.note,
+        args.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async insertStockAdjustmentItem(
+    tx: PoolClient,
+    args: {
+      adjustmentId: string;
+      productId: string;
+      quantity: number;
+      unitCost: number;
+      totalCost: number;
+      note: string | null;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.stock_adjustment_items
+         (adjustment_id, product_id, quantity, unit_cost, total_cost, note)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6)`,
+      [
+        args.adjustmentId,
+        args.productId,
+        String(args.quantity),
+        String(args.unitCost),
+        String(args.totalCost),
+        args.note,
+      ],
+    );
+  }
+
+  async updateStockAdjustmentTotal(
+    tx: PoolClient,
+    adjustmentId: string,
+    totalValue: number,
+  ): Promise<void> {
+    await tx.query(
+      "UPDATE public.stock_adjustments SET total_value = $2::numeric WHERE id = $1::uuid",
+      [adjustmentId, String(totalValue)],
+    );
+  }
+
+  async nextTransferNumber(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('stock_transfer') AS n",
+    );
+    return rows[0].n;
+  }
+
+  async insertStockTransfer(
+    tx: PoolClient,
+    args: {
+      transferNumber: string;
+      fromWarehouseId: string;
+      toWarehouseId: string;
+      transferDate: string;
+      status: string;
+      note: string | null;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.stock_transfers
+         (transfer_number, from_warehouse_id, to_warehouse_id, transfer_date, status, note, created_by)
+       VALUES ($1, $2::uuid, $3::uuid, $4::date, $5, $6, $7::uuid)
+       RETURNING id::text AS id`,
+      [
+        args.transferNumber,
+        args.fromWarehouseId,
+        args.toWarehouseId,
+        args.transferDate,
+        args.status,
+        args.note,
+        args.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async insertStockTransferItem(
+    tx: PoolClient,
+    args: {
+      transferId: string;
+      productId: string;
+      quantity: number;
+      unitCost: number;
+      note: string | null;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.stock_transfer_items
+         (transfer_id, product_id, quantity, unit_cost, note)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5)`,
+      [args.transferId, args.productId, String(args.quantity), String(args.unitCost), args.note],
+    );
+  }
+
+  async stockItemClassCode(tx: PoolClient, productId: string): Promise<string> {
+    const { rows } = await tx.query<{ code: string | null }>(
+      `SELECT coalesce(
+         case p.item_class
+           when 'RAW_MATERIAL' then '1312'
+           when 'PACKAGING' then '1313'
+           when 'WIP' then '1314'
+           when 'FINISHED_GOOD' then '1315'
+           else '1311'
+         end, '1311') as code
+       FROM public.products p WHERE p.id = $1::uuid`,
+      [productId],
+    );
+    return rows[0]?.code ?? "1311";
+  }
+}

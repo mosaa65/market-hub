@@ -28,7 +28,7 @@ import {
   FileText,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { createSaleFn } from "@/functions/sales/create-sale";
+import { executeSale } from "@/lib/api/sales-bridge";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { decomposeStock, formatDecomposed } from "@/lib/stock-decompose";
@@ -2239,53 +2239,51 @@ function POSPage() {
       }
 
       try {
-        const res = await createSaleFn({
-          data: {
-            warehouseId: warehouseId,
-            customerId: (customerId || null) as any,
-            paymentMethod: finalMethod as any,
-            cashboxId:
-              selectedSingleMethod?.ledgerKind === "CASH"
-                ? (settlement.cashboxId ?? defaultCashbox?.id ?? null)
+        const res = await executeSale({
+          warehouseId: warehouseId,
+          customerId: (customerId || null) as any,
+          paymentMethod: finalMethod as any,
+          cashboxId:
+            selectedSingleMethod?.ledgerKind === "CASH"
+              ? (settlement.cashboxId ?? defaultCashbox?.id ?? null)
+              : null,
+          bankAccountId:
+            selectedSingleMethod?.ledgerKind === "WALLET"
+              ? (settlement.bankAccountId ?? defaultWallet?.id ?? null)
+              : selectedSingleMethod?.ledgerKind === "BANK" ||
+                  selectedSingleMethod?.ledgerKind === "CARD"
+                ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
                 : null,
-            bankAccountId:
-              selectedSingleMethod?.ledgerKind === "WALLET"
-                ? (settlement.bankAccountId ?? defaultWallet?.id ?? null)
-                : selectedSingleMethod?.ledgerKind === "BANK" ||
-                    selectedSingleMethod?.ledgerKind === "CARD"
-                  ? (settlement.bankAccountId ?? defaultBank?.id ?? null)
-                  : null,
-            paymentMethodId: selectedSingleMethod?.id ?? null,
-            paid: Math.min(Math.max(cashTender, 0), total),
-            discount: discountN,
-            note: finalNote as any,
-            saleDate: saleDate,
-            paymentSplits: (isSplitPayment
-              ? paymentSplits
-              : finalMethod === "cheque" && cashTender > 0
-                ? [
-                    {
-                      method: "cheque",
-                      amount: Math.min(cashTender, total),
-                      paymentMethodId: selectedSingleMethod?.id ?? "cheque",
-                      cashboxId: null,
-                      bankAccountId: null,
-                      reference: settlement.reference?.trim() || null,
-                    },
-                  ]
-                : []) as any,
-            items: cart.map((l) => ({
-              productId: l.product_id,
-              quantity: l.quantity,
-              unitPrice: l.unit_price,
-              taxRate: l.tax_rate,
-              isService: !!l.is_service,
-              name: l.name,
-              batchId: l.batch_id ?? null,
-              batchNumber: l.batch_number ?? null,
-              uomId: l.uom_id ?? null,
-            })),
-          },
+          paymentMethodId: selectedSingleMethod?.id ?? null,
+          paid: Math.min(Math.max(cashTender, 0), total),
+          discount: discountN,
+          note: finalNote as any,
+          saleDate: saleDate,
+          paymentSplits: (isSplitPayment
+            ? paymentSplits
+            : finalMethod === "cheque" && cashTender > 0
+              ? [
+                  {
+                    method: "cheque",
+                    amount: Math.min(cashTender, total),
+                    paymentMethodId: selectedSingleMethod?.id ?? "cheque",
+                    cashboxId: null,
+                    bankAccountId: null,
+                    reference: settlement.reference?.trim() || null,
+                  },
+                ]
+              : []) as any,
+          items: cart.map((l) => ({
+            productId: l.product_id,
+            quantity: l.quantity,
+            unitPrice: l.unit_price,
+            taxRate: l.tax_rate,
+            isService: !!l.is_service,
+            name: l.name,
+            batchId: l.batch_id ?? null,
+            batchNumber: l.batch_number ?? null,
+            uomId: l.uom_id ?? null,
+          })),
         });
         invoiceId = res.invoiceId;
         recordedPaid = Math.min(Math.max(Number(res.paid ?? effectivePaid), 0), total);

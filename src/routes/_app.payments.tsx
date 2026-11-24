@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { recordCustomerPaymentFn } from "@/functions/treasury/record-customer-payment";
+import { executeCustomerPayment } from "@/lib/api/treasury-bridge";
 import { recordCustomerPaymentSplitsFn } from "@/functions/treasury/record-customer-payment-splits";
 import { PageHeader } from "@/components/page-header";
 import { PrimaryAction } from "@/components/ui/primary-action";
@@ -493,22 +493,20 @@ function CustomerReceiptsPage() {
         : "";
       const combinedNote = [note.trim(), refText].filter(Boolean).join(" — ");
 
-      const res = await recordCustomerPaymentFn({
-        data: {
-          customerId: selectedCustomerId,
-          invoiceId: selectedInvoiceId || null,
-          amount: numAmount,
-          method: selectedMethodId,
-          paymentDate,
-          note: combinedNote || null,
-          cashboxId: settlement.cashboxId || null,
-          bankAccountId: settlement.bankAccountId || null,
-          paymentMethodId: selectedMethodId,
-          paymentReference: settlement.reference?.trim() || null,
-        },
+      const res = await executeCustomerPayment({
+        customerId: selectedCustomerId,
+        invoiceId: selectedInvoiceId || null,
+        amount: numAmount,
+        method: selectedMethodId,
+        paymentDate,
+        note: combinedNote || null,
+        cashboxId: settlement.cashboxId || null,
+        bankAccountId: settlement.bankAccountId || null,
+        paymentMethodId: selectedMethodId,
+        paymentReference: settlement.reference?.trim() || null,
       });
 
-      if (!res?.ok || !res.paymentId) {
+      if (!res?.paymentId) {
         throw new Error(isAr ? "لم يتم إرجاع رقم السند" : "No receipt ID returned");
       }
 

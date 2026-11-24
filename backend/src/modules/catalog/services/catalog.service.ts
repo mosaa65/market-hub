@@ -1,0 +1,183 @@
+import { Injectable } from "@nestjs/common";
+import { TransactionRunner } from "@/core/database/transaction-runner";
+import { PgService } from "@/core/database/pg.service";
+import { ServerSession } from "@/core/auth/session-context";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  NotFoundError,
+} from "@/core/errors/domain-error";
+import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
+import {
+  SetDocumentNumberingDto,
+  documentNumberingRowSchema,
+} from "../dto/set-document-numbering.dto";
+import { z } from "zod";
+
+export type DocumentNumberingRow = z.infer<typeof documentNumberingRowSchema>;
+
+const MAX_SQL_BY_TYPE: Record<string, string> = {
+  sales_invoice:
+    "SELECT COALESCE(MAX(NULLIF(regexp_replace(invoice_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.sales_invoices",
+  purchase_invoice:
+    "SELECT COALESCE(MAX(NULLIF(regexp_replace(invoice_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.purchase_invoices",
+  sales_return:
+    "SELECT COALESCE(MAX(NULLIF(regexp_replace(return_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.sales_returns",
+  purchase_return:
+    "SELECT COALESCE(MAX(NULLIF(regexp_replace(return_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.purchase_returns",
+  stock_transfer:
+    "SELECT COALESCE(MAX(NULLIF(regexp_replace(transfer_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.stock_transfers",
+};
+
+@Injectable()
+export class CatalogService {
+  constructor(
+    private readonly txRunner: TransactionRunner,
+    private readonly pgService: PgService,
+    private readonly identityRepo: IdentityRepository,
+  ) { }
+
+  async getProducts() {
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query(
+      `SELECT id, name, name_ar, sku, barcode, cost_price, sale_price,
+              min_sale_price, tax_rate, is_active, item_nature, base_uom_id
+         FROM public.products
+        WHERE is_active = true
+        ORDER BY name ASC`,
+    );
+    return rows;
+  }
+
+  async getCustomers() {
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query(
+      `SELECT id, name, phone, email, credit_limit, balance, is_active, loyalty_points
+         FROM public.customers
+        WHERE is_active = true
+        ORDER BY name ASC`,
+    );
+    return rows;
+  }
+
+  async getSuppliers() {
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query(
+      `SELECT id, name, contact_person, phone, email, current_balance, is_active
+         FROM public.suppliers
+        WHERE is_active = true
+        ORDER BY name ASC`,
+    );
+    return rows;
+  }
+
+  async getWarehouses() {
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query(
+      `SELECT id, name, name_ar, code, is_default, is_active
+         FROM public.warehouses
+        WHERE is_active = true
+        ORDER BY is_default DESC, name ASC`,
+    );
+    return rows;
+  }
+
+  async setDocumentNumbering(
+    session: ServerSession,
+    input: SetDocumentNumberingDto,
+  ): Promise<DocumentNumberingRow> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      if (!isOwner && !isManager) throw new AuthorizationError("Forbidden");
+
+      const { rows: seqRows } = await tx.query<{ sequence_name: string | null }>(
+        "SELECT public.fn_document_numbering_sequence_name($1) AS sequence_name",
+        [input.documentType],
+      );
+      const seqName = seqRows[0]?.sequence_name;
+      if (!seqName) {
+        throw new BusinessRuleError(`Unknown document type: ${input.documentType}`);
+      }
+
+      const { rows: cfgRows } = await tx.query<DocumentNumberingRow>(
+        "SELECT * FROM public.document_numbering WHERE document_type = $1 AND scope = 'global' FOR UPDATE",
+        [input.documentType],
+      );
+      const row = cfgRows[0];
+      if (!row) {
+        throw new NotFoundError("numbering configuration", input.documentType);
+      }
+
+      if (input.nextValue !== undefined && input.nextValue !== null) {
+        if (input.nextValue < 0) {
+          throw new BusinessRuleError("Starting number cannot be negative");
+        }
+        const maxSql = MAX_SQL_BY_TYPE[input.documentType];
+        if (maxSql) {
+          const { rows: maxRows } = await tx.query<{ m: string }>(maxSql);
+          const max = Number(maxRows[0]?.m ?? 0);
+          if (input.nextValue <= max) {
+            throw new BusinessRuleError(
+              `Starting number ${input.nextValue} is not greater than an existing number (${max}). Choose a value above ${max}.`,
+            );
+          }
+        }
+        await tx.query(
+          `SELECT setval('${seqName.replace(/'/g, "''")}', ${Math.trunc(input.nextValue)}, false)`,
+        );
+      }
+
+      const { rows: updated } = await tx.query<DocumentNumberingRow>(
+        `UPDATE public.document_numbering SET
+            prefix        = COALESCE($2, prefix),
+            format_tokens = COALESCE($3, format_tokens),
+            padding       = COALESCE($4, padding),
+            date_part     = COALESCE($5, date_part),
+            separator     = COALESCE($6, separator),
+            reset_policy  = COALESCE($7, reset_policy),
+            current_value = CASE WHEN $8::bigint IS NOT NULL THEN $8::bigint - 1 ELSE current_value END,
+            updated_at    = now()
+          WHERE id = $1
+         RETURNING *`,
+        [
+          row.id,
+          input.prefix ?? null,
+          input.formatTokens ?? null,
+          input.padding ?? null,
+          input.datePart ?? null,
+          input.separator ?? null,
+          input.resetPolicy ?? null,
+          input.nextValue ?? null,
+        ],
+      );
+
+      // Best-effort audit log
+      try {
+        await tx.query(
+          `INSERT INTO public.backup_logs (log_type, status, message, details)
+           VALUES ('settings', 'success', $1, $2::jsonb)`,
+          [
+            `Document numbering updated: ${input.documentType}`,
+            JSON.stringify({
+              document_type: input.documentType,
+              next_value: input.nextValue ?? null,
+              prefix: updated[0].prefix,
+              format_tokens: updated[0].format_tokens,
+              padding: updated[0].padding,
+              date_part: updated[0].date_part,
+              actor: session.userId,
+            }),
+          ],
+        );
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code !== "42P01" && code !== "42703") {
+          throw err;
+        }
+      }
+
+      return updated[0];
+    });
+  }
+}

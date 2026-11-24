@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
-import { createStockTransferFn } from "@/functions/stock/transfer";
+import { executeStockTransfer } from "@/lib/api/stock-bridge";
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -1067,17 +1067,15 @@ function NewTransferDialog({ onClose, onSaved }: { onClose: () => void; onSaved:
     }
     setSaving(true);
     try {
-      // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (create_stock_transfer سابقًا).
-      await createStockTransferFn({
-        data: {
-          from,
-          to,
-          note: note || null,
-          items: lines.map((l) => ({
-            productId: l.product_id,
-            quantity: Number(l.quantity),
-          })),
-        },
+      // توجيه المناقلة المخزنية عبر الجسر الموحد للباك اند
+      await executeStockTransfer({
+        fromWarehouseId: from,
+        toWarehouseId: to,
+        note: note || null,
+        items: lines.map((l) => ({
+          productId: l.product_id,
+          quantity: Number(l.quantity),
+        })),
       });
       toast.success(t("transfers.done"));
       setLines([]);

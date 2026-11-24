@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
-import { directStockInFn } from "@/functions/stock/direct-stock-in";
+import { executeDirectStockIn } from "@/lib/api/stock-bridge";
 
 type ProductItem = {
   id: string;
@@ -186,15 +186,13 @@ export function DirectStockInDialog({
           ? "توريد مخزني مباشر (إدخال كمية)"
           : "Direct stock receipt";
 
-      // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (post_stock_delta سابقًا).
-      await directStockInFn({
-        data: {
-          productId: selectedProductId,
-          warehouseId: selectedWarehouseId,
-          quantity: incomingQty,
-          unitCost: Number(unitCostStr) || null,
-          note: noteText,
-        },
+      // توجيه العملية عبر الجسر الموحد للباك اند
+      await executeDirectStockIn({
+        productId: selectedProductId,
+        warehouseId: selectedWarehouseId,
+        quantity: incomingQty,
+        unitCost: Number(unitCostStr) || null,
+        note: noteText,
       });
 
       toast.success(

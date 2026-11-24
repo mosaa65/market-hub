@@ -1,0 +1,69 @@
+import { createZodDto } from "nestjs-zod";
+import { z } from "zod";
+
+export const saleLineSchema = z.object({
+  productId: z.string().uuid().nullable().optional(),
+  quantity: z.number().positive({ message: "كمية الصنف يجب أن تكون موجبة" }),
+  unitPrice: z.number().min(0, { message: "سعر الوحدة لا يمكن أن يكون سالباً" }),
+  taxRate: z.number().min(0).max(100).nullable().optional(),
+  isService: z.boolean().optional(),
+  name: z.string().nullable().optional(),
+  batchId: z.string().uuid().nullable().optional(),
+  batchNumber: z.string().nullable().optional(),
+  uomId: z.string().uuid().nullable().optional(),
+});
+
+export const paymentSplitSchema = z.object({
+  method: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  amount: z.number().positive({ message: "المبلغ المدفوع يجب أن يكون أكبر من صفر" }),
+  paymentMethodId: z.string().nullable().optional(),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  reference: z.string().nullable().optional(),
+});
+
+export const createSaleSchema = z.object({
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  customerId: z.string().uuid().nullable().optional(),
+  paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
+  paid: z.number().min(0).nullable().optional(),
+  discount: z.number().min(0).nullable().optional(),
+  note: z.string().nullable().optional(),
+  saleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  paymentSplits: z.array(paymentSplitSchema).nullable().optional(),
+  items: z.array(saleLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للفاتورة" }),
+});
+
+export class CreateSaleDto extends createZodDto(createSaleSchema) { }
+
+export const returnLineSchema = z.object({
+  invoiceItemId: z.string().uuid().nullable().optional(),
+  productId: z.string().uuid({ message: "معرف الصنف مطلوب" }),
+  quantity: z.number().positive({ message: "كمية المرتجع يجب أن تكون موجبة" }),
+  uomId: z.string().uuid().nullable().optional(),
+  unitPrice: z.number().min(0).nullable().optional(),
+});
+
+export const createSalesReturnSchema = z.object({
+  invoiceId: z.string().uuid().nullable().optional(),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  customerId: z.string().uuid().nullable().optional(),
+  refundMethod: z.enum(["cash", "card", "bank_transfer", "mobile_money", "split", "credit"]),
+  note: z.string().nullable().optional(),
+  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  items: z.array(returnLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للمرتجع" }),
+});
+
+export class CreateSalesReturnDto extends createZodDto(createSalesReturnSchema) { }
+
+export const adjustLoyaltySchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  points: z.number({ message: "عدد النقاط مطلوب" }),
+  kind: z.enum(["earn", "redeem", "adjust"]),
+  note: z.string().nullable().optional(),
+});
+
+export class AdjustLoyaltyDto extends createZodDto(adjustLoyaltySchema) { }

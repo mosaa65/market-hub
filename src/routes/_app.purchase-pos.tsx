@@ -70,7 +70,7 @@ import {
   getPaymentMethodDefinition,
   paymentUiText,
 } from "@/lib/payments/payment-methods";
-import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { executePurchase } from "@/lib/api/purchasing-bridge";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { OperationSuccessModal } from "@/components/communication";
 import type { CustomerContext, InvoiceContext } from "@/lib/communication";
@@ -1544,29 +1544,27 @@ function PurchasePOSPage() {
       // ترجمة الأخطاء تبقى في الواجهة كما كانت مع RPC.
       let res: { invoiceId: string };
       try {
-        res = await createPurchaseFn({
-          data: {
-            warehouseId,
-            supplierId,
-            paymentMethod:
-              paymentMethod === "split"
-                ? "split"
-                : (selectedPurchasePaymentMethod?.legacyValue ??
-                  toLegacyPaymentValue(paymentMethod)),
-            paid: paidN,
-            discount: discountN,
-            note: composedNote as any,
-            items: cart.map((l) => ({
-              productId: l.product_id,
-              quantity: Number(l.quantity),
-              unitCost: Number(l.unit_cost),
-              taxRate: Number(l.tax_rate),
-              batchNumber: l.batch_number.trim() || null,
-              expiryDate: l.expiry_date || null,
-              uomId: l.uom_id,
-            })),
-            paymentSplits: paymentMethod === "split" ? purchaseSplits : [],
-          },
+        res = await executePurchase({
+          warehouseId,
+          supplierId,
+          paymentMethod:
+            paymentMethod === "split"
+              ? "split"
+              : (selectedPurchasePaymentMethod?.legacyValue ??
+                toLegacyPaymentValue(paymentMethod)),
+          paid: paidN,
+          discount: discountN,
+          note: composedNote as any,
+          items: cart.map((l) => ({
+            productId: l.product_id,
+            quantity: Number(l.quantity),
+            unitCost: Number(l.unit_cost),
+            taxRate: Number(l.tax_rate),
+            batchNumber: l.batch_number.trim() || null,
+            expiryDate: l.expiry_date || null,
+            uomId: l.uom_id,
+          })),
+          paymentSplits: paymentMethod === "split" ? purchaseSplits : [],
         });
       } catch (fnErr: any) {
         throw new Error(

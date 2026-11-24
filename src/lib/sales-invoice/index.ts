@@ -29,7 +29,7 @@
  * one thing the whole custody design exists to prevent.
  */
 import { supabase } from "@/integrations/supabase/client";
-import { createSaleFn } from "@/functions/sales/create-sale";
+import { executeSale } from "@/lib/api/sales-bridge";
 import { toCreateSaleItems } from "./sale-payload";
 export { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
@@ -412,8 +412,8 @@ export async function createSalesInvoice(
       })),
       items,
     };
-    // المرحلة 5: نفس الذرّية عبر server function بدل RPC (create_sale سابقًا).
-    const res = await createSaleFn({ data: saleArgs });
+    // مسار موحد عبر العميل الجديد مع دعم fallback التلقائي
+    const res = await executeSale(saleArgs as any);
     const invoiceId = res.invoiceId;
 
     // Update invoice with specific treasury & settlement routing metadata

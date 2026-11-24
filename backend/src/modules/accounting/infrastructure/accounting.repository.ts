@@ -1,0 +1,209 @@
+import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
+import { BusinessRuleError } from "@/core/errors/domain-error";
+
+export interface JournalLineInput {
+  account_code: string;
+  debit?: number;
+  credit?: number;
+  partner_type?: string | null;
+  partner_id?: string | null;
+  memo?: string | null;
+}
+
+export function roundN(value: number, digits: number): number {
+  const f = Math.pow(10, digits);
+  const r = Math.round(Math.abs(value) * f) / f;
+  return value < 0 ? -r : r;
+}
+
+@Injectable()
+export class AccountingRepository {
+  async assertPeriodOpen(tx: PoolClient, date: string | null): Promise<void> {
+    if (!date) return;
+    const { rows } = await tx.query<{ status: string | null }>(
+      `SELECT status::text FROM public.fiscal_periods
+        WHERE $1::date BETWEEN start_date AND end_date LIMIT 1`,
+      [date],
+    );
+    const status = rows[0]?.status ?? null;
+    if (status === "CLOSED") {
+      throw new BusinessRuleError(
+        `الفترة المالية المحتوية على ${date} مقفلة. لا يمكن الترحيل بتاريخ مقفول.`,
+      );
+    }
+  }
+
+  async nextJournalNumber(tx: PoolClient, date: string): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.next_journal_number($1::date) AS n",
+      [date],
+    );
+    return rows[0].n;
+  }
+
+  async insertJournalEntry(
+    tx: PoolClient,
+    args: {
+      entryNumber: string;
+      entryDate: string;
+      memo: string;
+      sourceType: string | null;
+      sourceId: string | null;
+      isSystem: boolean;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.journal_entries
+         (entry_number, entry_date, memo, source_type, source_id, is_system, created_by)
+       VALUES ($1, $2::date, $3, $4, $5::uuid, $6, $7::uuid)
+       RETURNING id::text AS id`,
+      [
+        args.entryNumber,
+        args.entryDate,
+        args.memo,
+        args.sourceType,
+        args.sourceId,
+        args.isSystem,
+        args.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async insertJournalLines(
+    tx: PoolClient,
+    entryId: string,
+    lines: JournalLineInput[],
+  ): Promise<number> {
+    const { rowCount } = await tx.query(
+      `INSERT INTO public.journal_lines (entry_id, account_id, debit, credit, memo, partner_type, partner_id)
+       SELECT $1::uuid, a.id,
+              coalesce(l.debit, 0)::numeric,
+              coalesce(l.credit, 0)::numeric,
+              nullif(btrim(coalesce(l.memo, '')), ''),
+              nullif(btrim(coalesce(l.partner_type, '')), ''),
+              l.partner_id::uuid
+         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid)
+         JOIN public.accounts a ON a.code = l.account_code
+        WHERE l.debit IS DISTINCT FROM 0 OR l.credit IS DISTINCT FROM 0`,
+      [entryId, JSON.stringify(lines)],
+    );
+    return rowCount ?? 0;
+  }
+
+  async finalizeEntry(
+    tx: PoolClient,
+    entryId: string,
+    totalDebit: number,
+    totalCredit: number,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.journal_entries
+          SET total_debit = $2::numeric, total_credit = $3::numeric, status = 'POSTED'
+        WHERE id = $1::uuid`,
+      [entryId, totalDebit, totalCredit],
+    );
+  }
+
+  async lockEntry(
+    tx: PoolClient,
+    entryId: string,
+  ): Promise<{
+    id: string;
+    entry_number: string;
+    entry_date: string;
+    status: string;
+    memo: string;
+  } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      entry_number: string;
+      entry_date: string;
+      status: string;
+      memo: string;
+    }>(
+      `SELECT id::text, entry_number, entry_date::text, status::text, memo
+         FROM public.journal_entries WHERE id = $1::uuid FOR UPDATE`,
+      [entryId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async markReversed(tx: PoolClient, entryId: string, reversalId: string): Promise<void> {
+    await tx.query(
+      `UPDATE public.journal_entries
+          SET status = 'REVERSED', reversal_of = $2::uuid, updated_at = now()
+        WHERE id = $1::uuid`,
+      [entryId, reversalId],
+    );
+  }
+
+  async entryLines(tx: PoolClient, entryId: string): Promise<JournalLineInput[]> {
+    const { rows } = await tx.query<{
+      account_code: string;
+      debit: string;
+      credit: string;
+      memo: string | null;
+      partner_type: string | null;
+      partner_id: string | null;
+    }>(
+      `SELECT a.code AS account_code, jl.debit::text, jl.credit::text,
+              jl.memo, jl.partner_type::text, jl.partner_id::text
+         FROM public.journal_lines jl
+         JOIN public.accounts a ON a.id = jl.account_id
+        WHERE jl.entry_id = $1::uuid
+        ORDER BY jl.created_at ASC, jl.id ASC`,
+      [entryId],
+    );
+    return rows.map((r) => ({
+      account_code: r.account_code,
+      debit: Number(r.debit),
+      credit: Number(r.credit),
+      memo: r.memo,
+      partner_type: r.partner_type,
+      partner_id: r.partner_id,
+    }));
+  }
+
+  async lockFiscalPeriod(tx: PoolClient, periodId: string) {
+    const { rows } = await tx.query<{ id: string; name: string; status: string }>(
+      "SELECT id::text, name, status::text FROM public.fiscal_periods WHERE id = $1::uuid FOR UPDATE",
+      [periodId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async updateFiscalPeriodStatus(
+    tx: PoolClient,
+    periodId: string,
+    status: "OPEN" | "CLOSED",
+    closedBy: string | null,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.fiscal_periods
+          SET status = $2::public.fiscal_period_status,
+              closed_at = CASE WHEN $2 = 'CLOSED' THEN now() ELSE NULL END,
+              closed_by = CASE WHEN $2 = 'CLOSED' THEN $3::uuid ELSE NULL END,
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [periodId, status, closedBy],
+    );
+  }
+
+  async insertAudit(
+    tx: PoolClient,
+    action: string,
+    entityType: string,
+    entityId: string,
+    actorId: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.audit_logs (action, entity_type, entity_id, actor_id, payload)
+       VALUES ($1, $2, $3::uuid, $4::uuid, $5::jsonb)`,
+      [action, entityType, entityId, actorId, JSON.stringify(payload)],
+    );
+  }
+}

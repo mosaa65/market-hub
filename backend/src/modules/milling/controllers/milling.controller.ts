@@ -1,0 +1,54 @@
+import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from "@nestjs/common";
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
+import { SupabaseAuthGuard } from "@/core/auth/guards/supabase-auth.guard";
+import { CurrentUser } from "@/core/auth/decorators/current-user.decorator";
+import { ServerSession } from "@/core/auth/session-context";
+import { MillingService } from "../services/milling.service";
+import {
+  CustodyIntakeDto,
+  CustodyMillingDto,
+  CustodyDeliveryDto,
+} from "../dto/milling.dto";
+
+@ApiTags("Milling")
+@ApiBearerAuth()
+@UseGuards(SupabaseAuthGuard)
+@Controller("milling")
+export class MillingController {
+  constructor(private readonly millingService: MillingService) { }
+
+  @Post("custody/intake")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "استلام حبوب أمانات من عميل وتوثيق الوزن والأكياس" })
+  @ApiResponse({ status: 201, description: "تم تسجيل استلام أمانات الحبوب بنجاح" })
+  async custodyIntake(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyIntakeDto,
+  ) {
+    const result = await this.millingService.custodyIntake(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("custody/process")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "طحن حبوب الأمانات وتحويلها إلى نواتج (دقيق/ردة) في رصيد العميل" })
+  @ApiResponse({ status: 200, description: "تمت معالجة الطحن بنجاح" })
+  async custodyMilling(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyMillingDto,
+  ) {
+    return this.millingService.custodyMilling(session, dto);
+  }
+
+  @Post("custody/delivery")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "تسليم نواتج الطحن أو الأمانات للعميل وخصمها من الرصيد" })
+  @ApiResponse({ status: 201, description: "تم توثيق تسليم الأمانات بنجاح" })
+  async custodyDelivery(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyDeliveryDto,
+  ) {
+    const result = await this.millingService.custodyDelivery(session, dto);
+    return { ok: true, ...result };
+  }
+}

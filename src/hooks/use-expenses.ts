@@ -18,7 +18,7 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { createExpenseFn } from "@/functions/expenses/create-expense";
+import { executeCreateExpense } from "@/lib/api/expenses-bridge";
 import {
   expenseDetailFn,
   expenseLookupsFn,
@@ -359,29 +359,21 @@ export function useExpenseMutations() {
   const create = useMutation({
     /* silent: متعدد الخطوات (حوار الإنتاج) يدير رسائله بنفسه — قاعدة الرسالة الواحدة. */
     mutationFn: async (input: CreateExpenseInput & { silent?: boolean }): Promise<ExpenseEntry> => {
-      const res = await createExpenseFn({
-        data: {
-          lines: input.lines,
-          expenseDate: input.expense_date,
-          dueDate: input.due_date || null,
-          entryType: input.entry_type ?? "DIRECT",
-          payeeType: input.payee_type ?? "NONE",
-          payeeName: input.payee_name || null,
-          supplierId: input.supplier_id || null,
-          employeeId: input.employee_id || null,
-          warehouseId: input.warehouse_id || null,
-          costCenterId: input.cost_center_id || null,
-          projectId: input.project_id || null,
-          description: input.description || null,
-          note: input.note || null,
-          taxMode: input.tax_mode ?? "NONE",
-          taxRecoverable: input.tax_recoverable ?? false,
-          supplierInvoiceNumber: input.supplier_invoice_number || null,
-          idempotencyKey: input.idempotency_key || null,
-          reference: input.reference || null,
-          submit: input.submit ?? false,
-          costingScope: input.costing_scope,
-        },
+      const res = await executeCreateExpense({
+        lines: input.lines,
+        expenseDate: input.expense_date,
+        dueDate: input.due_date || null,
+        entryType: input.entry_type ?? "DIRECT",
+        payeeType: input.payee_type ?? "NONE",
+        payeeName: input.payee_name || null,
+        supplierId: input.supplier_id || null,
+        employeeId: input.employee_id || null,
+        warehouseId: input.warehouse_id || null,
+        costCenterId: input.cost_center_id || null,
+        projectId: input.project_id || null,
+        description: input.description || null,
+        note: input.note || null,
+        submit: input.submit ?? false,
       });
       return (res as unknown as { entry: ExpenseEntry }).entry;
     },

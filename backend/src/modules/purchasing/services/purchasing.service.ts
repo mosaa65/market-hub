@@ -1,0 +1,244 @@
+import { Injectable } from "@nestjs/common";
+import { TransactionRunner } from "@/core/database/transaction-runner";
+import { ServerSession } from "@/core/auth/session-context";
+import { AuthorizationError, ValidationError } from "@/core/errors/domain-error";
+import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
+import { StockEngine } from "@/modules/stock/domain/stock-engine";
+import { AccountingService } from "@/modules/accounting/services/accounting.service";
+import { PurchasingRepository } from "../infrastructure/purchasing.repository";
+import { round2 } from "@/modules/sales/infrastructure/sales.repository";
+import { CreatePurchaseDto, CreatePurchaseReturnDto } from "../dto/purchasing.dto";
+
+@Injectable()
+export class PurchasingService {
+  constructor(
+    private readonly txRunner: TransactionRunner,
+    private readonly purchasingRepo: PurchasingRepository,
+    private readonly stockEngine: StockEngine,
+    private readonly identityRepo: IdentityRepository,
+    private readonly accountingService: AccountingService,
+  ) { }
+
+  private async assertPurchasingRole(session: ServerSession, tx: any): Promise<void> {
+    for (const r of ["owner", "manager", "warehouse", "accountant"]) {
+      if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
+    }
+    throw new AuthorizationError("غير مصرح لك بإجراء عمليات المشتريات");
+  }
+
+  /**
+   * إنشاء فاتورة مشتريات ذرية متكاملة
+   */
+  async createPurchase(
+    session: ServerSession,
+    input: CreatePurchaseDto,
+  ): Promise<{ invoiceId: string; invoiceNumber: string; total: number; paid: number; remaining: number }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertPurchasingRole(session, tx);
+
+      if (!input.items || input.items.length === 0) {
+        throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
+      }
+
+      // حساب الإجماليات
+      let subtotal = 0;
+      let totalTax = 0;
+      const processedLines = input.items.map((item) => {
+        const lineSubtotal = round2(item.quantity * item.unitCost);
+        const taxRate = item.taxRate ?? 0;
+        const lineTax = round2(lineSubtotal * (taxRate / 100));
+        const lineTotal = round2(lineSubtotal + lineTax);
+
+        subtotal = round2(subtotal + lineSubtotal);
+        totalTax = round2(totalTax + lineTax);
+
+        return {
+          ...item,
+          taxRate,
+          taxAmount: lineTax,
+          total: lineTotal,
+        };
+      });
+
+      const discount = round2(input.discount ?? 0);
+      const total = round2(Math.max(0, subtotal + totalTax - discount));
+      const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
+      const remaining = round2(total - paid);
+
+      const invoiceNumber = await this.purchasingRepo.nextPurchaseNumber(tx);
+      const invoiceId = await this.purchasingRepo.insertPurchaseInvoice(tx, {
+        invoiceNumber,
+        supplierId: input.supplierId,
+        warehouseId: input.warehouseId,
+        paymentMethod: input.paymentMethod,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        paymentMethodId: input.paymentMethodId ?? null,
+        subtotal,
+        tax: totalTax,
+        discount,
+        total,
+        paid,
+        status: "COMPLETED",
+        note: input.note ?? null,
+        createdBy: session.userId,
+      });
+
+      // إدراج السطور وإضافة الكميات والتكلفة للمخزون
+      for (const line of processedLines) {
+        await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
+          invoiceId,
+          productId: line.productId ?? null,
+          quantity: line.quantity,
+          unitCost: line.unitCost,
+          taxRate: line.taxRate,
+          taxAmount: line.taxAmount,
+          total: line.total,
+          batchNumber: line.batchNumber ?? null,
+          expiryDate: line.expiryDate ?? null,
+          uomId: line.uomId ?? null,
+        });
+
+        // توريد المخزون للأصناف المخزنية مع احتساب التكلفة
+        if (line.productId && !line.isService) {
+          await this.stockEngine.postStockDelta(tx, {
+            productId: line.productId,
+            warehouseId: input.warehouseId,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: line.quantity,
+            unitCost: line.unitCost,
+            movementKind: "RECEIPT",
+            sourceType: "purchase_invoice",
+            sourceId: invoiceId,
+            note: `فاتورة شراء رقم: ${invoiceNumber}`,
+            actorId: session.userId,
+            movementTypeLegacy: "purchase",
+          });
+        }
+      }
+
+      // تحديث دفتر المورد ورصيده بالمتبقي
+      if (remaining > 0) {
+        await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
+          supplierId: input.supplierId,
+          entryType: "INVOICE",
+          amount: remaining,
+          referenceId: invoiceId,
+          notes: `فاتورة شراء آجل رقم: ${invoiceNumber}`,
+        });
+        await this.purchasingRepo.addSupplierBalance(tx, input.supplierId, remaining);
+      }
+
+      // القيد المحاسبي المتوازن: Dr المخزون 1311 وضريبة المدخلات 1316 / Cr النقدية 1101 والموردين 2111
+      const journalLines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string | null }> = [];
+      if (subtotal > 0) {
+        journalLines.push({ account_code: "1311", debit: subtotal, memo: `مخزون بضاعة مشتريات ${invoiceNumber}` });
+      }
+      if (totalTax > 0) {
+        journalLines.push({ account_code: "1316", debit: totalTax, memo: `ضريبة مدخلات مشتريات ${invoiceNumber}` });
+      }
+      if (paid > 0) {
+        const cashAccount = input.bankAccountId ? "1102" : "1101";
+        journalLines.push({ account_code: cashAccount, credit: paid, memo: `سداد فاتورة مشتريات ${invoiceNumber}` });
+      }
+      if (remaining > 0) {
+        journalLines.push({
+          account_code: "2111",
+          credit: remaining,
+          memo: `ذمم موردين — فاتورة مشتريات ${invoiceNumber}`,
+        });
+      }
+
+      if (journalLines.length >= 2) {
+        await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `فاتورة شراء ${invoiceNumber}`,
+          sourceType: "purchase_invoice",
+          sourceId: invoiceId,
+          isSystem: true,
+          lines: journalLines,
+        });
+      }
+
+      return {
+        invoiceId,
+        invoiceNumber,
+        total,
+        paid,
+        remaining,
+      };
+    });
+  }
+
+  /**
+   * إنشاء مرتجع مشتريات ذري
+   */
+  async createPurchaseReturn(
+    session: ServerSession,
+    input: CreatePurchaseReturnDto,
+  ): Promise<{ returnId: string; returnNumber: string; total: number }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertPurchasingRole(session, tx);
+
+      let total = 0;
+      for (const item of input.items) {
+        const itemPrice = item.unitPrice ?? 0;
+        total = round2(total + item.quantity * itemPrice);
+      }
+
+      const returnNumber = await this.purchasingRepo.nextPurchaseReturnNumber(tx);
+
+      const returnId = await this.purchasingRepo.insertPurchaseReturn(tx, {
+        returnNumber,
+        invoiceId: input.invoiceId ?? null,
+        supplierId: input.supplierId,
+        warehouseId: input.warehouseId,
+        refundMethod: input.refundMethod,
+        total,
+        note: input.note ?? null,
+        createdBy: session.userId,
+        returnDate: input.returnDate ?? null,
+      });
+
+      for (const item of input.items) {
+        await this.purchasingRepo.insertPurchaseReturnItem(tx, {
+          returnId,
+          invoiceItemId: item.invoiceItemId ?? null,
+          productId: item.productId,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice ?? 0,
+          total: round2(item.quantity * (item.unitPrice ?? 0)),
+          uomId: item.uomId ?? null,
+        });
+
+        // خروج الكميات من المخزون
+        await this.stockEngine.postStockDelta(tx, {
+          productId: item.productId,
+          warehouseId: input.warehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -item.quantity,
+          unitCost: item.unitPrice ?? null,
+          movementKind: "ISSUE",
+          sourceType: "purchase_return",
+          sourceId: returnId,
+          note: `مرتجع مشتريات رقم: ${returnNumber}`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+      }
+
+      // خصم رصيد المورد
+      await this.purchasingRepo.subtractSupplierBalance(tx, input.supplierId, total);
+      await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
+        supplierId: input.supplierId,
+        entryType: "RETURN",
+        amount: -total,
+        referenceId: returnId,
+        notes: `مرتجع مشتريات رقم: ${returnNumber}`,
+      });
+
+      return { returnId, returnNumber, total };
+    });
+  }
+}
