@@ -1,20 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { ServerSession } from "@/core/auth/session-context";
-import {
-  AuthorizationError,
-  BusinessRuleError,
-  NotFoundError,
-} from "@/core/errors/domain-error";
+import { AuthorizationError, BusinessRuleError, NotFoundError } from "@/core/errors/domain-error";
 import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
 import { StockEngine } from "@/modules/stock/domain/stock-engine";
 import { StockRepository, roundN } from "@/modules/stock/infrastructure/stock.repository";
 import { AccountingService } from "@/modules/accounting/services/accounting.service";
 import { ProductionRepository } from "../infrastructure/production.repository";
-import {
-  CreateProductionOrderDto,
-  ReverseProductionOrderDto,
-} from "../dto/production.dto";
+import { CreateProductionOrderDto, ReverseProductionOrderDto } from "../dto/production.dto";
 
 @Injectable()
 export class ProductionService {
@@ -25,7 +18,7 @@ export class ProductionService {
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
-  ) { }
+  ) {}
 
   private async assertProductionRole(session: ServerSession, tx: any): Promise<void> {
     for (const r of ["owner", "manager", "warehouse", "accountant"]) {
@@ -57,7 +50,8 @@ export class ProductionService {
       // 1. صرف المواد الخام واحتساب تكلفتها الفعلية
       let totalMaterialCost = 0;
       for (const mat of input.materials) {
-        const unitCost = (await this.stockRepo.productCostPrice(tx, mat.product_id, input.warehouseId)) ?? 0;
+        const unitCost =
+          (await this.stockRepo.productCostPrice(tx, mat.product_id, input.warehouseId)) ?? 0;
         const lineCost = roundN(mat.quantity * unitCost, 2);
         totalMaterialCost = roundN(totalMaterialCost + lineCost, 2);
 
@@ -131,8 +125,16 @@ export class ProductionService {
           sourceId: orderId,
           isSystem: true,
           lines: [
-            { account_code: "1315", debit: totalMaterialCost, memo: `إنتاج تام أمر ${orderNumber}` },
-            { account_code: "1312", credit: totalMaterialCost, memo: `خامات مستهلكة أمر ${orderNumber}` },
+            {
+              account_code: "1315",
+              debit: totalMaterialCost,
+              memo: `إنتاج تام أمر ${orderNumber}`,
+            },
+            {
+              account_code: "1312",
+              credit: totalMaterialCost,
+              memo: `خامات مستهلكة أمر ${orderNumber}`,
+            },
           ],
         });
       }

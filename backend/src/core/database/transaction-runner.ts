@@ -19,7 +19,7 @@ const DEADLOCK_CODES = new Set(["40P01", "40001"]);
 export class TransactionRunner {
   private readonly logger = new Logger(TransactionRunner.name);
 
-  constructor(private readonly pgService: PgService) { }
+  constructor(private readonly pgService: PgService) {}
 
   /**
    * تنفيذ fn داخل معاملة جديدة ذرية واحدة: BEGIN ... COMMIT أو ROLLBACK عند الخطأ.
@@ -51,9 +51,7 @@ export class TransactionRunner {
         }
       };
 
-      return await (opts.retryOnDeadlock === false
-        ? attempt()
-        : this.withDeadlockRetry(attempt));
+      return await (opts.retryOnDeadlock === false ? attempt() : this.withDeadlockRetry(attempt));
     } finally {
       client.release();
     }
@@ -63,10 +61,7 @@ export class TransactionRunner {
    * تنفيذ fn داخل المعاملة الجارية تحت SAVEPOINT.
    * فشل fn يعود لحد هذه النقطة فقط ويُعاد رمي الخطأ — المعاملة الخارجية تبقى سليمة.
    */
-  async withSavepoint<T>(
-    tx: PoolClient,
-    fn: (tx: PoolClient) => Promise<T>,
-  ): Promise<T> {
+  async withSavepoint<T>(tx: PoolClient, fn: (tx: PoolClient) => Promise<T>): Promise<T> {
     const sp = `nest_sp_${Math.random().toString(36).slice(2, 10)}`;
     await tx.query(`SAVEPOINT ${sp}`);
     try {

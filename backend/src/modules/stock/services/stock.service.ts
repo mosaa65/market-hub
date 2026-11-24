@@ -21,7 +21,7 @@ export class StockService {
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
-  ) { }
+  ) {}
 
   private async assertAnyRole(
     session: ServerSession,
@@ -107,7 +107,11 @@ export class StockService {
       for (const item of input.items) {
         let unitCost = item.unitCost ?? null;
         if (unitCost === null || unitCost === undefined) {
-          unitCost = await this.stockRepo.productCostPrice(tx, item.productId, input.fromWarehouseId);
+          unitCost = await this.stockRepo.productCostPrice(
+            tx,
+            item.productId,
+            input.fromWarehouseId,
+          );
         }
 
         await this.stockRepo.insertStockTransferItem(tx, {
@@ -196,7 +200,8 @@ export class StockService {
 
         let unitCost = item.unitCost;
         if (!unitCost || unitCost <= 0) {
-          unitCost = (await this.stockRepo.productCostPrice(tx, item.productId, input.warehouseId)) ?? 0;
+          unitCost =
+            (await this.stockRepo.productCostPrice(tx, item.productId, input.warehouseId)) ?? 0;
         }
 
         const lineTotal = roundN(Math.abs(item.quantity) * unitCost, 2);
@@ -231,12 +236,28 @@ export class StockService {
         const stockAccount = await this.stockRepo.stockItemClassCode(tx, item.productId);
         if (item.quantity > 0) {
           // زيادة مخزون: Dr المخزون / Cr فروق الجرد
-          journalLines.push({ account_code: stockAccount, debit: lineTotal, memo: `زيادة جرد: ${item.productId}` });
-          journalLines.push({ account_code: "5911", credit: lineTotal, memo: `فروق جرد: ${item.productId}` });
+          journalLines.push({
+            account_code: stockAccount,
+            debit: lineTotal,
+            memo: `زيادة جرد: ${item.productId}`,
+          });
+          journalLines.push({
+            account_code: "5911",
+            credit: lineTotal,
+            memo: `فروق جرد: ${item.productId}`,
+          });
         } else {
           // عجز مخزون: Dr فروق الجرد / Cr المخزون
-          journalLines.push({ account_code: "5911", debit: lineTotal, memo: `عجز جرد: ${item.productId}` });
-          journalLines.push({ account_code: stockAccount, credit: lineTotal, memo: `نقص مخزون: ${item.productId}` });
+          journalLines.push({
+            account_code: "5911",
+            debit: lineTotal,
+            memo: `عجز جرد: ${item.productId}`,
+          });
+          journalLines.push({
+            account_code: stockAccount,
+            credit: lineTotal,
+            memo: `نقص مخزون: ${item.productId}`,
+          });
         }
       }
 

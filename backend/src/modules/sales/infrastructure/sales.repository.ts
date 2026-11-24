@@ -313,7 +313,11 @@ export class SalesRepository {
     return rows[0].id;
   }
 
-  async applyLoyaltyPoints(tx: PoolClient, customerId: string, signedPoints: number): Promise<void> {
+  async applyLoyaltyPoints(
+    tx: PoolClient,
+    customerId: string,
+    signedPoints: number,
+  ): Promise<void> {
     await tx.query(
       `UPDATE public.customers
           SET loyalty_points = GREATEST(0, coalesce(loyalty_points, 0) + $2::int),

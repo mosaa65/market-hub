@@ -14,8 +14,16 @@ export const expenseLineSchema = z.object({
 
 export const createExpenseSchema = z.object({
   lines: z.array(expenseLineSchema).min(1, { message: "يجب إدراج سطر مصروف واحد على الأقل" }),
-  expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  expenseDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   entryType: z.string().nullable().optional(),
   payeeType: z.string().nullable().optional(),
   payeeName: z.string().nullable().optional(),
@@ -32,13 +40,13 @@ export const createExpenseSchema = z.object({
   taxRecoverable: z.boolean().optional(),
 });
 
-export class CreateExpenseDto extends createZodDto(createExpenseSchema) { }
+export class CreateExpenseDto extends createZodDto(createExpenseSchema) {}
 
 export const submitExpenseSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
 });
 
-export class SubmitExpenseDto extends createZodDto(submitExpenseSchema) { }
+export class SubmitExpenseDto extends createZodDto(submitExpenseSchema) {}
 
 export const decideExpenseSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
@@ -46,36 +54,44 @@ export const decideExpenseSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 
-export class DecideExpenseDto extends createZodDto(decideExpenseSchema) { }
+export class DecideExpenseDto extends createZodDto(decideExpenseSchema) {}
 
 export const postExpenseSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
   payNow: z.boolean().optional().default(false),
   paymentMethod: z.string().nullable().optional(),
-  paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  paymentDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
 });
 
-export class PostExpenseDto extends createZodDto(postExpenseSchema) { }
+export class PostExpenseDto extends createZodDto(postExpenseSchema) {}
 
 export const recordExpensePaymentSchema = z.object({
   entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
   amount: z.number().positive({ message: "مبلغ السداد يجب أن يكون موجباً" }),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
-  paymentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  paymentDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   referenceNo: z.string().nullable().optional(),
   note: z.string().nullable().optional(),
 });
 
-export class RecordExpensePaymentDto extends createZodDto(recordExpensePaymentSchema) { }
+export class RecordExpensePaymentDto extends createZodDto(recordExpensePaymentSchema) {}
 
 export const reverseExpensePaymentSchema = z.object({
   paymentId: z.string().uuid({ message: "معرف حركة السداد مطلوب" }),
   reason: z.string().nullable().optional(),
 });
 
-export class ReverseExpensePaymentDto extends createZodDto(reverseExpensePaymentSchema) { }
+export class ReverseExpensePaymentDto extends createZodDto(reverseExpensePaymentSchema) {}

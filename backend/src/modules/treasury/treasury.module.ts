@@ -11,4 +11,4 @@ import { TreasuryController } from "./controllers/treasury.controller";
   providers: [TreasuryRepository, TreasuryService],
   exports: [TreasuryService, TreasuryRepository],
 })
-export class TreasuryModule { }
+export class TreasuryModule {}

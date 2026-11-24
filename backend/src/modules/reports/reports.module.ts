@@ -8,4 +8,4 @@ import { ReportsController } from "./controllers/reports.controller";
   providers: [ReportsRepository, ReportsService],
   exports: [ReportsService, ReportsRepository],
 })
-export class ReportsModule { }
+export class ReportsModule {}

@@ -86,7 +86,16 @@ export class InventoryRepository {
               expiry_date = $5::date, quantity = $6::numeric, unit_cost = $7::numeric,
               note = $8, updated_at = now()
         WHERE id = $1::uuid`,
-      [batchId, b.productId, b.warehouseId, b.batchNumber, b.expiryDate, b.quantity, b.unitCost, b.note],
+      [
+        batchId,
+        b.productId,
+        b.warehouseId,
+        b.batchNumber,
+        b.expiryDate,
+        b.quantity,
+        b.unitCost,
+        b.note,
+      ],
     );
   }
 

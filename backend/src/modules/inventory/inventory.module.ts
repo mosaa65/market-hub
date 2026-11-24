@@ -11,4 +11,4 @@ import { InventoryController } from "./controllers/inventory.controller";
   providers: [InventoryRepository, InventoryService],
   exports: [InventoryService, InventoryRepository],
 })
-export class InventoryModule { }
+export class InventoryModule {}

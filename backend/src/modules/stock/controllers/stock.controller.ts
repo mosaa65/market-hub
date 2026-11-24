@@ -16,16 +16,13 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("stock")
 export class StockController {
-  constructor(private readonly stockService: StockService) { }
+  constructor(private readonly stockService: StockService) {}
 
   @Post("direct-in")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "إدخال مخزني مباشر مع حساب التكلفة (مستودع/مدير/مالك)" })
   @ApiResponse({ status: 200, description: "تم الإدخال المخزني بنجاح" })
-  async directStockIn(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: DirectStockInDto,
-  ) {
+  async directStockIn(@CurrentUser() session: ServerSession, @Body() dto: DirectStockInDto) {
     return this.stockService.directStockIn(session, dto);
   }
 
@@ -33,10 +30,7 @@ export class StockController {
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "إنشاء مناقلة مخزنية ذرية بين مستودعين" })
   @ApiResponse({ status: 201, description: "تم إنشاء وترحيل المناقلة بنجاح" })
-  async createStockTransfer(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: StockTransferDto,
-  ) {
+  async createStockTransfer(@CurrentUser() session: ServerSession, @Body() dto: StockTransferDto) {
     const result = await this.stockService.createStockTransfer(session, dto);
     return { ok: true, ...result };
   }

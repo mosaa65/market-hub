@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "./core/database/database.module";
 import { AuthModule } from "./core/auth/auth.module";
+import { CacheModule } from "./core/cache/cache.module";
 import { HealthModule } from "./core/health/health.module";
 import { IdentityModule } from "./modules/identity/identity.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
@@ -19,6 +20,7 @@ import { ReportsModule } from "./modules/reports/reports.module";
   imports: [
     DatabaseModule,
     AuthModule,
+    CacheModule,
     HealthModule,
     IdentityModule,
     CatalogModule,
@@ -34,4 +36,4 @@ import { ReportsModule } from "./modules/reports/reports.module";
     ReportsModule,
   ],
 })
-export class AppModule { }
+export class AppModule {}

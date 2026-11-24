@@ -1,12 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { PgService } from "@/core/database/pg.service";
+import { CacheService } from "@/core/cache/cache.service";
 import { ServerSession } from "@/core/auth/session-context";
-import {
-  AuthorizationError,
-  BusinessRuleError,
-  NotFoundError,
-} from "@/core/errors/domain-error";
+import { AuthorizationError, BusinessRuleError, NotFoundError } from "@/core/errors/domain-error";
 import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
 import {
   SetDocumentNumberingDto,
@@ -35,51 +32,76 @@ export class CatalogService {
     private readonly txRunner: TransactionRunner,
     private readonly pgService: PgService,
     private readonly identityRepo: IdentityRepository,
-  ) { }
+    private readonly cacheService: CacheService,
+  ) {}
 
   async getProducts() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT id, name, name_ar, sku, barcode, cost_price, sale_price,
-              min_sale_price, tax_rate, is_active, item_nature, base_uom_id
-         FROM public.products
-        WHERE is_active = true
-        ORDER BY name ASC`,
+    return this.cacheService.getOrSet(
+      "catalog:products",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT id, name, name_ar, sku, barcode, cost_price, sale_price,
+                  tax_rate, is_active, item_nature, base_uom_id
+             FROM public.products
+            WHERE is_active = true
+            ORDER BY name ASC`,
+        );
+        return rows;
+      },
+      3 * 60 * 1000,
     );
-    return rows;
   }
 
   async getCustomers() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT id, name, phone, email, credit_limit, balance, is_active, loyalty_points
-         FROM public.customers
-        WHERE is_active = true
-        ORDER BY name ASC`,
+    return this.cacheService.getOrSet(
+      "catalog:customers",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT id, name, phone, email, credit_limit, balance, is_active, loyalty_points
+           FROM public.customers
+          WHERE is_active = true
+          ORDER BY name ASC`,
+        );
+        return rows;
+      },
+      2 * 60 * 1000,
     );
-    return rows;
   }
 
   async getSuppliers() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT id, name, contact_person, phone, email, current_balance, is_active
-         FROM public.suppliers
-        WHERE is_active = true
-        ORDER BY name ASC`,
+    return this.cacheService.getOrSet(
+      "catalog:suppliers",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT id, name, phone, email, address, balance as current_balance, is_active
+             FROM public.suppliers
+            WHERE is_active = true
+            ORDER BY name ASC`,
+        );
+        return rows;
+      },
+      2 * 60 * 1000,
     );
-    return rows;
   }
 
   async getWarehouses() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT id, name, name_ar, code, is_default, is_active
-         FROM public.warehouses
-        WHERE is_active = true
-        ORDER BY is_default DESC, name ASC`,
+    return this.cacheService.getOrSet(
+      "catalog:warehouses",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT id, name, name_ar, code, is_default, is_active
+           FROM public.warehouses
+          WHERE is_active = true
+          ORDER BY is_default DESC, name ASC`,
+        );
+        return rows;
+      },
+      5 * 60 * 1000,
     );
-    return rows;
   }
 
   async setDocumentNumbering(

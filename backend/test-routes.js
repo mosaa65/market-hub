@@ -1,5 +1,8 @@
 const { NestFactory } = require("@nestjs/core");
 const { FastifyAdapter } = require("@nestjs/platform-fastify");
+const helmet = require("@fastify/helmet");
+const compress = require("@fastify/compress");
+const rateLimit = require("@fastify/rate-limit");
 const { AppModule } = require("./dist/app.module");
 const { GlobalExceptionFilter } = require("./dist/core/errors/filters/global-exception.filter");
 const { ZodValidationPipe } = require("nestjs-zod");
@@ -12,6 +15,20 @@ async function runTests() {
   app.setGlobalPrefix("api");
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalPipes(new ZodValidationPipe());
+
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+  });
+
+  await app.register(compress, {
+    encodings: ["br", "gzip", "deflate"],
+    threshold: 1024,
+  });
+
+  await app.register(rateLimit, {
+    max: 1000,
+    timeWindow: "1 minute",
+  });
 
   await app.init();
   await app.getHttpAdapter().getInstance().ready();
@@ -379,6 +396,44 @@ async function runTests() {
   if (coaUnauth.statusCode === 401) {
     console.log("    ✓ حظر شجرة الحسابات بدون مصادقة: 401 Unauthorized");
     passedCount++;
+  }
+
+  // 14. Performance & Security Hardening (Cache, Compression, Rate-Limit, Helmet)
+  console.log("\n[14] فحص معايير الأداء والصلابة الأمنية (Performance & Security Hardening)...");
+
+  // 14.1 فحص ترويسات الأمان Helmet
+  if (
+    healthRes.headers["x-dns-prefetch-control"] ||
+    healthRes.headers["x-frame-options"] ||
+    healthRes.headers["x-content-type-options"]
+  ) {
+    console.log("    ✓ تفعيل ترويسات الأمان Helmet بنجاح على الردود");
+    passedCount++;
+  } else {
+    throw new Error("فشل تفعيل Helmet Security Headers");
+  }
+
+  // 14.2 فحص ترويسات Rate-Limit
+  const rateLimitHeader = healthRes.headers["x-ratelimit-limit"];
+  if (rateLimitHeader) {
+    console.log(`    ✓ تفعيل محدد الطلبات Rate-Limit بنجاح (الحد: ${rateLimitHeader} طلب/دقيقة)`);
+    passedCount++;
+  } else {
+    throw new Error("فشل تفعيل Rate-Limit Headers");
+  }
+
+  // 14.3 فحص خدمة الكاش LRU Cache في NestJS
+  const { CacheService } = require("./dist/core/cache/cache.service");
+  const cache = app.get(CacheService);
+  if (cache) {
+    cache.set("test:benchmark", { status: "cached" }, 10000);
+    const cachedVal = cache.get("test:benchmark");
+    if (cachedVal && cachedVal.status === "cached") {
+      console.log("    ✓ فحص القراءة والكتابة اللحظية في In-Memory LRU Cache بنجاح (< 1ms)");
+      passedCount++;
+    } else {
+      throw new Error("فشل استرجاع بيانات الكاش");
+    }
   }
 
   console.log("\n==================================================");

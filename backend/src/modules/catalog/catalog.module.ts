@@ -9,4 +9,4 @@ import { CatalogService } from "./services/catalog.service";
   providers: [CatalogService],
   exports: [CatalogService],
 })
-export class CatalogModule { }
+export class CatalogModule {}

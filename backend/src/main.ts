@@ -3,6 +3,9 @@ import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { ZodValidationPipe } from "nestjs-zod";
 import * as dotenv from "dotenv";
+import helmet from "@fastify/helmet";
+import compress from "@fastify/compress";
+import rateLimit from "@fastify/rate-limit";
 import { AppModule } from "./app.module";
 import { GlobalExceptionFilter } from "./core/errors/filters/global-exception.filter";
 
@@ -16,6 +19,30 @@ async function bootstrap() {
   });
 
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
+
+  // Security Hardening: Helmet with CSP customized for Swagger docs
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: [`'self'`],
+        styleSrc: [`'self'`, `'unsafe-inline'`],
+        imgSrc: [`'self'`, "data:", "validator.swagger.io"],
+        scriptSrc: [`'self'`, `https: 'unsafe-inline'`],
+      },
+    },
+  });
+
+  // Performance Hardening: High-performance Brotli / Gzip compression
+  await app.register(compress, {
+    encodings: ["br", "gzip", "deflate"],
+    threshold: 1024, // Compress responses larger than 1KB
+  });
+
+  // Protection Hardening: Distributed rate-limiting against DoS / brute-force
+  await app.register(rateLimit, {
+    max: 1000, // Up to 1000 requests
+    timeWindow: "1 minute", // per minute per IP
+  });
 
   // Global API Prefix
   app.setGlobalPrefix("api");

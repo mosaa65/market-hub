@@ -32,12 +32,16 @@ export const createSaleSchema = z.object({
   paid: z.number().min(0).nullable().optional(),
   discount: z.number().min(0).nullable().optional(),
   note: z.string().nullable().optional(),
-  saleDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  saleDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   paymentSplits: z.array(paymentSplitSchema).nullable().optional(),
   items: z.array(saleLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للفاتورة" }),
 });
 
-export class CreateSaleDto extends createZodDto(createSaleSchema) { }
+export class CreateSaleDto extends createZodDto(createSaleSchema) {}
 
 export const returnLineSchema = z.object({
   invoiceItemId: z.string().uuid().nullable().optional(),
@@ -53,11 +57,15 @@ export const createSalesReturnSchema = z.object({
   customerId: z.string().uuid().nullable().optional(),
   refundMethod: z.enum(["cash", "card", "bank_transfer", "mobile_money", "split", "credit"]),
   note: z.string().nullable().optional(),
-  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  returnDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   items: z.array(returnLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للمرتجع" }),
 });
 
-export class CreateSalesReturnDto extends createZodDto(createSalesReturnSchema) { }
+export class CreateSalesReturnDto extends createZodDto(createSalesReturnSchema) {}
 
 export const adjustLoyaltySchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
@@ -66,4 +74,4 @@ export const adjustLoyaltySchema = z.object({
   note: z.string().nullable().optional(),
 });
 
-export class AdjustLoyaltyDto extends createZodDto(adjustLoyaltySchema) { }
+export class AdjustLoyaltyDto extends createZodDto(adjustLoyaltySchema) {}

@@ -12,7 +12,7 @@ export const setDocumentNumberingSchema = z.object({
   nextValue: z.number().int().min(0).nullable().optional(),
 });
 
-export class SetDocumentNumberingDto extends createZodDto(setDocumentNumberingSchema) { }
+export class SetDocumentNumberingDto extends createZodDto(setDocumentNumberingSchema) {}
 
 export const documentNumberingRowSchema = z.object({
   id: z.string(),
@@ -35,4 +35,6 @@ export const setDocumentNumberingResponseSchema = z.object({
   numbering: documentNumberingRowSchema,
 });
 
-export class SetDocumentNumberingResponseDto extends createZodDto(setDocumentNumberingResponseSchema) { }
+export class SetDocumentNumberingResponseDto extends createZodDto(
+  setDocumentNumberingResponseSchema,
+) {}

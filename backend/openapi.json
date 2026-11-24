@@ -11,9 +11,7 @@
           }
         },
         "summary": "فحص جاهزية الخادم وقاعدة البيانات وسرعة الاستجابة",
-        "tags": [
-          "System"
-        ]
+        "tags": ["System"]
       }
     },
     "/api/identity/set-profile-active": {
@@ -48,9 +46,7 @@
           }
         ],
         "summary": "تنشيط أو تعطيل حساب مستخدم (مقتصر على المالك أو مدير المنصة)",
-        "tags": [
-          "Identity"
-        ]
+        "tags": ["Identity"]
       }
     },
     "/api/catalog/document-numbering": {
@@ -85,9 +81,7 @@
           }
         ],
         "summary": "تحديث قواعد وترقيم المستندات (المالك والمدير فقط)",
-        "tags": [
-          "Catalog"
-        ]
+        "tags": ["Catalog"]
       }
     },
     "/api/accounting/journal-entries": {
@@ -115,9 +109,7 @@
           }
         ],
         "summary": "إنشاء قيد محاسبي يدوي متوازن (المالك والمحاسب فقط)",
-        "tags": [
-          "Accounting"
-        ]
+        "tags": ["Accounting"]
       }
     },
     "/api/accounting/journal-entries/reverse": {
@@ -145,9 +137,7 @@
           }
         ],
         "summary": "عكس قيد محاسبي مُرحّل (المالك والمحاسب فقط)",
-        "tags": [
-          "Accounting"
-        ]
+        "tags": ["Accounting"]
       }
     },
     "/api/accounting/fiscal-periods/status": {
@@ -175,9 +165,7 @@
           }
         ],
         "summary": "فتح أو إقفال فترة مالية",
-        "tags": [
-          "Accounting"
-        ]
+        "tags": ["Accounting"]
       }
     },
     "/api/stock/direct-in": {
@@ -205,9 +193,7 @@
           }
         ],
         "summary": "إدخال مخزني مباشر مع حساب التكلفة (مستودع/مدير/مالك)",
-        "tags": [
-          "Stock"
-        ]
+        "tags": ["Stock"]
       }
     },
     "/api/stock/transfers": {
@@ -235,9 +221,7 @@
           }
         ],
         "summary": "إنشاء مناقلة مخزنية ذرية بين مستودعين",
-        "tags": [
-          "Stock"
-        ]
+        "tags": ["Stock"]
       }
     },
     "/api/stock/adjustments": {
@@ -265,9 +249,7 @@
           }
         ],
         "summary": "ترحيل تسوية مخزنية مع القيد المحاسبي التوازني التلقائي",
-        "tags": [
-          "Stock"
-        ]
+        "tags": ["Stock"]
       }
     },
     "/api/stock/costing-method": {
@@ -295,9 +277,7 @@
           }
         ],
         "summary": "تحديد طريقة التكلفة المعتمدة للمنشأة (المالك فقط)",
-        "tags": [
-          "Stock"
-        ]
+        "tags": ["Stock"]
       }
     },
     "/api/inventory/batch-settings": {
@@ -325,9 +305,7 @@
           }
         ],
         "summary": "حفظ وتحديث إعدادات الدفعات للمنشأة (المالك والمدير فقط)",
-        "tags": [
-          "Inventory"
-        ]
+        "tags": ["Inventory"]
       }
     },
     "/api/inventory/batches": {
@@ -355,9 +333,7 @@
           }
         ],
         "summary": "إنشاء أو تحديث دفعة منتج مع مزامنة المخزون",
-        "tags": [
-          "Inventory"
-        ]
+        "tags": ["Inventory"]
       }
     },
     "/api/inventory/batches/delete": {
@@ -385,9 +361,7 @@
           }
         ],
         "summary": "حذف دفعة منتج وتعديل رصيد المخزون",
-        "tags": [
-          "Inventory"
-        ]
+        "tags": ["Inventory"]
       }
     },
     "/api/inventory/products/check-references": {
@@ -415,9 +389,7 @@
           }
         ],
         "summary": "فحص مراجع وحركات المنتج قبل الحذف",
-        "tags": [
-          "Inventory"
-        ]
+        "tags": ["Inventory"]
       }
     },
     "/api/sales": {
@@ -445,9 +417,7 @@
           }
         ],
         "summary": "إنشاء فاتورة بيع ذرية مع قيود المخزون والحسابات",
-        "tags": [
-          "Sales"
-        ]
+        "tags": ["Sales"]
       }
     },
     "/api/sales/returns": {
@@ -475,9 +445,7 @@
           }
         ],
         "summary": "إنشاء مرتجع مبيعات ذري مع إعادة المخزون",
-        "tags": [
-          "Sales"
-        ]
+        "tags": ["Sales"]
       }
     },
     "/api/sales/loyalty/adjust": {
@@ -505,9 +473,7 @@
           }
         ],
         "summary": "تعديل رصيد نقاط الولاء للعميل (اكتساب/استبدال/تعديل)",
-        "tags": [
-          "Sales"
-        ]
+        "tags": ["Sales"]
       }
     },
     "/api/treasury/customer-payments": {
@@ -535,9 +501,7 @@
           }
         ],
         "summary": "تسجيل سند قبض من عميل مع قيد اليومية وتحديث الرصيد",
-        "tags": [
-          "Treasury"
-        ]
+        "tags": ["Treasury"]
       }
     },
     "/api/treasury/supplier-payments": {
@@ -565,9 +529,7 @@
           }
         ],
         "summary": "تسجيل سند صرف لمورد مع قيد اليومية وتحديث الرصيد",
-        "tags": [
-          "Treasury"
-        ]
+        "tags": ["Treasury"]
       }
     },
     "/api/treasury/cheques/clear": {
@@ -595,9 +557,7 @@
           }
         ],
         "summary": "تحصيل شيك بنكي وترحيل قيد التحصيل",
-        "tags": [
-          "Treasury"
-        ]
+        "tags": ["Treasury"]
       }
     },
     "/api/treasury/cheques/bounce": {
@@ -625,9 +585,7 @@
           }
         ],
         "summary": "تسجيل ارتداد شيك وإلغاء أثر السداد",
-        "tags": [
-          "Treasury"
-        ]
+        "tags": ["Treasury"]
       }
     },
     "/api/treasury/recalculate-customer-balance": {
@@ -655,9 +613,7 @@
           }
         ],
         "summary": "إعادة احتساب وتدقيق رصيد العميل من دفتر الأستاذ",
-        "tags": [
-          "Treasury"
-        ]
+        "tags": ["Treasury"]
       }
     },
     "/api/purchasing/invoices": {
@@ -685,9 +641,7 @@
           }
         ],
         "summary": "إنشاء فاتورة مشتريات ذرية مع توريد المخزون وحساب التكلفة",
-        "tags": [
-          "Purchasing"
-        ]
+        "tags": ["Purchasing"]
       }
     },
     "/api/purchasing/returns": {
@@ -715,9 +669,7 @@
           }
         ],
         "summary": "إنشاء مرتجع مشتريات ذري وخصم المخزون",
-        "tags": [
-          "Purchasing"
-        ]
+        "tags": ["Purchasing"]
       }
     },
     "/api/expenses": {
@@ -745,9 +697,7 @@
           }
         ],
         "summary": "إنشاء مستند مصروف جديد (مسودة أو إرسال فوري)",
-        "tags": [
-          "Expenses"
-        ]
+        "tags": ["Expenses"]
       }
     },
     "/api/expenses/submit": {
@@ -775,9 +725,7 @@
           }
         ],
         "summary": "رفع المصروف للاعتماد",
-        "tags": [
-          "Expenses"
-        ]
+        "tags": ["Expenses"]
       }
     },
     "/api/expenses/decide": {
@@ -805,9 +753,7 @@
           }
         ],
         "summary": "اعتماد أو رفض المصروف (المالك والمدير فقط)",
-        "tags": [
-          "Expenses"
-        ]
+        "tags": ["Expenses"]
       }
     },
     "/api/expenses/post": {
@@ -835,9 +781,7 @@
           }
         ],
         "summary": "ترحيل المصروف المعتمد وإنشاء قيد الاستحقاق اليومي",
-        "tags": [
-          "Expenses"
-        ]
+        "tags": ["Expenses"]
       }
     },
     "/api/expenses/payments": {
@@ -865,9 +809,7 @@
           }
         ],
         "summary": "سداد مصروف مرحل مع قيد التسوية اليومي",
-        "tags": [
-          "Expenses"
-        ]
+        "tags": ["Expenses"]
       }
     },
     "/api/production/orders": {
@@ -895,9 +837,7 @@
           }
         ],
         "summary": "تنفيذ وترحيل أمر إنتاج كامل (صرف خامات + مخرجات تامة + قيد محاسبي)",
-        "tags": [
-          "Production"
-        ]
+        "tags": ["Production"]
       }
     },
     "/api/production/orders/reverse": {
@@ -925,9 +865,7 @@
           }
         ],
         "summary": "عكس أمر إنتاج مرحل",
-        "tags": [
-          "Production"
-        ]
+        "tags": ["Production"]
       }
     },
     "/api/milling/custody/intake": {
@@ -955,9 +893,7 @@
           }
         ],
         "summary": "استلام حبوب أمانات من عميل وتوثيق الوزن والأكياس",
-        "tags": [
-          "Milling"
-        ]
+        "tags": ["Milling"]
       }
     },
     "/api/milling/custody/process": {
@@ -985,9 +921,7 @@
           }
         ],
         "summary": "طحن حبوب الأمانات وتحويلها إلى نواتج (دقيق/ردة) في رصيد العميل",
-        "tags": [
-          "Milling"
-        ]
+        "tags": ["Milling"]
       }
     },
     "/api/milling/custody/delivery": {
@@ -1015,9 +949,7 @@
           }
         ],
         "summary": "تسليم نواتج الطحن أو الأمانات للعميل وخصمها من الرصيد",
-        "tags": [
-          "Milling"
-        ]
+        "tags": ["Milling"]
       }
     },
     "/api/reports/chart-of-accounts-tree": {
@@ -1035,9 +967,7 @@
           }
         ],
         "summary": "شجرة الحسابات الهرمية كاملة (دليل الحسابات)",
-        "tags": [
-          "Reports"
-        ]
+        "tags": ["Reports"]
       }
     },
     "/api/reports/supplier-statement": {
@@ -1065,9 +995,7 @@
           }
         ],
         "summary": "كشف حساب مورد تحليلي مع الرصيد التراكمي الجاري",
-        "tags": [
-          "Reports"
-        ]
+        "tags": ["Reports"]
       }
     }
   },

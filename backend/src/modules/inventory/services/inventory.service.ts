@@ -19,7 +19,7 @@ export class InventoryService {
     private readonly inventoryRepo: InventoryRepository,
     private readonly identityRepo: IdentityRepository,
     private readonly stockEngine: StockEngine,
-  ) { }
+  ) {}
 
   async saveBatchSettings(
     session: ServerSession,

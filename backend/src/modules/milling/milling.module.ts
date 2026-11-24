@@ -10,4 +10,4 @@ import { MillingController } from "./controllers/milling.controller";
   providers: [CustodyRepository, MillingService],
   exports: [MillingService, CustodyRepository],
 })
-export class MillingModule { }
+export class MillingModule {}

@@ -26,13 +26,14 @@ export class ExpensesService {
     private readonly expensesRepo: ExpensesRepository,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
-  ) { }
+  ) {}
 
   private async assertStaff(session: ServerSession, tx: any): Promise<void> {
-    const isStaff = await this.identityRepo.hasRole(tx, session.userId, "cashier") ||
-      await this.identityRepo.hasRole(tx, session.userId, "accountant") ||
-      await this.identityRepo.hasRole(tx, session.userId, "manager") ||
-      await this.identityRepo.hasRole(tx, session.userId, "owner");
+    const isStaff =
+      (await this.identityRepo.hasRole(tx, session.userId, "cashier")) ||
+      (await this.identityRepo.hasRole(tx, session.userId, "accountant")) ||
+      (await this.identityRepo.hasRole(tx, session.userId, "manager")) ||
+      (await this.identityRepo.hasRole(tx, session.userId, "owner"));
     if (!isStaff) throw new AuthorizationError("المصادقة بصلاحية موظف مطلوبة لإدارة المصروفات");
   }
 
@@ -129,7 +130,9 @@ export class ExpensesService {
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
       if (!expense) throw new NotFoundError("expense entry", input.entryId);
       if (expense.status !== "PENDING_APPROVAL") {
-        throw new BusinessRuleError(`المصروف ليس في حالة انتظار الاعتماد (الحالة: ${expense.status})`);
+        throw new BusinessRuleError(
+          `المصروف ليس في حالة انتظار الاعتماد (الحالة: ${expense.status})`,
+        );
       }
 
       const action = input.approve ? "approved" : "rejected";
@@ -171,24 +174,41 @@ export class ExpensesService {
       const net = round2(total - tax);
 
       // قيد اليومية: Dr مصاريف عمومية 5501 + Dr ضريبة مدخلات 1316 / Cr ذمم دائنة أو نقدية
-      const creditAccount = input.payNow
-        ? input.bankAccountId ? "1102" : "1101"
-        : "2111"; // ذمم موردين / دائنين
+      const creditAccount = input.payNow ? (input.bankAccountId ? "1102" : "1101") : "2111"; // ذمم موردين / دائنين
 
-      const lines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string | null }> = [];
-      if (net > 0) lines.push({ account_code: "5501", debit: net, memo: `مصروف ${expense.entry_number}` });
-      if (tax > 0) lines.push({ account_code: "1316", debit: tax, memo: `ضريبة مدخلات مصروف ${expense.entry_number}` });
-      lines.push({ account_code: creditAccount, credit: total, memo: `استحقاق مصروف ${expense.entry_number}` });
+      const lines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+      }> = [];
+      if (net > 0)
+        lines.push({ account_code: "5501", debit: net, memo: `مصروف ${expense.entry_number}` });
+      if (tax > 0)
+        lines.push({
+          account_code: "1316",
+          debit: tax,
+          memo: `ضريبة مدخلات مصروف ${expense.entry_number}`,
+        });
+      lines.push({
+        account_code: creditAccount,
+        credit: total,
+        memo: `استحقاق مصروف ${expense.entry_number}`,
+      });
 
       const todayStr = new Date().toISOString().slice(0, 10);
-      const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(tx, session, {
-        memo: `ترحيل مصروف ${expense.entry_number}`,
-        entryDate: input.paymentDate ?? todayStr,
-        sourceType: "expense_entry",
-        sourceId: input.entryId,
-        isSystem: true,
-        lines,
-      });
+      const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
+        tx,
+        session,
+        {
+          memo: `ترحيل مصروف ${expense.entry_number}`,
+          entryDate: input.paymentDate ?? todayStr,
+          sourceType: "expense_entry",
+          sourceId: input.entryId,
+          isSystem: true,
+          lines,
+        },
+      );
 
       return { ok: true, journalEntryId };
     });
@@ -235,8 +255,16 @@ export class ExpensesService {
         sourceId: paymentId,
         isSystem: true,
         lines: [
-          { account_code: "2111", debit: input.amount, memo: `سداد ذمة مصروف ${expense.entry_number}` },
-          { account_code: creditAccount, credit: input.amount, memo: `صرف لسداد مصروف ${expense.entry_number}` },
+          {
+            account_code: "2111",
+            debit: input.amount,
+            memo: `سداد ذمة مصروف ${expense.entry_number}`,
+          },
+          {
+            account_code: creditAccount,
+            credit: input.amount,
+            memo: `صرف لسداد مصروف ${expense.entry_number}`,
+          },
         ],
       });
 

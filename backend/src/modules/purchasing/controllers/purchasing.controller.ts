@@ -11,16 +11,13 @@ import { CreatePurchaseDto, CreatePurchaseReturnDto } from "../dto/purchasing.dt
 @UseGuards(SupabaseAuthGuard)
 @Controller("purchasing")
 export class PurchasingController {
-  constructor(private readonly purchasingService: PurchasingService) { }
+  constructor(private readonly purchasingService: PurchasingService) {}
 
   @Post("invoices")
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "إنشاء فاتورة مشتريات ذرية مع توريد المخزون وحساب التكلفة" })
   @ApiResponse({ status: 201, description: "تم إنشاء فاتورة المشتريات بنجاح" })
-  async createPurchase(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: CreatePurchaseDto,
-  ) {
+  async createPurchase(@CurrentUser() session: ServerSession, @Body() dto: CreatePurchaseDto) {
     const result = await this.purchasingService.createPurchase(session, dto);
     return { ok: true, ...result };
   }

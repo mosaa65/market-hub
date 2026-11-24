@@ -15,7 +15,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("accounting")
 export class AccountingController {
-  constructor(private readonly accountingService: AccountingService) { }
+  constructor(private readonly accountingService: AccountingService) {}
 
   @Post("journal-entries")
   @HttpCode(HttpStatus.CREATED)
@@ -45,10 +45,7 @@ export class AccountingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "فتح أو إقفال فترة مالية" })
   @ApiResponse({ status: 200, description: "تم تغيير حالة الفترة بنجاح" })
-  async setPeriodStatus(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: SetPeriodStatusDto,
-  ) {
+  async setPeriodStatus(@CurrentUser() session: ServerSession, @Body() dto: SetPeriodStatusDto) {
     await this.accountingService.setPeriodStatus(session, dto);
     return { ok: true, message: "تم تغيير حالة الفترة المالية بنجاح" };
   }

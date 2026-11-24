@@ -6,11 +6,11 @@ export const setProfileActiveSchema = z.object({
   isActive: z.boolean({ required_error: "حالة التنشيط مطلوبة" }),
 });
 
-export class SetProfileActiveDto extends createZodDto(setProfileActiveSchema) { }
+export class SetProfileActiveDto extends createZodDto(setProfileActiveSchema) {}
 
 export const setProfileActiveResponseSchema = z.object({
   ok: z.literal(true),
   message: z.string().optional(),
 });
 
-export class SetProfileActiveResponseDto extends createZodDto(setProfileActiveResponseSchema) { }
+export class SetProfileActiveResponseDto extends createZodDto(setProfileActiveResponseSchema) {}

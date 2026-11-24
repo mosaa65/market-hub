@@ -14,7 +14,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("catalog")
 export class CatalogController {
-  constructor(private readonly catalogService: CatalogService) { }
+  constructor(private readonly catalogService: CatalogService) {}
 
   @Post("document-numbering")
   @HttpCode(HttpStatus.OK)

@@ -26,7 +26,7 @@ export class AccountingService {
     private readonly txRunner: TransactionRunner,
     private readonly accountingRepo: AccountingRepository,
     private readonly identityRepo: IdentityRepository,
-  ) { }
+  ) {}
 
   async createJournalEntry(
     session: ServerSession,
@@ -37,7 +37,9 @@ export class AccountingService {
         const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
         const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
         if (!isOwner && !isAccountant) {
-          throw new AuthorizationError("Only an owner or accountant may create manual journal entries");
+          throw new AuthorizationError(
+            "Only an owner or accountant may create manual journal entries",
+          );
         }
       }
       return this.createJournalEntryInner(tx, session, input);
@@ -120,12 +122,19 @@ export class AccountingService {
 
     await this.accountingRepo.finalizeEntry(tx, entryId, totalDebit, totalCredit);
 
-    await this.accountingRepo.insertAudit(tx, "accounting.journal.created", "journal_entry", entryId, session.userId, {
-      entry_number: entryNumber,
-      memo,
-      total: totalDebit,
-      is_system: input.isSystem,
-    });
+    await this.accountingRepo.insertAudit(
+      tx,
+      "accounting.journal.created",
+      "journal_entry",
+      entryId,
+      session.userId,
+      {
+        entry_number: entryNumber,
+        memo,
+        total: totalDebit,
+        is_system: input.isSystem,
+      },
+    );
 
     return { entryId, entryNumber };
   }
@@ -144,7 +153,9 @@ export class AccountingService {
       const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
       if (!entry) throw new NotFoundError("journal entry", input.entryId);
       if (entry.status !== "POSTED") {
-        throw new BusinessRuleError(`Only posted entries can be reversed (status: ${entry.status})`);
+        throw new BusinessRuleError(
+          `Only posted entries can be reversed (status: ${entry.status})`,
+        );
       }
 
       const origLines = await this.accountingRepo.entryLines(tx, input.entryId);

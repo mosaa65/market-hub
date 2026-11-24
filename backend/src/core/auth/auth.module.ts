@@ -6,4 +6,4 @@ import { SupabaseAuthGuard } from "./guards/supabase-auth.guard";
   providers: [SupabaseAuthGuard],
   exports: [SupabaseAuthGuard],
 })
-export class AuthModule { }
+export class AuthModule {}

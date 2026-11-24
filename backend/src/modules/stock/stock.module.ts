@@ -12,4 +12,4 @@ import { StockController } from "./controllers/stock.controller";
   providers: [StockRepository, StockEngine, StockService],
   exports: [StockService, StockEngine, StockRepository],
 })
-export class StockModule { }
+export class StockModule {}

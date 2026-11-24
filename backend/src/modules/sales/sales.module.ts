@@ -12,4 +12,4 @@ import { SalesController } from "./controllers/sales.controller";
   providers: [SalesRepository, SalesService],
   exports: [SalesService, SalesRepository],
 })
-export class SalesModule { }
+export class SalesModule {}

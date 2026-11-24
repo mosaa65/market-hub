@@ -209,11 +209,7 @@ export class TreasuryRepository {
       : 0;
   }
 
-  async debitSupplierBalance(
-    tx: PoolClient,
-    supplierId: string,
-    amount: number,
-  ): Promise<number> {
+  async debitSupplierBalance(tx: PoolClient, supplierId: string, amount: number): Promise<number> {
     const { rows } = await tx.query<{ current_balance: string }>(
       `UPDATE public.suppliers
           SET current_balance = current_balance - $2::numeric, updated_at = now()

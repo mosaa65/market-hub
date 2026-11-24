@@ -17,7 +17,7 @@ export class PurchasingService {
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
-  ) { }
+  ) {}
 
   private async assertPurchasingRole(session: ServerSession, tx: any): Promise<void> {
     for (const r of ["owner", "manager", "warehouse", "accountant"]) {
@@ -32,7 +32,13 @@ export class PurchasingService {
   async createPurchase(
     session: ServerSession,
     input: CreatePurchaseDto,
-  ): Promise<{ invoiceId: string; invoiceNumber: string; total: number; paid: number; remaining: number }> {
+  ): Promise<{
+    invoiceId: string;
+    invoiceNumber: string;
+    total: number;
+    paid: number;
+    remaining: number;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
 
@@ -131,16 +137,33 @@ export class PurchasingService {
       }
 
       // القيد المحاسبي المتوازن: Dr المخزون 1311 وضريبة المدخلات 1316 / Cr النقدية 1101 والموردين 2111
-      const journalLines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string | null }> = [];
+      const journalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+      }> = [];
       if (subtotal > 0) {
-        journalLines.push({ account_code: "1311", debit: subtotal, memo: `مخزون بضاعة مشتريات ${invoiceNumber}` });
+        journalLines.push({
+          account_code: "1311",
+          debit: subtotal,
+          memo: `مخزون بضاعة مشتريات ${invoiceNumber}`,
+        });
       }
       if (totalTax > 0) {
-        journalLines.push({ account_code: "1316", debit: totalTax, memo: `ضريبة مدخلات مشتريات ${invoiceNumber}` });
+        journalLines.push({
+          account_code: "1316",
+          debit: totalTax,
+          memo: `ضريبة مدخلات مشتريات ${invoiceNumber}`,
+        });
       }
       if (paid > 0) {
         const cashAccount = input.bankAccountId ? "1102" : "1101";
-        journalLines.push({ account_code: cashAccount, credit: paid, memo: `سداد فاتورة مشتريات ${invoiceNumber}` });
+        journalLines.push({
+          account_code: cashAccount,
+          credit: paid,
+          memo: `سداد فاتورة مشتريات ${invoiceNumber}`,
+        });
       }
       if (remaining > 0) {
         journalLines.push({

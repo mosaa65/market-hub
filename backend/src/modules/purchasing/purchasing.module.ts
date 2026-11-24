@@ -12,4 +12,4 @@ import { PurchasingController } from "./controllers/purchasing.controller";
   providers: [PurchasingRepository, PurchasingService],
   exports: [PurchasingService, PurchasingRepository],
 })
-export class PurchasingModule { }
+export class PurchasingModule {}

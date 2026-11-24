@@ -35,7 +35,10 @@ export class PgService implements OnModuleDestroy {
       );
     }
     // Default local production or development postgres
-    return process.env.DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:5433/postgres";
+    return (
+      process.env.DATABASE_URL ||
+      "postgresql://postgres:bbb1750d085fc3323699002b7a61d4a3@127.0.0.1:5433/postgres"
+    );
   }
 
   private createPool(): Pool {
@@ -47,10 +50,11 @@ export class PgService implements OnModuleDestroy {
       connectionTimeoutMillis: 10_000,
       ...(isCloudRuntime
         ? {
-          ssl: {
-            rejectUnauthorized: process.env.SUPABASE_DB_SSL_REJECT_UNAUTHORIZED?.trim() !== "false",
-          },
-        }
+            ssl: {
+              rejectUnauthorized:
+                process.env.SUPABASE_DB_SSL_REJECT_UNAUTHORIZED?.trim() !== "false",
+            },
+          }
         : {}),
     });
   }

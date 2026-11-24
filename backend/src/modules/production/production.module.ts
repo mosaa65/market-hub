@@ -12,4 +12,4 @@ import { ProductionController } from "./controllers/production.controller";
   providers: [ProductionRepository, ProductionService],
   exports: [ProductionService, ProductionRepository],
 })
-export class ProductionModule { }
+export class ProductionModule {}

@@ -44,11 +44,7 @@ export class CustodyRepository {
     return rows[0].id;
   }
 
-  async lockCustodyBalance(
-    tx: PoolClient,
-    customerId: string,
-    itemId: string,
-  ): Promise<number> {
+  async lockCustodyBalance(tx: PoolClient, customerId: string, itemId: string): Promise<number> {
     const { rows } = await tx.query<{ balance_kg: string | null }>(
       `SELECT coalesce(sum(
          case when movement_type in ('INTAKE', 'OUTPUT') then quantity_kg

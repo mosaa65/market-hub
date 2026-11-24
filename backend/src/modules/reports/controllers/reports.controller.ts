@@ -11,7 +11,7 @@ import { SupplierStatementDto } from "../dto/reports.dto";
 @UseGuards(SupabaseAuthGuard)
 @Controller("reports")
 export class ReportsController {
-  constructor(private readonly reportsService: ReportsService) { }
+  constructor(private readonly reportsService: ReportsService) {}
 
   @Get("chart-of-accounts-tree")
   @ApiOperation({ summary: "شجرة الحسابات الهرمية كاملة (دليل الحسابات)" })

@@ -1,20 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { ServerSession } from "@/core/auth/session-context";
-import {
-  AuthorizationError,
-  BusinessRuleError,
-  ValidationError,
-} from "@/core/errors/domain-error";
+import { AuthorizationError, BusinessRuleError, ValidationError } from "@/core/errors/domain-error";
 import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
 import { StockEngine } from "@/modules/stock/domain/stock-engine";
 import { AccountingService } from "@/modules/accounting/services/accounting.service";
+import { CacheService } from "@/core/cache/cache.service";
 import { SalesRepository, round2 } from "../infrastructure/sales.repository";
-import {
-  CreateSaleDto,
-  CreateSalesReturnDto,
-  AdjustLoyaltyDto,
-} from "../dto/sales.dto";
+import { CreateSaleDto, CreateSalesReturnDto, AdjustLoyaltyDto } from "../dto/sales.dto";
 
 @Injectable()
 export class SalesService {
@@ -24,7 +17,8 @@ export class SalesService {
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
-  ) { }
+    private readonly cacheService: CacheService,
+  ) {}
 
   private async assertSalesRole(session: ServerSession, tx: any): Promise<void> {
     const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
@@ -41,7 +35,13 @@ export class SalesService {
   async createSale(
     session: ServerSession,
     input: CreateSaleDto,
-  ): Promise<{ invoiceId: string; invoiceNumber: string; total: number; paid: number; remaining: number }> {
+  ): Promise<{
+    invoiceId: string;
+    invoiceNumber: string;
+    total: number;
+    paid: number;
+    remaining: number;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
@@ -80,11 +80,8 @@ export class SalesService {
           throw new BusinessRuleError("يجب تحديد عميل للفواتير الآجلة أو التي تحوي متبقياً");
         }
         await this.salesRepo.customerBalanceLock(tx, input.customerId);
-        const { allowed, currentBalance, creditLimit } = await this.salesRepo.customerCreditLimitAllows(
-          tx,
-          input.customerId,
-          remaining,
-        );
+        const { allowed, currentBalance, creditLimit } =
+          await this.salesRepo.customerCreditLimitAllows(tx, input.customerId, remaining);
         if (!allowed) {
           throw new BusinessRuleError(
             `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remaining}) يتجاوز الحد (${creditLimit})`,
@@ -157,6 +154,7 @@ export class SalesService {
           createdAt: input.saleDate ?? null,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
+        this.cacheService.delete("catalog:customers");
       }
 
       // تسجيل المدفوعات المجزأة إن وُجدت
@@ -177,20 +175,41 @@ export class SalesService {
       }
 
       // القيد المحاسبي المتوازن لمبيعات الفاتورة
-      const journalLines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string | null }> = [];
+      const journalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+      }> = [];
       // 1. الطرف المدين: النقدية أو الذمم
       if (paid > 0) {
-        journalLines.push({ account_code: "1101", debit: paid, memo: `تحصيل فاتورة مبيعات ${invoiceNumber}` });
+        journalLines.push({
+          account_code: "1101",
+          debit: paid,
+          memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
+        });
       }
       if (remaining > 0) {
-        journalLines.push({ account_code: "1211", debit: remaining, memo: `ذمم عملاء — فاتورة ${invoiceNumber}` });
+        journalLines.push({
+          account_code: "1211",
+          debit: remaining,
+          memo: `ذمم عملاء — فاتورة ${invoiceNumber}`,
+        });
       }
       // 2. الطرف الدائن: إيرادات المبيعات وضريبة القيمة المضافة
       if (subtotal > 0) {
-        journalLines.push({ account_code: "4111", credit: subtotal, memo: `إيراد مبيعات فاتورة ${invoiceNumber}` });
+        journalLines.push({
+          account_code: "4111",
+          credit: subtotal,
+          memo: `إيراد مبيعات فاتورة ${invoiceNumber}`,
+        });
       }
       if (totalTax > 0) {
-        journalLines.push({ account_code: "2311", credit: totalTax, memo: `ضريبة القيمة المضافة لمبيعات ${invoiceNumber}` });
+        journalLines.push({
+          account_code: "2311",
+          credit: totalTax,
+          memo: `ضريبة القيمة المضافة لمبيعات ${invoiceNumber}`,
+        });
       }
 
       if (journalLines.length >= 2) {
@@ -288,6 +307,7 @@ export class SalesService {
           createdAt: input.returnDate ?? null,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
+        this.cacheService.delete("catalog:customers");
       }
 
       return { returnId, returnNumber, total };
@@ -304,7 +324,8 @@ export class SalesService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
-      const signedPoints = input.kind === "redeem" ? -Math.abs(input.points) : Math.abs(input.points);
+      const signedPoints =
+        input.kind === "redeem" ? -Math.abs(input.points) : Math.abs(input.points);
       const transactionId = await this.salesRepo.insertLoyaltyTransaction(
         tx,
         input.customerId,

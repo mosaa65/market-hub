@@ -10,7 +10,7 @@ export class IdentityService {
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly identityRepo: IdentityRepository,
-  ) { }
+  ) {}
 
   async setProfileActive(session: ServerSession, input: SetProfileActiveDto): Promise<void> {
     if (!input.userId || input.isActive === undefined || input.isActive === null) {
@@ -32,9 +32,7 @@ export class IdentityService {
         throw new AuthorizationError("You cannot deactivate your own account");
       }
       if (targetIsPlatformAdmin) {
-        throw new AuthorizationError(
-          "Manage platform access through the platform admin registry",
-        );
+        throw new AuthorizationError("Manage platform access through the platform admin registry");
       }
 
       // Business Rule: Lock advisory lock and prevent deactivating last active owner

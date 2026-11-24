@@ -7,4 +7,4 @@ import { TransactionRunner } from "./transaction-runner";
   providers: [PgService, TransactionRunner],
   exports: [PgService, TransactionRunner],
 })
-export class DatabaseModule { }
+export class DatabaseModule {}

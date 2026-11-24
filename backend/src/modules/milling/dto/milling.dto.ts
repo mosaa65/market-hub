@@ -10,7 +10,7 @@ export const custodyIntakeSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export class CustodyIntakeDto extends createZodDto(custodyIntakeSchema) { }
+export class CustodyIntakeDto extends createZodDto(custodyIntakeSchema) {}
 
 export const custodyMillingSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
@@ -24,7 +24,7 @@ export const custodyMillingSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export class CustodyMillingDto extends createZodDto(custodyMillingSchema) { }
+export class CustodyMillingDto extends createZodDto(custodyMillingSchema) {}
 
 export const custodyDeliverySchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
@@ -35,4 +35,4 @@ export const custodyDeliverySchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export class CustodyDeliveryDto extends createZodDto(custodyDeliverySchema) { }
+export class CustodyDeliveryDto extends createZodDto(custodyDeliverySchema) {}

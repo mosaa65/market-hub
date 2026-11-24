@@ -8,4 +8,4 @@ import { IdentityController } from "./controllers/identity.controller";
   providers: [IdentityRepository, IdentityService],
   exports: [IdentityService, IdentityRepository],
 })
-export class IdentityModule { }
+export class IdentityModule {}

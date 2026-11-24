@@ -8,7 +8,11 @@ export const purchaseLineSchema = z.object({
   taxRate: z.number().min(0).max(100).nullable().optional(),
   isService: z.boolean().optional(),
   batchNumber: z.string().nullable().optional(),
-  expiryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  expiryDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   uomId: z.string().uuid().nullable().optional(),
 });
 
@@ -36,7 +40,7 @@ export const createPurchaseSchema = z.object({
   items: z.array(purchaseLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للفاتورة" }),
 });
 
-export class CreatePurchaseDto extends createZodDto(createPurchaseSchema) { }
+export class CreatePurchaseDto extends createZodDto(createPurchaseSchema) {}
 
 export const returnPurchaseLineSchema = z.object({
   invoiceItemId: z.string().uuid().nullable().optional(),
@@ -52,8 +56,14 @@ export const createPurchaseReturnSchema = z.object({
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
   refundMethod: z.string().min(1, { message: "طريقة استرداد القيمة مطلوبة" }),
   note: z.string().nullable().optional(),
-  returnDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
-  items: z.array(returnPurchaseLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للمرتجع" }),
+  returnDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  items: z
+    .array(returnPurchaseLineSchema)
+    .min(1, { message: "يجب اختيار صنف واحد على الأقل للمرتجع" }),
 });
 
-export class CreatePurchaseReturnDto extends createZodDto(createPurchaseReturnSchema) { }
+export class CreatePurchaseReturnDto extends createZodDto(createPurchaseReturnSchema) {}

@@ -2,13 +2,10 @@ import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { PgService } from "@/core/database/pg.service";
 import { ServerSession } from "@/core/auth/session-context";
-import {
-  AuthorizationError,
-  BusinessRuleError,
-  NotFoundError,
-} from "@/core/errors/domain-error";
+import { AuthorizationError, BusinessRuleError, NotFoundError } from "@/core/errors/domain-error";
 import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
 import { AccountingService } from "@/modules/accounting/services/accounting.service";
+import { CacheService } from "@/core/cache/cache.service";
 import { TreasuryRepository } from "../infrastructure/treasury.repository";
 import {
   RecordCustomerPaymentDto,
@@ -26,7 +23,8 @@ export class TreasuryService {
     private readonly treasuryRepo: TreasuryRepository,
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
-  ) { }
+    private readonly cacheService: CacheService,
+  ) {}
 
   private async assertTreasuryRole(session: ServerSession, tx: any): Promise<void> {
     for (const r of ["owner", "manager", "accountant", "cashier"]) {
@@ -95,9 +93,11 @@ export class TreasuryService {
       });
 
       await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      this.cacheService.delete("catalog:customers");
 
       // إنشاء القيد المحاسبي المتوازن (Dr النقدية أو أوراق القبض / Cr ذمم العملاء 1211)
-      const debitAccount = input.method === "cheque" ? "1104" : input.bankAccountId ? "1102" : "1101";
+      const debitAccount =
+        input.method === "cheque" ? "1104" : input.bankAccountId ? "1102" : "1101";
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند قبض ${receiptNumber} من عميل`,
         entryDate: paymentDate,
@@ -106,7 +106,13 @@ export class TreasuryService {
         isSystem: true,
         lines: [
           { account_code: debitAccount, debit: input.amount, memo: `قبض سند ${receiptNumber}` },
-          { account_code: "1211", credit: input.amount, partner_type: "customer", partner_id: input.customerId, memo: `سداد عميل سند ${receiptNumber}` },
+          {
+            account_code: "1211",
+            credit: input.amount,
+            partner_type: "customer",
+            partner_id: input.customerId,
+            memo: `سداد عميل سند ${receiptNumber}`,
+          },
         ],
       });
 
@@ -120,7 +126,12 @@ export class TreasuryService {
   async recordSupplierPayment(
     session: ServerSession,
     input: RecordSupplierPaymentDto,
-  ): Promise<{ paymentId: string; voucherNumber: string; journalEntryId: string; newBalance: number }> {
+  ): Promise<{
+    paymentId: string;
+    voucherNumber: string;
+    journalEntryId: string;
+    newBalance: number;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
@@ -149,7 +160,12 @@ export class TreasuryService {
         createdAt: paymentDate,
       });
 
-      const newBalance = await this.treasuryRepo.debitSupplierBalance(tx, input.supplierId, input.amount);
+      const newBalance = await this.treasuryRepo.debitSupplierBalance(
+        tx,
+        input.supplierId,
+        input.amount,
+      );
+      this.cacheService.delete("catalog:suppliers");
 
       // القيد المحاسبي: Dr ذمم الموردين 2111 / Cr الصندوق أو البنك
       const creditAccount = input.bankAccountId ? "1102" : "1101";
@@ -160,8 +176,18 @@ export class TreasuryService {
         sourceId: paymentId,
         isSystem: true,
         lines: [
-          { account_code: "2111", debit: input.amount, partner_type: "supplier", partner_id: input.supplierId, memo: `سداد مورد سند ${voucherNumber}` },
-          { account_code: creditAccount, credit: input.amount, memo: `صرف من الخزينة سند ${voucherNumber}` },
+          {
+            account_code: "2111",
+            debit: input.amount,
+            partner_type: "supplier",
+            partner_id: input.supplierId,
+            memo: `سداد مورد سند ${voucherNumber}`,
+          },
+          {
+            account_code: creditAccount,
+            credit: input.amount,
+            memo: `صرف من الخزينة سند ${voucherNumber}`,
+          },
         ],
       });
 
@@ -177,10 +203,7 @@ export class TreasuryService {
   /**
    * تحصيل شيك بنكي (Clear Cheque)
    */
-  async clearCheque(
-    session: ServerSession,
-    input: ClearChequeDto,
-  ): Promise<{ ok: boolean }> {
+  async clearCheque(session: ServerSession, input: ClearChequeDto): Promise<{ ok: boolean }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
@@ -190,7 +213,12 @@ export class TreasuryService {
         throw new BusinessRuleError(`لا يمكن تحصيل شيك حالته الحالية: ${cheque.status}`);
       }
 
-      await this.treasuryRepo.updateChequeStatus(tx, input.chequeId, "CLEARED", input.clearedDate || null);
+      await this.treasuryRepo.updateChequeStatus(
+        tx,
+        input.chequeId,
+        "CLEARED",
+        input.clearedDate || null,
+      );
 
       // قيد تحصيل الشيك: Dr البنك 1102 / Cr شيكات تحت التحصيل 1104
       const amount = Number(cheque.amount);
@@ -202,8 +230,16 @@ export class TreasuryService {
         sourceId: input.chequeId,
         isSystem: true,
         lines: [
-          { account_code: "1102", debit: amount, memo: `إيداع شيك ${cheque.cheque_number} في البنك` },
-          { account_code: "1104", credit: amount, memo: `تسوية أوراق قبض شيك ${cheque.cheque_number}` },
+          {
+            account_code: "1102",
+            debit: amount,
+            memo: `إيداع شيك ${cheque.cheque_number} في البنك`,
+          },
+          {
+            account_code: "1104",
+            credit: amount,
+            memo: `تسوية أوراق قبض شيك ${cheque.cheque_number}`,
+          },
         ],
       });
 
@@ -214,10 +250,7 @@ export class TreasuryService {
   /**
    * ارتداد شيك (Bounce Cheque)
    */
-  async bounceCheque(
-    session: ServerSession,
-    input: BounceChequeDto,
-  ): Promise<{ ok: boolean }> {
+  async bounceCheque(session: ServerSession, input: BounceChequeDto): Promise<{ ok: boolean }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
@@ -255,47 +288,66 @@ export class TreasuryService {
       await this.assertTreasuryRole(session, tx);
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
       const balance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      this.cacheService.delete("catalog:customers");
       return { customerId: input.customerId, balance };
     });
   }
 
   async getCashboxes() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT c.id, c.name_ar, c.name_en, c.code, c.account_id, c.warehouse_id,
-              c.is_default, c.is_active, c.notes,
-              json_build_object('id', a.id, 'code', a.code, 'name_ar', a.name_ar) as account
-         FROM public.cashboxes c
-         LEFT JOIN public.accounts a ON a.id = c.account_id
-        WHERE c.is_active = true
-        ORDER BY c.is_default DESC, c.name_ar ASC`,
+    return this.cacheService.getOrSet(
+      "treasury:cashboxes",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT c.id, c.name_ar, c.name_en, c.code, c.account_id, c.warehouse_id,
+                c.is_default, c.is_active, c.notes,
+                json_build_object('id', a.id, 'code', a.code, 'name_ar', a.name_ar) as account
+           FROM public.cashboxes c
+           LEFT JOIN public.accounts a ON a.id = c.account_id
+          WHERE c.is_active = true
+          ORDER BY c.is_default DESC, c.name_ar ASC`,
+        );
+        return rows;
+      },
+      5 * 60 * 1000,
     );
-    return rows;
   }
 
   async getCompanyBankAccounts() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT b.id, b.name_ar, b.name_en, b.kind, b.bank_name, b.account_number,
-              b.iban, b.currency, b.account_id, b.is_default, b.is_active, b.notes,
-              json_build_object('id', a.id, 'code', a.code, 'name_ar', a.name_ar) as account
-         FROM public.company_bank_accounts b
-         LEFT JOIN public.accounts a ON a.id = b.account_id
-        WHERE b.is_active = true
-        ORDER BY b.is_default DESC, b.name_ar ASC`,
+    return this.cacheService.getOrSet(
+      "treasury:bank_accounts",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT b.id, b.name_ar, b.name_en, b.kind, b.bank_name, b.account_number,
+                b.iban, b.currency, b.account_id, b.is_default, b.is_active, b.notes,
+                json_build_object('id', a.id, 'code', a.code, 'name_ar', a.name_ar) as account
+           FROM public.company_bank_accounts b
+           LEFT JOIN public.accounts a ON a.id = b.account_id
+          WHERE b.is_active = true
+          ORDER BY b.is_default DESC, b.name_ar ASC`,
+        );
+        return rows;
+      },
+      5 * 60 * 1000,
     );
-    return rows;
   }
 
   async getPostableAssetAccounts() {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query(
-      `SELECT id, code, name_ar, name_en, account_type
-         FROM public.accounts
-        WHERE is_postable = true
-          AND (account_type = 'ASSET' OR code LIKE '1%')
-        ORDER BY code ASC`,
+    return this.cacheService.getOrSet(
+      "treasury:postable_asset_accounts",
+      async () => {
+        const pool = this.pgService.getPool();
+        const { rows } = await pool.query(
+          `SELECT id, code, name_ar, coalesce(name_ar, '') as name_en, account_type
+           FROM public.accounts
+          WHERE is_postable = true
+            AND (account_type = 'ASSET' OR code LIKE '1%')
+          ORDER BY code ASC`,
+        );
+        return rows;
+      },
+      5 * 60 * 1000,
     );
-    return rows;
   }
 }

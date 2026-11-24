@@ -63,10 +63,10 @@ export class IntegrityError extends DomainError {
 }
 
 /** أخطاء مجالات الأعمال */
-export class SalesError extends BusinessRuleError { }
-export class AccountingError extends BusinessRuleError { }
-export class InventoryError extends BusinessRuleError { }
-export class TreasuryError extends BusinessRuleError { }
-export class ExpensesError extends BusinessRuleError { }
-export class MillingError extends BusinessRuleError { }
-export class ProductionError extends BusinessRuleError { }
+export class SalesError extends BusinessRuleError {}
+export class AccountingError extends BusinessRuleError {}
+export class InventoryError extends BusinessRuleError {}
+export class TreasuryError extends BusinessRuleError {}
+export class ExpensesError extends BusinessRuleError {}
+export class MillingError extends BusinessRuleError {}
+export class ProductionError extends BusinessRuleError {}

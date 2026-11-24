@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  CanActivate,
-  ExecutionContext,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from "@nestjs/common";
 import { FastifyRequest } from "fastify";
 import { ServerSession } from "../session-context";
 
@@ -24,7 +19,9 @@ interface JwtPayload {
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<FastifyRequest & { session?: ServerSession }>();
+    const request = context
+      .switchToHttp()
+      .getRequest<FastifyRequest & { session?: ServerSession }>();
     const authHeader = request.headers.authorization;
 
     if (!authHeader) {

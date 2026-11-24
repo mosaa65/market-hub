@@ -4,17 +4,14 @@ import { SupabaseAuthGuard } from "@/core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "@/core/auth/decorators/current-user.decorator";
 import { ServerSession } from "@/core/auth/session-context";
 import { ProductionService } from "../services/production.service";
-import {
-  CreateProductionOrderDto,
-  ReverseProductionOrderDto,
-} from "../dto/production.dto";
+import { CreateProductionOrderDto, ReverseProductionOrderDto } from "../dto/production.dto";
 
 @ApiTags("Production")
 @ApiBearerAuth()
 @UseGuards(SupabaseAuthGuard)
 @Controller("production")
 export class ProductionController {
-  constructor(private readonly productionService: ProductionService) { }
+  constructor(private readonly productionService: ProductionService) {}
 
   @Post("orders")
   @HttpCode(HttpStatus.CREATED)

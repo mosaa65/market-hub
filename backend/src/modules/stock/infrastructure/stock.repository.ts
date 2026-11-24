@@ -135,7 +135,11 @@ export class StockRepository {
     );
   }
 
-  async productCostPrice(tx: PoolClient, productId: string, _warehouseId?: string): Promise<number | null> {
+  async productCostPrice(
+    tx: PoolClient,
+    productId: string,
+    _warehouseId?: string,
+  ): Promise<number | null> {
     const { rows } = await tx.query<{ cost_price: string | null }>(
       "SELECT cost_price FROM public.products WHERE id = $1::uuid",
       [productId],

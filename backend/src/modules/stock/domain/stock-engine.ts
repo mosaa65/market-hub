@@ -1,23 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { BusinessRuleError } from "@/core/errors/domain-error";
-import {
-  StockRepository,
-  roundN,
-  type StockKeys,
-} from "../infrastructure/stock.repository";
+import { StockRepository, roundN, type StockKeys } from "../infrastructure/stock.repository";
 
 export interface StockDeltaArgs extends StockKeys {
   signedQty: number;
   unitCost: number | null;
   movementKind:
-  | "RECEIPT"
-  | "ISSUE"
-  | "ADJUSTMENT"
-  | "OPENING"
-  | "TRANSFER_IN"
-  | "TRANSFER_OUT"
-  | "PRODUCTION";
+    "RECEIPT" | "ISSUE" | "ADJUSTMENT" | "OPENING" | "TRANSFER_IN" | "TRANSFER_OUT" | "PRODUCTION";
   sourceType: string | null;
   sourceId: string | null;
   note: string | null;
@@ -42,7 +32,7 @@ function legacyMovementType(kind: StockDeltaArgs["movementKind"]): string {
 
 @Injectable()
 export class StockEngine {
-  constructor(private readonly stockRepo: StockRepository) { }
+  constructor(private readonly stockRepo: StockRepository) {}
 
   /**
    * حساب وتطبيق التكلفة الفعلية للحركة (Moving Average Cost Layer)

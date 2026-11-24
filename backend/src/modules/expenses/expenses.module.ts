@@ -11,4 +11,4 @@ import { ExpensesController } from "./controllers/expenses.controller";
   providers: [ExpensesRepository, ExpensesService],
   exports: [ExpensesService, ExpensesRepository],
 })
-export class ExpensesModule { }
+export class ExpensesModule {}

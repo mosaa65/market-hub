@@ -16,7 +16,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("inventory")
 export class InventoryController {
-  constructor(private readonly inventoryService: InventoryService) { }
+  constructor(private readonly inventoryService: InventoryService) {}
 
   @Post("batch-settings")
   @HttpCode(HttpStatus.OK)
@@ -34,10 +34,7 @@ export class InventoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "إنشاء أو تحديث دفعة منتج مع مزامنة المخزون" })
   @ApiResponse({ status: 200, description: "تم حفظ الدفعة بنجاح" })
-  async saveBatch(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: SaveBatchDto,
-  ) {
+  async saveBatch(@CurrentUser() session: ServerSession, @Body() dto: SaveBatchDto) {
     const result = await this.inventoryService.saveBatch(session, dto);
     return { ok: true, ...result };
   }
@@ -46,10 +43,7 @@ export class InventoryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "حذف دفعة منتج وتعديل رصيد المخزون" })
   @ApiResponse({ status: 200, description: "تم حذف الدفعة بنجاح" })
-  async deleteBatch(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: DeleteBatchDto,
-  ) {
+  async deleteBatch(@CurrentUser() session: ServerSession, @Body() dto: DeleteBatchDto) {
     return this.inventoryService.deleteBatch(session, dto);
   }
 

@@ -4,11 +4,7 @@ import { ServerSession } from "@/core/auth/session-context";
 import { AuthorizationError, BusinessRuleError } from "@/core/errors/domain-error";
 import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
 import { CustodyRepository } from "../infrastructure/custody.repository";
-import {
-  CustodyIntakeDto,
-  CustodyMillingDto,
-  CustodyDeliveryDto,
-} from "../dto/milling.dto";
+import { CustodyIntakeDto, CustodyMillingDto, CustodyDeliveryDto } from "../dto/milling.dto";
 
 @Injectable()
 export class MillingService {
@@ -16,7 +12,7 @@ export class MillingService {
     private readonly txRunner: TransactionRunner,
     private readonly custodyRepo: CustodyRepository,
     private readonly identityRepo: IdentityRepository,
-  ) { }
+  ) {}
 
   private async assertMillingRole(session: ServerSession, tx: any): Promise<void> {
     for (const r of ["owner", "manager", "warehouse", "cashier"]) {

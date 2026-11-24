@@ -49,9 +49,10 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const res = exception.getResponse();
-      const message = typeof res === "object" && res !== null && "message" in res
-        ? (res as { message: unknown }).message
-        : exception.message;
+      const message =
+        typeof res === "object" && res !== null && "message" in res
+          ? (res as { message: unknown }).message
+          : exception.message;
 
       return reply.status(status).send({
         ok: false,

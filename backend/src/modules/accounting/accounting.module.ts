@@ -10,4 +10,4 @@ import { AccountingController } from "./controllers/accounting.controller";
   providers: [AccountingRepository, AccountingService],
   exports: [AccountingService, AccountingRepository],
 })
-export class AccountingModule { }
+export class AccountingModule {}

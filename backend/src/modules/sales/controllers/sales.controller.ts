@@ -4,27 +4,20 @@ import { SupabaseAuthGuard } from "@/core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "@/core/auth/decorators/current-user.decorator";
 import { ServerSession } from "@/core/auth/session-context";
 import { SalesService } from "../services/sales.service";
-import {
-  CreateSaleDto,
-  CreateSalesReturnDto,
-  AdjustLoyaltyDto,
-} from "../dto/sales.dto";
+import { CreateSaleDto, CreateSalesReturnDto, AdjustLoyaltyDto } from "../dto/sales.dto";
 
 @ApiTags("Sales")
 @ApiBearerAuth()
 @UseGuards(SupabaseAuthGuard)
 @Controller("sales")
 export class SalesController {
-  constructor(private readonly salesService: SalesService) { }
+  constructor(private readonly salesService: SalesService) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "إنشاء فاتورة بيع ذرية مع قيود المخزون والحسابات" })
   @ApiResponse({ status: 201, description: "تم إنشاء الفاتورة بنجاح" })
-  async createSale(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: CreateSaleDto,
-  ) {
+  async createSale(@CurrentUser() session: ServerSession, @Body() dto: CreateSaleDto) {
     const result = await this.salesService.createSale(session, dto);
     return { ok: true, ...result };
   }
@@ -45,10 +38,7 @@ export class SalesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "تعديل رصيد نقاط الولاء للعميل (اكتساب/استبدال/تعديل)" })
   @ApiResponse({ status: 200, description: "تم تحديث نقاط الولاء بنجاح" })
-  async adjustLoyalty(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: AdjustLoyaltyDto,
-  ) {
+  async adjustLoyalty(@CurrentUser() session: ServerSession, @Body() dto: AdjustLoyaltyDto) {
     const result = await this.salesService.adjustLoyalty(session, dto);
     return { ok: true, ...result };
   }

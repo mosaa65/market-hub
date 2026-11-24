@@ -5,7 +5,7 @@ import { PgService } from "../database/pg.service";
 @ApiTags("System")
 @Controller("health")
 export class HealthController {
-  constructor(private readonly pgService: PgService) { }
+  constructor(private readonly pgService: PgService) {}
 
   @Get()
   @ApiOperation({ summary: "فحص جاهزية الخادم وقاعدة البيانات وسرعة الاستجابة" })

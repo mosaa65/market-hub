@@ -11,7 +11,7 @@ import { SetProfileActiveDto, SetProfileActiveResponseDto } from "../dto/set-pro
 @UseGuards(SupabaseAuthGuard)
 @Controller("identity")
 export class IdentityController {
-  constructor(private readonly identityService: IdentityService) { }
+  constructor(private readonly identityService: IdentityService) {}
 
   @Post("set-profile-active")
   @HttpCode(HttpStatus.OK)

@@ -17,7 +17,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("treasury")
 export class TreasuryController {
-  constructor(private readonly treasuryService: TreasuryService) { }
+  constructor(private readonly treasuryService: TreasuryService) {}
 
   @Post("customer-payments")
   @HttpCode(HttpStatus.CREATED)
@@ -47,10 +47,7 @@ export class TreasuryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "تحصيل شيك بنكي وترحيل قيد التحصيل" })
   @ApiResponse({ status: 200, description: "تم تحصيل الشيك بنجاح" })
-  async clearCheque(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: ClearChequeDto,
-  ) {
+  async clearCheque(@CurrentUser() session: ServerSession, @Body() dto: ClearChequeDto) {
     return this.treasuryService.clearCheque(session, dto);
   }
 
@@ -58,10 +55,7 @@ export class TreasuryController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "تسجيل ارتداد شيك وإلغاء أثر السداد" })
   @ApiResponse({ status: 200, description: "تم تسجيل ارتداد الشيك بنجاح" })
-  async bounceCheque(
-    @CurrentUser() session: ServerSession,
-    @Body() dto: BounceChequeDto,
-  ) {
+  async bounceCheque(@CurrentUser() session: ServerSession, @Body() dto: BounceChequeDto) {
     return this.treasuryService.bounceCheque(session, dto);
   }
 
