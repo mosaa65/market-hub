@@ -57,4 +57,44 @@ export class StockController {
   ) {
     return this.stockService.setCompanyCostingMethod(session, dto);
   }
+
+  @Post("opening-balances")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "إنشاء مستند أرصدة أول المدة" })
+  async createOpeningBalance(
+    @CurrentUser() session: ServerSession,
+    @Body() body: any,
+  ) {
+    return this.stockService.createOpeningBalance(session, body);
+  }
+
+  @Post("opening-balances/update")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تحديث مستند أرصدة أول المدة" })
+  async updateOpeningBalance(
+    @CurrentUser() session: ServerSession,
+    @Body() body: any,
+  ) {
+    return this.stockService.updateOpeningBalance(session, body);
+  }
+
+  @Post("opening-balances/post")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "ترحيل مستند أرصدة أول المدة" })
+  async postOpeningBalance(
+    @CurrentUser() session: ServerSession,
+    @Body() body: { documentId: string },
+  ) {
+    return this.stockService.postOpeningBalance(session, body.documentId);
+  }
+
+  @Post("opening-balances/reverse")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "عكس مستند أرصدة أول المدة" })
+  async reverseOpeningBalance(
+    @CurrentUser() session: ServerSession,
+    @Body() body: { documentId: string; reason: string },
+  ) {
+    return this.stockService.reverseOpeningBalance(session, body);
+  }
 }

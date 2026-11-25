@@ -185,6 +185,45 @@ export class AccountingService {
     });
   }
 
+  /** نسخة داخلية تأخذ tx — تُستخدم من وحدة الخزينة (عكس سند مرحّل) داخل نفس المعاملة */
+  async reverseJournalEntryInner(
+    tx: PoolClient,
+    session: ServerSession,
+    input: ReverseJournalEntryDto,
+  ): Promise<{ reversalId: string; reversalNumber: string }> {
+    const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
+    if (!entry) throw new NotFoundError("journal entry", input.entryId);
+    if (entry.status !== "POSTED") {
+      throw new BusinessRuleError(
+        `Only posted entries can be reversed (status: ${entry.status})`,
+      );
+    }
+
+    const origLines = await this.accountingRepo.entryLines(tx, input.entryId);
+    const reversedLines = origLines.map((l) => ({
+      account_code: l.account_code,
+      debit: l.credit,
+      credit: l.debit,
+      partner_type: l.partner_type,
+      partner_id: l.partner_id,
+      memo: `Reversal: ${input.reason}`,
+    }));
+
+    const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
+    const revResult = await this.createJournalEntryInner(tx, session, {
+      memo,
+      entryDate: input.reversalDate || entry.entry_date,
+      sourceType: "journal_entry",
+      sourceId: input.entryId,
+      isSystem: false,
+      isReversal: true,
+      lines: reversedLines,
+    });
+
+    await this.accountingRepo.markReversed(tx, input.entryId, revResult.entryId);
+    return { reversalId: revResult.entryId, reversalNumber: revResult.entryNumber };
+  }
+
   async setPeriodStatus(session: ServerSession, input: SetPeriodStatusDto): Promise<void> {
     await this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
@@ -210,6 +249,49 @@ export class AccountingService {
         input.periodId,
         session.userId,
         { status: input.status },
+      );
+    });
+  }
+
+  /** تفعيل عقد مقدم/مؤجل من حالة DRAFT إلى ACTIVE مع التدقيق والسجل */
+  async activatePrepaidContract(session: ServerSession, contractId: string): Promise<void> {
+    await this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isAccountant) {
+        throw new AuthorizationError("Only an owner or accountant may activate prepaid contracts");
+      }
+
+      const { rows } = await tx.query<{
+        id: string;
+        contract_number: string;
+        status: string;
+        total_amount: number;
+      }>(
+        "SELECT id, contract_number, status, total_amount FROM public.prepaid_and_deferred_contracts WHERE id = $1::uuid FOR UPDATE",
+        [contractId],
+      );
+      const contract = rows[0];
+      if (!contract) throw new NotFoundError("prepaid contract", contractId);
+      if (contract.status !== "DRAFT") {
+        throw new BusinessRuleError(
+          `Contract ${contract.contract_number} is already in status ${contract.status}`,
+        );
+      }
+      await tx.query("UPDATE public.prepaid_and_deferred_contracts SET status = 'ACTIVE' WHERE id = $1::uuid", [contractId]);
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, $2, 'prepaid_contract', $3::uuid, $4::jsonb)`,
+        [
+          session.userId,
+          "prepaid_contract.activated",
+          contractId,
+          JSON.stringify({
+            contract_number: contract.contract_number,
+            total_amount: contract.total_amount,
+          }),
+        ],
       );
     });
   }

@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+﻿import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { PgService } from "@/core/database/pg.service";
 import { ServerSession } from "@/core/auth/session-context";
@@ -13,7 +13,15 @@ import {
   ClearChequeDto,
   BounceChequeDto,
   RecalcCustomerBalanceDto,
+  RecordCustomerPaymentSplitsDto,
+  RefundCustomerCreditDto,
+  RecordCustomerAdvancePaymentDto,
 } from "../dto/treasury.dto";
+import type { TreasuryVoucherInput } from "../dto/vouchers.dto";
+import {
+  CreatePaymentMethodDto,
+  UpdatePaymentMethodIdentityDto,
+} from "../dto/payment-methods.dto";
 
 @Injectable()
 export class TreasuryService {
@@ -117,6 +125,243 @@ export class TreasuryService {
       });
 
       return { paymentId, receiptNumber };
+    });
+  }
+
+  /**
+   * تسجيل استرداد رصيد دائن لعميل (Customer Credit Refund / Customer Payout)
+   *
+   * العكس المحاسبي للسداد: مدين ذمة العميل 2121 / دائن الصندوق أو البنك.
+   */
+  async refundCustomerCredit(
+    session: ServerSession,
+    input: RefundCustomerCreditDto,
+  ): Promise<{ paymentId: string; voucherNumber: string; newBalance: number }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+
+      await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const paymentDate = input.paymentDate ?? todayStr;
+      const voucherNumber = await this.treasuryRepo.nextSupplierVoucherNumber(tx);
+
+      const paymentId = await this.treasuryRepo.insertSupplierPayment(tx, {
+        supplierId: input.customerId,
+        amount: input.amount,
+        paymentDate,
+        paymentMethod: input.paymentMethod ?? "cash",
+        notes: input.notes ?? null,
+        voucherNumber,
+        dueDate: null,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        createdBy: session.userId,
+      });
+
+      // حركة دفتر العميل: سحب العميل لماله المدفوع مقدماً (ENTRY_TYPE='PAYOUT')
+      await tx.query(
+        `INSERT INTO public.customer_ledger
+           (customer_id, entry_type, amount, reference_id, notes,
+            source_vessel, source_vessel_id, payment_method_id, created_at)
+         VALUES ($1::uuid, 'PAYOUT'::public.customer_ledger_entry_type, $2::numeric, $3::uuid, $4,
+                 'customer_refund', $3::uuid, $5, coalesce($6::timestamptz, now()))`,
+        [
+          input.customerId,
+          String(input.amount),
+          paymentId,
+          `سند استرداد رصيد رقم: ${voucherNumber}`,
+          input.paymentMethodId ?? null,
+          paymentDate,
+        ],
+      );
+
+      const newBalance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      this.cacheService.delete("catalog:customers");
+
+      // القيد المحاسبي: Dr ذمة العميل 1211 / Cr الصندوق أو البنك
+      const creditAccount = input.bankAccountId ? "1102" : "1101";
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `سند استرداد رصيد عميل ${voucherNumber}`,
+        entryDate: paymentDate,
+        sourceType: "customer_refund",
+        sourceId: paymentId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: "1211",
+            debit: input.amount,
+            partner_type: "customer",
+            partner_id: input.customerId,
+            memo: `سحب رصيد سند ${voucherNumber}`,
+          },
+          {
+            account_code: creditAccount,
+            credit: input.amount,
+            memo: `صرف استرداد سند ${voucherNumber}`,
+          },
+        ],
+      });
+
+      return { paymentId, voucherNumber, newBalance };
+    });
+  }
+
+  /**
+   * تسجيل دفعة مقدمة من عميل (Customer Advance Payment)
+   *
+   * تقوم بتوزيع المبلغ تلقائياً على أقدم الفواتير المفتوحة أولاً ثم تعجز البقية كدفعة مقدمة،
+   * وتنشئ قيداً محاسبياً متوازناً في نفس العملية.
+   */
+  async recordCustomerAdvancePayment(
+    session: ServerSession,
+    input: RecordCustomerAdvancePaymentDto,
+  ): Promise<{ paymentId: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+      await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const paymentDate = input.paymentDate ?? todayStr;
+      const methodId = input.paymentMethodId ?? input.method;
+
+      const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
+        customerId: input.customerId,
+        invoiceId: null,
+        amount: input.amount,
+        paymentMethod: input.method,
+        paymentDate,
+        notes: input.note?.trim() || "دفعة مقدمة",
+        receiptNumber: await this.treasuryRepo.nextCustomerReceiptNumber(tx),
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        paymentMethodId: methodId,
+        paymentReference: input.paymentReference ?? null,
+        status: "COMPLETED",
+        createdBy: session.userId,
+      });
+
+      await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
+        customerId: input.customerId,
+        amount: input.amount,
+        referenceId: paymentId,
+        notes: input.note?.trim() || "دفعة مقدمة",
+        paymentMethodId: methodId,
+        createdAt: paymentDate,
+      });
+
+      await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      this.cacheService.delete("catalog:customers");
+
+      // القيد المحاسبي للدفعة المقدمة: Dr النقدية/الوعاء المحلول / Cr ذمم العملاء 1211
+      const debitAccount = input.bankAccountId ? "1102" : "1101";
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `دفعة مقدمة من عميل`,
+        entryDate: paymentDate,
+        sourceType: "customer_advance_payment",
+        sourceId: paymentId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: debitAccount,
+            debit: input.amount,
+            memo: "دفعة مقدمة من عميل",
+          },
+          {
+            account_code: "1211",
+            credit: input.amount,
+            partner_type: "customer",
+            partner_id: input.customerId,
+            memo: "تحصيل دفعة مقدمة",
+          },
+        ],
+      });
+
+      return { paymentId };
+    });
+  }
+
+  /**
+   * تحصيل مجزأ (Multi-tender Customer Payment) — يدعم تعدد طرق الدفع في سند واحد
+   * مع توزيع تلقائي على أقدم الفواتير المفتوحة والتحقق من توازن الأقساط.
+   */
+  async recordCustomerPaymentSplits(
+    session: ServerSession,
+    input: RecordCustomerPaymentSplitsDto,
+  ): Promise<{ paymentId: string; receiptNumber: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+      await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
+
+      if (!Array.isArray(input.splits) || input.splits.length < 2) {
+        throw new BusinessRuleError("التحصيل المجزأ يتطلب وسيطين على الأقل");
+      }
+
+      const total = input.splits.reduce((s, x) => s + x.amount, 0);
+      if (Math.abs(total - input.amount) > 0.001) {
+        throw new BusinessRuleError(
+          `مبلغ التحصيل (${input.amount.toFixed(2)}) لا يتطابق مع مجموع الأقساط (${total.toFixed(2)})`,
+        );
+      }
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const paymentDate = input.paymentDate ?? todayStr;
+      const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
+
+      let lastId = "";
+      for (const s of input.splits) {
+        const method = s.methodId ?? s.method ?? "cash";
+        const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
+          customerId: input.customerId,
+          invoiceId: input.invoiceId ?? null,
+          amount: s.amount,
+          paymentMethod: method,
+          paymentDate,
+          notes: [input.note?.trim(), s.reference?.trim()].filter(Boolean).join(" — ") || null,
+          receiptNumber,
+          cashboxId: s.cashboxId ?? null,
+          bankAccountId: s.bankAccountId ?? null,
+          paymentMethodId: s.paymentMethodId ?? method,
+          paymentReference: s.reference ?? null,
+          status: "COMPLETED",
+          createdBy: session.userId,
+        });
+        lastId = paymentId;
+
+        await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
+          customerId: input.customerId,
+          amount: s.amount,
+          referenceId: paymentId,
+          notes: input.note?.trim() || "دفعة عميل (دفع مجزأ)",
+          paymentMethodId: s.paymentMethodId ?? method,
+          createdAt: paymentDate,
+        });
+      }
+
+      await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
+      this.cacheService.delete("catalog:customers");
+
+      // القيد المحاسبي المتوازن: Dr الوعاء لكل قسط / Cr ذمم العملاء 1211 بالمجموع
+      const lines = input.splits.map((s) => ({
+        account_code: s.bankAccountId ? "1102" : "1101",
+        debit: s.amount,
+        memo: `تحصيل مجزأ ${receiptNumber}`,
+      }));
+      lines.push({
+        account_code: "1211",
+        credit: total,
+        memo: `تحصيل مجزأ سند ${receiptNumber}`,
+      } as any);
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `سند قبض مجزأ ${receiptNumber}`,
+        entryDate: paymentDate,
+        sourceType: "customer_payment_split",
+        sourceId: lastId,
+        isSystem: true,
+        lines,
+      });
+
+      return { paymentId: lastId, receiptNumber };
     });
   }
 
@@ -293,6 +538,736 @@ export class TreasuryService {
     });
   }
 
+  /* ================= سندات القبض والصرف العامة (Treasury Vouchers) ================= */
+
+  /** توليد رقم تسلسلي فريد للسند التالي حسب النوع */
+  private async nextTreasuryVoucherNumber(
+    tx: any,
+    voucherType: "RECEIPT" | "PAYMENT",
+  ): Promise<string> {
+    const { rows } = await tx.query(
+      `SELECT public.next_treasury_voucher_number($1) AS next_num`,
+      [voucherType],
+    );
+    return rows[0]?.next_num;
+  }
+
+  private async isCashboxActive(tx: any, id: string): Promise<boolean> {
+    const { rows } = await tx.query(
+      `SELECT is_active AS ok FROM public.cashboxes WHERE id = $1::uuid`,
+      [id],
+    );
+    return rows[0]?.ok === true;
+  }
+
+  private async isBankAccountActive(tx: any, id: string): Promise<boolean> {
+    const { rows } = await tx.query(
+      `SELECT is_active AS ok FROM public.company_bank_accounts WHERE id = $1::uuid`,
+      [id],
+    );
+    return rows[0]?.ok === true;
+  }
+
+  private async cashboxAccountCode(tx: any, id: string): Promise<string | null> {
+    const { rows } = await tx.query(
+      `SELECT a.code FROM public.cashboxes c JOIN public.accounts a ON a.id = c.account_id
+        WHERE c.id = $1::uuid`,
+      [id],
+    );
+    return rows[0]?.code ?? null;
+  }
+
+  private async bankAccountCode(tx: any, id: string): Promise<string | null> {
+    const { rows } = await tx.query(
+      `SELECT a.code FROM public.company_bank_accounts b JOIN public.accounts a ON a.id = b.account_id
+        WHERE b.id = $1::uuid`,
+      [id],
+    );
+    return rows[0]?.code ?? null;
+  }
+
+  private validateVoucherInput(input: TreasuryVoucherInput) {
+    if (!input.voucherType || !["RECEIPT", "PAYMENT"].includes(input.voucherType)) {
+      throw new BusinessRuleError("نوع السند يجب أن يكون سند قبض (RECEIPT) أو سند صرف (PAYMENT)");
+    }
+    if (!input.amount || Number(input.amount) <= 0) {
+      throw new BusinessRuleError("مبلغ السند يجب أن يكون أكبر من الصفر");
+    }
+    if (!input.partyName || input.partyName.trim() === "") {
+      throw new BusinessRuleError("يجب تحديد اسم الطرف المقابل (المودع / المستلم)");
+    }
+    if (!input.counterAccountId) {
+      throw new BusinessRuleError("يجب تحديد الحساب المالي المقابل من شجرة الحسابات");
+    }
+    if (!input.cashboxId && !input.bankAccountId) {
+      throw new BusinessRuleError("يجب تحديد الوعاء المالي (الصندوق أو الحساب البنكي / المحفظة)");
+    }
+    if (!input.description || input.description.trim() === "") {
+      throw new BusinessRuleError("يجب كتابة البيان التوضيحي للسند");
+    }
+  }
+
+  /* ================= طرق الدفع (Payment Methods) ================= */
+
+  private async canAuthorPaymentMethods(tx: any, userId: string): Promise<boolean> {
+    for (const r of ["owner", "manager"]) {
+      if (await this.identityRepo.hasRole(tx, userId, r)) return true;
+    }
+    return await this.identityRepo.isPlatformSuperadmin(tx, userId);
+  }
+
+  private async assertAuthorPaymentMethods(tx: any, userId: string): Promise<void> {
+    if (!(await this.canAuthorPaymentMethods(tx, userId))) {
+      throw new AuthorizationError(
+        "لا تملك صلاحية إدارة طرق الدفع — هذه الصلاحية لصاحب المنشأة والمدير وسوبر أدمن المنصة",
+      );
+    }
+  }
+
+  private clean(label: string | null | undefined): string | null {
+    const v = (label ?? "").trim();
+    return v === "" ? null : v;
+  }
+
+  private async paymentMethodLedgerAccount(tx: any, methodId: string): Promise<string | null> {
+    const { rows } = await tx.query(`SELECT public.payment_method_ledger_account($1) AS code`, [
+      methodId,
+    ]);
+    return rows[0]?.code ?? null;
+  }
+
+  private async isPlatformSuperadmin(tx: any, userId: string): Promise<boolean> {
+    return await this.identityRepo.isPlatformSuperadmin(tx, userId);
+  }
+
+  async getPaymentMethodAccountLinkage(): Promise<unknown[]> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const { rows } = await tx.query(
+        `SELECT m.id                        AS method_id,
+              m.name_ar                   AS method_name,
+              m.ledger_kind               AS ledger_kind,
+              m.is_active                 AS is_active,
+              coalesce(sa.code, l.account_code)               AS account_code,
+              coalesce(sa.name_ar, ga.name_ar)                AS account_name,
+              (coalesce(sa.id, ga.id) IS NOT NULL)            AS account_exists,
+              coalesce(sa.is_postable, ga.is_postable, false) AS account_postable,
+              CASE
+                WHEN m.ledger_kind IN ('CREDIT', 'OTHER') THEN true
+                ELSE coalesce(
+                  coalesce(sa.id, ga.id) IS NOT NULL
+                  AND coalesce(sa.is_postable, ga.is_postable, false)
+                  AND coalesce(sa.is_active, ga.is_active, false),
+                  false)
+              END                         AS is_healthy
+         FROM public.payment_methods m
+         CROSS JOIN LATERAL (
+           SELECT public.payment_method_ledger_account(m.id) AS account_code
+         ) AS l
+         LEFT JOIN public.payment_method_settings s ON s.payment_method_id = m.id
+         LEFT JOIN public.accounts sa ON sa.id = s.default_account_id
+         LEFT JOIN public.accounts ga ON ga.code = l.account_code
+        ORDER BY m.sort_order, m.id`,
+      );
+      return rows;
+    });
+  }
+
+  private async insertAudit(
+    tx: any,
+    actor: string,
+    action: string,
+    entityType: string,
+    entityId: string | null,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+       VALUES ($1::uuid, $2, $3, $4::uuid, $5::jsonb)`,
+      [actor, action, entityType, entityId, JSON.stringify(payload)],
+    );
+  }
+
+  /** حفظ مسودة سند قبض أو صرف (إنشاء أو تحديث) */
+  async saveTreasuryVoucherDraft(
+    session: ServerSession,
+    input: TreasuryVoucherInput,
+  ): Promise<{ voucherId: string; voucherNumber: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+      this.validateVoucherInput(input);
+
+      let voucherNumber = input.voucherNumber?.trim();
+      if (!voucherNumber) {
+        voucherNumber = await this.nextTreasuryVoucherNumber(tx, input.voucherType);
+      }
+
+      const amt = Number(input.amount.toFixed(2));
+      const vDate = input.voucherDate || new Date().toISOString().split("T")[0];
+      const vType = input.vesselType ?? (input.bankAccountId ? "bank" : "cashbox");
+      const pMethod = input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash");
+
+      if (input.cashboxId && !(await this.isCashboxActive(tx, input.cashboxId))) {
+        throw new BusinessRuleError("الصندوق المختار غير مفعّل أو غير موجود");
+      }
+      if (input.bankAccountId && !(await this.isBankAccountActive(tx, input.bankAccountId))) {
+        throw new BusinessRuleError("الحساب البنكي أو المحفظة المختارة غير مفعّلة أو غير موجودة");
+      }
+
+      if (input.id) {
+        // تحديث مسودة موجودة فقط
+        const { rows: existing } = await tx.query(
+          `SELECT status, voucher_number FROM public.treasury_vouchers WHERE id = $1::uuid FOR UPDATE`,
+          [input.id],
+        );
+        if (!existing.length) throw new NotFoundError("voucher", input.id);
+        if (existing[0].status !== "DRAFT") {
+          throw new BusinessRuleError("لا يمكن تعديل سند مرحل أو معكوس");
+        }
+        voucherNumber = existing[0].voucher_number;
+
+        await tx.query(
+          `UPDATE public.treasury_vouchers
+              SET voucher_date = $2,
+                  voucher_type = $3,
+                  cashbox_id = $4,
+                  bank_account_id = $5,
+                  payment_method = $6,
+                  payment_reference = $7,
+                  counter_account_id = $8,
+                  counter_account_code = $9,
+                  party_name = $10,
+                  amount = $11,
+                  description = $12,
+                  attachment_url = $13,
+                  notes = $14
+            WHERE id = $1::uuid`,
+          [
+            input.id,
+            vDate,
+            input.voucherType,
+            input.cashboxId || null,
+            input.bankAccountId || null,
+            pMethod,
+            input.paymentReference || null,
+            input.counterAccountId,
+            input.counterAccountCode || null,
+            input.partyName.trim(),
+            amt,
+            input.description.trim(),
+            input.attachmentUrl || null,
+            input.notes || null,
+          ],
+        );
+        return { voucherId: input.id, voucherNumber: voucherNumber as string };
+      }
+
+      // إدخال سند جديد بحالة DRAFT
+      const { rows } = await tx.query(
+        `INSERT INTO public.treasury_vouchers (
+           voucher_number, voucher_type, voucher_date, status,
+           vessel_type, cashbox_id, bank_account_id, payment_method,
+           payment_reference, counter_account_id, counter_account_code,
+           party_name, amount, description, attachment_url, notes,
+           created_by
+         ) VALUES (
+           $1, $2, $3, 'DRAFT',
+           $4, $5, $6, $7,
+           $8, $9, $10,
+           $11, $12, $13, $14, $15,
+           $16::uuid
+         ) RETURNING id`,
+        [
+          voucherNumber,
+          input.voucherType,
+          vDate,
+          vType,
+          input.cashboxId || null,
+          input.bankAccountId || null,
+          pMethod,
+          input.paymentReference || null,
+          input.counterAccountId,
+          input.counterAccountCode || null,
+          input.partyName.trim(),
+          amt,
+          input.description.trim(),
+          input.attachmentUrl || null,
+          input.notes || null,
+          session.userId,
+        ],
+      );
+
+      return { voucherId: rows[0].id, voucherNumber: voucherNumber as string };
+    });
+  }
+
+  /** اعتماد وترحيل سند القبض أو الصرف وإنشاء القيد المحاسبي المتوازن */
+  async postTreasuryVoucher(
+    session: ServerSession,
+    input: { voucherId?: string; reason?: string },
+  ): Promise<{ voucherId: string; voucherNumber: string; journalEntryId: string }> {
+    const voucherId = input.voucherId;
+    if (!voucherId) throw new BusinessRuleError("معرف السند مطلوب");
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertTreasuryRole(session, tx);
+
+      // قفل السند وقراءة بياناته
+      const { rows } = await tx.query(
+        `SELECT id, voucher_number, voucher_type, voucher_date, status,
+              vessel_type, payment_method, cashbox_id, bank_account_id,
+              counter_account_id, counter_account_code, party_name, amount, description
+         FROM public.treasury_vouchers
+        WHERE id = $1::uuid FOR UPDATE`,
+        [voucherId],
+      );
+
+      if (!rows.length) throw new NotFoundError("voucher", voucherId);
+      const voucher = rows[0];
+
+      if (voucher.status === "POSTED") {
+        throw new BusinessRuleError("هذا السند مرحل بالفعل مسبقاً");
+      }
+      if (voucher.status === "REVERSED") {
+        throw new BusinessRuleError("لا يمكن ترحيل سند تم إلغاؤه وعكسه");
+      }
+
+      const amt = Number(Number(voucher.amount).toFixed(2));
+      if (amt <= 0) throw new BusinessRuleError("مبلغ السند غير صحيح");
+
+      // تحديد حساب الوعاء المالي (صندوق / بنك / محفظة)
+      let settlementAccountCode: string | null = null;
+      if (voucher.cashbox_id) {
+        settlementAccountCode = await this.cashboxAccountCode(tx, voucher.cashbox_id);
+      } else if (voucher.bank_account_id) {
+        settlementAccountCode = await this.bankAccountCode(tx, voucher.bank_account_id);
+      }
+      if (!settlementAccountCode) {
+        settlementAccountCode =
+          voucher.vessel_type === "wallet"
+            ? "1131"
+            : voucher.vessel_type === "bank"
+              ? "1111"
+              : "1101";
+      }
+
+      // تحديد كود الحساب المقابل
+      let counterCode = voucher.counter_account_code;
+      if (!counterCode) {
+        const accRes = await tx.query(
+          `SELECT code FROM public.accounts WHERE id = $1::uuid`,
+          [voucher.counter_account_id],
+        );
+        counterCode = accRes.rows[0]?.code;
+      }
+      if (!counterCode) {
+        throw new BusinessRuleError("تعذر العثور على كود الحساب المقابل من شجرة الحسابات");
+      }
+
+      const isReceipt = voucher.voucher_type === "RECEIPT";
+      const memoText = isReceipt
+        ? `سند قبض عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`
+        : `سند صرف عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`;
+
+      const journalLines = isReceipt
+        ? [
+            { account_code: settlementAccountCode, debit: amt, memo: `قبض إلى ${settlementAccountCode}` },
+            { account_code: counterCode, credit: amt, memo: `إيداع لحساب ${counterCode} (${voucher.party_name})` },
+          ]
+        : [
+            { account_code: counterCode, debit: amt, memo: `صرف على حساب ${counterCode} (${voucher.party_name})` },
+            { account_code: settlementAccountCode, credit: amt, memo: `صرف من ${settlementAccountCode}` },
+          ];
+
+      const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
+        tx,
+        session,
+        {
+          memo: memoText,
+          entryDate: voucher.voucher_date,
+          sourceType: "treasury_voucher",
+          sourceId: voucher.id,
+          isSystem: true,
+          lines: journalLines,
+        },
+      );
+
+      await tx.query(
+        `UPDATE public.treasury_vouchers
+            SET status = 'POSTED',
+                journal_entry_id = $2::uuid,
+                posted_by = $3::uuid,
+                posted_at = now()
+          WHERE id = $1::uuid`,
+        [voucher.id, journalEntryId, session.userId],
+      );
+
+      return { voucherId: voucher.id, voucherNumber: voucher.voucher_number, journalEntryId };
+    });
+  }
+
+  /** إلغاء وعكس سند قبض أو صرف مرحّل */
+  async reverseTreasuryVoucher(
+    session: ServerSession,
+    input: { voucherId?: string; reason?: string },
+  ): Promise<{ voucherId: string; reversalJournalEntryId?: string }> {
+    const voucherId = input.voucherId;
+    if (!voucherId) throw new BusinessRuleError("معرف السند مطلوب");
+    if (!input.reason || input.reason.trim() === "") {
+      throw new BusinessRuleError("يجب ذكر سبب واضح وموثق لعكس وإلغاء السند المالي");
+    }
+    return this.txRunner.withTransaction(async (tx) => {
+      // التحقق من الصلاحيات (owner, manager, accountant)
+      let authorized = false;
+      for (const r of ["owner", "manager", "accountant"]) {
+        if (await this.identityRepo.hasRole(tx, session.userId, r)) {
+          authorized = true;
+          break;
+        }
+      }
+      if (!authorized) {
+        throw new AuthorizationError("صلاحية إلغاء وعكس السندات المرحلة مقصورة على المحاسبين والمدراء");
+      }
+      if (!input.reason || input.reason.trim() === "") {
+        throw new BusinessRuleError("يجب ذكر سبب واضح وموثق لعكس وإلغاء السند المالي");
+      }
+
+      const { rows } = await tx.query(
+        `SELECT id, voucher_number, status, journal_entry_id
+           FROM public.treasury_vouchers
+          WHERE id = $1::uuid FOR UPDATE`,
+        [voucherId],
+      );
+
+      if (!rows.length) throw new NotFoundError("voucher", voucherId);
+      const voucher = rows[0];
+      if (voucher.status === "REVERSED") {
+        throw new BusinessRuleError("هذا السند ملغي ومعكوس مسبقاً");
+      }
+
+      if (voucher.status === "DRAFT") {
+        await tx.query(
+          `UPDATE public.treasury_vouchers
+              SET status = 'REVERSED',
+                  reversal_reason = $2,
+                  reversed_by = $3::uuid,
+                  reversed_at = now()
+            WHERE id = $1::uuid`,
+          [voucher.id, input.reason.trim(), session.userId],
+        );
+        return { voucherId: voucher.id };
+      }
+
+      // إذا كان السند مرحلاً وله قيد محاسبي، نقوم بعكس القيد محاسبياً
+      let reversalJournalEntryId: string | undefined;
+      if (voucher.journal_entry_id) {
+        const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: voucher.journal_entry_id,
+          reason: `عكس السند ${voucher.voucher_number}: ${input.reason.trim()}`,
+        });
+        reversalJournalEntryId = rev.reversalId;
+      }
+
+      await tx.query(
+        `UPDATE public.treasury_vouchers
+            SET status = 'REVERSED',
+                reversal_reason = $2,
+                reversed_by = $3::uuid,
+                reversed_at = now()
+          WHERE id = $1::uuid`,
+        [voucher.id, input.reason.trim(), session.userId],
+      );
+
+      return { voucherId: voucher.id, reversalJournalEntryId };
+    });
+  }
+
+  /* ================= طرق الدفع — عمليات الإدارة ================= */
+
+  async createPaymentMethod(session: ServerSession, input: CreatePaymentMethodDto) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAuthorPaymentMethods(tx, session.userId);
+
+      const name = this.clean(input.nameAr);
+      if (name === null) throw new BusinessRuleError("اسم طريقة الدفع مطلوب");
+      if (name.length > 60) {
+        throw new BusinessRuleError("اسم طريقة الدفع طويل جداً (الحد 60 حرفاً)");
+      }
+
+      const nameEn = this.clean(input.nameEn);
+      if (nameEn !== null && nameEn.length > 60) {
+        throw new BusinessRuleError("الاسم الإنجليزي طويل جداً (الحد 60 حرفاً)");
+      }
+
+      const legacy = (input.legacyId ?? "").trim().toLowerCase();
+      const kindByLegacy: Record<string, string> = {
+        cash: "CASH",
+        bank_transfer: "BANK",
+        mobile_money: "WALLET",
+      };
+      const kind = kindByLegacy[legacy];
+      if (!kind) {
+        throw new BusinessRuleError(
+          `القيمة المخزّنة "${input.legacyId}" غير متاحة (المتاح: cash, bank_transfer, mobile_money)`,
+        );
+      }
+
+      const contexts =
+        input.contexts && input.contexts.length > 0
+          ? input.contexts
+          : ["pos", "sales", "purchases", "expenses", "customer_collection"];
+
+      const { rows: clash } = await tx.query(
+        `SELECT m.id FROM public.payment_methods m
+          WHERE m.is_active AND lower(btrim(m.name_ar)) = lower($1)`,
+        [name],
+      );
+      if (clash[0]) {
+        throw new BusinessRuleError(`توجد طريقة دفع مفعّلة بهذا الاسم: ${name}`);
+      }
+
+      let base = (nameEn ?? "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      if (base === "") base = "tenant_" + legacy.replace(/^_+|_+$/g, "");
+
+      let autoId = base;
+      let suffix = 1;
+      for (;;) {
+        const { rows } = await tx.query(
+          "SELECT count(*)::text AS n FROM public.payment_methods m WHERE m.id = $1",
+          [autoId],
+        );
+        if (Number(rows[0].n) === 0) break;
+        suffix += 1;
+        autoId = `${base}_${suffix}`;
+      }
+
+      const { rows: orderRows } = await tx.query(
+        "SELECT coalesce(max(m.sort_order), 100) + 10 AS next_order FROM public.payment_methods m",
+      );
+      const sortOrder = orderRows[0].next_order;
+      const defaultAccountCode = await this.paymentMethodLedgerAccount(tx, legacy);
+
+      await tx.query(
+        `INSERT INTO public.payment_methods (
+           id, name_ar, name_en, icon_key, is_active, sort_order, allowed_contexts,
+           ledger_kind, default_account_code, is_credit_term, requires_reference,
+           legacy_ids, legacy_id, default_ledger_kind, is_system, created_by, notes
+         ) VALUES (
+           $1, $2, $3, coalesce($4, 'wallet'), false, $5, $6::text[],
+           $7, $8, false, coalesce($9, true),
+           ARRAY[]::text[], $10, $7, false, $11::uuid, 'طريقة دفع أنشأتها المنشأة.'
+         )`,
+        [
+          autoId,
+          name,
+          nameEn,
+          this.clean(input.iconKey),
+          sortOrder,
+          contexts,
+          kind,
+          defaultAccountCode,
+          input.requiresReference ?? null,
+          legacy,
+          session.userId,
+        ],
+      );
+
+      await tx.query(
+        `INSERT INTO public.payment_method_settings (
+           payment_method_id, enabled, sort_order, enabled_contexts, created_by
+         )
+         SELECT m.id, true, m.sort_order, m.allowed_contexts, $2::uuid
+           FROM public.payment_methods m
+          WHERE m.id = $1
+         ON CONFLICT (payment_method_id) DO NOTHING`,
+        [autoId, session.userId],
+      );
+
+      await this.insertAudit(tx, session.userId, "payment_method.created", "payment_method", null, {
+        id: autoId,
+        name_ar: name,
+        legacy_id: legacy,
+        ledger_kind: kind,
+        contexts,
+        by_platform: await this.isPlatformSuperadmin(tx, session.userId),
+      });
+
+      return { id: autoId };
+    });
+  }
+
+  async updatePaymentMethodIdentity(session: ServerSession, input: UpdatePaymentMethodIdentityDto) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAuthorPaymentMethods(tx, session.userId);
+
+      const { rows } = await tx.query(
+        `SELECT name_ar, name_en, icon_key, is_system
+           FROM public.payment_methods WHERE payment_methods.id = $1 FOR UPDATE`,
+        [input.id],
+      );
+      const current = rows[0];
+      if (!current) {
+        throw new BusinessRuleError(`طريقة الدفع "${input.id}" غير موجودة في الكتالوج`);
+      }
+
+      if (input.nameAr !== undefined && input.nameAr !== null && this.clean(input.nameAr) === null) {
+        throw new BusinessRuleError("اسم طريقة الدفع لا يمكن أن يكون فارغاً");
+      }
+
+      const nameAr = this.clean(input.nameAr) ?? current.name_ar;
+      const nameEn =
+        input.nameEn === undefined || input.nameEn === null
+          ? current.name_en
+          : this.clean(input.nameEn);
+      const iconKey = this.clean(input.iconKey) ?? current.icon_key;
+
+      const { rows: updated } = await tx.query(
+        `UPDATE public.payment_methods m
+            SET name_ar = $2, name_en = $3, icon_key = $4, updated_at = now()
+          WHERE m.id = $1
+          RETURNING m.id, m.name_ar, m.name_en, m.icon_key, m.is_system`,
+        [input.id, nameAr, nameEn, iconKey],
+      );
+
+      await this.insertAudit(tx, session.userId, "payment_method.updated", "payment_method", null, {
+        id: input.id,
+        name_ar: nameAr,
+        name_en: nameEn,
+        icon_key: iconKey,
+        by_platform: await this.isPlatformSuperadmin(tx, session.userId),
+      });
+
+      return updated[0];
+    });
+  }
+
+  async removePaymentMethod(session: ServerSession, methodId: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAuthorPaymentMethods(tx, session.userId);
+
+      const { rows } = await tx.query(
+        `SELECT is_system, name_ar, legacy_id FROM public.payment_methods
+          WHERE public.payment_methods.id = $1 FOR UPDATE`,
+        [methodId],
+      );
+      const row = rows[0];
+      if (!row) {
+        throw new BusinessRuleError(`طريقة الدفع "${methodId}" غير موجودة`);
+      }
+      if (row.is_system) {
+        throw new BusinessRuleError(
+          `لا يمكن حذف طريقة دفع نظامية (${methodId}) — عطّلها أو غيّر تسميتها بدلاً من ذلك`,
+        );
+      }
+
+      const legacy = row.legacy_id;
+      const { rows: usedRows } = await tx.query(
+        `SELECT EXISTS (
+           SELECT 1 FROM public.customer_payment_splits s WHERE s.method::text = $1
+           UNION ALL
+           SELECT 1 FROM public.sales_returns  r WHERE r.refund_method::text = $1
+           UNION ALL
+           SELECT 1 FROM public.purchase_returns r WHERE r.refund_method::text = $1
+           UNION ALL
+           SELECT 1 FROM public.expenses e WHERE e.payment_method::text = $1
+         ) AS in_use`,
+        [legacy],
+      );
+      if (usedRows[0]?.in_use) {
+        throw new BusinessRuleError(
+          `طريقة الدفع "${methodId}" مستخدمة في مستندات قائمة — عطّلها (Disabled) بدلاً من حذفها`,
+        );
+      }
+
+      await this.insertAudit(tx, session.userId, "payment_method.deleted", "payment_method", null, {
+        id: methodId,
+        name_ar: row.name_ar,
+        legacy_id: legacy,
+        by_platform: await this.isPlatformSuperadmin(tx, session.userId),
+      });
+
+      await tx.query("DELETE FROM public.payment_methods WHERE public.payment_methods.id = $1", [
+        methodId,
+      ]);
+
+      return { ok: true as const };
+    });
+  }
+
+  async setPaymentMethodDefaultAccount(
+    session: ServerSession,
+    methodId: string,
+    accountId: string | null,
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAuthorPaymentMethods(tx, session.userId);
+
+      const { rows: kindRows } = await tx.query("SELECT m.ledger_kind, m.is_system FROM public.payment_methods m WHERE m.id = $1", [
+        methodId,
+      ]);
+      const kind = kindRows[0]?.ledger_kind ?? null;
+      if (!kindRows[0]) {
+        throw new BusinessRuleError(`طريقة الدفع غير موجودة أو متوقفة: ${methodId}`);
+      }
+      if (!["CASH", "BANK", "WALLET"].includes(kind ?? "")) {
+        throw new BusinessRuleError(`هذه الطريقة لا تُسوّى على حساب: ${methodId}`);
+      }
+
+      if (accountId) {
+        const { rows } = await tx.query("SELECT code, is_postable, is_active FROM public.accounts a WHERE a.id = $1::uuid", [
+          accountId,
+        ]);
+        const acct = rows[0];
+        if (!acct) {
+          throw new BusinessRuleError("الحساب غير موجود في دليل الحسابات");
+        }
+        if (acct.is_postable !== true || acct.is_active !== true) {
+          throw new BusinessRuleError(`الحساب "${acct.code}" غير قابل للترحيل أو غير مفعّل`);
+        }
+
+        const expected = kind === "CASH" ? "1101" : kind === "BANK" ? "1111" : "1131";
+        const expectedCode = (await this.paymentMethodLedgerAccount(tx, methodId)) ?? expected;
+        const inFamily =
+          acct.code === expected ||
+          acct.code.startsWith(expected) ||
+          acct.code === expectedCode ||
+          acct.code.startsWith(expectedCode);
+        if (!inFamily) {
+          throw new BusinessRuleError(
+            `الحساب "${acct.code}" لا ينتمي إلى عائلة هذه الطريقة (المتوقع ${expected} أو أحد فروعه)`,
+          );
+        }
+      }
+
+      await tx.query(
+        `INSERT INTO public.payment_method_settings AS s (
+           payment_method_id, enabled, sort_order, enabled_contexts, default_account_id,
+           updated_at, updated_by
+         )
+         VALUES (
+           $1, true,
+           coalesce((SELECT m.sort_order FROM public.payment_methods m WHERE m.id = $1), 100),
+           ARRAY[]::text[], $2::uuid, now(), $3::uuid
+         )
+         ON CONFLICT (payment_method_id) DO UPDATE
+           SET default_account_id = EXCLUDED.default_account_id,
+               updated_at         = now(),
+               updated_by         = EXCLUDED.updated_by`,
+        [methodId, accountId, session.userId],
+      );
+
+      const { rows } = await tx.query(
+        `SELECT s.payment_method_id, s.default_account_id::text AS default_account_id, a.code
+           FROM public.payment_method_settings s
+           LEFT JOIN public.accounts a ON a.id = s.default_account_id
+          WHERE s.payment_method_id = $1`,
+        [methodId],
+      );
+      return rows[0];
+    });
+  }
+
   async getCashboxes() {
     return this.cacheService.getOrSet(
       "treasury:cashboxes",
@@ -351,3 +1326,6 @@ export class TreasuryService {
     );
   }
 }
+
+
+

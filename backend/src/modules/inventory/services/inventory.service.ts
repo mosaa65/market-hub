@@ -165,4 +165,177 @@ export class InventoryService {
       return this.inventoryRepo.productReferenceCounts(tx, input.productId);
     });
   }
+
+  async getBatchKpis(warningDays = 30) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const { rows } = await tx.query<{
+        total: string;
+        expired: string;
+        soon: string;
+        valid: string;
+        none: string;
+      }>(
+        `SELECT count(*) AS total,
+                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date <= CURRENT_DATE) AS expired,
+                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date > CURRENT_DATE AND expiry_date <= CURRENT_DATE + ($1::int || ' days')::interval) AS soon,
+                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date > CURRENT_DATE + ($1::int || ' days')::interval) AS valid,
+                count(*) FILTER (WHERE expiry_date IS NULL) AS none
+           FROM public.product_batches`,
+        [warningDays],
+      );
+      const r = rows[0];
+      const total = Number(r.total);
+      const expired = Number(r.expired);
+      const soon = Number(r.soon);
+      const valid = Number(r.valid);
+      const none = Number(r.none);
+      return { total, expired, soon, valid, none, at_risk: expired + soon };
+    });
+  }
+
+  async reconcileBatches(warehouseId?: string | null) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const { rows } = await tx.query(
+        `WITH batch_sums AS (
+           SELECT product_id, warehouse_id, sum(quantity) AS total_batch_qty
+             FROM public.product_batches
+            WHERE ($1::uuid IS NULL OR warehouse_id = $1::uuid)
+            GROUP BY product_id, warehouse_id
+         ),
+         inv_stocks AS (
+           SELECT product_id, warehouse_id, quantity AS inv_qty
+             FROM public.inventory
+            WHERE owner_type = 'COMPANY'
+              AND ($1::uuid IS NULL OR warehouse_id = $1::uuid)
+         )
+         SELECT COALESCE(b.product_id, i.product_id)::text AS product_id,
+                COALESCE(b.warehouse_id, i.warehouse_id)::text AS warehouse_id,
+                COALESCE(b.total_batch_qty, 0)::text AS batch_qty,
+                COALESCE(i.inv_qty, 0)::text AS inventory_qty,
+                (COALESCE(b.total_batch_qty, 0) - COALESCE(i.inv_qty, 0))::text AS difference
+           FROM batch_sums b
+           FULL OUTER JOIN inv_stocks i
+             ON b.product_id = i.product_id AND b.warehouse_id = i.warehouse_id
+          WHERE COALESCE(b.total_batch_qty, 0) <> COALESCE(i.inv_qty, 0)`,
+        [warehouseId ?? null],
+      );
+      return rows;
+    });
+  }
+
+  async receiveCustomerOwnedStock(
+    session: ServerSession,
+    input: { customerId: string; productId: string; warehouseId: string; quantity: number; unitCost?: number; note?: string | null },
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const movementId = await this.stockEngine.postStockDelta(tx, {
+        productId: input.productId,
+        warehouseId: input.warehouseId,
+        ownerType: "CUSTOMER",
+        ownerId: input.customerId,
+        signedQty: input.quantity,
+        unitCost: input.unitCost ?? 0,
+        movementKind: "RECEIPT",
+        sourceType: "custody_intake",
+        sourceId: crypto.randomUUID(),
+        note: input.note ?? null,
+        actorId: session.userId,
+        movementTypeLegacy: "in",
+      });
+      return { movementId };
+    });
+  }
+
+  async releaseCustomerOwnedStock(
+    session: ServerSession,
+    input: { customerId: string; productId: string; warehouseId: string; quantity: number; note?: string | null },
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const movementId = await this.stockEngine.postStockDelta(tx, {
+        productId: input.productId,
+        warehouseId: input.warehouseId,
+        ownerType: "CUSTOMER",
+        ownerId: input.customerId,
+        signedQty: -input.quantity,
+        unitCost: 0,
+        movementKind: "ISSUE",
+        sourceType: "custody_delivery",
+        sourceId: crypto.randomUUID(),
+        note: input.note ?? null,
+        actorId: session.userId,
+        movementTypeLegacy: "out",
+      });
+      return { movementId };
+    });
+  }
+
+  async saveItemPolicy(
+    session: ServerSession,
+    input: {
+      itemId: string;
+      itemNature: string;
+      inventoryPolicy: string;
+      costingMethod: string;
+      tracking: string;
+      isSellable: boolean;
+      isPurchasable: boolean;
+      baseUomId?: string | null;
+      salesUomId?: string | null;
+      purchaseUomId?: string | null;
+    },
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await tx.query(
+        `UPDATE public.products
+            SET item_nature = $2,
+                inventory_policy = $3,
+                costing_method = $4,
+                tracking = $5,
+                is_active = true
+          WHERE id = $1::uuid`,
+        [input.itemId, input.itemNature, input.inventoryPolicy, input.costingMethod, input.tracking],
+      );
+      return { itemId: input.itemId };
+    });
+  }
+
+  async approveItemPolicyChange(
+    session: ServerSession,
+    input: {
+      itemId: string;
+      itemNature: string;
+      inventoryPolicy: string;
+      costingMethod: string;
+      tracking: string;
+      reason: string;
+    },
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      if (!isOwner && !isManager) {
+        throw new AuthorizationError("Only an owner or manager may approve an item policy change");
+      }
+
+      await tx.query(
+        `UPDATE public.products
+            SET item_nature = $2,
+                inventory_policy = $3,
+                costing_method = $4,
+                tracking = $5
+          WHERE id = $1::uuid`,
+        [input.itemId, input.itemNature, input.inventoryPolicy, input.costingMethod, input.tracking],
+      );
+
+      const { rows } = await tx.query<{ id: string }>(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'product.policy_change', 'product', $2::uuid, $3::jsonb)
+         RETURNING id::text`,
+        [session.userId, input.itemId, JSON.stringify({ reason: input.reason })],
+      );
+
+      return { auditId: rows[0].id };
+    });
+  }
+
 }

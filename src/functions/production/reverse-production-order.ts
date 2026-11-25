@@ -1,19 +1,11 @@
-/** Transport — المرحلة 11: عكس تشغيلة إنتاج (استبدال reverse_production_order). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { reverseProductionOrder } from "@/server/domains/production/application/production.service";
+/** Transport — عكس تشغيلة إنتاج عبر RPC قاعدة البيانات. */
+import { supabase } from "@/integrations/supabase/client";
 
-export const reverseProductionOrderFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      orderId: z.string().uuid(),
-      reason: z.string().min(3),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const orderId = await reverseProductionOrder(sessionFromContext(context), data);
-    return { ok: true as const, orderId };
+export const reverseProductionOrderFn = async (args: { data: { orderId: string; reason: string } }) => {
+  const { data, error } = await supabase.rpc("reverse_production_order", {
+    p_order_id: args.data.orderId,
+    p_reason: args.data.reason,
   });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, orderId: data };
+};

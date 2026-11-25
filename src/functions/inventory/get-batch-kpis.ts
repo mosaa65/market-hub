@@ -1,16 +1,7 @@
-/** Transport — المرحلة 3: مؤشرات الدفعات (استبدال get_batch_kpis). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { batchKpis } from "@/server/domains/inventory/application/batches.usecase";
+/** Transport (NestJS) — مؤشرات الدفعات عبر خادم NestJS المستقل. */
+import { nestApi } from "@/lib/api/nest-client";
 
-const inputSchema = z.object({ warningDays: z.number().int().min(1).max(365).optional() });
-
-export const getBatchKpisFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(inputSchema.parse)
-  .handler(async ({ data, context }) => {
-    const kpis = await batchKpis(sessionFromContext(context), data.warningDays ?? 30);
-    return { kpis };
-  });
+export const getBatchKpisFn = async (args: { data: { warningDays?: number } }) => {
+  const { kpis } = await nestApi.inventory.getBatchKpis(args.data);
+  return { kpis };
+};

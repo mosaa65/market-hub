@@ -1,14 +1,11 @@
 /**
  * Expenses Execution Bridge
  *
- * جسر موحد لحركات واعتمادات المصروفات:
- *  1. يحاول إرسال الطلب إلى خادم NestJS Fastify المستقل أولاً عبر `nestApi.expenses`.
- *  2. إذا تعذر الوصول لخادم NestJS المستقل، يعود تلقائياً (Graceful Fallback) إلى
- *     الدوال المدمجة.
+ * جسر موحد لحركات واعتمادات المصروفات.
+ * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
+ * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
  */
 import { nestApi } from "@/lib/api/nest-client";
-import { createExpenseFn } from "@/functions/expenses/create-expense";
-import { submitExpenseFn, postExpenseFn } from "@/functions/expenses/expense-transitions";
 
 export async function executeCreateExpense(args: {
   lines: Array<{
@@ -35,37 +32,10 @@ export async function executeCreateExpense(args: {
   note?: string | null;
   submit?: boolean;
 }): Promise<{ ok: boolean; entryId?: string; entry?: any }> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.expenses.createExpense(args);
-      return { ok: true, entryId: res.entryId, entry: res };
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS create expense failed, falling back to internal runner:", err.message);
-    }
-  }
-
-  const res = await createExpenseFn({ data: args as any });
-  return { ok: res.ok, entry: (res as any).entry };
+  const res = await nestApi.expenses.createExpense(args);
+  return { ok: true, entryId: res.entryId, entry: res };
 }
 
 export async function executeSubmitExpense(entryId: string): Promise<{ ok: boolean }> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.expenses.submitExpense(entryId);
-      return res;
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS submit expense failed, falling back to internal runner:", err.message);
-    }
-  }
-
-  const res = await submitExpenseFn({ data: { entryId } });
-  return { ok: res.ok };
+  return nestApi.expenses.submitExpense(entryId);
 }

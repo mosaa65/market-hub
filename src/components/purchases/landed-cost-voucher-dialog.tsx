@@ -29,7 +29,7 @@ import {
   previewLandedCostAllocationFn,
   createLandedCostVoucherFn,
 } from "@/functions/purchasing/landed-costs";
-import type { SplitEngineResult } from "@/server/domains/purchasing";
+import type { SplitEngineResult } from "@/lib/purchasing/landed-cost-types";
 
 interface LandedCostItemState {
   id: string;

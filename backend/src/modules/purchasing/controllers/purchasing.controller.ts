@@ -33,4 +33,52 @@ export class PurchasingController {
     const result = await this.purchasingService.createPurchaseReturn(session, dto);
     return { ok: true, ...result };
   }
+
+  @Post("landed-costs/candidates")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "جلب فواتير وأنواع تكاليف المشتريات المؤهلة" })
+  async getLandedCostCandidates(
+    @CurrentUser() session: ServerSession,
+    @Body() body: { warehouseId?: string | null; supplierId?: string | null; includeInvoiceId?: string | null },
+  ) {
+    return this.purchasingService.getLandedCostCandidates(
+      session,
+      body.warehouseId,
+      body.supplierId,
+      body.includeInvoiceId,
+    );
+  }
+
+  @Post("landed-costs/preview")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "معاينة توزيع تكاليف المشتريات الإضافية" })
+  async previewLandedCostAllocation(
+    @CurrentUser() session: ServerSession,
+    @Body() body: any,
+  ) {
+    const result = await this.purchasingService.previewLandedCostAllocation(session, body);
+    return { ok: true, result };
+  }
+
+  @Post("landed-costs/vouchers")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إنشاء مستند تكاليف مشتريات إضافية" })
+  async createLandedCostVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() body: any,
+  ) {
+    const result = await this.purchasingService.createLandedCostVoucher(session, body);
+    return { ok: true, ...result };
+  }
+
+  @Post("landed-costs/vouchers/post")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "ترحيل مستند تكاليف مشتريات إضافية" })
+  async postLandedCostVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() body: { voucherId: string },
+  ) {
+    const result = await this.purchasingService.postLandedCostVoucher(session, body.voucherId);
+    return { ok: true, ...result };
+  }
 }

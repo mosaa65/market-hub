@@ -76,3 +76,69 @@ export const recalcCustomerBalanceSchema = z.object({
 });
 
 export class RecalcCustomerBalanceDto extends createZodDto(recalcCustomerBalanceSchema) {}
+
+export const refundCustomerCreditSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  amount: z.number().positive({ message: "مبلغ الاسترداد يجب أن يكون أكبر من صفر" }),
+  paymentMethod: z.string().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  notes: z.string().nullable().optional(),
+});
+
+export class RefundCustomerCreditDto extends createZodDto(refundCustomerCreditSchema) {}
+
+export const recordCustomerAdvancePaymentSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  amount: z.number().positive({ message: "مبلغ الدفعة المقدمة يجب أن يكون أكبر من صفر" }),
+  method: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  paymentMethodId: z.string().nullable().optional(),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
+  paymentDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  note: z.string().nullable().optional(),
+});
+
+export class RecordCustomerAdvancePaymentDto extends createZodDto(
+  recordCustomerAdvancePaymentSchema,
+) {}
+
+export const recordCustomerPaymentSplitsSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  invoiceId: z.string().uuid().nullable().optional(),
+  amount: z.number().positive({ message: "مبلغ التحصيل يجب أن يكون أكبر من صفر" }),
+  paymentDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  note: z.string().nullable().optional(),
+  splits: z
+    .array(
+      z.object({
+        methodId: z.string().nullable().optional(),
+        method: z.string().nullable().optional(),
+        amount: z.number().positive(),
+        reference: z.string().nullable().optional(),
+        cashboxId: z.string().uuid().nullable().optional(),
+        bankAccountId: z.string().uuid().nullable().optional(),
+        paymentMethodId: z.string().nullable().optional(),
+      }),
+    )
+    .min(2, { message: "التحصيل المجزأ يتطلب وسيطين على الأقل" }),
+});
+
+export class RecordCustomerPaymentSplitsDto extends createZodDto(
+  recordCustomerPaymentSplitsSchema,
+) {}

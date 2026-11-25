@@ -5,5 +5,14 @@ services:
     env_file: !override
       - .env.local-production
     ports: !override
-      # The app listens on 3000 inside Docker; clients on this PC use 3001.
-      - "127.0.0.1:3001:3000"
+      # Frontend web app on port 3000
+      - "127.0.0.1:3000:3000"
+
+  backend:
+    image: vortex-erp-backend:local-production
+    container_name: vortex-erp-backend
+    env_file: !override
+      - .env.local-production
+    ports: !override
+      # Standalone NestJS Fastify backend on port 3001
+      - "127.0.0.1:3001:3001"

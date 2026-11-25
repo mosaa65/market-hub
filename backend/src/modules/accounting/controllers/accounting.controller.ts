@@ -41,6 +41,17 @@ export class AccountingController {
     return { ok: true, ...result };
   }
 
+  @Post("prepaid-contracts/activate")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تفعيل عقد مقدم/مؤجل من حالة DRAFT إلى ACTIVE" })
+  async activatePrepaidContract(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: { contractId: string },
+  ) {
+    await this.accountingService.activatePrepaidContract(session, dto.contractId);
+    return { ok: true };
+  }
+
   @Post("fiscal-periods/status")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "فتح أو إقفال فترة مالية" })

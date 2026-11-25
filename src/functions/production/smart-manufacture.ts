@@ -1,49 +1,27 @@
-/** Transport — المرحلة 11: تصنيع ذكي وتحويل مخزون (استبدال smart_manufacture/convert_stock). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import {
-  convertStock,
-  smartManufacture,
-} from "@/server/domains/production/application/production.service";
+/** Transport — تصنيع ذكي وتحويل مخزون عبر RPC قاعدة البيانات. */
+import { supabase } from "@/integrations/supabase/client";
 
-const outputLine = z.object({
-  item_id: z.string().uuid(),
-  qty: z.number().positive(),
-  uom_id: z.string().uuid().nullable().optional(),
-});
-
-export const smartManufactureFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      warehouseId: z.string().uuid(),
-      grainItemId: z.string().uuid(),
-      grainQty: z.number().positive(),
-      grainUomId: z.string().uuid().nullable().optional(),
-      outputs: z.array(outputLine).min(1),
-      notes: z.string().max(2000).nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const ref = await smartManufacture(sessionFromContext(context), data);
-    return { ok: true as const, ref };
+export const smartManufactureFn = async (args: { data: any }) => {
+  const { data, error } = await supabase.rpc("smart_manufacture", {
+    _warehouse_id: args.data.warehouseId,
+    _grain_item_id: args.data.grainItemId,
+    _grain_qty: args.data.grainQty,
+    _outputs: args.data.outputs,
+    _notes: args.data.notes ?? "",
   });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, ref: data };
+};
 
-export const convertStockFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      warehouseId: z.string().uuid(),
-      sourceItemId: z.string().uuid(),
-      sourceQty: z.number().positive(),
-      outputs: z.array(z.object({ item_id: z.string().uuid(), qty: z.number().positive() })).min(1),
-      lossQty: z.number().min(0).nullable().optional(),
-      notes: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const ref = await convertStock(sessionFromContext(context), data);
-    return { ok: true as const, ref };
+export const convertStockFn = async (args: { data: any }) => {
+  const { data, error } = await supabase.rpc("convert_stock", {
+    _warehouse_id: args.data.warehouseId,
+    _source_item_id: args.data.sourceItemId,
+    _source_qty: args.data.sourceQty,
+    _target_item_id: args.data.outputs?.[0]?.item_id ?? args.data.sourceItemId,
+    _target_qty: args.data.outputs?.[0]?.qty ?? args.data.sourceQty,
+    _notes: args.data.notes ?? "",
   });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, ref: data };
+};

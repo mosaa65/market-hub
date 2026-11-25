@@ -1,14 +1,11 @@
 /**
  * Stock Execution Bridge
  *
- * جسر موحد لحركات المخزون والمناقلات والتسويات:
- *  1. يحاول إرسال الطلب إلى خادم NestJS Fastify المستقل أولاً عبر `nestApi.stock`.
- *  2. إذا تعذر الوصول لخادم NestJS المستقل، يعود تلقائياً (Graceful Fallback) إلى
- *     الدوال المدمجة دون تعطيل المعاملات المخزنية.
+ * جسر موحد لحركات المخزون والمناقلات والتسويات.
+ * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
+ * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
  */
 import { nestApi } from "@/lib/api/nest-client";
-import { directStockInFn } from "@/functions/stock/direct-stock-in";
-import { createStockTransferFn } from "@/functions/stock/transfer";
 
 export async function executeDirectStockIn(args: {
   productId: string;
@@ -17,24 +14,10 @@ export async function executeDirectStockIn(args: {
   unitCost?: number | null;
   note?: string | null;
 }): Promise<{ ok: boolean }> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.stock.directStockIn(args);
-      return res;
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS direct-in failed, falling back to internal runner:", err.message);
-    }
+    return nestApi.stock.directStockIn(args);
   }
 
-  const res = await directStockInFn({ data: args });
-  return { ok: res.ok };
-}
-
-export async function executeStockTransfer(args: {
+  export async function executeStockTransfer(args: {
   fromWarehouseId: string;
   toWarehouseId: string;
   transferDate?: string | null;
@@ -47,19 +30,6 @@ export async function executeStockTransfer(args: {
     note?: string | null;
   }>;
 }): Promise<{ transferId: string; transferNumber?: string }> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.stock.createTransfer(args);
-      return { transferId: res.transferId, transferNumber: res.transferNumber };
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS stock transfer failed, falling back to internal runner:", err.message);
-    }
-  }
-
-  const res = await createStockTransferFn({ data: args as any });
-  return { transferId: res.transferId };
+  const res = await nestApi.stock.createTransfer(args);
+  return { transferId: res.transferId, transferNumber: res.transferNumber };
 }

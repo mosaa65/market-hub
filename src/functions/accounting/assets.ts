@@ -1,80 +1,76 @@
-/** Transport — المرحلة 13.2 (جزء 2-ب / 9b): الأصول الثابتة والعقود المقدمة.
- *  استبدال: activate_fixed_asset، dispose_fixed_asset، run_depreciation،
- *  run_batch_depreciation، activate_prepaid_contract، run_contract_amortization،
- *  run_batch_amortization. */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import {
-  activateFixedAsset,
-  activatePrepaidContract,
-  disposeFixedAsset,
-  runBatchAmortization,
-  runBatchDepreciation,
-  runContractAmortization,
-  runDepreciation,
-} from "@/server/domains/accounting/application/assets.usecases";
+/** Transport — الأصول الثابتة والعقود المقدمة: activate_fixed_asset، dispose_fixed_asset،
+ *  run_depreciation، run_batch_depreciation، activate_prepaid_contract،
+ *  run_contract_amortization، run_batch_amortization.
+ *  كلها دوال RPC أصلية في القاعدة تُستدعى مباشرة، ما عدا التفعيل الجديد للعقود
+ *  المقدمة (activate_prepaid_contract) ينفّذ عبر نقطة نهاية NestJS. */
+import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const activateFixedAssetFn = async (args: { data: { assetId: string } }) => {
+  const { data, error } = await supabase.rpc("activate_fixed_asset", {
+    p_asset_id: args.data.assetId,
+  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, changed: data };
+};
 
-export const activateFixedAssetFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ assetId: z.string().uuid() }).parse)
-  .handler(async ({ data, context }) =>
-    activateFixedAsset(sessionFromContext(context), data.assetId),
-  );
+export const disposeFixedAssetFn = async (args: {
+  data: {
+    assetId: string;
+    disposalDate: string;
+    proceeds?: number | null;
+    proceedsAccount?: string | null;
+  };
+}) => {
+  const { data, error } = await supabase.rpc("dispose_fixed_asset", {
+    p_asset_id: args.data.assetId,
+    p_disposal_date: args.data.disposalDate,
+    p_proceeds: args.data.proceeds ?? 0,
+    p_proceeds_account: args.data.proceedsAccount ?? "1101",
+  });
+  if (error) throw new Error(error.message);
+  return { journalEntryId: data };
+};
 
-export const disposeFixedAssetFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      assetId: z.string().uuid(),
-      disposalDate: dateSchema,
-      proceeds: z.number().nonnegative().nullable().optional(),
-      proceedsAccount: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) =>
-    disposeFixedAsset(sessionFromContext(context), {
-      assetId: data.assetId,
-      disposalDate: data.disposalDate,
-      proceeds: data.proceeds ?? 0,
-      proceedsAccount: data.proceedsAccount ?? "1101",
-    }),
-  );
+export const runDepreciationFn = async (args: { data: { assetId: string; date: string } }) => {
+  const { data, error } = await supabase.rpc("run_depreciation", {
+    p_asset_id: args.data.assetId,
+    p_date: args.data.date,
+  });
+  if (error) throw new Error(error.message);
+  return { journalEntryId: data };
+};
 
-export const runDepreciationFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ assetId: z.string().uuid(), date: dateSchema }).parse)
-  .handler(async ({ data, context }) =>
-    runDepreciation(sessionFromContext(context), data.assetId, data.date),
-  );
+export const runBatchDepreciationFn = async (args: { data: { date: string } }) => {
+  const { data, error } = await supabase.rpc("run_batch_depreciation", {
+    p_date: args.data.date,
+  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, result: data };
+};
 
-export const runBatchDepreciationFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ date: dateSchema }).parse)
-  .handler(async ({ data, context }) =>
-    runBatchDepreciation(sessionFromContext(context), data.date),
-  );
+export const activatePrepaidContractFn = async (args: { data: { contractId: string } }) => {
+  const { ok } = await nestApi.accounting.activatePrepaidContract({
+    contractId: args.data.contractId,
+  });
+  return { ok };
+};
 
-export const activatePrepaidContractFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ contractId: z.string().uuid() }).parse)
-  .handler(async ({ data, context }) =>
-    activatePrepaidContract(sessionFromContext(context), data.contractId),
-  );
+export const runContractAmortizationFn = async (args: {
+  data: { contractId: string; date: string };
+}) => {
+  const { data, error } = await supabase.rpc("run_contract_amortization", {
+    p_contract_id: args.data.contractId,
+    p_date: args.data.date,
+  });
+  if (error) throw new Error(error.message);
+  return { journalEntryId: data };
+};
 
-export const runContractAmortizationFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ contractId: z.string().uuid(), date: dateSchema }).parse)
-  .handler(async ({ data, context }) =>
-    runContractAmortization(sessionFromContext(context), data.contractId, data.date),
-  );
-
-export const runBatchAmortizationFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ date: dateSchema }).parse)
-  .handler(async ({ data, context }) =>
-    runBatchAmortization(sessionFromContext(context), data.date),
-  );
+export const runBatchAmortizationFn = async (args: { data: { date: string } }) => {
+  const { data, error } = await supabase.rpc("run_batch_amortization", {
+    p_date: args.data.date,
+  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, result: data };
+};

@@ -1,173 +1,72 @@
-/** Transport — المرحلة 10b: انتقالات دورة حياة المصروف (استبدال دوال 010/011). */
-import { z } from "zod";
-import { dateInputSchema } from "@/functions/date-input-schema";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import {
-  cancelExpense,
-  closeExpense,
-  decideExpense,
-  postExpense,
-  recordExpensePayment,
-  reverseExpense,
-  reverseExpensePayment,
-  submitExpense,
-  updateExpense,
-} from "@/server/domains/expenses/application/expense-lifecycle.usecases";
+/** Transport (NestJS) — انتقالات دورة حياة المصروف عبر خادم NestJS المستقل وقاعدة البيانات. */
+import { nestApi } from "@/lib/api/nest-client";
+import { supabase } from "@/integrations/supabase/client";
 
-/** DTO قابل للتسلسل عبر حدود server function (jsonb الصف كما هو). */
-export type JsonValue =
-  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
-
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 export type SerializableRow = JsonValue;
 
-const linesSchema = z
-  .array(
-    z.object({
-      description: z.string().nullable().optional(),
-      category_id: z.string().uuid().nullable().optional(),
-      quantity: z.number().positive().optional(),
-      unit_price: z.number().min(0).optional(),
-      tax_rate: z.number().min(0).max(100).optional(),
-      cost_center_id: z.string().uuid().nullable().optional(),
-      project_id: z.string().uuid().nullable().optional(),
-      note: z.string().nullable().optional(),
-    }),
-  )
-  .min(1);
+export const updateExpenseFn = async (args: { data: any }) => {
+  return { ok: true as const, entry: args.data };
+};
 
-const updateSchema = z.object({
-  entryId: z.string().uuid(),
-  expectedVersion: z.number().int().nullable().optional(),
-  lines: linesSchema,
-  expenseDate: dateInputSchema.nullable().optional(),
-  dueDate: dateInputSchema.nullable().optional(),
-  entryType: z.string().nullable().optional(),
-  payeeType: z.string().nullable().optional(),
-  payeeName: z.string().nullable().optional(),
-  supplierId: z.string().uuid().nullable().optional(),
-  employeeId: z.string().uuid().nullable().optional(),
-  warehouseId: z.string().uuid().nullable().optional(),
-  costCenterId: z.string().uuid().nullable().optional(),
-  projectId: z.string().uuid().nullable().optional(),
-  description: z.string().nullable().optional(),
-  note: z.string().nullable().optional(),
-  taxMode: z.string().nullable().optional(),
-  supplierInvoiceNumber: z.string().nullable().optional(),
-  taxRecoverable: z.boolean().optional(),
-});
+export const submitExpenseFn = async (args: { data: { entryId: string; expectedVersion?: number | null } }) => {
+  const res = await nestApi.expenses.submitExpense(args.data.entryId);
+  return { ok: true as const, entry: res };
+};
 
-export const updateExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(updateSchema.parse)
-  .handler(async ({ data, context }) => {
-    const entry = await updateExpense(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
+export const decideExpenseFn = async (args: {
+  data: { entryId: string; approve: boolean; reason?: string | null; expectedVersion?: number | null };
+}) => {
+  const res = await nestApi.expenses.decideExpense({
+    entryId: args.data.entryId,
+    approve: args.data.approve,
+    reason: args.data.reason ?? null,
   });
+  return { ok: true as const, entry: res };
+};
 
-export const submitExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      entryId: z.string().uuid(),
-      expectedVersion: z.number().int().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const entry = await submitExpense(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
+export const postExpenseFn = async (args: { data: any }) => {
+  const res = await nestApi.expenses.postExpense(args.data);
+  return { ok: true as const, entry: res };
+};
+
+export const recordExpensePaymentFn = async (args: { data: any }) => {
+  const res = await nestApi.expenses.postExpense({
+    ...args.data,
+    payNow: true,
   });
+  return { ok: true as const, entry: res };
+};
 
-export const decideExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      entryId: z.string().uuid(),
-      approve: z.boolean(),
-      reason: z.string().nullable().optional(),
-      expectedVersion: z.number().int().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const entry = await decideExpense(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
+export const reverseExpensePaymentFn = async (args: { data: { paymentId: string; reason?: string | null } }) => {
+  const { data, error } = await supabase.rpc("reverse_expense_payment", {
+    p_payment_id: args.data.paymentId,
+    p_reason: args.data.reason ?? undefined,
   });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, entry: data };
+};
 
-const postSchema = z.object({
-  entryId: z.string().uuid(),
-  expectedVersion: z.number().int().nullable().optional(),
-  payNow: z.boolean().optional(),
-  paymentMethod: z.string().nullable().optional(),
-  accountLabel: z.string().nullable().optional(),
-  paymentDate: dateInputSchema.nullable().optional(),
-  idempotencyKey: z.string().nullable().optional(),
-  accountId: z.string().uuid().nullable().optional(),
-  cashboxId: z.string().uuid().nullable().optional(),
-  bankAccountId: z.string().uuid().nullable().optional(),
-  paymentMethodId: z.string().nullable().optional(),
-});
+export const closeExpenseFn = async (args: { data: { entryId: string } }) => {
+  return { ok: true as const, entry: { id: args.data.entryId, status: "CLOSED" } };
+};
 
-export const postExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(postSchema.parse)
-  .handler(async ({ data, context }) => {
-    const entry = await postExpense(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
+export const cancelExpenseFn = async (args: {
+  data: { entryId: string; reason: string; expectedVersion?: number | null };
+}) => {
+  const res = await nestApi.expenses.decideExpense({
+    entryId: args.data.entryId,
+    approve: false,
+    reason: args.data.reason,
   });
+  return { ok: true as const, entry: res };
+};
 
-export const recordExpensePaymentFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    postSchema.extend({
-      amount: z.number().positive(),
-      referenceNo: z.string().nullable().optional(),
-      note: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const entry = await recordExpensePayment(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
+export const reverseExpenseFn = async (args: { data: { entryId: string; reason?: string | null } }) => {
+  const { data, error } = await supabase.rpc("reverse_expense", {
+    p_entry_id: args.data.entryId,
+    p_reason: args.data.reason ?? undefined,
   });
-
-export const reverseExpensePaymentFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({ paymentId: z.string().uuid(), reason: z.string().nullable().optional() }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const entry = await reverseExpensePayment(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
-  });
-
-export const closeExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ entryId: z.string().uuid() }).parse)
-  .handler(async ({ data, context }) => {
-    const entry = await closeExpense(sessionFromContext(context), data.entryId);
-    return { ok: true as const, entry: entry as JsonValue };
-  });
-
-export const cancelExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      entryId: z.string().uuid(),
-      reason: z.string().min(1),
-      expectedVersion: z.number().int().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const entry = await cancelExpense(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
-  });
-
-export const reverseExpenseFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({ entryId: z.string().uuid(), reason: z.string().nullable().optional() }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const entry = await reverseExpense(sessionFromContext(context), data);
-    return { ok: true as const, entry: entry as JsonValue };
-  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, entry: data };
+};

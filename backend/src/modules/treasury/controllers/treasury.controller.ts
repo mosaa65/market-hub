@@ -10,7 +10,21 @@ import {
   ClearChequeDto,
   BounceChequeDto,
   RecalcCustomerBalanceDto,
+  RefundCustomerCreditDto,
+  RecordCustomerAdvancePaymentDto,
+  RecordCustomerPaymentSplitsDto,
 } from "../dto/treasury.dto";
+import {
+  SaveTreasuryVoucherDto,
+  PostTreasuryVoucherDto,
+  ReverseTreasuryVoucherDto,
+} from "../dto/vouchers.dto";
+import {
+  CreatePaymentMethodDto,
+  UpdatePaymentMethodIdentityDto,
+  RemovePaymentMethodDto,
+  SetPaymentMethodDefaultAccountDto,
+} from "../dto/payment-methods.dto";
 
 @ApiTags("Treasury")
 @ApiBearerAuth()
@@ -28,6 +42,41 @@ export class TreasuryController {
     @Body() dto: RecordCustomerPaymentDto,
   ) {
     const result = await this.treasuryService.recordCustomerPayment(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("customer-payment-splits")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "تحصيل مجزأ من عميل بعدة طرق دفع مع توزيع تلقائي" })
+  async recordCustomerPaymentSplits(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: RecordCustomerPaymentSplitsDto,
+  ) {
+    const result = await this.treasuryService.recordCustomerPaymentSplits(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("customer-refunds")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "استرداد رصيد دائن لعميل (سحب العميل لماله المدفوع مقدماً)" })
+  @ApiResponse({ status: 201, description: "تم تسجيل سند الاسترداد بنجاح" })
+  async refundCustomerCredit(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: RefundCustomerCreditDto,
+  ) {
+    const result = await this.treasuryService.refundCustomerCredit(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("customer-advance-payments")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "تسجيل دفعة مقدمة من عميل مع توزيعها على أقدم الفواتير المفتوحة" })
+  @ApiResponse({ status: 201, description: "تم تسجيل الدفعة المقدمة بنجاح" })
+  async recordCustomerAdvancePayment(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: RecordCustomerAdvancePaymentDto,
+  ) {
+    const result = await this.treasuryService.recordCustomerAdvancePayment(session, dto);
     return { ok: true, ...result };
   }
 
@@ -69,6 +118,96 @@ export class TreasuryController {
   ) {
     const result = await this.treasuryService.recalculateCustomerBalance(session, dto);
     return { ok: true, ...result };
+  }
+
+  @Post("vouchers")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "حفظ مسودة سند قبض أو صرف عام (إنشاء أو تحديث)" })
+  async saveTreasuryVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: SaveTreasuryVoucherDto,
+  ) {
+    const res = await this.treasuryService.saveTreasuryVoucherDraft(session, dto);
+    return { ok: true, ...res };
+  }
+
+  @Post("vouchers/post")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "اعتماد وترحيل سند قبض/صرف عام مع إنشاء القيد المحاسبي" })
+  async postTreasuryVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: PostTreasuryVoucherDto,
+  ) {
+    const res = await this.treasuryService.postTreasuryVoucher(session, dto);
+    return { ok: true, ...res };
+  }
+
+  @Post("vouchers/reverse")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إلغاء وعكس سند قبض/صرف عام مرحّل مع عكس قيده" })
+  async reverseTreasuryVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: ReverseTreasuryVoucherDto,
+  ) {
+    const res = await this.treasuryService.reverseTreasuryVoucher(session, dto);
+    return { ok: true, ...res };
+  }
+
+  /* ================= طرق الدفع (Payment Methods) ================= */
+
+  @Get("payment-method-linkage")
+  @ApiOperation({ summary: "جلب ربط طرق الدفع بحساب دفتر الأستاذ وصحتها المالية" })
+  async paymentMethodLinkage() {
+    const linkage = await this.treasuryService.getPaymentMethodAccountLinkage();
+    return { ok: true, linkage };
+  }
+
+  @Post("payment-methods")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إنشاء طريقة دفع جديدة للمنشأة (owner/manager/superadmin)" })
+  async createPaymentMethod(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CreatePaymentMethodDto,
+  ) {
+    const res = await this.treasuryService.createPaymentMethod(session, dto);
+    return { ok: true, ...res };
+  }
+
+  @Post("payment-methods/identity")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تحديث هوية طريقة الدفع (الاسم والأيقونة)" })
+  async updatePaymentMethodIdentity(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: UpdatePaymentMethodIdentityDto,
+  ) {
+    const res = await this.treasuryService.updatePaymentMethodIdentity(session, dto);
+    return { ok: true, res };
+  }
+
+  @Post("payment-methods/remove")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "حذف طريقة دفع غير نظامية غير مستخدمة" })
+  async removePaymentMethod(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: RemovePaymentMethodDto,
+  ) {
+    const res = await this.treasuryService.removePaymentMethod(session, dto.id);
+    return { ok: true, ...res };
+  }
+
+  @Post("payment-methods/default-account")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعيين الحساب الافتراضي لطريقة الدفع" })
+  async setPaymentMethodDefaultAccount(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: SetPaymentMethodDefaultAccountDto,
+  ) {
+    const res = await this.treasuryService.setPaymentMethodDefaultAccount(
+      session,
+      dto.methodId,
+      dto.accountId,
+    );
+    return { ok: true, res };
   }
 
   @Get("cashboxes")

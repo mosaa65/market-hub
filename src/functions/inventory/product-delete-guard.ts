@@ -1,20 +1,12 @@
-/** Transport — المرحلة 3: حذف منتج محروس (استبدال product_delete_guard). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { deleteProductGuarded } from "@/server/domains/inventory/application/product-delete-guard.usecase";
+/** Transport (NestJS) — حذف منتج محروس عبر خادم NestJS المستقل. */
+import { nestApi } from "@/lib/api/nest-client";
 
-const inputSchema = z.object({ productId: z.string().uuid() });
-
-export const productDeleteGuardFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(inputSchema.parse)
-  .handler(async ({ data, context }) => {
-    const result = await deleteProductGuarded(sessionFromContext(context), data.productId);
-    return {
-      deleted: result.deleted,
-      reason: result.reason,
-      counts: result.counts,
-    };
-  });
+export const productDeleteGuardFn = async (args: { data: { productId: string } }) => {
+  const { counts } = await nestApi.inventory.checkProductReferences(args.data);
+  const totalReferences = Object.values(counts).reduce((a, b) => a + b, 0);
+  return {
+    deleted: totalReferences === 0,
+    reason: totalReferences > 0 ? "المنتج مرتبط بسجلات أخرى ولا يمكن حذفه" : null,
+    counts,
+  };
+};

@@ -80,12 +80,35 @@ export const nestApi = {
     getHealth: () => request<{ status: string; database: { connected: boolean; latencyMs: number } }>("health"),
   },
 
+  // Identity Domain
+  identity: {
+    setProfileActive: (dto: { userId: string; isActive: boolean }) =>
+      request<{ ok: true; message: string }>("identity/set-profile-active", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+  },
+
   // Catalog & Reference Data Lookups
   catalog: {
     getProducts: () => request<{ ok: true; products: any[] }>("catalog/products"),
     getCustomers: () => request<{ ok: true; customers: any[] }>("catalog/customers"),
     getSuppliers: () => request<{ ok: true; suppliers: any[] }>("catalog/suppliers"),
     getWarehouses: () => request<{ ok: true; warehouses: any[] }>("catalog/warehouses"),
+    setDocumentNumbering: (dto: {
+      documentType: string;
+      prefix?: string | null;
+      formatTokens?: string | null;
+      padding?: number | null;
+      datePart?: string | null;
+      separator?: string | null;
+      resetPolicy?: string | null;
+      nextValue?: number | null;
+    }) =>
+      request<{ ok: true; numbering: any }>("catalog/document-numbering", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Sales Domain
@@ -196,6 +219,122 @@ export const nestApi = {
       method: "POST",
       body: JSON.stringify(dto),
     }),
+
+    setCompanyCostingMethod: (dto: { method: string; source?: string | null; notes?: string | null }) =>
+      request<{ ok: boolean; changed: boolean }>("stock/costing-method", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    createOpeningBalance: (dto: any) =>
+      request<{ documentId: string }>("stock/opening-balances", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    updateOpeningBalance: (dto: any) =>
+      request<{ documentId: string }>("stock/opening-balances/update", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    postOpeningBalance: (dto: { documentId: string }) =>
+      request<{ documentId: string }>("stock/opening-balances/post", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    reverseOpeningBalance: (dto: { documentId: string; reason: string }) =>
+      request<{ reversalDocumentId: string }>("stock/opening-balances/reverse", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+  },
+
+  // Inventory Domain
+  inventory: {
+    saveBatchSettings: (dto: { settings: Record<string, unknown> }) =>
+      request<{ ok: true; settings: Record<string, unknown> }>("inventory/batch-settings", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    saveBatch: (dto: {
+      productId: string;
+      warehouseId: string;
+      batchNumber: string;
+      expiryDate?: string | null;
+      quantity?: number;
+      unitCost?: number;
+      note?: string | null;
+      syncInventory?: boolean;
+      batchId?: string | null;
+    }) =>
+      request<{ ok: true; batchId: string }>("inventory/batches", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    deleteBatch: (dto: { batchId: string; syncInventory?: boolean }) =>
+      request<{ deleted: boolean }>("inventory/batches/delete", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    checkProductReferences: (dto: { productId: string }) =>
+      request<{ ok: true; counts: Record<string, number> }>("inventory/products/check-references", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    getBatchKpis: (dto: { warningDays?: number }) =>
+      request<{ ok: true; kpis: any }>("inventory/batches/kpis", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    reconcileBatches: (dto: { warehouseId?: string | null }) =>
+      request<{ ok: true; diffs: any[] }>("inventory/batches/reconcile", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    receiveCustomerOwnedStock: (dto: {
+      customerId: string;
+      productId: string;
+      warehouseId: string;
+      quantity: number;
+      unitCost?: number;
+      note?: string | null;
+    }) =>
+      request<{ movementId: string }>("inventory/custody/receive", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    releaseCustomerOwnedStock: (dto: {
+      customerId: string;
+      productId: string;
+      warehouseId: string;
+      quantity: number;
+      note?: string | null;
+    }) =>
+      request<{ movementId: string }>("inventory/custody/release", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    saveItemPolicy: (dto: any) =>
+      request<{ itemId: string }>("inventory/policy/save", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    approveItemPolicyChange: (dto: any) =>
+      request<{ auditId: string }>("inventory/policy/approve", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Purchasing Domain
@@ -252,6 +391,34 @@ export const nestApi = {
       method: "POST",
       body: JSON.stringify(dto),
     }),
+
+    getLandedCostCandidates: (dto: {
+      warehouseId?: string | null;
+      supplierId?: string | null;
+      includeInvoiceId?: string | null;
+    }) =>
+      request<{ costTypes: any[]; candidateInvoices: any[] }>("purchasing/landed-costs/candidates", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    previewLandedCostAllocation: (dto: any) =>
+      request<{ ok: true; result: any }>("purchasing/landed-costs/preview", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    createLandedCostVoucher: (dto: any) =>
+      request<{ ok: true; voucherId: string; voucherNumber: string }>("purchasing/landed-costs/vouchers", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    postLandedCostVoucher: (dto: { voucherId: string }) =>
+      request<{ ok: true; voucherId: string; status: string }>("purchasing/landed-costs/vouchers/post", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Treasury Domain
@@ -307,6 +474,154 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    recalcCustomerBalance: (dto: { customerId: string }) =>
+      request<{ ok: boolean; customerId: string; balance: number }>(
+        "treasury/recalculate-customer-balance",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
+
+    refundCustomerCredit: (dto: {
+      customerId: string;
+      amount: number;
+      paymentMethod?: string | null;
+      paymentMethodId?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentDate?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: boolean; paymentId: string; voucherNumber?: string }>(
+        "treasury/customer-refunds",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
+
+    recordCustomerAdvancePayment: (dto: {
+      customerId: string;
+      amount: number;
+      method: string;
+      paymentMethodId?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentReference?: string | null;
+      paymentDate?: string | null;
+      note?: string | null;
+    }) =>
+      request<{ ok: boolean; paymentId: string }>("treasury/customer-advance-payments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    saveTreasuryVoucher: (dto: {
+      id?: string;
+      voucherNumber?: string;
+      voucherType: "RECEIPT" | "PAYMENT";
+      voucherDate?: string;
+      vesselType?: "cashbox" | "bank" | "wallet";
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentMethod?: string;
+      paymentReference?: string | null;
+      counterAccountId: string;
+      counterAccountCode?: string | null;
+      partyName: string;
+      amount: number;
+      description: string;
+      attachmentUrl?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; voucherId: string; voucherNumber: string }>("treasury/vouchers", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    postTreasuryVoucher: (dto: { voucherId: string }) =>
+      request<{ ok: true; voucherId: string; voucherNumber: string; journalEntryId: string }>(
+        "treasury/vouchers/post",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
+
+    reverseTreasuryVoucher: (dto: { voucherId: string; reason: string }) =>
+      request<{ ok: true; voucherId: string; reversalJournalEntryId?: string }>(
+        "treasury/vouchers/reverse",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
+
+    recordCustomerPaymentSplits: (dto: {
+      customerId: string;
+      invoiceId?: string | null;
+      amount: number;
+      paymentDate?: string | null;
+      note?: string | null;
+      splits: Array<{
+        methodId?: string | null;
+        method?: string | null;
+        amount: number;
+        reference?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentMethodId?: string | null;
+      }>;
+    }) =>
+      request<{ ok: true; paymentId: string; receiptNumber: string }>(
+        "treasury/customer-payment-splits",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
+
+    // Payment Methods Management
+    paymentMethodLinkage: () =>
+      request<{ ok: true; linkage: unknown[] }>("treasury/payment-method-linkage"),
+
+    createPaymentMethod: (dto: {
+      nameAr: string;
+      nameEn?: string | null;
+      iconKey?: string | null;
+      legacyId: string;
+      contexts?: string[] | null;
+      requiresReference?: boolean | null;
+    }) =>
+      request<{ ok: true; id: string }>("treasury/payment-methods", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    updatePaymentMethodIdentity: (dto: {
+      id: string;
+      nameAr?: string | null;
+      nameEn?: string | null;
+      iconKey?: string | null;
+    }) =>
+      request<{ ok: true; res: unknown }>("treasury/payment-methods/identity", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    removePaymentMethod: (id: string) =>
+      request<{ ok: true }>("treasury/payment-methods/remove", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      }),
+
+    setPaymentMethodDefaultAccount: (dto: { methodId: string; accountId: string | null }) =>
+      request<{ ok: true; res: unknown }>("treasury/payment-methods/default-account", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     getCashboxes: () => request<{ ok: true; cashboxes: any[] }>("treasury/cashboxes"),
     getCompanyBankAccounts: () => request<{ ok: true; accounts: any[] }>("treasury/bank-accounts"),
     getPostableAssetAccounts: () => request<{ ok: true; accounts: any[] }>("treasury/postable-asset-accounts"),
@@ -335,6 +650,18 @@ export const nestApi = {
 
     reverseJournalEntry: (dto: { entryId: string; reason: string; reversalDate?: string | null }) =>
       request<{ ok: true; reversalId: string; reversalNumber: string }>("accounting/journal-entries/reverse", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    setPeriodStatus: (dto: { periodId: string; status: "OPEN" | "CLOSED" }) =>
+      request<{ ok: true; message: string }>("accounting/fiscal-periods/status", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    activatePrepaidContract: (dto: { contractId: string }) =>
+      request<{ ok: boolean }>("accounting/prepaid-contracts/activate", {
         method: "POST",
         body: JSON.stringify(dto),
       }),

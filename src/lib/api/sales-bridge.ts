@@ -1,14 +1,11 @@
 /**
  * Sales Execution Bridge
  *
- * جسر موحد لتنفيذ فواتير المبيعات:
- *  1. يحاول إرسال الطلب إلى خادم NestJS Fastify المستقل أولاً عبر `nestApi.sales.createSale`.
- *  2. إذا كان خادم NestJS يعمل (أو تم تحديد VITE_BACKEND_API_URL)، ينفذ بأقصى سرعة وأداء.
- *  3. إذا تعذر الوصول لخادم NestJS المستقل (مثلاً في مرحلة التطوير المحلي قبل تشغيل الحاوية)،
- *     يعود تلقائياً (Graceful Fallback) إلى `createSaleFn` الداخلي القديم دون مقاطعة الكاشير.
+ * جسر موحد لتنفيذ فواتير المبيعات والمرتجعات ونقاط الولاء.
+ * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
+ * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
  */
 import { nestApi } from "@/lib/api/nest-client";
-import { createSaleFn } from "@/functions/sales/create-sale";
 
 export interface CreateSaleUnifiedArgs {
   warehouseId: string;
@@ -51,37 +48,12 @@ export interface CreateSaleUnifiedResult {
 }
 
 export async function executeSale(args: CreateSaleUnifiedArgs): Promise<CreateSaleUnifiedResult> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  // إذا تم تحديد عنوان NestJS أو كنا في بيئة تدعم خادم NestJS المستقل، نحاول عبره أولاً
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.sales.createSale(args);
-      return {
-        invoiceId: res.invoiceId,
-        invoiceNumber: res.invoiceNumber,
-        paid: res.paid,
-        remaining: res.remaining,
-        total: res.total,
-      };
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS backend request failed, falling back to internal runner:", err.message);
-      // Fallback below
-    }
-  }
-
-  // Fallback إلى دالة التشغيل المدمجة
-  const fallbackRes = await createSaleFn({
-    data: args as any,
-  });
-
+  const res = await nestApi.sales.createSale(args);
   return {
-    invoiceId: fallbackRes.invoiceId,
-    invoiceNumber: (fallbackRes as any).invoiceNumber,
-    paid: (fallbackRes as any).paid,
-    remaining: (fallbackRes as any).remaining,
-    total: (fallbackRes as any).total,
+    invoiceId: res.invoiceId,
+    invoiceNumber: res.invoiceNumber,
+    paid: res.paid,
+    remaining: res.remaining,
+    total: res.total,
   };
 }

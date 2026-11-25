@@ -1,42 +1,13 @@
-/** Transport — المرحلة 14: وحدات الصنف وأسعاره وباركوده (استبدال save_product_uom_settings). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { saveProductUomSettings } from "@/server/domains/inventory/application/product-uom-settings.usecase";
+/** Transport — حفظ إعدادات وحدات وباركود الصنف عبر RPC قاعدة البيانات. */
+import { supabase } from "@/integrations/supabase/client";
 
-const unitSchema = z.object({
-  unitId: z.string().uuid(),
-  factorToBase: z.number().positive(),
-  conversionBasis: z.string().min(1).max(40).nullable().optional(),
-  conversionNote: z.string().max(500).nullable().optional(),
-  quantityIncrement: z.number().positive().nullable().optional(),
-  canSell: z.boolean(),
-  canPurchase: z.boolean(),
-  defaultSale: z.boolean(),
-  defaultPurchase: z.boolean(),
-  isBase: z.boolean(),
-  salePrice: z.number().nonnegative().nullable().optional(),
-  purchasePrice: z.number().nonnegative().nullable().optional(),
-});
-
-const barcodeSchema = z.object({
-  unitId: z.string().uuid(),
-  barcode: z.string().min(1).max(100),
-  isPrimary: z.boolean().optional(),
-});
-
-const inputSchema = z.object({
-  productId: z.string().uuid(),
-  units: z.array(unitSchema).min(1).max(20),
-  barcodes: z.array(barcodeSchema).max(50),
-  companyId: z.literal(1),
-});
-
-export const saveProductUomSettingsFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(inputSchema.parse)
-  .handler(async ({ data, context }) => {
-    await saveProductUomSettings(sessionFromContext(context), data);
-    return { ok: true as const };
+export const saveProductUomSettingsFn = async (args: { data: any }) => {
+  const { error } = await supabase.rpc("save_product_uom_settings", {
+    _product_id: args.data.productId,
+    _units: args.data.units,
+    _barcodes: args.data.barcodes ?? [],
+    _company_id: args.data.companyId ?? 1,
   });
+  if (error) throw new Error(error.message);
+  return { ok: true as const };
+};

@@ -1,36 +1,18 @@
-/** Transport — المرحلة 12: دليل الحسابات وكشف المورد (استبدال RPCs القرائية). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import {
-  chartOfAccounts,
-  supplierLedgerStatement,
-} from "@/server/domains/reports/application/reports.usecases";
+/** Transport — دليل الحسابات وكشف المورد عبر خادم NestJS المستقل. */
+import { nestApi } from "@/lib/api/nest-client";
 
-type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+export const chartOfAccountsFn = async () => {
+  const { tree } = await nestApi.reports.getChartOfAccountsTree();
+  return tree as Array<Record<string, unknown>>;
+};
 
-export const chartOfAccountsFn = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
-    const rows = await chartOfAccounts(sessionFromContext(context));
-    return rows as Array<Record<string, JsonValue>>;
+export const supplierStatementFn = async (args: {
+  data: { supplierId: string; startDate?: string | null; endDate?: string | null };
+}) => {
+  const { statement } = await nestApi.reports.getSupplierStatement({
+    supplierId: args.data.supplierId,
+    startDate: args.data.startDate ?? null,
+    endDate: args.data.endDate ?? null,
   });
-
-export const supplierStatementFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      supplierId: z.string().uuid(),
-      startDate: z.string().nullable().optional(),
-      endDate: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const rows = await supplierLedgerStatement(sessionFromContext(context), {
-      supplierId: data.supplierId,
-      startDate: data.startDate ?? null,
-      endDate: data.endDate ?? null,
-    });
-    return rows as Array<Record<string, JsonValue>>;
-  });
+  return statement as Array<Record<string, unknown>>;
+};

@@ -1,38 +1,24 @@
-/** Transport — المرحلة 13.2: تحصيل/ارتداد الشيكات (استبدال clear_cheque/bounce_cheque — 9b). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { bounceCheque, clearCheque } from "@/server/domains/treasury/application/treasury.usecases";
+/** Transport (NestJS) — تحصيل/ارتداد الشيكات عبر خادم NestJS المستقل. */
+import { nestApi } from "@/lib/api/nest-client";
 
-export const clearChequeFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      chequeId: z.string().uuid(),
-      clearingBankAccountId: z.string().uuid(),
-      clearedDate: z
-        .string()
-        .regex(/^\d{4}-\d{2}-\d{2}$/)
-        .nullable()
-        .optional(),
-      notes: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const result = await clearCheque(sessionFromContext(context), data);
-    return result;
-  });
+export interface ClearChequeInput {
+  chequeId: string;
+  clearingBankAccountId: string;
+  clearedDate?: string | null;
+  notes?: string | null;
+}
 
-export const bounceChequeFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      chequeId: z.string().uuid(),
-      reason: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) => {
-    const result = await bounceCheque(sessionFromContext(context), data);
-    return result;
-  });
+export const clearChequeFn = async (args: { data: ClearChequeInput }) => {
+  const result = await nestApi.treasury.clearCheque(args.data);
+  return result;
+};
+
+export interface BounceChequeInput {
+  chequeId: string;
+  reason?: string | null;
+}
+
+export const bounceChequeFn = async (args: { data: BounceChequeInput }) => {
+  const result = await nestApi.treasury.bounceCheque(args.data);
+  return result;
+};

@@ -1,22 +1,9 @@
 /**
- * Transport — المرحلة 2. رقيقة: جلسة + تحقق مدخل + استدعاء Use Case.
- * Frontend → server function → Use Case → Repository → Database.
+ * Transport (NestJS) — تنشيط أو تعطيل حساب المستخدم عبر خادم NestJS المستقل.
  */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { setProfileActive } from "@/server/domains/identity/application/set-profile-active.usecase";
+import { nestApi } from "@/lib/api/nest-client";
 
-const inputSchema = z.object({
-  userId: z.string().uuid(),
-  isActive: z.boolean(),
-});
-
-export const activateProfile = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(inputSchema.parse)
-  .handler(async ({ data, context }) => {
-    await setProfileActive(sessionFromContext(context), data);
-    return { ok: true };
-  });
+export const activateProfile = async (args: { data: { userId: string; isActive: boolean } }) => {
+  const res = await nestApi.identity.setProfileActive(args.data);
+  return { ok: true as const, message: res.message };
+};

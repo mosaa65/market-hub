@@ -1,14 +1,11 @@
 /**
  * Purchasing Execution Bridge
  *
- * جسر موحد لفواتير ومرتجعات المشتريات:
- *  1. يحاول إرسال الطلب إلى خادم NestJS Fastify المستقل أولاً عبر `nestApi.purchasing`.
- *  2. إذا تعذر الوصول لخادم NestJS المستقل، يعود تلقائياً (Graceful Fallback) إلى
- *     الدوال المدمجة دون تعطيل المعاملات.
+ * جسر موحد لفواتير ومرتجعات المشتريات.
+ * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
+ * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
  */
 import { nestApi } from "@/lib/api/nest-client";
-import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
-import { createPurchaseReturnFn } from "@/functions/purchasing/create-purchase-return";
 
 export interface CreatePurchaseUnifiedArgs {
   warehouseId: string;
@@ -48,21 +45,7 @@ export async function executePurchase(args: CreatePurchaseUnifiedArgs): Promise<
   paid?: number;
   remaining?: number;
 }> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.purchasing.createPurchase(args);
-      return res;
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS purchase failed, falling back to internal runner:", err.message);
-    }
-  }
-
-  const res = await createPurchaseFn({ data: args as any });
-  return { invoiceId: res.invoiceId };
+  return nestApi.purchasing.createPurchase(args);
 }
 
 export async function executePurchaseReturn(args: {
@@ -80,19 +63,5 @@ export async function executePurchaseReturn(args: {
     unitPrice?: number | null;
   }>;
 }): Promise<{ returnId: string; returnNumber?: string; total?: number }> {
-  const isNestConfigured =
-    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
-
-  if (isNestConfigured) {
-    try {
-      const res = await nestApi.purchasing.createPurchaseReturn(args);
-      return res;
-    } catch (err: any) {
-      console.warn("[Bridge] NestJS purchase return failed, falling back to internal runner:", err.message);
-    }
-  }
-
-  const res = await createPurchaseReturnFn({ data: args as any });
-  return { returnId: res.returnId };
+  return nestApi.purchasing.createPurchaseReturn(args);
 }

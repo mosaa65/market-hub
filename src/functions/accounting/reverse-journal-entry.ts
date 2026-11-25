@@ -1,19 +1,7 @@
-/** Transport — المرحلة 9: عكس قيد يومية (استبدال reverse_journal_entry). */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import { reverseJournalEntry } from "@/server/domains/accounting/application/accounting.usecases";
+/** Transport (NestJS) — عكس قيد يومية عبر خادم NestJS المستقل. */
+import { nestApi } from "@/lib/api/nest-client";
 
-const inputSchema = z.object({
-  entryId: z.string().uuid(),
-  reason: z.string().min(1),
-});
-
-export const reverseJournalEntryFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(inputSchema.parse)
-  .handler(async ({ data, context }) => {
-    const { reversalId } = await reverseJournalEntry(sessionFromContext(context), data);
-    return { ok: true as const, reversalId };
-  });
+export const reverseJournalEntryFn = async (args: { data: any }) => {
+  const { reversalId, reversalNumber } = await nestApi.accounting.reverseJournalEntry(args.data);
+  return { ok: true as const, reversalId, reversalNumber };
+};

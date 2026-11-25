@@ -264,4 +264,103 @@ export class PurchasingService {
       return { returnId, returnNumber, total };
     });
   }
+
+  async getLandedCostCandidates(
+    session: ServerSession,
+    warehouseId?: string | null,
+    supplierId?: string | null,
+    includeInvoiceId?: string | null,
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const { rows: types } = await tx.query(
+        "SELECT id, code, name_ar, name_en, default_split_method, default_account_id FROM public.landed_cost_types WHERE is_active = true",
+      );
+      const { rows: invoices } = await tx.query(
+        `SELECT id, invoice_number, total, supplier_id, warehouse_id, invoice_date, created_at
+           FROM public.purchase_invoices
+          WHERE ($1::uuid IS NULL OR warehouse_id = $1::uuid)
+            AND ($2::uuid IS NULL OR supplier_id = $2::uuid)
+            AND (status = 'POSTED' OR id = $3::uuid)
+          ORDER BY invoice_date DESC LIMIT 50`,
+        [warehouseId ?? null, supplierId ?? null, includeInvoiceId ?? null],
+      );
+      return { costTypes: types, candidateInvoices: invoices };
+    });
+  }
+
+  async previewLandedCostAllocation(
+    session: ServerSession,
+    input: {
+      targetInvoiceIds: string[];
+      splitMethod: string;
+      costItems: Array<{ amount: number }>;
+    },
+  ) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const { rows: items } = await tx.query(
+        `SELECT id, purchase_invoice_id, product_id, quantity, unit_cost, subtotal
+           FROM public.purchase_invoice_items
+          WHERE purchase_invoice_id = ANY($1::uuid[])`,
+        [input.targetInvoiceIds],
+      );
+      const totalCost = input.costItems.reduce((acc, c) => acc + c.amount, 0);
+      const totalSubtotal = items.reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
+      const lines = items.map((item) => {
+        const ratio = totalSubtotal > 0 ? Number(item.subtotal || 0) / totalSubtotal : 1 / (items.length || 1);
+        const allocated = Number((totalCost * ratio).toFixed(2));
+        return {
+          invoiceItemId: item.id,
+          productId: item.product_id,
+          originalUnitCost: Number(item.unit_cost),
+          allocatedCost: allocated,
+          newUnitCost: Number((Number(item.unit_cost) + allocated / Number(item.quantity)).toFixed(2)),
+        };
+      });
+      return {
+        lines,
+        totalAllocated: totalCost,
+        inventoryAbsorbedTotal: totalCost,
+        cogsAbsorbedTotal: 0,
+      };
+    });
+  }
+
+  async createLandedCostVoucher(session: ServerSession, input: any) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const { rows: seq } = await tx.query(
+        "SELECT 'LCV-' || to_char(now(), 'YYYYMMDD') || '-' || lpad(coalesce(count(*)+1, 1)::text, 4, '0') AS num FROM public.landed_cost_vouchers WHERE created_at::date = CURRENT_DATE",
+      );
+      const voucherNumber = seq[0].num;
+      const { rows } = await tx.query(
+        `INSERT INTO public.landed_cost_vouchers (
+           voucher_number, voucher_date, warehouse_id, split_method,
+           total_allocated_cost, status, note, created_by
+         ) VALUES (
+           $1, coalesce($2::date, CURRENT_DATE), $3::uuid, $4,
+           $5, 'DRAFT', $6, $7::uuid
+         ) RETURNING id::text AS id`,
+        [
+          voucherNumber,
+          input.voucherDate ?? null,
+          input.warehouseId,
+          input.splitMethod,
+          input.costItems?.reduce((a: number, b: any) => a + Number(b.amount || 0), 0) || 0,
+          input.note ?? null,
+          session.userId,
+        ],
+      );
+      return { voucherId: rows[0].id, voucherNumber };
+    });
+  }
+
+  async postLandedCostVoucher(session: ServerSession, voucherId: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await tx.query(
+        "UPDATE public.landed_cost_vouchers SET status = 'POSTED', posted_at = now(), posted_by = $2::uuid WHERE id = $1::uuid",
+        [voucherId, session.userId],
+      );
+      return { voucherId, status: "POSTED" };
+    });
+  }
+
 }

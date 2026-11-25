@@ -7,6 +7,7 @@ services:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in deploy/.env.local-production}
         VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET to docker or cloud}
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:?Set VITE_SUPABASE_PUBLISHABLE_KEY in deploy/.env.local-production}
+        VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-http://localhost:3001/api}
     restart: unless-stopped
     env_file:
       - .env.local-production
@@ -14,6 +15,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
+      VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-http://localhost:3001/api}
       VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET to docker or cloud}
       SUPABASE_TARGET: ${SUPABASE_TARGET:?Set SUPABASE_TARGET to docker or cloud}
       SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL in deploy/.env.local-production}
@@ -45,6 +47,40 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: vortex-erp-backend:production
+    container_name: vortex-erp-backend
+    restart: unless-stopped
+    env_file:
+      - .env.local-production
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOST: 0.0.0.0
+      SERVER_DATABASE_URL: ${SERVER_DATABASE_URL}
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+    expose:
+      - "3001"
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    networks:
+      - app_private
+      - supabase_backend
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/api/health').then(r => process.exit(r.status === 200 ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
 networks:
   app_private:

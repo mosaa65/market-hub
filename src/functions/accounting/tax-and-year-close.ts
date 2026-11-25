@@ -1,63 +1,59 @@
-/** Transport — المرحلة 13.2 (جزء 2-ب / 9b): الضرائب والإقفال السنوي.
- *  استبدال: generate_tax_declaration، settle_tax_period، pay_tax_settlement،
- *  open_fiscal_year، close_fiscal_year. */
-import { z } from "zod";
-import { createServerFn } from "@tanstack/react-start";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { sessionFromContext } from "@/server/shared/auth/session";
-import {
-  closeFiscalYear,
-  generateTaxDeclaration,
-  openFiscalYear,
-  payTaxSettlement,
-  settleTaxPeriod,
-} from "@/server/domains/accounting/application/tax-and-year-close.usecases";
+/** Transport — الضرائب والإقفال السنوي: generate_tax_declaration، settle_tax_period،
+ *  pay_tax_settlement، open_fiscal_year، close_fiscal_year.
+ *  هذه دوال RPC أصلية في قاعدة البيانات (SECURITY DEFINER) وتُستدعى مباشرة عبر Supabase. */
+import { supabase } from "@/integrations/supabase/client";
 
-const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const yearSchema = z.number().int().min(1900).max(2999);
+export const taxDeclarationFn = async (args: { data: { startDate: string; endDate: string } }) => {
+  const { data, error } = await supabase.rpc("generate_tax_declaration", {
+    p_start_date: args.data.startDate,
+    p_end_date: args.data.endDate,
+  });
+  if (error) throw new Error(error.message);
+  return data;
+};
 
-export const taxDeclarationFn = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ startDate: dateSchema, endDate: dateSchema }).parse)
-  .handler(async ({ data, context }) =>
-    generateTaxDeclaration(sessionFromContext(context), data.startDate, data.endDate),
-  );
+export const settleTaxPeriodFn = async (args: {
+  data: {
+    startDate: string;
+    endDate: string;
+    periodNumber: string;
+    settlementDate: string;
+  };
+}) => {
+  const { data, error } = await supabase.rpc("settle_tax_period", {
+    p_start_date: args.data.startDate,
+    p_end_date: args.data.endDate,
+    p_period_number: args.data.periodNumber,
+    p_settlement_date: args.data.settlementDate,
+  });
+  if (error) throw new Error(error.message);
+  return { settlementId: data };
+};
 
-export const settleTaxPeriodFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      startDate: dateSchema,
-      endDate: dateSchema,
-      periodNumber: z.string().min(1),
-      settlementDate: dateSchema,
-    }).parse,
-  )
-  .handler(async ({ data, context }) => settleTaxPeriod(sessionFromContext(context), data));
+export const payTaxSettlementFn = async (args: {
+  data: { settlementId: string; paymentDate: string; paymentAccount?: string | null };
+}) => {
+  const { data, error } = await supabase.rpc("pay_tax_settlement", {
+    p_settlement_id: args.data.settlementId,
+    p_payment_date: args.data.paymentDate,
+    p_payment_account: args.data.paymentAccount ?? "1101",
+  });
+  if (error) throw new Error(error.message);
+  return { journalEntryId: data };
+};
 
-export const payTaxSettlementFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(
-    z.object({
-      settlementId: z.string().uuid(),
-      paymentDate: dateSchema,
-      paymentAccount: z.string().nullable().optional(),
-    }).parse,
-  )
-  .handler(async ({ data, context }) =>
-    payTaxSettlement(sessionFromContext(context), {
-      settlementId: data.settlementId,
-      paymentDate: data.paymentDate,
-      paymentAccount: data.paymentAccount ?? "1101",
-    }),
-  );
+export const openFiscalYearFn = async (args: { data: { year: number } }) => {
+  const { data, error } = await supabase.rpc("open_fiscal_year", {
+    p_year: args.data.year,
+  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, year: data };
+};
 
-export const openFiscalYearFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ year: yearSchema }).parse)
-  .handler(async ({ data, context }) => openFiscalYear(sessionFromContext(context), data.year));
-
-export const closeFiscalYearFn = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .validator(z.object({ year: yearSchema }).parse)
-  .handler(async ({ data, context }) => closeFiscalYear(sessionFromContext(context), data.year));
+export const closeFiscalYearFn = async (args: { data: { year: number } }) => {
+  const { data, error } = await supabase.rpc("close_fiscal_year", {
+    p_year: args.data.year,
+  });
+  if (error) throw new Error(error.message);
+  return { ok: true as const, message: data };
+};
