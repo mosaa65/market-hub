@@ -215,3 +215,34 @@ export function playToastSound(type: ToastSoundType): void {
     /* ignore */
   }
 }
+export type ToastSwipeDirection = "top" | "right" | "bottom" | "left";
+
+/**
+ * يحسب مدة العرض المناسبة عند تكدس عدة إشعارات حتى لا تنتهي الإشعارات الخلفية
+ * وتختفي قبل أن يقرأها المستخدم أو يفتح المكدس.
+ */
+export function computeStackedDuration(
+  baseDuration: number,
+  activeCount: number,
+  explicitDuration?: number,
+): number {
+  if (explicitDuration !== undefined) return explicitDuration;
+  const extraCards = Math.max(0, Math.min(activeCount, 4));
+  return baseDuration + extraCards * 1200;
+}
+
+/**
+ * اتجاهات السحب الطبيعية لإغلاق الإشعار بحسب موضعه على الشاشة.
+ * على الجوال (أعلى الوسط) يسمح بالسحب للأعلى كإشعارات الهاتف أو جانبياً.
+ */
+export function getToastSwipeDirections(
+  position: ToastPositionType,
+  isMobile: boolean,
+): ToastSwipeDirection[] {
+  const vertical: ToastSwipeDirection = position.startsWith("bottom") ? "bottom" : "top";
+  if (isMobile || position.endsWith("center")) {
+    return [vertical, "right", "left"];
+  }
+  const horizontal: ToastSwipeDirection = position.endsWith("left") ? "left" : "right";
+  return [horizontal, vertical];
+}
