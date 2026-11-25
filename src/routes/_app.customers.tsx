@@ -1416,7 +1416,7 @@ function CustomersPage() {
         customer={selected}
         balance={selectedBalance}
         activity={activity}
-        loadingActivity={loadingActivity}
+        loadingActivity={activityLoading}
         custodyBalances={custodyBalances}
         custodyMoney={custodyMoney}
         onPayment={() => selected && goPayment(selected)}
@@ -1424,7 +1424,7 @@ function CustomersPage() {
         onNewSale={() => selected && goPOS(selected)}
         onViewProfile={() => {
           if (selected) {
-            navigate({ to: "/customers/", params: { customerId: selected.id } });
+            void navigate({ to: "/customers/" as never, params: { customerId: selected.id } as never });
           }
         }}
         onEdit={() => {
@@ -1434,7 +1434,7 @@ function CustomersPage() {
           if (selected) void handleCustomerSMS(selected, lang);
         }}
         onOpenMillingStatement={() => {
-          if (selected) openMillingStatement(selected);
+          if (selected) void navigate({ to: "/milling/customers" as never });
         }}
       />
 

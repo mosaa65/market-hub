@@ -41,7 +41,7 @@ import {
   isSystemCashSupplierName,
   type SupplierRecord,
 } from "@/components/contacts/supplier-form-dialog";
-import { VortexMetricCard } from "@/components/vortex-ui";
+import { VortexMetricCard, VortexSupplierDetailsSheet } from "@/components/vortex-ui";
 import {
   TableToolbar,
   ToolbarAction,
@@ -801,6 +801,7 @@ function SuppliersPage() {
             whatsAppMessage={whatsAppFor(r)}
             editLabel={t("common.edit")}
             deleteLabel={t("common.delete")}
+            onOpen={openSupplier}
           />
         )}
         renderListRow={(r) => (
@@ -815,6 +816,7 @@ function SuppliersPage() {
             whatsAppMessage={whatsAppFor(r)}
             editLabel={t("common.edit")}
             deleteLabel={t("common.delete")}
+            onOpen={openSupplier}
           />
         )}
         empty={{
@@ -840,471 +842,70 @@ function SuppliersPage() {
         }}
       />
 
-      {selectedSupplier && (
-        <div
-          role="presentation"
-          className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[2px] animate-in fade-in duration-150"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelectedSupplier(null);
-          }}
-        >
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label={
-              isRtl
-                ? `تفاصيل المورد ${selectedSupplier.name}`
-                : `Supplier details ${selectedSupplier.name}`
-            }
-            dir={isRtl ? "rtl" : "ltr"}
-            className="relative flex h-full w-full max-w-xl flex-col overflow-hidden border-s border-border bg-background shadow-2xl animate-in slide-in-from-right duration-200"
-          >
-            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 p-4 sm:p-5">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-lg font-black text-primary">
-                  {selectedSupplier.name.slice(0, 1)}
-                </span>
-                <div className="min-w-0">
-                  <h2 className="truncate text-base font-bold text-foreground">
-                    {selectedSupplier.name}
-                  </h2>
-                  <span
-                    className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${getRecordIndicator(selectedSupplier).toneClass}`}
-                  >
-                    {selectedSupplier.is_active ? t("common.active") : t("common.inactive")}
-                    {Number(selectedSupplier.balance) > 0
-                      ? ` · ${isRtl ? "مستحق له" : "Payable"}`
-                      : Number(selectedSupplier.balance) < 0
-                        ? ` · ${isRtl ? "دفعة مقدمة" : "Advance"}`
-                        : ` · ${isRtl ? "متزن" : "Settled"}`}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void navigate({
-                      to: "/suppliers/$supplierId",
-                      params: { supplierId: selectedSupplier.id },
-                    })
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary transition hover:bg-primary/20 active:scale-95 cursor-pointer"
-                >
-                  <UserRound className="size-3.5" />
-                  <span>{isRtl ? "الملف الشخصي" : "Profile"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSupplier(null)}
-                  aria-label={isRtl ? "إغلاق تفاصيل المورد" : "Close supplier details"}
-                  className="grid size-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
-                >
-                  <X className="size-4" />
-                </button>
-              </div>
-            </header>
-
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 sm:p-5">
-              {/* ─── Financial KPI Cards ─── */}
-              <section className="grid grid-cols-2 gap-2.5">
-                <div
-                  className={`rounded-xl border p-3 ${
-                    Number(selectedSupplier.balance) > 0
-                      ? "border-amber-500/25 bg-amber-500/5"
-                      : Number(selectedSupplier.balance) < 0
-                        ? "border-emerald-500/25 bg-emerald-500/5"
-                        : "border-border/70 bg-surface/60"
-                  }`}
-                >
-                  <p className="text-[11px] text-muted-foreground">
-                    {Number(selectedSupplier.balance) > 0
-                      ? isRtl
-                        ? "المستحق للمورد (علينا)"
-                        : "Due to supplier"
-                      : Number(selectedSupplier.balance) < 0
-                        ? isRtl
-                          ? "دفعة مقدمة (فائض لصالحنا)"
-                          : "Advance to supplier"
-                        : isRtl
-                          ? "الحساب متزن"
-                          : "Settled"}
-                  </p>
-                  <p
-                    className={`mt-1 truncate font-mono text-base font-black ${balanceTone(Number(selectedSupplier.balance))}`}
-                  >
-                    <Ltr>{money(Math.abs(Number(selectedSupplier.balance)))}</Ltr>
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
-                  <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "إجمالي التوريدات" : "Total purchases"}
-                  </p>
-                  <p className="mt-1 truncate font-mono text-base font-black text-primary">
-                    <Ltr>{money(supplierActivityTotals.purchases)}</Ltr>
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {supplierActivity.filter((r) => r.kind === "invoice").length}{" "}
-                    {isRtl ? "فاتورة شراء" : "invoices"}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
-                  <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "المسدد للمورد" : "Total paid"}
-                  </p>
-                  <p className="mt-1 truncate font-mono text-base font-black text-emerald-700 dark:text-emerald-300">
-                    <Ltr>{money(supplierActivityTotals.payments)}</Ltr>
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {isRtl ? "مسدد الفواتير وسندات الصرف" : "Vouchers & paid"}
-                  </p>
-                </div>
-
-                <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
-                  <p className="text-[11px] text-muted-foreground">
-                    {isRtl ? "المتبقي المطلوب سداده" : "Remaining dues"}
-                  </p>
-                  <p className="mt-1 truncate font-mono text-base font-black text-amber-700 dark:text-amber-300">
-                    <Ltr>{money(supplierActivityTotals.remaining)}</Ltr>
-                  </p>
-                  <p className="text-[10px] text-muted-foreground">
-                    {isRtl ? "فواتير بانتظار السداد" : "Open invoice balances"}
-                  </p>
-                </div>
-              </section>
-
-              {/* ─── تنبيه الدفعة المقدمة ─── */}
-              {Number(selectedSupplier.balance) < 0 && (
-                <div className="flex items-start gap-2.5 rounded-xl border border-sky-500/25 bg-sky-500/10 p-3 text-xs text-sky-800 dark:text-sky-200">
-                  <Sparkles className="mt-0.5 size-4 shrink-0 text-sky-500" />
-                  <p className="leading-relaxed">
-                    {isRtl
-                      ? "المورد لديه دفعة مقدمة / رصيد دائن لصالحنا. أي فواتير شراء آجلة جديدة ستُخصم من هذا الرصيد تلقائياً."
-                      : "Supplier has an advance credit. Any new purchases will be offset automatically."}
-                  </p>
-                </div>
-              )}
-
-              {/* ─── بيانات التواصل ─── */}
-              <section className="space-y-2 rounded-xl border border-border/70 p-3.5">
-                <h3 className="text-xs font-bold text-foreground">
-                  {isRtl ? "بيانات التواصل" : "Contact details"}
-                </h3>
-                {selectedSupplier.phone && (
-                  <a
-                    href={`tel:${selectedSupplier.phone}`}
-                    className="flex items-center gap-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-                    dir="ltr"
-                  >
-                    <Phone className="size-3.5" />{" "}
-                    <span>{toSystemDigits(selectedSupplier.phone)}</span>
-                  </a>
-                )}
-                {selectedSupplier.email && (
-                  <div
-                    className="flex items-center gap-2 py-1 text-xs text-muted-foreground"
-                    dir="ltr"
-                  >
-                    <Mail className="size-3.5 shrink-0" />{" "}
-                    <span className="truncate">{selectedSupplier.email}</span>
-                  </div>
-                )}
-                {selectedSupplier.address && (
-                  <div className="flex items-start gap-2 py-1 text-xs text-muted-foreground">
-                    <MapPin className="mt-0.5 size-3.5 shrink-0" />{" "}
-                    <span>{selectedSupplier.address}</span>
-                  </div>
-                )}
-                {selectedSupplier.created_at && (
-                  <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
-                    <CalendarDays className="size-3.5" />
-                    <span className="font-mono">
-                      {formatFormalDate(selectedSupplier.created_at, { isRtl })}
-                    </span>
-                  </div>
-                )}
-              </section>
-
-              {/* ─── سجل الحركات الموحّدة ─── */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-bold text-foreground">
-                    {isRtl ? "سجل الحركات" : "Movements Log"}
-                  </h3>
-                  <div className="flex items-center gap-1 rounded-full border border-border/70 bg-surface/60 p-0.5">
-                    {(
-                      [
-                        ["all", isRtl ? "الكل" : "All"],
-                        ["purchases", isRtl ? "فواتير الشراء" : "Purchases"],
-                        ["payments", isRtl ? "سندات الصرف" : "Payments"],
-                        ["returns", isRtl ? "المرتجعات" : "Returns"],
-                      ] as const
-                    ).map(([filter, label]) => (
-                      <button
-                        key={filter}
-                        type="button"
-                        onClick={() => setActivityFilter(filter as any)}
-                        className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
-                          activityFilter === filter
-                            ? "bg-primary text-primary-foreground"
-                            : "text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {activityLoading ? (
-                  <div className="flex items-center justify-center gap-2 rounded-xl border border-border/70 p-8 text-xs text-muted-foreground">
-                    <Loader2 className="size-4 animate-spin text-primary" />{" "}
-                    {isRtl ? "جارٍ تحميل حركات المورد…" : "Loading activity…"}
-                  </div>
-                ) : supplierActivity.filter((entry) => {
-                    if (activityFilter === "all") return true;
-                    if (activityFilter === "purchases") return entry.kind === "invoice";
-                    if (activityFilter === "payments") return entry.kind === "payment";
-                    if (activityFilter === "returns") return entry.kind === "return";
-                    return true;
-                  }).length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-                    {isRtl ? "لا توجد حركات مسجلة في هذا التصنيف" : "No recorded activity"}
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {supplierActivity
-                      .filter((entry) => {
-                        if (activityFilter === "all") return true;
-                        if (activityFilter === "purchases") return entry.kind === "invoice";
-                        if (activityFilter === "payments") return entry.kind === "payment";
-                        if (activityFilter === "returns") return entry.kind === "return";
-                        return true;
-                      })
-                      .map((entry) => {
-                        const isInvoice = entry.kind === "invoice";
-                        const isPayment = entry.kind === "payment";
-                        const isReturn = entry.kind === "return";
-
-                        return (
-                          <div
-                            key={entry.id}
-                            className={`rounded-xl border p-3 text-xs transition ${
-                              isInvoice
-                                ? "border-border/70 bg-card"
-                                : isPayment
-                                  ? "border-emerald-500/25 bg-emerald-500/[0.02]"
-                                  : isReturn
-                                    ? "border-sky-500/25 bg-sky-500/[0.02]"
-                                    : "border-purple-500/25 bg-purple-500/[0.02]"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                <span
-                                  className={`grid size-7 shrink-0 place-items-center rounded-lg ${
-                                    isInvoice
-                                      ? "bg-primary/10 text-primary"
-                                      : isPayment
-                                        ? "bg-emerald-500/10 text-emerald-600"
-                                        : isReturn
-                                          ? "bg-sky-500/10 text-sky-600"
-                                          : "bg-purple-500/10 text-purple-600"
-                                  }`}
-                                >
-                                  {isInvoice ? (
-                                    <Receipt className="size-3.5" />
-                                  ) : isPayment ? (
-                                    <Banknote className="size-3.5" />
-                                  ) : isReturn ? (
-                                    <RotateCcw className="size-3.5" />
-                                  ) : (
-                                    <ScaleIcon className="size-3.5" />
-                                  )}
-                                </span>
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <p className="truncate font-bold text-foreground">
-                                      {isInvoice
-                                        ? isRtl
-                                          ? "فاتورة شراء"
-                                          : "Purchase"
-                                        : isPayment
-                                          ? isRtl
-                                            ? "سند صرف دفعة"
-                                            : "Payment"
-                                          : isReturn
-                                            ? isRtl
-                                              ? "مرتجع مشتريات"
-                                              : "Return"
-                                            : isRtl
-                                              ? "رصيد افتتاحي / تسوية"
-                                              : "Adjustment"}
-                                    </p>
-                                    {entry.reference && (
-                                      <span className="font-mono text-[11px] font-semibold text-primary">
-                                        {entry.reference}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                                    <Ltr>{formatFormalDate(entry.occurredAt, { isRtl })}</Ltr>
-                                    {entry.paymentMethod && (
-                                      <span className="ms-1.5 inline-flex rounded bg-muted px-1 text-[9px]">
-                                        {entry.paymentMethod}
-                                      </span>
-                                    )}
-                                  </p>
-                                </div>
-                              </div>
-
-                              <div className="text-end">
-                                {isInvoice ? (
-                                  <div>
-                                    <span className="font-mono text-xs font-bold text-foreground">
-                                      <Ltr>{money(entry.amount)}</Ltr>
-                                    </span>
-                                    <div className="mt-0.5">
-                                      <span
-                                        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.2 text-[9px] font-bold ${
-                                          entry.paymentStatus === "paid"
-                                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                                            : entry.paymentStatus === "partial"
-                                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-300"
-                                              : "bg-rose-500/10 text-rose-600 dark:text-rose-300"
-                                        }`}
-                                      >
-                                        {entry.paymentStatus === "paid"
-                                          ? isRtl
-                                            ? "مسددة"
-                                            : "Paid"
-                                          : entry.paymentStatus === "partial"
-                                            ? isRtl
-                                              ? "جزئي"
-                                              : "Partial"
-                                            : isRtl
-                                              ? "غير مسددة"
-                                              : "Unpaid"}
-                                      </span>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div>
-                                    <span className="font-mono text-xs font-black text-emerald-600 dark:text-emerald-300">
-                                      −<Ltr>{money(entry.amount)}</Ltr>
-                                    </span>
-                                    <p className="text-[9px] text-muted-foreground">
-                                      {isPayment
-                                        ? isRtl
-                                          ? "سداد"
-                                          : "Payment"
-                                        : isReturn
-                                          ? isRtl
-                                            ? "مرتجع"
-                                            : "Return"
-                                          : isRtl
-                                            ? "تسوية"
-                                            : "Adjustment"}
-                                    </p>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            {isInvoice && entry.invoice && (
-                              <div className="mt-2 flex items-center justify-between border-t border-border/50 pt-1.5 text-[10px] font-mono text-muted-foreground">
-                                <span>
-                                  {isRtl ? "المسدد: " : "Paid: "}
-                                  <b className="text-emerald-600 dark:text-emerald-300">
-                                    <Ltr>{money(entry.invoice.paid)}</Ltr>
-                                  </b>
-                                </span>
-                                <span>
-                                  {isRtl ? "المتبقي: " : "Due: "}
-                                  <b className={entry.invoice.remaining > 0 ? "text-amber-600 dark:text-amber-300" : ""}>
-                                    <Ltr>{money(entry.invoice.remaining)}</Ltr>
-                                  </b>
-                                </span>
-                              </div>
-                            )}
-
-                            {entry.description && (
-                              <p className="mt-1 text-[10px] text-muted-foreground italic">
-                                {entry.description}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
-                )}
-              </section>
-            </div>
-
-            <footer className="flex shrink-0 flex-wrap gap-2 border-t border-border/70 bg-background/95 p-3.5">
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({
-                    to: "/suppliers/$supplierId",
-                    params: { supplierId: selectedSupplier.id },
-                  })
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 text-xs font-bold text-primary hover:bg-primary/20 transition active:scale-95 cursor-pointer"
-              >
-                <UserRound className="size-4" />
-                <span>{isRtl ? "الملف الشخصي للمورد" : "Full Profile"}</span>
-              </button>
-              {selectedSupplier.phone && (
-                <WhatsAppButton
-                  phone={selectedSupplier.phone}
-                  message={whatsAppFor(selectedSupplier)}
-                />
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({
-                    to: "/supplier-ledger" as never,
-                    search: { supplierId: selectedSupplier.id } as never,
-                  })
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:bg-muted"
-              >
-                <Receipt className="size-3.5" /> {isRtl ? "دفتر المورد" : "Ledger"}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({
-                    to: "/statements/$entityType" as never,
-                    params: { entityType: "supplier" } as never,
-                    search: { entityId: selectedSupplier.id } as never,
-                  })
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-semibold text-foreground hover:bg-muted"
-              >
-                <FileText className="size-3.5" /> {isRtl ? "كشف حساب" : "Statement"}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  void navigate({
-                    to: "/purchase-pos" as never,
-                    search: { supplierId: selectedSupplier.id } as never,
-                  })
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground hover:bg-primary/90"
-              >
-                <ShoppingCart className="size-3.5" /> {isRtl ? "فاتورة شراء" : "New purchase"}
-              </button>
-            </footer>
-          </aside>
-        </div>
-      )}
+      <VortexSupplierDetailsSheet
+        open={selectedSupplier !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setSelectedSupplier(null);
+        }}
+        supplier={selectedSupplier}
+        balance={Number(selectedSupplier?.balance || 0)}
+        activity={supplierActivity}
+        loadingActivity={activityLoading}
+        totals={supplierActivityTotals}
+        onPayment={() => {
+          if (selectedSupplier) {
+            void navigate({
+              to: "/supplier-ledger" as never,
+              search: { supplierId: selectedSupplier.id, action: "payment" } as never,
+            });
+          }
+        }}
+        onStatement={() => {
+          if (selectedSupplier) {
+            void navigate({
+              to: "/statements/supplier" as never,
+              search: { entityId: selectedSupplier.id } as never,
+            });
+          }
+        }}
+        onLedger={() => {
+          if (selectedSupplier) {
+            void navigate({
+              to: "/supplier-ledger" as never,
+              search: { supplierId: selectedSupplier.id } as never,
+            });
+          }
+        }}
+        onNewPurchase={() => {
+          if (selectedSupplier) {
+            void navigate({
+              to: "/purchase-pos" as never,
+              search: { supplierId: selectedSupplier.id } as never,
+            });
+          }
+        }}
+        onViewProfile={() => {
+          if (selectedSupplier) {
+            void navigate({
+              to: "/suppliers/" as never,
+              params: { supplierId: selectedSupplier.id } as never,
+            });
+          }
+        }}
+        onEdit={() => {
+          if (selectedSupplier) {
+            const current = selectedSupplier;
+            setSelectedSupplier(null);
+            setEdit(current);
+          }
+        }}
+        onOpenInvoice={(ref) => {
+          void navigate({
+            to: "/purchases" as never,
+            search: { search: ref } as never,
+          });
+        }}
+      />
 
       <SupplierFormDialog
         open={edit !== null}
@@ -1341,6 +942,7 @@ interface SupplierRendererProps {
   whatsAppMessage: string;
   editLabel: string;
   deleteLabel: string;
+  onOpen: (supplier: Supplier) => void;
 }
 
 /**
@@ -1458,11 +1060,15 @@ function SupplierCard({
   whatsAppMessage,
   editLabel,
   deleteLabel,
+  onOpen,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
 
   return (
-    <div className="card-mullak group relative flex h-full flex-col justify-between rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4 overflow-hidden w-full max-w-full">
+    <div
+      onClick={() => onOpen(r)}
+      className="card-mullak group relative flex h-full flex-col justify-between rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4 overflow-hidden w-full max-w-full cursor-pointer hover:border-primary/40"
+    >
       <div className="flex items-start gap-2 sm:gap-2.5 min-w-0">
         <span
           aria-hidden
@@ -1539,11 +1145,15 @@ function SupplierListRow({
   whatsAppMessage,
   editLabel,
   deleteLabel,
+  onOpen,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
 
   return (
-    <div className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4">
+    <div
+      onClick={() => onOpen(r)}
+      className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4"
+    >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span aria-hidden className={`h-11 w-1.5 shrink-0 rounded-full sm:h-12 ${meta.barClass}`} />
         <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground">
