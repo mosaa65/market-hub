@@ -25,6 +25,24 @@ export const purchaseSplitSchema = z.object({
   reference: z.string().nullable().optional(),
 });
 
+export const inlineLandedCostItemSchema = z.object({
+  costTypeId: z.string().uuid().nullable().optional(),
+  description: z.string().min(1, { message: "وصف التكلفة مطلوب" }),
+  supplierId: z.string().uuid({ message: "معرف مورد التكلفة مطلوب" }),
+  amount: z.number().positive({ message: "مبلغ التكلفة يجب أن يكون أكبر من صفر" }),
+  taxRate: z.number().min(0).max(100).optional(),
+  paymentMethod: z.string().optional(),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
+  sourceExpenseId: z.string().uuid().nullable().optional(),
+});
+
+export const inlineLandedCostsSchema = z.object({
+  splitMethod: z.enum(["BY_VALUE", "BY_QUANTITY", "BY_WEIGHT", "MANUAL"]),
+  costItems: z.array(inlineLandedCostItemSchema).min(1, { message: "يجب إضافة بند تكلفة واحد على الأقل" }),
+});
+
 export const createPurchaseSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
@@ -37,6 +55,7 @@ export const createPurchaseSchema = z.object({
   paymentReference: z.string().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
   paymentSplits: z.array(purchaseSplitSchema).nullable().optional(),
+  inlineLandedCosts: inlineLandedCostsSchema.nullable().optional(),
   items: z.array(purchaseLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للفاتورة" }),
 });
 

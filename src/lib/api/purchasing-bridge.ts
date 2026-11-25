@@ -1,11 +1,14 @@
 /**
  * Purchasing Execution Bridge
  *
- * جسر موحد لفواتير ومرتجعات المشتريات.
- * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
- * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
+ * جسر موحد لفواتير ومرتجعات المشتريات:
+ *  1. يحاول إرسال الطلب إلى خادم NestJS Fastify المستقل أولاً عبر `nestApi.purchasing`.
+ *  2. إذا تعذر الوصول لخادم NestJS المستقل، يعود تلقائياً (Graceful Fallback) إلى
+ *     الدوال المدمجة دون تعطيل المعاملات.
  */
 import { nestApi } from "@/lib/api/nest-client";
+import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { createPurchaseReturnFn } from "@/functions/purchasing/create-purchase-return";
 
 export interface CreatePurchaseUnifiedArgs {
   warehouseId: string;
@@ -18,6 +21,21 @@ export interface CreatePurchaseUnifiedArgs {
   bankAccountId?: string | null;
   paymentReference?: string | null;
   paymentMethodId?: string | null;
+  inlineLandedCosts?: {
+    splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+    costItems: Array<{
+      costTypeId?: string | null;
+      description: string;
+      supplierId: string;
+      amount: number;
+      taxRate?: number;
+      paymentMethod?: string;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentReference?: string | null;
+      sourceExpenseId?: string | null;
+    }>;
+  } | null;
   paymentSplits?: Array<{
     method: string;
     amount: number;
@@ -45,7 +63,27 @@ export async function executePurchase(args: CreatePurchaseUnifiedArgs): Promise<
   paid?: number;
   remaining?: number;
 }> {
-  return nestApi.purchasing.createPurchase(args);
+  const isNestConfigured =
+    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
+    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
+
+  // The standalone Nest endpoint does not yet create and post landed-cost
+  // vouchers atomically with the invoice. Keep this flow on the unified
+  // internal transaction rather than silently dropping inline cost data.
+  if (isNestConfigured && !args.inlineLandedCosts?.costItems?.length) {
+    try {
+      const res = await nestApi.purchasing.createPurchase(args);
+      return res;
+    } catch (err: any) {
+      console.warn(
+        "[Bridge] NestJS purchase failed, falling back to internal runner:",
+        err.message,
+      );
+    }
+  }
+
+  const res = await createPurchaseFn({ data: args as any });
+  return { invoiceId: res.invoiceId };
 }
 
 export async function executePurchaseReturn(args: {
@@ -63,5 +101,22 @@ export async function executePurchaseReturn(args: {
     unitPrice?: number | null;
   }>;
 }): Promise<{ returnId: string; returnNumber?: string; total?: number }> {
-  return nestApi.purchasing.createPurchaseReturn(args);
+  const isNestConfigured =
+    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
+    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL);
+
+  if (isNestConfigured) {
+    try {
+      const res = await nestApi.purchasing.createPurchaseReturn(args);
+      return res;
+    } catch (err: any) {
+      console.warn(
+        "[Bridge] NestJS purchase return failed, falling back to internal runner:",
+        err.message,
+      );
+    }
+  }
+
+  const res = await createPurchaseReturnFn({ data: args as any });
+  return { returnId: res.returnId };
 }

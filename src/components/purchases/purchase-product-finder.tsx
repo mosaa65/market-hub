@@ -26,6 +26,7 @@ export interface PurchasableProduct {
   tax_rate: number;
   unit_id: string | null;
   item_class: string | null;
+  package_weight_kg?: number | null;
   on_hand: number;
   base_unit_label: string | null;
   purchase_uoms: PurchasableUom[];

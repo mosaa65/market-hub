@@ -183,6 +183,18 @@ export class PurchasingService {
         });
       }
 
+      // في حال كانت الفاتورة تتضمن تكاليف إضافية مدمجة (Inline Landed Costs)
+      if (input.inlineLandedCosts?.costItems?.length) {
+        await this.createLandedCostVoucher(session, {
+          warehouseId: input.warehouseId,
+          splitMethod: input.inlineLandedCosts.splitMethod,
+          costItems: input.inlineLandedCosts.costItems,
+          note: `تكاليف إضافية مدمجة لفاتورة الشراء: ${invoiceNumber}`,
+          targetInvoiceIds: [invoiceId],
+          postImmediately: true,
+        });
+      }
+
       return {
         invoiceId,
         invoiceNumber,

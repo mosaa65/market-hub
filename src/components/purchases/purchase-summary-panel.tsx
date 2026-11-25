@@ -64,6 +64,9 @@ export interface PurchaseSummaryPanelProps {
   onDateChange: (value: string) => void;
   warehouseLabel: string;
   remainingError?: string | null;
+  landedCostsTotal?: number;
+  landedCostsCount?: number;
+  onOpenLandedCosts?: () => void;
 }
 
 const stepLabel =
@@ -103,6 +106,9 @@ export function PurchaseSummaryPanel({
   onDateChange,
   warehouseLabel,
   remainingError,
+  landedCostsTotal = 0,
+  landedCostsCount = 0,
+  onOpenLandedCosts,
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
   const isBalanced = remaining === 0;
@@ -336,7 +342,19 @@ export function PurchaseSummaryPanel({
                 label: isRtl ? "إجمالي الكميات" : "Total quantity",
                 value: toSystemDigits(String(Math.round((totalQuantity ?? 0) * 1000) / 1000)),
               },
-              { label: isRtl ? "المجموع الفرعي" : "Subtotal", value: money(subtotal) },
+              {
+                label: isRtl ? "المجموع الفرعي للأصناف" : "Items Subtotal",
+                value: money(subtotal),
+              },
+              ...(landedCostsTotal > 0
+                ? [
+                    {
+                      label: isRtl ? "تكاليف ومصاريف الشراء" : "Landed Costs",
+                      value: `+ ${toSystemDigits(money(landedCostsTotal))}`,
+                      className: "font-semibold text-amber-600 dark:text-amber-400",
+                    },
+                  ]
+                : []),
             ]}
             highlightRows={[
               { label: isRtl ? "المبلغ المدفوع" : "Paid", value: money(effectivePaid) },
