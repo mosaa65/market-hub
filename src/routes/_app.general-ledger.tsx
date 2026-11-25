@@ -5,19 +5,11 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
-import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
+import { formatFormalDate } from "@/lib/format-preferences";
 import { printReport } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -33,14 +25,25 @@ import {
   FileSpreadsheet,
   AlertTriangle,
   CheckCircle2,
-  Search,
-  Filter,
-  ArrowUpDown,
   RefreshCw,
   ArrowDownLeft,
-  X,
 } from "lucide-react";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { AccountPicker, type AccountOption } from "@/components/ledger/account-picker";
+import { RecordIdentityCell } from "@/components/ui/record-identity-cell";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
+import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
+import {
+  TableToolbar,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
+import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { cn } from "@/lib/utils";
 
 /**
  * T-17: دفتر الأستاذ العام.
@@ -93,6 +96,19 @@ interface InvoiceStatusRow {
   ledger_state: string;
 }
 
+type Tone = "success" | "info" | "warning" | "primary" | "danger" | "neutral";
+
+function sourceTone(source: string | null): Tone {
+  const key = source ?? "";
+  if (["sales_invoice", "customer_payment", "customer_advance_payment"].includes(key))
+    return "success";
+  if (["purchase_invoice", "supplier_payment"].includes(key)) return "info";
+  if (["expense", "expense_payment"].includes(key)) return "warning";
+  if (key.startsWith("production_")) return "primary";
+  if (["sales_return", "purchase_return", "journal_reversal"].includes(key)) return "danger";
+  return "neutral";
+}
+
 function sourceLabelForFilter(source: string | null, lang: string) {
   const labels: Record<string, [string, string]> = {
     sales_invoice: ["فاتورة مبيعات", "Sales Invoice"],
@@ -112,15 +128,20 @@ function sourceLabelForFilter(source: string | null, lang: string) {
   );
 }
 
-function formatLedgerDateTime(dateValue: string, timestamp: string, isRtl = true) {
-  return {
-    date: formatFormalDate(dateValue, { isRtl }),
-    time: formatFormalDateTime(timestamp, { showTime: true, isRtl }).time || "—",
-  };
+function quietChipClass(active: boolean) {
+  return cn(
+    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
+    active
+      ? "border-primary/40 bg-primary/15 text-primary"
+      : "border-border/70 bg-surface-2/60 text-muted-foreground hover:border-primary/30 hover:text-foreground",
+  );
 }
 
 function GeneralLedgerPage() {
   const { t, lang } = useI18n();
+  const ar = lang === "ar";
+  const currency = getCompanyCurrencySymbol();
+
   const today = new Date().toISOString().slice(0, 10);
   const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
     .toISOString()
@@ -129,15 +150,20 @@ function GeneralLedgerPage() {
   const [fromDate, setFromDate] = useState(firstOfMonth);
   const [toDate, setToDate] = useState(today);
   const [accountCode, setAccountCode] = useState<string>("");
-  const [accounts, setAccounts] = useState<Array<{ code: string; name_ar: string }>>([]);
+  const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [rows, setRows] = useState<LedgerRow[]>([]);
   const [recon, setRecon] = useState<ReconcileRow[]>([]);
   const [notPosted, setNotPosted] = useState<InvoiceStatusRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Search & filter state
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("ALL");
-  const [sortOrder, setSortOrder] = useState<"date_desc" | "date_asc">("date_asc");
+  const [filters, setFilters] = useState<FilterValues>({});
+  const [sortKey, setSortKey] = useState<string>("entry_asc");
+  const [sort, setSort] = useState<DataTableSort | null>({ key: "entry", direction: "asc" });
+  const [viewMode, setViewMode] = usePersistedViewMode("general_ledger", "table");
 
   useEffect(() => {
     void loadAccounts();
@@ -148,13 +174,17 @@ function GeneralLedgerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loadLedger يعتمد على الفترة/الحساب فقط
   }, [fromDate, toDate, accountCode]);
 
+  useEffect(() => {
+    void loadReconciliation();
+  }, []);
+
   async function loadAccounts() {
     const { data } = await supabase
       .from("accounts" as never)
-      .select("code,name_ar")
+      .select("code,name_ar,name_en,account_type")
       .eq("is_active", true)
       .order("code");
-    setAccounts((data ?? []) as unknown as Array<{ code: string; name_ar: string }>);
+    setAccounts((data ?? []) as unknown as AccountOption[]);
   }
 
   async function loadLedger() {
@@ -228,10 +258,6 @@ function GeneralLedgerPage() {
     setLoading(false);
   }
 
-  useEffect(() => {
-    void loadReconciliation();
-  }, []);
-
   async function loadReconciliation() {
     const [reconRes, invoiceRes] = await Promise.all([
       supabase
@@ -246,33 +272,6 @@ function GeneralLedgerPage() {
     setNotPosted((invoiceRes.data ?? []) as unknown as InvoiceStatusRow[]);
   }
 
-  const visibleRows = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    const filtered = rows.filter((row) => {
-      const source = sourceLabelForFilter(row.source_type, lang);
-      const matchesSource = sourceFilter === "ALL" || row.source_type === sourceFilter;
-      const text = [row.entry_number, row.account_code, row.account_name, row.memo, source]
-        .join(" ")
-        .toLocaleLowerCase();
-      return matchesSource && (!query || text.includes(query));
-    });
-    return filtered.sort((a, b) => {
-      if (sortOrder === "date_desc")
-        return (
-          b.entry_date.localeCompare(a.entry_date) || b.entry_number.localeCompare(a.entry_number)
-        );
-      return (
-        a.entry_date.localeCompare(b.entry_date) || a.entry_number.localeCompare(b.entry_number)
-      );
-    });
-  }, [rows, search, sourceFilter, sortOrder, lang]);
-
-  const totals = useMemo(() => {
-    const debit = visibleRows.reduce((a, r) => a + r.debit, 0);
-    const credit = visibleRows.reduce((a, r) => a + r.credit, 0);
-    return { debit, credit, balance: Math.round((debit - credit) * 100) / 100 };
-  }, [visibleRows]);
-
   const ledgerSources = useMemo(
     () => [
       ...new Set(
@@ -282,79 +281,248 @@ function GeneralLedgerPage() {
     [rows],
   );
 
-  const sourceLabel = (s: string | null) => {
-    switch (s) {
-      case "sales_invoice":
-        return lang === "ar" ? "فاتورة مبيعات" : "Sales Invoice";
-      case "purchase_invoice":
-        return lang === "ar" ? "فاتورة مشتريات" : "Purchase Invoice";
-      case "expense":
-        return lang === "ar" ? "مصروف" : "Expense";
-      case "expense_payment":
-        return lang === "ar" ? "سداد مصروف" : "Expense Payment";
-      case "sales_return":
-        return lang === "ar" ? "مرتجع مبيعات" : "Sales Return";
-      case "purchase_return":
-        return lang === "ar" ? "مرتجع مشتريات" : "Purchase Return";
-      case "stock_adjustment":
-        return lang === "ar" ? "تسوية مخزون" : "Stock Adjustment";
-      case "customer_payment":
-      case "customer_advance_payment":
-        return lang === "ar" ? "تحصيل/دفعة من عميل" : "Customer Receipt";
-      case "opening_balance":
-        return lang === "ar" ? "رصيد افتتاحي" : "Opening Balance";
-      case "journal_reversal":
-        return lang === "ar" ? "عكس قيد" : "Entry Reversal";
-      default:
-        return lang === "ar" ? "قيد يدوي" : "Manual Entry";
-    }
-  };
+  const sourceLabel = (s: string | null) => sourceLabelForFilter(s, lang);
+
+  const filterDefinitions = useMemo<FilterDefinition[]>(() => {
+    return [
+      {
+        key: "side",
+        label: ar ? "نوع الحركة" : "Side",
+        type: "select",
+        options: [
+          { value: "all", label: ar ? "كل الحركات" : "All movements" },
+          { value: "debit", label: ar ? "مدين فقط" : "Debit only" },
+          { value: "credit", label: ar ? "دائن فقط" : "Credit only" },
+        ],
+      },
+      {
+        key: "source",
+        label: ar ? "مصدر القيد" : "Source",
+        type: "select",
+        options: [
+          { value: "ALL", label: ar ? "كل المصادر" : "All sources" },
+          ...ledgerSources.map((s) => ({ value: s, label: sourceLabel(s) })),
+        ],
+      },
+    ];
+  }, [ar, ledgerSources, lang]);
+
+  const sortOptions = useMemo<SortOption[]>(() => [
+    { value: "entry_asc", label: ar ? "التاريخ: الأقدم أولاً" : "Date: Oldest first" },
+    { value: "entry_desc", label: ar ? "التاريخ: الأحدث أولاً" : "Date: Newest first" },
+    { value: "debit_desc", label: ar ? "الأعلى مديناً" : "Highest debit" },
+    { value: "credit_desc", label: ar ? "الأعلى دائناً" : "Highest credit" },
+    { value: "running_desc", label: ar ? "الأعلى رصيداً جارياً" : "Highest running balance" },
+  ], [ar]);
+
+  const visibleRows = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    const sideVal = filters.side as string | undefined;
+    const filterSourceVal = filters.source as string | undefined;
+
+    const filtered = rows.filter((row) => {
+      // Source chip filter
+      if (sourceFilter !== "ALL" && row.source_type !== sourceFilter) {
+        return false;
+      }
+      // Source panel filter
+      if (filterSourceVal && filterSourceVal !== "ALL" && row.source_type !== filterSourceVal) {
+        return false;
+      }
+      // Side filter
+      if (sideVal === "debit" && row.debit <= 0) return false;
+      if (sideVal === "credit" && row.credit <= 0) return false;
+
+      // Search query
+      if (query) {
+        const text = [
+          row.entry_number,
+          row.account_code,
+          row.account_name,
+          row.memo,
+          sourceLabel(row.source_type),
+          String(row.debit),
+          String(row.credit),
+          String(row.running),
+        ]
+          .join(" ")
+          .toLocaleLowerCase();
+        if (!text.includes(query)) return false;
+      }
+
+      return true;
+    });
+
+    return filtered.sort((a, b) => {
+      if (sortKey === "entry_desc") {
+        return (
+          b.entry_date.localeCompare(a.entry_date) || b.entry_number.localeCompare(a.entry_number)
+        );
+      }
+      if (sortKey === "debit_desc") return b.debit - a.debit;
+      if (sortKey === "credit_desc") return b.credit - a.credit;
+      if (sortKey === "running_desc") return b.running - a.running;
+      // Default: entry_asc
+      return (
+        a.entry_date.localeCompare(b.entry_date) || a.entry_number.localeCompare(b.entry_number)
+      );
+    });
+  }, [rows, search, sourceFilter, filters, sortKey, lang]);
+
+  const totals = useMemo(() => {
+    const debit = visibleRows.reduce((a, r) => a + r.debit, 0);
+    const credit = visibleRows.reduce((a, r) => a + r.credit, 0);
+    return { debit, credit, balance: Math.round((debit - credit) * 100) / 100 };
+  }, [visibleRows]);
+
+  const columns = useMemo<DataTableColumn<LedgerRow>[]>(() => {
+    return [
+      {
+        key: "entry",
+        header: ar ? "القيد / التاريخ والوقت" : "Entry / date & time",
+        sortable: true,
+        sortValue: (row) => `${row.entry_date}_${row.entry_number}`,
+        width: "w-48",
+        cell: (row) => (
+          <RecordIdentityCell
+            number={row.entry_number}
+            date={row.entry_date}
+            timestamp={row.occurred_at}
+            isRtl={ar}
+          />
+        ),
+      },
+      {
+        key: "account",
+        header: ar ? "الحساب" : "Account",
+        sortable: true,
+        sortValue: (row) => `${row.account_code}_${row.account_name}`,
+        className: "min-w-44",
+        cell: (row) => (
+          <div className="flex flex-col gap-0.5">
+            <span className="font-semibold text-xs text-foreground">{row.account_name}</span>
+            <span className="font-mono text-[11px] text-muted-foreground">{row.account_code}</span>
+          </div>
+        ),
+      },
+      {
+        key: "source",
+        header: ar ? "المصدر" : "Source",
+        sortable: true,
+        sortValue: (row) => row.source_type ?? "",
+        hideBelow: "md",
+        cell: (row) => (
+          <StatusBadge tone={sourceTone(row.source_type)}>
+            {sourceLabel(row.source_type)}
+          </StatusBadge>
+        ),
+      },
+      {
+        key: "memo",
+        header: ar ? "البيان" : "Memo",
+        sortable: true,
+        sortValue: (row) => row.memo ?? "",
+        className: "max-w-xs",
+        cell: (row) => (
+          <span className="line-clamp-2 text-xs text-muted-foreground" title={row.memo ?? ""}>
+            {row.memo || "—"}
+          </span>
+        ),
+      },
+      {
+        key: "debit",
+        header: ar ? "مدين" : "Debit",
+        align: "end",
+        sortable: true,
+        sortValue: (row) => row.debit,
+        cell: (row) =>
+          row.debit > 0 ? (
+            <span className="font-mono text-xs font-bold text-rose-500 tabular-nums">
+              {money(row.debit)}
+            </span>
+          ) : (
+            <span className="font-mono text-xs text-muted-foreground">—</span>
+          ),
+      },
+      {
+        key: "credit",
+        header: ar ? "دائن" : "Credit",
+        align: "end",
+        sortable: true,
+        sortValue: (row) => row.credit,
+        cell: (row) =>
+          row.credit > 0 ? (
+            <span className="font-mono text-xs font-bold text-emerald-500 tabular-nums">
+              {money(row.credit)}
+            </span>
+          ) : (
+            <span className="font-mono text-xs text-muted-foreground">—</span>
+          ),
+      },
+      {
+        key: "running",
+        header: ar ? "الرصيد الجاري" : "Running",
+        align: "end",
+        sortable: true,
+        sortValue: (row) => row.running,
+        cell: (row) => (
+          <span
+            className={cn(
+              "font-mono text-xs font-black tabular-nums",
+              row.running < 0 ? "text-rose-500" : "text-foreground",
+            )}
+          >
+            {money(row.running)}
+          </span>
+        ),
+      },
+    ];
+  }, [ar, lang]);
 
   function handlePrintPDF() {
     printReport({
-      title: lang === "ar" ? "دفتر الأستاذ العام" : "General Ledger",
-      subtitle:
-        lang === "ar"
-          ? `حركة الحساب من ${fromDate} إلى ${toDate}`
-          : `Account movement from ${fromDate} to ${toDate}`,
+      title: ar ? "دفتر الأستاذ العام" : "General Ledger",
+      subtitle: ar
+        ? `حركة الحساب من ${fromDate} إلى ${toDate}`
+        : `Account movement from ${fromDate} to ${toDate}`,
       date: toDate,
-      currency: getCompanyCurrencySymbol(),
+      currency,
       summaryCards: [
         {
-          label: lang === "ar" ? "إجمالي المدين" : "Total Debit",
+          label: ar ? "إجمالي المدين" : "Total Debit",
           value: money(totals.debit),
         },
         {
-          label: lang === "ar" ? "إجمالي الدائن" : "Total Credit",
+          label: ar ? "إجمالي الدائن" : "Total Credit",
           value: money(totals.credit),
         },
         {
-          label: lang === "ar" ? "الرصيد" : "Balance",
+          label: ar ? "الرصيد" : "Balance",
           value: money(totals.balance),
           color: "#b8935a",
         },
       ],
       columns: [
-        { key: "entry_number", header: lang === "ar" ? "رقم القيد" : "Entry #" },
-        { key: "entry_date", header: lang === "ar" ? "التاريخ" : "Date" },
-        { key: "account_name", header: lang === "ar" ? "الحساب" : "Account" },
-        { key: "source_type", header: lang === "ar" ? "المصدر" : "Source" },
-        { key: "debit", header: lang === "ar" ? "مدين" : "Debit", format: "money", align: "right" },
+        { key: "entry_number", header: ar ? "رقم القيد" : "Entry #" },
+        { key: "entry_date", header: ar ? "التاريخ" : "Date" },
+        { key: "account_name", header: ar ? "الحساب" : "Account" },
+        { key: "source_type", header: ar ? "المصدر" : "Source" },
+        { key: "debit", header: ar ? "مدين" : "Debit", format: "money", align: "right" },
         {
           key: "credit",
-          header: lang === "ar" ? "دائن" : "Credit",
+          header: ar ? "دائن" : "Credit",
           format: "money",
           align: "right",
         },
         {
           key: "running",
-          header: lang === "ar" ? "الرصيد الجاري" : "Running",
+          header: ar ? "الرصيد الجاري" : "Running",
           format: "money",
           align: "right",
         },
       ],
       rows: visibleRows as any,
-      rtl: lang === "ar",
+      rtl: ar,
     });
   }
 
@@ -362,7 +530,7 @@ function GeneralLedgerPage() {
     exportToCSV({
       filename: `دفتر_الأستاذ_العام_${fromDate}_${toDate}`,
       title: `دفتر الأستاذ العام - ${fromDate} إلى ${toDate}`,
-      currency: getCompanyCurrencySymbol(),
+      currency,
       columns: [
         { key: "entry_number", header: "رقم القيد" },
         { key: "entry_date", header: "التاريخ" },
@@ -374,16 +542,16 @@ function GeneralLedgerPage() {
         { key: "running", header: "الرصيد الجاري", format: "money" },
       ],
       rows: visibleRows as any,
-      rtl: lang === "ar",
+      rtl: ar,
     });
   }
 
   return (
     <>
       <PageHeader
-        title={lang === "ar" ? "دفتر الأستاذ العام" : "General Ledger"}
+        title={ar ? "دفتر الأستاذ العام" : "General Ledger"}
         subtitle={
-          lang === "ar"
+          ar
             ? "حركة حساب واحد من القيود المرحّلة، مع كشوف مطابقة الدفتر وحالة ترحيل الفواتير"
             : "Per-account movement from posted entries, with ledger reconciliation and invoice posting status"
         }
@@ -395,40 +563,41 @@ function GeneralLedgerPage() {
               className="gap-2 text-emerald-500 border-emerald-500/30 hover:bg-emerald-500/10"
             >
               <FileSpreadsheet className="h-4 w-4" />
-              {lang === "ar" ? "تصدير Excel" : "Export Excel"}
+              {ar ? "تصدير Excel" : "Export Excel"}
             </Button>
             <Button onClick={handlePrintPDF} className="gap-2 bg-primary">
               <Printer className="h-4 w-4" />
-              {lang === "ar" ? "طباعة PDF فاخر" : "Print PDF"}
+              {ar ? "طباعة PDF فاخر" : "Print PDF"}
             </Button>
           </div>
         }
       />
 
       <div className="space-y-4">
+        {/* Metric cards */}
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <VortexMetricCard
-            title={lang === "ar" ? "إجمالي المدين" : "Total Debit"}
+            title={ar ? "إجمالي المدين" : "Total Debit"}
             value={totals.debit}
-            currency={getCompanyCurrencySymbol()}
+            currency={currency}
             type="currency"
             tone="danger"
             icon={<ArrowDownLeft />}
-            subtitle={lang === "ar" ? "حسب النتائج الحالية" : "Current result set"}
+            subtitle={ar ? "حسب النتائج الحالية" : "Current result set"}
           />
           <VortexMetricCard
-            title={lang === "ar" ? "إجمالي الدائن" : "Total Credit"}
+            title={ar ? "إجمالي الدائن" : "Total Credit"}
             value={totals.credit}
-            currency={getCompanyCurrencySymbol()}
+            currency={currency}
             type="currency"
             tone="success"
             icon={<BookOpen />}
-            subtitle={lang === "ar" ? "حسب النتائج الحالية" : "Current result set"}
+            subtitle={ar ? "حسب النتائج الحالية" : "Current result set"}
           />
           <VortexMetricCard
-            title={lang === "ar" ? "الرصيد الصافي" : "Net Movement"}
+            title={ar ? "الرصيد الصافي" : "Net Movement"}
             value={totals.balance}
-            currency={getCompanyCurrencySymbol()}
+            currency={currency}
             type="currency"
             tone="info"
             highlight
@@ -436,61 +605,48 @@ function GeneralLedgerPage() {
             subtitle={`${fromDate} → ${toDate}`}
           />
           <VortexMetricCard
-            title={lang === "ar" ? "عدد الحركات" : "Ledger Lines"}
+            title={ar ? "عدد الحركات" : "Ledger Lines"}
             value={visibleRows.length}
             type="count"
             tone="default"
             icon={<CheckCircle2 />}
-            subtitle={lang === "ar" ? "ضمن الحساب والفترة" : "For selected account and period"}
+            subtitle={ar ? "ضمن الحساب والفترة" : "For selected account and period"}
           />
         </div>
-        {/* Controls */}
-        <div className="panel-elevated p-4 flex flex-wrap items-end gap-4">
-          <div className="flex items-center gap-3">
-            <Calendar className="h-5 w-5 text-primary" />
-            <span className="text-sm font-semibold">{lang === "ar" ? "من:" : "From:"}</span>
-            <Input
-              type="date"
+
+        {/* Primary Controls: PosDatePicker for From/To, AccountPicker, Refresh */}
+        <div className="panel-elevated p-4 flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <PosDatePicker
+              label={ar ? "من" : "From"}
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              className="w-44"
+              onChange={setFromDate}
             />
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-sm font-semibold">{lang === "ar" ? "إلى:" : "To:"}</span>
-            <Input
-              type="date"
+          <div className="flex items-center gap-2">
+            <PosDatePicker
+              label={ar ? "إلى" : "To"}
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              className="w-44"
+              onChange={setToDate}
             />
           </div>
-          <div className="flex items-center gap-3 min-w-64">
-            <span className="text-sm font-semibold whitespace-nowrap">
-              {lang === "ar" ? "الحساب:" : "Account:"}
-            </span>
-            <Select value={accountCode} onValueChange={setAccountCode}>
-              <SelectTrigger className="w-72">
-                <SelectValue placeholder={lang === "ar" ? "كل الحسابات" : "All accounts"} />
-              </SelectTrigger>
-              <SelectContent>
-                {accounts.map((a) => (
-                  <SelectItem key={a.code} value={a.code}>
-                    {a.code} — {a.name_ar}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="min-w-64 flex-1">
+            <AccountPicker
+              accounts={accounts}
+              value={accountCode}
+              onChange={setAccountCode}
+              lang={lang}
+            />
           </div>
           <Button
             variant="outline"
             size="sm"
-            className="gap-2"
+            className="h-10 gap-2 rounded-2xl px-3"
             onClick={() => void loadLedger()}
             disabled={loading}
           >
-            <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-            {lang === "ar" ? "تحديث" : "Refresh"}
+            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+            {ar ? "تحديث" : "Refresh"}
           </Button>
         </div>
 
@@ -504,7 +660,7 @@ function GeneralLedgerPage() {
                 ) : (
                   <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 )}
-                {lang === "ar"
+                {ar
                   ? "مطابقة أرصدة العملاء (الدفتر مقابل العمود المخزَّن)"
                   : "Customer balance reconciliation (ledger vs stored)"}
               </h3>
@@ -512,7 +668,7 @@ function GeneralLedgerPage() {
             </div>
             {recon.length === 0 ? (
               <p className="text-xs text-emerald-400">
-                {lang === "ar"
+                {ar
                   ? "لا فروق — رصيد الدفتر يطابق الرصيد المخزَّن لكل عميل."
                   : "No differences — ledger matches the stored balance for every customer."}
               </p>
@@ -521,15 +677,15 @@ function GeneralLedgerPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{lang === "ar" ? "العميل" : "Customer"}</TableHead>
+                      <TableHead>{ar ? "العميل" : "Customer"}</TableHead>
                       <TableHead className="text-end">
-                        {lang === "ar" ? "رصيد الدفتر" : "Ledger"}
+                        {ar ? "رصيد الدفتر" : "Ledger"}
                       </TableHead>
                       <TableHead className="text-end">
-                        {lang === "ar" ? "الرصيد المخزَّن" : "Stored"}
+                        {ar ? "الرصيد المخزَّن" : "Stored"}
                       </TableHead>
                       <TableHead className="text-end">
-                        {lang === "ar" ? "الفرق" : "Difference"}
+                        {ar ? "الفرق" : "Difference"}
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -562,7 +718,7 @@ function GeneralLedgerPage() {
                 ) : (
                   <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                 )}
-                {lang === "ar"
+                {ar
                   ? "فواتير نهائية لم تُرحَّل إلى الدليل بعد"
                   : "Final invoices not yet posted to the ledger"}
               </h3>
@@ -572,7 +728,7 @@ function GeneralLedgerPage() {
             </div>
             {notPosted.length === 0 ? (
               <p className="text-xs text-emerald-400">
-                {lang === "ar"
+                {ar
                   ? "كل الفواتير النهائية لها قيد أستاذ."
                   : "Every final invoice has a ledger entry."}
               </p>
@@ -581,10 +737,10 @@ function GeneralLedgerPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{lang === "ar" ? "رقم الفاتورة" : "Invoice #"}</TableHead>
-                      <TableHead>{lang === "ar" ? "الحالة" : "Status"}</TableHead>
+                      <TableHead>{ar ? "رقم الفاتورة" : "Invoice #"}</TableHead>
+                      <TableHead>{ar ? "الحالة" : "Status"}</TableHead>
                       <TableHead className="text-end">
-                        {lang === "ar" ? "الإجمالي" : "Total"}
+                        {ar ? "الإجمالي" : "Total"}
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -605,163 +761,229 @@ function GeneralLedgerPage() {
           </div>
         </div>
 
-        {/* Ledger table */}
-        <div className="panel-elevated p-4">
-          <div className="mb-4 flex items-center justify-between">
+        {/* Ledger Records with TableToolbar and RecordsView */}
+        <div className="panel-elevated p-4 space-y-3">
+          <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm flex items-center gap-2">
               <BookOpen className="h-4 w-4 text-primary" />
-              {lang === "ar" ? "حركة الحساب (دفتر الأستاذ)" : "Account movement (General Ledger)"}
+              {ar ? "حركة الحساب (دفتر الأستاذ)" : "Account movement (General Ledger)"}
             </h3>
             <span className="text-xs text-muted-foreground font-mono">
-              {fromDate} → {toDate}
+              {formatFormalDate(fromDate, { isRtl: ar })} → {formatFormalDate(toDate, { isRtl: ar })}
             </span>
           </div>
 
-          <div className="flex flex-col gap-2 border-b border-border/60 p-3 sm:flex-row">
-            <div className="relative min-w-0 flex-1">
-              <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={
-                  lang === "ar"
-                    ? "ابحث برقم القيد أو الحساب أو البيان"
-                    : "Search entry, account or memo"
-                }
-                className="h-9 rounded-xl ps-9"
-              />
-              {search && (
+          <TableToolbar
+            lang={ar ? "ar" : "en"}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder: ar
+                ? "ابحث برقم القيد أو البيان أو اسم/كود الحساب أو المبلغ…"
+                : "Search entry #, memo, account or amount…",
+              resultCount: visibleRows.length,
+            }}
+            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
+            sort={{ options: sortOptions, value: sortKey, onValueChange: setSortKey }}
+            viewToggle={
+              <RecordsViewToggle value={viewMode} onChange={setViewMode} modes={["table", "cards", "list"]} />
+            }
+          >
+            {ledgerSources.length > 0 ? (
+              <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
                 <button
-                  onClick={() => setSearch("")}
-                  className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                  aria-label={lang === "ar" ? "مسح" : "Clear"}
+                  type="button"
+                  onClick={() => setSourceFilter("ALL")}
+                  className={quietChipClass(sourceFilter === "ALL")}
+                  aria-pressed={sourceFilter === "ALL"}
                 >
-                  <X className="size-4" />
+                  <span>{ar ? "كل المصادر" : "All sources"}</span>
+                  <span className="font-mono text-[10px] opacity-75">{rows.length}</span>
                 </button>
-              )}
-            </div>
-            <label className="relative flex items-center">
-              <Filter className="pointer-events-none absolute start-3 size-4 text-muted-foreground" />
-              <select
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                aria-label={lang === "ar" ? "تصفية المصدر" : "Filter source"}
-                className="h-9 w-full appearance-none rounded-xl border border-border/70 bg-background ps-9 pe-3 text-sm sm:w-48"
-              >
-                <option value="ALL">{lang === "ar" ? "كل المصادر" : "All sources"}</option>
-                {ledgerSources.map((source) => (
-                  <option key={source} value={source}>
-                    {sourceLabel(source)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="relative flex items-center">
-              <ArrowUpDown className="pointer-events-none absolute start-3 size-4 text-muted-foreground" />
-              <select
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value as typeof sortOrder)}
-                aria-label={lang === "ar" ? "ترتيب النتائج" : "Sort results"}
-                className="h-9 w-full appearance-none rounded-xl border border-border/70 bg-background ps-9 pe-3 text-sm sm:w-48"
-              >
-                <option value="date_asc">
-                  {lang === "ar" ? "التاريخ: الأقدم" : "Date: oldest"}
-                </option>
-                <option value="date_desc">
-                  {lang === "ar" ? "التاريخ: الأحدث" : "Date: newest"}
-                </option>
-              </select>
-            </label>
-          </div>
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-12">#</TableHead>
-                  <TableHead>{lang === "ar" ? "التاريخ" : "Date"}</TableHead>
-                  <TableHead>{lang === "ar" ? "رقم القيد" : "Entry #"}</TableHead>
-                  <TableHead>{lang === "ar" ? "الحساب" : "Account"}</TableHead>
-                  <TableHead>{lang === "ar" ? "المصدر" : "Source"}</TableHead>
-                  <TableHead className="text-end text-rose-500 font-semibold">
-                    {lang === "ar" ? "مدين" : "Debit"}
-                  </TableHead>
-                  <TableHead className="text-end text-emerald-500 font-semibold">
-                    {lang === "ar" ? "دائن" : "Credit"}
-                  </TableHead>
-                  <TableHead className="text-end font-semibold">
-                    {lang === "ar" ? "الرصيد الجاري" : "Running"}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
-                      {t("common.loading")}
-                    </TableCell>
-                  </TableRow>
-                ) : visibleRows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
-                      {lang === "ar"
-                        ? "لا توجد حركات مرحّلة في هذه الفترة"
-                        : "No posted movements in this period"}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  visibleRows.map((r, idx) => (
-                    <TableRow key={r.id} className="hover:bg-surface-2/60">
-                      <TableCell className="font-mono text-xs">{idx + 1}</TableCell>
-                      <TableCell className="text-xs">
-                        <div className="font-mono font-medium">
-                          {formatLedgerDateTime(r.entry_date, r.occurred_at, lang === "ar").date}
-                        </div>
-                        <div className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
-                          <Calendar className="size-3" />
-                          {formatLedgerDateTime(r.entry_date, r.occurred_at, lang === "ar").time}
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs font-semibold text-primary">
-                        {r.entry_number}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        {r.account_name} ({r.account_code})
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {sourceLabel(r.source_type)}
-                      </TableCell>
-                      <TableCell className="text-end font-mono text-xs text-rose-400">
-                        {r.debit > 0 ? money(r.debit) : "—"}
-                      </TableCell>
-                      <TableCell className="text-end font-mono text-xs text-emerald-400">
-                        {r.credit > 0 ? money(r.credit) : "—"}
-                      </TableCell>
-                      <TableCell className="text-end font-mono text-xs font-bold">
-                        {money(r.running)}
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                {ledgerSources.map((source) => {
+                  const active = sourceFilter === source;
+                  const count = rows.filter((r) => r.source_type === source).length;
+                  return (
+                    <button
+                      key={source}
+                      type="button"
+                      onClick={() => setSourceFilter(active ? "ALL" : source)}
+                      className={quietChipClass(active)}
+                      aria-pressed={active}
+                    >
+                      <span>{sourceLabel(source)}</span>
+                      <span className="font-mono text-[10px] opacity-75">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+          </TableToolbar>
 
-          {visibleRows.length > 0 && (
-            <div className="mt-4 flex flex-wrap justify-end gap-4 sm:gap-8 text-sm font-bold border-t border-border pt-3">
-              <span>
-                {lang === "ar" ? "إجمالي المدين:" : "Total Debit:"}{" "}
-                <span className="font-mono text-rose-400">{money(totals.debit)}</span>
-              </span>
-              <span>
-                {lang === "ar" ? "إجمالي الدائن:" : "Total Credit:"}{" "}
-                <span className="font-mono text-emerald-400">{money(totals.credit)}</span>
-              </span>
-              <span>
-                {lang === "ar" ? "الرصيد:" : "Balance:"}{" "}
-                <span className="font-mono text-primary">{money(totals.balance)}</span>
-              </span>
-            </div>
-          )}
+          <RecordsView<LedgerRow>
+            viewMode={viewMode}
+            rows={visibleRows}
+            getRowId={(row) => row.id}
+            columns={columns}
+            sort={sort}
+            onSortChange={setSort}
+            loading={loading}
+            empty={{
+              icon: <BookOpen className="size-6" />,
+              title: rows.length
+                ? (ar ? "لا توجد حركات مطابقة للبحث أو التصفية" : "No matching movements")
+                : (ar ? "لا توجد قيود مرحّلة في هذه الفترة" : "No posted movements in this period"),
+              description: rows.length
+                ? (ar ? "جرّب تعديل البحث أو إزالة الفلاتر المحددة." : "Try clearing filters or search.")
+                : (ar ? "اختر فترة أخرى أو حساباً آخر لعرض حركاته." : "Select another date range or account."),
+            }}
+            renderCard={(row) => (
+              <div className="flex h-full flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md">
+                <div className="flex items-start justify-between gap-2">
+                  <RecordIdentityCell
+                    number={row.entry_number}
+                    date={row.entry_date}
+                    timestamp={row.occurred_at}
+                    isRtl={ar}
+                  />
+                  <StatusBadge tone={sourceTone(row.source_type)}>
+                    {sourceLabel(row.source_type)}
+                  </StatusBadge>
+                </div>
+                <div className="flex items-center justify-between gap-2 border-y border-border/50 py-2 text-xs">
+                  <span className="font-semibold text-foreground">{row.account_name}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">{row.account_code}</span>
+                </div>
+                {row.memo ? (
+                  <p className="line-clamp-2 text-xs text-muted-foreground">{row.memo}</p>
+                ) : null}
+                <div className="mt-auto flex items-center justify-between border-t border-border/50 pt-2 text-xs">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[10px] text-muted-foreground">
+                      {ar ? "مدين / دائن" : "Debit / Credit"}
+                    </span>
+                    <div className="flex items-center gap-2 font-mono tabular-nums">
+                      {row.debit > 0 ? (
+                        <span className="font-bold text-rose-500">{money(row.debit)}</span>
+                      ) : null}
+                      {row.credit > 0 ? (
+                        <span className="font-bold text-emerald-500">{money(row.credit)}</span>
+                      ) : null}
+                      {row.debit === 0 && row.credit === 0 ? <span>—</span> : null}
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end gap-0.5">
+                    <span className="text-[10px] text-muted-foreground">
+                      {ar ? "الرصيد الجاري" : "Running"}
+                    </span>
+                    <span
+                      className={cn(
+                        "font-mono font-bold tabular-nums",
+                        row.running < 0 ? "text-rose-500" : "text-foreground",
+                      )}
+                    >
+                      {money(row.running)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+            renderListRow={(row) => (
+              <div className="flex items-center justify-between gap-3 p-3 transition-colors hover:bg-muted/40">
+                <RecordIdentityCell
+                  number={row.entry_number}
+                  date={row.entry_date}
+                  timestamp={row.occurred_at}
+                  isRtl={ar}
+                  className="min-w-44"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-xs font-bold text-foreground">
+                      {row.account_name}
+                    </span>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      ({row.account_code})
+                    </span>
+                    <StatusBadge tone={sourceTone(row.source_type)} className="text-[10px] py-0 px-1.5">
+                      {sourceLabel(row.source_type)}
+                    </StatusBadge>
+                  </div>
+                  {row.memo ? (
+                    <p className="truncate text-[11px] text-muted-foreground">{row.memo}</p>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
+                  <div className="w-20 text-end">
+                    {row.debit > 0 ? (
+                      <span className="font-bold text-rose-500">{money(row.debit)}</span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </div>
+                  <div className="w-20 text-end">
+                    {row.credit > 0 ? (
+                      <span className="font-bold text-emerald-500">{money(row.credit)}</span>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </div>
+                  <div className="w-24 text-end">
+                    <span
+                      className={cn(
+                        "font-black",
+                        row.running < 0 ? "text-rose-500" : "text-foreground",
+                      )}
+                    >
+                      {money(row.running)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          />
+
+          {visibleRows.length > 0 ? (
+            <section
+              aria-label={ar ? "إجماليات النتائج المعروضة" : "Totals of shown results"}
+              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-surface-2/40 px-4 py-3 text-xs"
+            >
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <CheckCircle2 className="size-4 text-success" />
+                <span>
+                  {ar
+                    ? `${visibleRows.length} حركة معروضة`
+                    : `${visibleRows.length} movements shown`}
+                  {visibleRows.length !== rows.length
+                    ? ar
+                      ? ` من إجمالي ${rows.length}`
+                      : ` of ${rows.length}`
+                    : null}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 font-medium">
+                <span className="text-rose-500">
+                  {ar ? "المدين" : "Debit"}:{" "}
+                  <strong className="font-mono tabular-nums">{money(totals.debit)}</strong>
+                </span>
+                <span className="text-emerald-500">
+                  {ar ? "الدائن" : "Credit"}:{" "}
+                  <strong className="font-mono tabular-nums">{money(totals.credit)}</strong>
+                </span>
+                <span>
+                  {ar ? "الصافي" : "Net"}:{" "}
+                  <strong
+                    className={cn(
+                      "font-mono tabular-nums",
+                      totals.balance < 0 ? "text-rose-500" : "text-foreground",
+                    )}
+                  >
+                    {money(totals.balance)}
+                  </strong>
+                </span>
+              </div>
+            </section>
+          ) : null}
         </div>
       </div>
     </>
