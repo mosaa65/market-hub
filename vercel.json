@@ -2,10 +2,12 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "web": {
-      "root": "./"
+      "root": "./",
+      "framework": "tanstack-start"
     },
     "api": {
       "root": "backend/",
+      "framework": "nestjs",
       "entrypoint": "src/main.ts"
     }
   },
