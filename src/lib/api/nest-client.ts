@@ -11,7 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 export const API_BASE_URL =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
   (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL) ||
-  "http://localhost:3001/api";
+  (typeof window !== "undefined" ? "/api" : "http://localhost:3001/api");
 
 export interface ApiResponse<T> {
   ok: boolean;
