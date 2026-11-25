@@ -17,3 +17,10 @@ supabase/.branches
 supabase/.linter
 coverage
 *.log
+backend/node_modules
+backend/dist
+deploy/supabase-stack
+backups
+backup-before-repair
+.playwright-mcp
+.codebuddy
