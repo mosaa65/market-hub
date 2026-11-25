@@ -14,3 +14,4 @@ export * from "./table/vortex-table-header";
 export * from "./state/use-vortex-table-cache";
 export * from "./finance/vortex-invoice-details-sheet";
 export * from "./contacts/vortex-customer-details-sheet";
+export * from "./contacts/vortex-supplier-details-sheet";
