@@ -142,10 +142,20 @@ export function CashboxesManagement() {
           />
         </div>
 
-        <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-[11px] font-medium text-primary">
-          {isAr
-            ? "الصناديق الافتراضية المرتبطة بالدليل المحاسبي"
-            : "Default cashboxes linked to the chart of accounts"}
+        <div className="flex items-center gap-2">
+          <div className="hidden sm:block rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-[11px] font-medium text-primary">
+            {isAr
+              ? "الصناديق الافتراضية المرتبطة بالدليل المحاسبي"
+              : "Default cashboxes linked to the chart of accounts"}
+          </div>
+          <Button
+            type="button"
+            onClick={handleOpenAdd}
+            className="gap-1.5 rounded-xl h-9 px-3.5 text-xs font-bold shadow-xs"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{isAr ? "إضافة صندوق جديد" : "Add Cashbox"}</span>
+          </Button>
         </div>
       </div>
 
@@ -165,6 +175,16 @@ export function CashboxesManagement() {
               ? "أنشئ صناديق لنقاط البيع المختلفة أو الخزائن الرئيسية والفرعية."
               : "Create cashboxes for different counters or tills."}
           </p>
+          <div className="pt-2">
+            <Button
+              type="button"
+              onClick={handleOpenAdd}
+              className="gap-1.5 rounded-xl h-9 px-4 text-xs font-bold"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? "إضافة صندوق جديد" : "Add Cashbox"}</span>
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">

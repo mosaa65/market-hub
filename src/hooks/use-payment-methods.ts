@@ -416,6 +416,7 @@ export function usePaymentMethodsForContext(
       methods.filter(
         (m) =>
           (CORE_PAYMENT_METHOD_IDS.includes(m.id as (typeof CORE_PAYMENT_METHOD_IDS)[number]) ||
+            !m.isSystem ||
             (includeSplit && m.id === "split")) &&
           m.isActive &&
           m.enabled &&

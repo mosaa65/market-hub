@@ -207,7 +207,7 @@ export function BankAccountsManagement() {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="relative flex-1 sm:w-60">
+          <div className="relative flex-1 sm:w-52">
             <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <input
               type="text"
@@ -218,11 +218,22 @@ export function BankAccountsManagement() {
             />
           </div>
 
-          <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-[11px] font-medium text-primary">
-            {isAr
-              ? "حسابات البنوك والمحافظ الافتراضية والفرعية المرتبطة بدليل الحسابات"
-              : "Default & sub bank accounts and e-wallets linked to the chart of accounts"}
-          </div>
+          <Button
+            type="button"
+            onClick={() => handleOpenAdd(activeTab === "WALLET" ? "WALLET" : "BANK")}
+            className="gap-1.5 rounded-xl h-9 px-3.5 text-xs font-bold shadow-xs shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            <span>
+              {activeTab === "WALLET"
+                ? isAr
+                  ? "إضافة محفظة"
+                  : "Add E-Wallet"
+                : isAr
+                  ? "إضافة حساب / محفظة"
+                  : "Add Bank / Wallet"}
+            </span>
+          </Button>
         </div>
       </div>
 
@@ -242,6 +253,16 @@ export function BankAccountsManagement() {
               ? "أضف حساباتك البنكية (الكريمي، اليمن الدولي...) أو محافظك (جيب، ون كاش، فلوسك...)"
               : "Add bank accounts and electronic wallets to enable accurate settlement."}
           </p>
+          <div className="pt-2">
+            <Button
+              type="button"
+              onClick={() => handleOpenAdd(activeTab === "WALLET" ? "WALLET" : "BANK")}
+              className="gap-1.5 rounded-xl h-9 px-4 text-xs font-bold"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{isAr ? "إضافة حساب أو محفظة الآن" : "Add Bank / Wallet Now"}</span>
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
