@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
+import { cn } from "@/lib/utils";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
@@ -129,7 +130,7 @@ export function PurchaseInvoiceComposer() {
           .eq("is_active", true)
           .order("name")
           .limit(200),
-        supabase
+        (supabase as any)
           .from("landed_cost_types")
           .select("id, code, name, name_ar, default_split_method")
           .eq("is_active", true)
@@ -187,7 +188,7 @@ export function PurchaseInvoiceComposer() {
       const productsRes = (await (supabase as any)
         .from("products")
         .select(
-          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
+          "id, name, name_ar, sku, barcode, unit_id, cost_price, sale_price, tax_rate, tracking, package_weight_kg, unit:units!products_unit_id_fkey(short_name, name, name_ar)",
         )
         .eq("is_active", true)
         .eq("is_custody_item", false)
@@ -323,6 +324,7 @@ export function PurchaseInvoiceComposer() {
           tax_rate: Number(p.tax_rate || 0),
           unit_id: p.unit_id,
           item_class: p.item_class,
+          package_weight_kg: p.package_weight_kg ? Number(p.package_weight_kg) : null,
           on_hand: 0,
           base_unit_label: baseUnitLabel,
           purchase_uoms: uoms,
@@ -410,7 +412,7 @@ export function PurchaseInvoiceComposer() {
       }
     }
     prevPurchaseTotalRef.current = total;
-  }, [total, paymentMethod]);
+  }, [total, paymentMethod, paid]);
 
   // Adding product to cart
   const handlePickProduct = useCallback(
@@ -605,8 +607,17 @@ export function PurchaseInvoiceComposer() {
     let totalWeight = 0;
     const weights = cart.map((line) => {
       const q = Math.max(0, Number(line.quantity) || 0);
+      const baseQty = q * Math.max(0, Number(line.uomFactor) || 1);
       const p = Math.max(0, Number(line.unitPrice) || 0);
-      const w = landedSplitMethod === "BY_QUANTITY" ? q : q * p;
+      const w =
+        landedSplitMethod === "BY_QUANTITY"
+          ? baseQty
+          : landedSplitMethod === "BY_WEIGHT"
+            ? baseQty *
+              (Number(line.product.package_weight_kg) > 0
+                ? Number(line.product.package_weight_kg)
+                : 1)
+            : q * p;
       totalWeight += w;
       return w;
     });
@@ -712,6 +723,28 @@ export function PurchaseInvoiceComposer() {
             paid: paidNum,
             discount: discountNum,
             note: note || null,
+            inlineLandedCosts:
+              landedCosts.length > 0
+                ? {
+                    splitMethod: landedSplitMethod,
+                    costItems: landedCosts.map((cost) => ({
+                      costTypeId:
+                        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                          cost.costTypeId,
+                        )
+                          ? cost.costTypeId
+                          : null,
+                      description: cost.description.trim() || cost.costTypeCode || "Landed cost",
+                      supplierId: cost.supplierId,
+                      amount: Math.round(Number(cost.amount) * 100) / 100,
+                      taxRate: Number(cost.taxRate) || 0,
+                      paymentMethod: cost.paymentMethod,
+                      cashboxId: cost.cashboxId || null,
+                      bankAccountId: cost.bankAccountId || null,
+                      paymentReference: cost.paymentReference || null,
+                    })),
+                  }
+                : null,
             items: cart.map((l) => ({
               productId: l.product.id,
               quantity: Number(l.quantity) || 0,

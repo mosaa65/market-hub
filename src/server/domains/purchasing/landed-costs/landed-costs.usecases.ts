@@ -184,6 +184,7 @@ export async function postLandedCostVoucherInner(
 
   // 5. جلب بنود التكلفة الإضافية لإثبات ذمم الموردين والضرائب
   const { rows: costItems } = await tx.query<{
+    id: string;
     supplier_id: string;
     amount: string;
     tax_amount: string;
@@ -193,7 +194,7 @@ export async function postLandedCostVoucherInner(
     cashbox_id: string | null;
     bank_account_id: string | null;
   }>(
-    `SELECT supplier_id, amount, tax_amount, total_amount, description,
+    `SELECT id, supplier_id, amount, tax_amount, total_amount, description,
             payment_method, cashbox_id, bank_account_id
        FROM public.landed_cost_items
       WHERE voucher_id = $1::uuid`,
@@ -204,6 +205,7 @@ export async function postLandedCostVoucherInner(
   const journalLines: JournalLine[] = [];
 
   // 5.أ. جانب الدائن: التزامات موردي الخدمات أو خروج النقدية
+  const affectedCreditSuppliers = new Set<string>();
   for (const ci of costItems) {
     const totalAmount = Number(ci.total_amount);
     const amountNet = Number(ci.amount);
@@ -230,14 +232,10 @@ export async function postLandedCostVoucherInner(
         dueDate: null,
         occurredAt: now,
         createdBy: userId,
-        sourceKey: `landed_cost:${voucherId}:${ci.supplier_id}`,
+        sourceKey: `landed_cost:${voucherId}:${ci.id}`,
         note: `تكاليف مشتريات إضافية ${voucher.voucher_number} - ${ci.description}`,
       });
-      await recalculateSupplierBalance(
-        tx,
-        ci.supplier_id,
-        `مستند تكاليف ${voucher.voucher_number}`,
-      );
+      affectedCreditSuppliers.add(ci.supplier_id);
     } else {
       // سداد فوري نقدي أو بنكي
       const payAcct = await resolveDocumentSettlementAccount(
@@ -262,6 +260,10 @@ export async function postLandedCostVoucherInner(
         memo: `ضريبة مدخلات على تكاليف مشتريات: ${ci.description}`,
       });
     }
+  }
+
+  for (const supplierId of affectedCreditSuppliers) {
+    await recalculateSupplierBalance(tx, supplierId, `مستند تكاليف ${voucher.voucher_number}`);
   }
 
   // 5.ب. جانب المدين: رسملة المخزون حسب الفئة وتحميل المباع على COGS
@@ -301,7 +303,22 @@ export async function postLandedCostVoucherInner(
     });
   }
 
-  // موازنة القيود في حال وجود فوارق تقريب طفيفة
+  // The allocation engine must conserve the net landed cost before posting.
+  const allocatedCost = roundN(
+    splitResult.lines.reduce((sum, line) => sum + line.allocatedCost, 0),
+    2,
+  );
+  const absorbedCost = roundN(
+    splitResult.inventoryAbsorbedTotal + splitResult.cogsAbsorbedTotal,
+    2,
+  );
+  if (allocatedCost !== roundN(voucher.total_cost_amount, 2) || absorbedCost !== allocatedCost) {
+    throw new BusinessRuleError(
+      `عدم تطابق توزيع تكاليف المشتريات: الموزع (${allocatedCost}) والممتص (${absorbedCost}) وصافي التكلفة (${roundN(voucher.total_cost_amount, 2)})`,
+    );
+  }
+
+  // موازنة القيد على مستوى الهللات، مع تسوية فرق التقريب فقط على حساب تكلفة صالح.
   const totalDebit = roundN(
     journalLines.reduce((s, l) => s + (l.debit ?? 0), 0),
     2,
@@ -313,19 +330,38 @@ export async function postLandedCostVoucherInner(
 
   if (totalDebit !== totalCredit) {
     const diff = roundN(totalDebit - totalCredit, 2);
-    if (Math.abs(diff) <= 0.05) {
-      // تعديل طفيف على أول سطر مخزون لضمان التوازن التام
-      const invLine = journalLines.find(
-        (l) => (l.debit ?? 0) > 0 && l.account_code.startsWith("131"),
+    const adjustmentLine = [...journalLines]
+      .reverse()
+      .find(
+        (line) =>
+          (line.debit ?? 0) > 0 &&
+          (line.account_code.startsWith("131") || line.account_code === "5111"),
       );
-      if (invLine && invLine.debit) {
-        invLine.debit = roundN(invLine.debit - diff, 2);
+    if (Math.abs(diff) <= 0.01 && adjustmentLine) {
+      const adjustedDebit = roundN((adjustmentLine.debit ?? 0) - diff, 2);
+      if (adjustedDebit >= 0) adjustmentLine.debit = adjustedDebit;
+      else {
+        throw new BusinessRuleError("تعذر تسوية فرق التقريب دون جعل قيد التكلفة سالباً");
       }
     } else {
       throw new BusinessRuleError(
         `عدم توازن في قيد تكاليف المشتريات: المدين (${totalDebit}) لا يساوي الدائن (${totalCredit})`,
       );
     }
+  }
+
+  const finalDebit = roundN(
+    journalLines.reduce((sum, line) => sum + (line.debit ?? 0), 0),
+    2,
+  );
+  const finalCredit = roundN(
+    journalLines.reduce((sum, line) => sum + (line.credit ?? 0), 0),
+    2,
+  );
+  if (finalDebit !== finalCredit) {
+    throw new BusinessRuleError(
+      `فشل التحقق النهائي من توازن قيد تكاليف المشتريات: المدين (${finalDebit}) والدائن (${finalCredit})`,
+    );
   }
 
   // إنشاء القيد المحاسبي الرسمي المتوازن

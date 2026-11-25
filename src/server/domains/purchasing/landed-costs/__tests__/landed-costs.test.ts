@@ -92,4 +92,19 @@ assert(sum === 100, "Sum of fractional allocations equals 100 exactly");
 assert(resThree.lines[2].allocatedCost === 33.34, "Last line absorbs 0.01 fractional remainder");
 console.log("  ✔ Test 5 (Fraction balancing on last line) passed");
 
-console.log("🎉 All Landed Costs calculation tests PASSED perfectly!");
+// 6. Cumulative allocation
+const cumulativeItems: TargetInvoiceItemDetails[] = [
+  {
+    ...dummyItems[0],
+    allocatedAdditionalCost: 10000, // already had 100 per unit
+  },
+];
+const resCumulative = computeLandedCostAllocations(cumulativeItems, 5000, "BY_VALUE");
+assert(resCumulative.lines[0].allocatedCost === 5000, "incremental allocation is 5000");
+assert(
+  resCumulative.lines[0].newUnitCost === 1150,
+  "new unit cost is 1000 + 100 (prior) + 50 (new) = 1150",
+);
+console.log("  ✔ Test 6 (Cumulative cost allocation without double counting) passed");
+
+console.log("🎉 All Landed Costs calculation tests PASSED!");

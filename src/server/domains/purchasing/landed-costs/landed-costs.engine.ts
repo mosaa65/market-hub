@@ -104,7 +104,13 @@ export function computeLandedCostAllocations(
     }
 
     const costPerUnit = item.quantity > 0 ? roundN(lineAllocated / item.quantity, 6) : 0;
-    const newUnitCost = roundN(item.unitCost + costPerUnit, 4);
+    // Keep the invoice's immutable base unit cost separate from prior voucher
+    // allocations, then add the cumulative additional cost exactly once.
+    const cumulativeCostPerUnit =
+      item.quantity > 0
+        ? roundN((item.allocatedAdditionalCost + lineAllocated) / item.quantity, 6)
+        : 0;
+    const newUnitCost = roundN(item.unitCost + cumulativeCostPerUnit, 4);
 
     // نسبة امتصاص المخزون مقابل تكلفة المبيعات:
     // إذا كان رصيد المخزون الحالي أقل من الكمية المشتراة، يعني تم بيع أو استهلاك جزء منها!

@@ -16,6 +16,8 @@ import type { ServerSession } from "@/server/shared/auth/session";
 import { withTransaction } from "@/server/shared/db/transaction";
 import { postStockDelta } from "@/server/domains/stock";
 import { roundN } from "@/server/domains/stock/infrastructure/stock.repository";
+import { createLandedCostVoucherInner } from "../landed-costs/landed-costs.usecases";
+import type { LandedCostItemInput } from "../landed-costs/landed-costs.repository";
 import {
   productUomPrice,
   productUomQuantityIncrement,
@@ -93,6 +95,10 @@ export interface CreatePurchaseInput {
   paymentReference?: string | null;
   paymentMethodId?: string | null;
   paymentSplits?: PurchaseSplitInput[] | null;
+  inlineLandedCosts?: {
+    splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+    costItems: LandedCostItemInput[];
+  } | null;
   items: PurchaseLineInput[];
 }
 
@@ -505,6 +511,21 @@ export async function createPurchaseInner(
     paymentReference: input.paymentReference?.trim() || null,
     paymentMethodId: input.paymentMethodId ?? paymentSplits[0]?.paymentMethodId ?? null,
   });
+
+  // Inline landed costs are posted in the same transaction, separately from
+  // purchase item prices, so the base receipt is never capitalized twice.
+  const inlineCosts = input.inlineLandedCosts;
+  if (inlineCosts?.costItems?.length) {
+    await createLandedCostVoucherInner(tx, session, {
+      voucherDate: new Date().toISOString().slice(0, 10),
+      warehouseId: input.warehouseId,
+      splitMethod: inlineCosts.splitMethod,
+      targetInvoiceIds: [invoiceId],
+      costItems: inlineCosts.costItems,
+      note: `Inline landed costs for purchase ${invoiceNumber}`,
+      postImmediately: true,
+    });
+  }
 
   return invoiceId;
 }

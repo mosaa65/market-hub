@@ -149,29 +149,45 @@ export async function getTargetInvoicesItems(
   if (invoiceIds.length === 0) return [];
 
   const { rows } = await tx.query<TargetInvoiceItemDetails>(
-    `SELECT pii.id AS "invoiceItemId",
-            pii.invoice_id AS "invoiceId",
-            pi.invoice_number AS "invoiceNumber",
-            pii.product_id AS "productId",
-            p.name AS "productName",
-            p.name_ar AS "productNameAr",
-            coalesce(p.item_class::text, 'FINISHED_GOOD') AS "itemClass",
-            coalesce(pii.base_quantity, pii.quantity)::float AS "quantity",
-            coalesce(pii.base_unit_cost, pii.unit_cost)::float AS "unitCost",
-            pii.total::float AS "lineTotal",
-            p.package_weight_kg::float AS "packageWeightKg",
-            coalesce(pii.allocated_additional_cost, 0)::float AS "allocatedAdditionalCost",
-            coalesce(inv.quantity, 0)::float AS "currentWarehouseStock",
-            pi.warehouse_id AS "warehouseId"
-       FROM public.purchase_invoice_items pii
-       JOIN public.purchase_invoices pi ON pi.id = pii.invoice_id
-       JOIN public.products p ON p.id = pii.product_id
-       LEFT JOIN public.inventory inv ON inv.product_id = pii.product_id
-                                     AND inv.warehouse_id = pi.warehouse_id
-                                     AND inv.owner_type = 'COMPANY'
-      WHERE pii.invoice_id = ANY($1::uuid[])
-        AND coalesce(pii.stock_effect::text, 'STOCK_RECEIPT') <> 'NONE'
-      ORDER BY pi.created_at ASC, pii.id ASC`,
+    `WITH target_lines AS (
+       SELECT pii.id AS "invoiceItemId",
+              pii.invoice_id AS "invoiceId",
+              pi.invoice_number AS "invoiceNumber",
+              pii.product_id AS "productId",
+              p.name AS "productName",
+              p.name_ar AS "productNameAr",
+              coalesce(p.item_class::text, 'FINISHED_GOOD') AS "itemClass",
+              coalesce(pii.base_quantity, pii.quantity)::float AS quantity,
+              coalesce(pii.base_unit_cost, pii.unit_cost)::float AS "unitCost",
+              pii.total::float AS "lineTotal",
+              p.package_weight_kg::float AS "packageWeightKg",
+              coalesce(pii.allocated_additional_cost, 0)::float AS "allocatedAdditionalCost",
+              coalesce(inv.quantity, 0)::float AS "warehouseStock",
+              pi.warehouse_id AS "warehouseId",
+              pi.created_at AS "invoiceCreatedAt"
+         FROM public.purchase_invoice_items pii
+         JOIN public.purchase_invoices pi ON pi.id = pii.invoice_id
+         JOIN public.products p ON p.id = pii.product_id
+         LEFT JOIN public.inventory inv ON inv.product_id = pii.product_id
+                                       AND inv.warehouse_id = pi.warehouse_id
+                                       AND inv.owner_type = 'COMPANY'
+        WHERE pii.invoice_id = ANY($1::uuid[])
+          AND coalesce(pii.stock_effect::text, 'STOCK_RECEIPT') <> 'NONE'
+     ), ordered_lines AS (
+       SELECT target_lines.*,
+              sum(quantity) OVER (
+                PARTITION BY "productId", "warehouseId"
+                ORDER BY "invoiceCreatedAt", "invoiceItemId"
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+              ) AS "cumulativeTargetQty"
+         FROM target_lines
+     )
+     SELECT "invoiceItemId", "invoiceId", "invoiceNumber", "productId", "productName", "productNameAr",
+            "itemClass", quantity, "unitCost", "lineTotal", "packageWeightKg", "allocatedAdditionalCost",
+            greatest(0, least(quantity, "warehouseStock" - ("cumulativeTargetQty" - quantity)))::float AS "currentWarehouseStock",
+            "warehouseId"
+       FROM ordered_lines
+      ORDER BY "invoiceCreatedAt" ASC, "invoiceItemId" ASC`,
     [invoiceIds],
   );
 
@@ -238,8 +254,8 @@ export async function insertLandedCostItems(
 ): Promise<void> {
   for (const item of items) {
     const taxRate = item.taxRate ?? 0;
-    const taxAmount = (item.amount * taxRate) / 100;
-    const totalAmount = item.amount + taxAmount;
+    const taxAmount = Math.round(((item.amount * taxRate) / 100) * 100) / 100;
+    const totalAmount = Math.round((item.amount + taxAmount) * 100) / 100;
 
     await tx.query(
       `INSERT INTO public.landed_cost_items (

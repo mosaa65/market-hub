@@ -30,6 +30,28 @@ const inputSchema = z.object({
     )
     .nullable()
     .optional(),
+  inlineLandedCosts: z
+    .object({
+      splitMethod: z.enum(["BY_VALUE", "BY_QUANTITY", "BY_WEIGHT", "MANUAL"]),
+      costItems: z
+        .array(
+          z.object({
+            costTypeId: z.string().uuid().nullable().optional(),
+            description: z.string().min(1),
+            supplierId: z.string().uuid(),
+            amount: z.number().positive(),
+            taxRate: z.number().min(0).max(100).optional(),
+            paymentMethod: z.string().optional(),
+            cashboxId: z.string().uuid().nullable().optional(),
+            bankAccountId: z.string().uuid().nullable().optional(),
+            paymentReference: z.string().nullable().optional(),
+            sourceExpenseId: z.string().uuid().nullable().optional(),
+          }),
+        )
+        .min(1),
+    })
+    .nullable()
+    .optional(),
   items: z
     .array(
       z.object({
