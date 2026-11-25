@@ -145,8 +145,8 @@ registerSettingsSection({
   id: "stock-settings",
   titleAr: "المخزون والتقييم",
   titleEn: "Inventory & Valuation",
-  descriptionAr: "طريقة التقييم المركزية، بادئات الرموز، قواعد الترقيم، والتنبيهات المخزنية",
-  descriptionEn: "Central valuation method, stock codes, numbering rules, and stock thresholds",
+  descriptionAr: "طريقة التقييم المركزية، سياسات البيع والرقابة، وحدود الأمان المخزنية",
+  descriptionEn: "Central valuation method, stock control policies, and inventory thresholds",
   icon: Boxes,
   component: StockSettingsSection,
 });
