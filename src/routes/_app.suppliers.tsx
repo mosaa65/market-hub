@@ -35,6 +35,7 @@ import { money } from "@/lib/format";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { WhatsAppButton } from "@/components/whatsapp-button";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import {
   SupplierFormDialog,
@@ -474,9 +475,7 @@ function SuppliersPage() {
           return (
             <div className="flex items-center gap-3 py-0.5">
               <span aria-hidden className={`h-9 w-1.5 shrink-0 rounded-full ${meta.barClass}`} />
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-xs font-bold text-primary">
-                {(r.name ?? "?").slice(0, 1)}
-              </span>
+              <PartyAvatar name={r.name} className="size-9 text-xs font-bold shadow-xs shrink-0" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-bold text-foreground">
                   {r.name || "—"}
@@ -1074,9 +1073,10 @@ function SupplierCard({
           aria-hidden
           className={`h-11 sm:h-12 w-1.5 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
         />
-        <div className="grid size-9 sm:size-11 shrink-0 place-items-center rounded-xl sm:rounded-2xl border border-primary/20 bg-primary/10 text-xs sm:text-sm font-bold text-primary transition-transform group-hover:scale-105">
-          {(r.name ?? "?").slice(0, 1)}
-        </div>
+        <PartyAvatar
+          name={r.name}
+          className="size-10 sm:size-11 shrink-0 text-xs sm:text-sm font-bold shadow-xs transition-transform group-hover:scale-105"
+        />
         <div className="min-w-0 flex-1">
           <h4 className="truncate text-xs font-bold text-foreground transition-colors group-hover:text-primary sm:text-sm">
             {r.name || "—"}
@@ -1156,9 +1156,10 @@ function SupplierListRow({
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span aria-hidden className={`h-11 w-1.5 shrink-0 rounded-full sm:h-12 ${meta.barClass}`} />
-        <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground">
-          <Building2 className="size-5" />
-        </div>
+        <PartyAvatar
+          name={r.name}
+          className="size-11 shrink-0 text-sm font-bold shadow-xs transition-transform group-hover:scale-105"
+        />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h4 className="truncate text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">

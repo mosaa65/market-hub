@@ -28,6 +28,10 @@ import {
   MessageSquare,
   Lock,
   Search,
+  Info,
+  HelpCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
 } from "lucide-react";
 import {
   Sheet,
@@ -97,51 +101,51 @@ export interface VortexSupplierDetailsSheetProps {
 const SUPPLIER_AVATAR_PALETTES = [
   {
     bg: "from-amber-600 via-orange-600 to-rose-700",
-    ring: "ring-amber-500/30",
+    ring: "ring-amber-500/40",
     text: "text-white",
-    glow: "rgba(245, 158, 11, 0.25)",
+    glow: "rgba(245, 158, 11, 0.3)",
   },
   {
     bg: "from-emerald-600 via-teal-600 to-cyan-700",
-    ring: "ring-emerald-500/30",
+    ring: "ring-emerald-500/40",
     text: "text-white",
-    glow: "rgba(16, 185, 129, 0.25)",
+    glow: "rgba(16, 185, 129, 0.3)",
   },
   {
     bg: "from-blue-600 via-indigo-600 to-violet-700",
-    ring: "ring-blue-500/30",
+    ring: "ring-blue-500/40",
     text: "text-white",
-    glow: "rgba(59, 130, 246, 0.25)",
+    glow: "rgba(59, 130, 246, 0.3)",
   },
   {
     bg: "from-purple-600 via-fuchsia-600 to-pink-700",
-    ring: "ring-purple-500/30",
+    ring: "ring-purple-500/40",
     text: "text-white",
-    glow: "rgba(168, 85, 247, 0.25)",
+    glow: "rgba(168, 85, 247, 0.3)",
   },
   {
     bg: "from-teal-600 via-emerald-600 to-green-700",
-    ring: "ring-teal-500/30",
+    ring: "ring-teal-500/40",
     text: "text-white",
-    glow: "rgba(20, 184, 166, 0.25)",
+    glow: "rgba(20, 184, 166, 0.3)",
   },
   {
     bg: "from-cyan-600 via-sky-600 to-blue-700",
-    ring: "ring-cyan-500/30",
+    ring: "ring-cyan-500/40",
     text: "text-white",
-    glow: "rgba(6, 182, 212, 0.25)",
+    glow: "rgba(6, 182, 212, 0.3)",
   },
   {
     bg: "from-rose-600 via-pink-600 to-red-700",
-    ring: "ring-rose-500/30",
+    ring: "ring-rose-500/40",
     text: "text-white",
-    glow: "rgba(244, 63, 94, 0.25)",
+    glow: "rgba(244, 63, 94, 0.3)",
   },
   {
     bg: "from-indigo-600 via-violet-600 to-purple-800",
-    ring: "ring-indigo-500/30",
+    ring: "ring-indigo-500/40",
     text: "text-white",
-    glow: "rgba(99, 102, 241, 0.25)",
+    glow: "rgba(99, 102, 241, 0.3)",
   },
 ];
 
@@ -181,11 +185,11 @@ export function VortexSupplierDetailsSheet({
 }: VortexSupplierDetailsSheetProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
-  const { currencySymbol } = useCompanyCurrency();
 
-  const [activeTab, setActiveTab] = useState<"all" | "invoices" | "payments" | "returns" | "profile">("all");
+  const [activeTab, setActiveTab] = useState<"all" | "invoices" | "payments" | "returns" | "adjustments" | "profile">("all");
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [showAdjustmentHelp, setShowAdjustmentHelp] = useState(false);
 
   const avatarStyle = useMemo(() => {
     return getSupplierAvatarStyle(supplier?.name || "");
@@ -205,6 +209,10 @@ export function VortexSupplierDetailsSheet({
 
   const returns = useMemo(() => {
     return activity.filter((a) => a.kind === "return");
+  }, [activity]);
+
+  const adjustments = useMemo(() => {
+    return activity.filter((a) => a.kind === "adjustment" || a.kind === "opening");
   }, [activity]);
 
   const computedStats = useMemo(() => {
@@ -248,70 +256,71 @@ export function VortexSupplierDetailsSheet({
 
   const handleSendWhatsApp = (customMessage?: string) => {
     if (!supplier?.phone) return;
-    const msg =
-      customMessage ||
-      supplierMessage({
-        name: supplier.name,
-        balance: money(Math.abs(balance)),
-        lang,
-      });
-    openWhatsApp(supplier.phone, msg);
+    const phone = normalizeWhatsAppPhone(supplier.phone);
+    if (!phone) return;
+    const msg = customMessage !== undefined
+      ? customMessage
+      : supplierMessage({
+          supplierName: supplier.name,
+          balance: Number(balance || 0),
+          lang: isAr ? "ar" : "en",
+        });
+    openWhatsApp(phone, msg);
   };
 
+  // Filtered movements based on tab and search
   const filteredItems = useMemo(() => {
-    let list: SupplierMovement[] = [];
-    if (activeTab === "all") list = activity;
-    else if (activeTab === "invoices") list = invoices;
-    else if (activeTab === "payments") list = payments;
-    else if (activeTab === "returns") list = returns;
-    else list = [];
+    let items = activity;
 
-    if (!searchQuery.trim()) return list;
-    const q = searchQuery.toLowerCase().trim();
-    return list.filter((item) => {
-      const ref = item.reference?.toLowerCase() || "";
-      const num = item.invoice?.number?.toLowerCase() || "";
-      const vNum = item.payment?.voucherNumber?.toLowerCase() || "";
-      const desc = item.description?.toLowerCase() || "";
-      const method = item.paymentMethod?.toLowerCase() || "";
-      return (
-        ref.includes(q) ||
-        num.includes(q) ||
-        vNum.includes(q) ||
-        desc.includes(q) ||
-        method.includes(q) ||
-        item.occurredAt.includes(q)
-      );
+    if (activeTab === "invoices") {
+      items = invoices;
+    } else if (activeTab === "payments") {
+      items = payments;
+    } else if (activeTab === "returns") {
+      items = returns;
+    } else if (activeTab === "adjustments") {
+      items = adjustments;
+    }
+
+    if (!searchQuery.trim()) return items;
+
+    const query = searchQuery.toLowerCase().trim();
+    return items.filter((item) => {
+      const refMatch = item.reference?.toLowerCase().includes(query);
+      const descMatch = item.description?.toLowerCase().includes(query);
+      const methodMatch = item.paymentMethod?.toLowerCase().includes(query);
+      const numMatch = item.invoice?.number?.toLowerCase().includes(query);
+      const amountMatch = String(item.amount).includes(query);
+      return refMatch || descMatch || methodMatch || numMatch || amountMatch;
     });
-  }, [activeTab, activity, invoices, payments, returns, searchQuery]);
+  }, [activity, activeTab, searchQuery, invoices, payments, returns, adjustments]);
 
   if (!supplier) return null;
 
-  const hasPhone = Boolean(supplier.phone && supplier.phone.trim().length > 0);
+  const hasPhone = Boolean(supplier.phone && normalizeWhatsAppPhone(supplier.phone));
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        side={isAr ? "right" : "left"}
-        className="w-full p-0 sm:max-w-2xl md:max-w-3xl flex flex-col bg-background/98 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
-        dir={isAr ? "rtl" : "ltr"}
+        side="left"
+        className="flex w-full max-w-2xl flex-col gap-0 p-0 sm:max-w-2xl overflow-hidden border-r border-border/80 bg-background/95 backdrop-blur-xl shadow-2xl"
       >
         {/* Ambient Top Glow */}
         <div
-          className="pointer-events-none absolute -top-24 -end-24 size-72 rounded-full blur-3xl opacity-25"
+          className="pointer-events-none absolute -top-24 -start-24 size-72 rounded-full blur-3xl opacity-25"
           style={{ backgroundColor: avatarStyle.glow }}
         />
 
         {/* ─── 1. Executive Top Header (Sticky) ─── */}
-        <div className="relative shrink-0 border-b border-border/80 bg-surface/60 px-5 py-4 sm:px-6 backdrop-blur-md z-10">
+        <div className="relative shrink-0 border-b border-border/80 bg-surface/70 px-5 py-4 sm:px-6 backdrop-blur-md z-10">
           <div className="flex items-start justify-between gap-4">
             {/* Supplier Avatar & Primary Info */}
             <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-              {/* Dynamic Luxury Avatar */}
+              {/* Dynamic Luxury Circular Avatar */}
               <div className="relative shrink-0">
                 <div
                   className={cn(
-                    "grid size-14 sm:size-16 place-items-center rounded-2xl bg-gradient-to-br shadow-lg ring-2 select-none",
+                    "grid size-14 sm:size-16 place-items-center rounded-full bg-gradient-to-br shadow-lg ring-2 select-none",
                     avatarStyle.bg,
                     avatarStyle.ring,
                     avatarStyle.text,
@@ -325,7 +334,7 @@ export function VortexSupplierDetailsSheet({
                 {/* Active Indicator Pulse */}
                 <span
                   className={cn(
-                    "absolute -bottom-1 -end-1 size-4 rounded-full border-2 border-background ring-1 ring-border shadow-xs flex items-center justify-center",
+                    "absolute -bottom-0.5 -end-0.5 size-4 rounded-full border-2 border-background ring-1 ring-border shadow-xs flex items-center justify-center",
                     supplier.is_active !== false
                       ? "bg-emerald-500"
                       : "bg-muted-foreground",
@@ -379,11 +388,11 @@ export function VortexSupplierDetailsSheet({
                   {/* Balance Tone Pill */}
                   <span
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold",
                       balance > 0
-                        ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                        ? "border-amber-500/40 bg-amber-500/15 text-amber-600 dark:text-amber-400"
                         : balance < 0
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                           : "border-border bg-muted/60 text-muted-foreground",
                     )}
                   >
@@ -393,7 +402,7 @@ export function VortexSupplierDetailsSheet({
                         : "Payable"
                       : balance < 0
                         ? isAr
-                          ? "دفعة مقدمة (لصالحنا)"
+                          ? "دفعة مقدمة (فائض لصالحنا)"
                           : "Advance"
                         : isAr
                           ? "متزن"
@@ -487,9 +496,9 @@ export function VortexSupplierDetailsSheet({
               className={cn(
                 "relative overflow-hidden rounded-2xl border p-3.5 shadow-xs transition-all flex flex-col justify-between",
                 balance > 0
-                  ? "border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-card to-card"
+                  ? "border-amber-500/40 bg-gradient-to-br from-amber-500/15 via-card to-card text-amber-900 dark:text-amber-100"
                   : balance < 0
-                    ? "border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-card to-card"
+                    ? "border-emerald-500/40 bg-gradient-to-br from-emerald-500/15 via-card to-card text-emerald-900 dark:text-emerald-100"
                     : "border-border/80 bg-card/70",
               )}
             >
@@ -520,9 +529,9 @@ export function VortexSupplierDetailsSheet({
                   className={cn(
                     "mt-1.5 font-mono text-base sm:text-lg font-black tabular-nums tracking-tight",
                     balance > 0
-                      ? "text-amber-500 dark:text-amber-400"
+                      ? "text-amber-600 dark:text-amber-400"
                       : balance < 0
-                        ? "text-emerald-500 dark:text-emerald-400"
+                        ? "text-emerald-600 dark:text-emerald-400"
                         : "text-foreground",
                   )}
                 >
@@ -545,13 +554,13 @@ export function VortexSupplierDetailsSheet({
             </div>
 
             {/* 2. Total Purchases Card */}
-            <div className="relative overflow-hidden rounded-2xl border border-primary/20 bg-primary/5 p-3.5 shadow-xs flex flex-col justify-between">
+            <div className="relative overflow-hidden rounded-2xl border border-blue-500/25 bg-gradient-to-br from-blue-500/10 via-card to-card p-3.5 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-muted-foreground">
                   <span>{isAr ? "إجمالي التوريدات" : "Total Purchases"}</span>
-                  <ShoppingCart className="size-3.5 text-primary" />
+                  <ShoppingCart className="size-3.5 text-blue-500" />
                 </div>
-                <div className="mt-1.5 font-mono text-base sm:text-lg font-black tabular-nums tracking-tight text-primary">
+                <div className="mt-1.5 font-mono text-base sm:text-lg font-black tabular-nums tracking-tight text-blue-600 dark:text-blue-400">
                   <Ltr>{money(computedStats.totalPurchases)}</Ltr>
                 </div>
               </div>
@@ -560,14 +569,14 @@ export function VortexSupplierDetailsSheet({
                   {toSystemDigits(computedStats.invoiceCount.toString())}{" "}
                   {isAr ? "فاتورة شراء" : "invoices"}
                 </span>
-                <span className="font-mono text-[9px] text-primary/80">
+                <span className="font-mono text-[9px] text-blue-600/80 dark:text-blue-400/80">
                   {computedStats.totalPurchases > 0 ? (isAr ? "مسجل" : "recorded") : "—"}
                 </span>
               </div>
             </div>
 
             {/* 3. Total Paid Card */}
-            <div className="relative overflow-hidden rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3.5 shadow-xs flex flex-col justify-between">
+            <div className="relative overflow-hidden rounded-2xl border border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-card to-card p-3.5 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-muted-foreground">
                   <span>{isAr ? "المسدد للمورد" : "Total Paid"}</span>
@@ -577,19 +586,25 @@ export function VortexSupplierDetailsSheet({
                   <Ltr>{money(computedStats.totalPaid)}</Ltr>
                 </div>
               </div>
-              <div className="mt-2 text-[10px] text-muted-foreground font-medium">
-                {isAr ? "سندات صرف ودفعات مسددة" : "Vouchers & payments"}
+              <div className="mt-2 text-[10px] text-muted-foreground font-medium flex items-center justify-between">
+                <span>
+                  {toSystemDigits(computedStats.paymentCount.toString())}{" "}
+                  {isAr ? "سند صرف" : "payments"}
+                </span>
+                <span className="font-mono text-[9px] text-emerald-600/80 dark:text-emerald-400/80">
+                  {computedStats.totalPaid > 0 ? (isAr ? "منصرف" : "disbursed") : "—"}
+                </span>
               </div>
             </div>
 
             {/* 4. Remaining Dues Card */}
-            <div className="relative overflow-hidden rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5 shadow-xs flex flex-col justify-between">
+            <div className="relative overflow-hidden rounded-2xl border border-rose-500/25 bg-gradient-to-br from-rose-500/10 via-card to-card p-3.5 shadow-xs flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between gap-1 text-[11px] font-semibold text-muted-foreground">
                   <span>{isAr ? "المتبقي المطلوب سداده" : "Remaining Dues"}</span>
-                  <Clock className="size-3.5 text-amber-500" />
+                  <Clock className="size-3.5 text-rose-500" />
                 </div>
-                <div className="mt-1.5 font-mono text-base sm:text-lg font-black tabular-nums tracking-tight text-amber-600 dark:text-amber-400">
+                <div className="mt-1.5 font-mono text-base sm:text-lg font-black tabular-nums tracking-tight text-rose-600 dark:text-rose-400">
                   <Ltr>{money(computedStats.totalRemaining)}</Ltr>
                 </div>
               </div>
@@ -601,8 +616,8 @@ export function VortexSupplierDetailsSheet({
 
           {/* ─── Special Notice: Advance Credit Alert ─── */}
           {balance < 0 && (
-            <div className="flex items-start gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 p-3.5 text-xs text-sky-800 dark:text-sky-200">
-              <Sparkles className="mt-0.5 size-4 shrink-0 text-sky-500 animate-pulse" />
+            <div className="flex items-start gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-800 dark:text-emerald-200">
+              <Sparkles className="mt-0.5 size-4 shrink-0 text-emerald-500 animate-pulse" />
               <div className="min-w-0">
                 <p className="font-bold text-foreground">
                   {isAr ? "رصيد دائن / دفعة مقدمة مسجلة للمورد" : "Advance Credit Available"}
@@ -616,6 +631,55 @@ export function VortexSupplierDetailsSheet({
             </div>
           )}
 
+          {/* ─── Accounting Adjustment Educational Explainer ─── */}
+          <div className="rounded-2xl border border-indigo-500/20 bg-gradient-to-r from-indigo-500/5 via-surface/60 to-surface/40 p-3.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ScaleIcon className="size-4 text-indigo-500 shrink-0" />
+                <span className="font-bold text-foreground">
+                  {isAr ? "ما هي «التسوية المحاسبية» في حركات المورد؟" : "What is an Accounting Adjustment?"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdjustmentHelp(!showAdjustmentHelp)}
+                className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+              >
+                {showAdjustmentHelp ? (isAr ? "إخفاء التوضيح" : "Hide") : (isAr ? "توضيح التفاصيل" : "Explain")}
+              </button>
+            </div>
+
+            {showAdjustmentHelp ? (
+              <div className="mt-2.5 pt-2.5 border-t border-indigo-500/15 space-y-1.5 text-muted-foreground text-[11px] leading-relaxed animate-in fade-in">
+                <p>
+                  {isAr
+                    ? "التسوية هي قيد محاسبي دفتري مباشر لتعديل رصيد المورد دون أن تكون فاتورة شراء جديدة أو سند صرف نقدي مباشر، وتُستخدم في الحالات التالية:"
+                    : "An adjustment is a direct ledger entry reconciling the supplier's balance without being a new purchase invoice or cash payment:"}
+                </p>
+                <ul className="list-disc list-inside space-y-1 ps-1 text-foreground/90">
+                  <li>
+                    <strong className="text-foreground">{isAr ? "تسوية إضافة (+):" : "Credit Adjustment (+):"}</strong>{" "}
+                    {isAr ? "زيادة مستحقات المورد (مثلاً: فروقات فواتير سابقة، مصاريف نقل أو خدمات إضافية لم تُدرج بالفاتورة)." : "Increases supplier payable dues (e.g. unbilled extra fees or corrections)."}
+                  </li>
+                  <li>
+                    <strong className="text-foreground">{isAr ? "تسوية خصم (−):" : "Debit Adjustment (−):"}</strong>{" "}
+                    {isAr ? "تخفيض مستحقات المورد (مثلاً: خصم تجاري ممنوح بعد الفاتورة، تعويض عن بضاعة تالفة، أو تصحيح مبالغ زائدة)." : "Reduces supplier dues (e.g. post-invoice commercial discounts or defect compensation)."}
+                  </li>
+                  <li>
+                    <strong className="text-foreground">{isAr ? "الرصيد الافتتاحي:" : "Opening Balance:"}</strong>{" "}
+                    {isAr ? "رصيد أول المدة المرحل عند بدء العمل بالنظام لتوثيق مستحقات المورد السابقة." : "Initial carried-forward balance when system was first launched."}
+                  </li>
+                </ul>
+              </div>
+            ) : (
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {isAr
+                  ? "التسوية تعني تصحيح دفتري لرصيد المورد (زيادة أو خصم) لمطابقة كشف الحساب أو تسجيل فروقات وتخفيضات تجارية."
+                  : "An adjustment reconciles differences or records post-invoice discounts on supplier accounts."}
+              </p>
+            )}
+          </div>
+
           {/* ─── 3. Navigation Tabs & Search ─── */}
           <div className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -627,6 +691,9 @@ export function VortexSupplierDetailsSheet({
                   { key: "payments" as const, label: isAr ? "سندات الصرف" : "Payments", count: payments.length },
                   ...(returns.length > 0
                     ? [{ key: "returns" as const, label: isAr ? "المرتجعات" : "Returns", count: returns.length }]
+                    : []),
+                  ...(adjustments.length > 0
+                    ? [{ key: "adjustments" as const, label: isAr ? "التسويات والأرصدة" : "Adjustments", count: adjustments.length }]
                     : []),
                   { key: "profile" as const, label: isAr ? "بيانات الاتصال" : "Profile & Info" },
                 ].map((tab) => (
@@ -1039,6 +1106,11 @@ function CompactSupplierMovementRow({
   const isInvoice = item.kind === "invoice";
   const isPayment = item.kind === "payment";
   const isReturn = item.kind === "return";
+  const isAdjustment = item.kind === "adjustment";
+  const isOpening = item.kind === "opening";
+
+  const isCreditAdj = (item.credit || 0) > 0;
+  const isDebitAdj = (item.debit || 0) > 0;
 
   const getStatusBadge = () => {
     if (isInvoice) {
@@ -1084,10 +1156,36 @@ function CompactSupplierMovementRow({
       );
     }
 
+    if (isAdjustment) {
+      if (isCreditAdj) {
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[9px] font-bold text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">
+            <ScaleIcon className="size-3" />
+            {isAr ? "تسوية حساب (إضافة +)" : "Credit Adjustment (+)"}
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-[9px] font-bold text-purple-600 dark:text-purple-400 border border-purple-500/25">
+          <ScaleIcon className="size-3" />
+          {isAr ? "تسوية حساب (خصم −)" : "Debit Adjustment (−)"}
+        </span>
+      );
+    }
+
+    if (isOpening) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 border border-amber-500/25">
+          <Calendar className="size-3" />
+          {isAr ? "رصيد افتتاحي مرحل" : "Opening Balance"}
+        </span>
+      );
+    }
+
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-[9px] font-bold text-purple-600 dark:text-purple-400 border border-purple-500/20">
         <ScaleIcon className="size-3" />
-        {isAr ? "تسوية / افتتاحي" : "Adjustment"}
+        {isAr ? "تسوية دفتري" : "Adjustment"}
       </span>
     );
   };
@@ -1105,7 +1203,11 @@ function CompactSupplierMovementRow({
                 ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
                 : isReturn
                   ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20"
-                  : "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+                  : isAdjustment
+                    ? isCreditAdj
+                      ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20"
+                      : "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20"
+                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
           )}
         >
           {isInvoice ? (
@@ -1122,7 +1224,15 @@ function CompactSupplierMovementRow({
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs font-bold text-foreground truncate">
-              {item.reference ? `#${item.reference}` : isInvoice ? (isAr ? "فاتورة شراء" : "Purchase") : item.id}
+              {item.reference && item.reference !== "—"
+                ? `#${item.reference}`
+                : isInvoice
+                  ? (isAr ? "فاتورة شراء" : "Purchase")
+                  : isAdjustment
+                    ? (isAr ? "قيد تسوية" : "Adjustment Entry")
+                    : isOpening
+                      ? (isAr ? "رصيد مرحل" : "Brought Forward")
+                      : item.id}
             </span>
             {getStatusBadge()}
           </div>
@@ -1134,12 +1244,30 @@ function CompactSupplierMovementRow({
                 <span className="truncate max-w-[120px] font-sans">{item.paymentMethod}</span>
               </>
             )}
-            {item.description && (
+            {item.description ? (
               <>
                 <span className="text-border">•</span>
-                <span className="truncate max-w-[140px] italic font-sans">{item.description}</span>
+                <span className="truncate max-w-[150px] font-sans text-foreground/80 font-medium">
+                  {item.description}
+                </span>
               </>
-            )}
+            ) : isAdjustment ? (
+              <>
+                <span className="text-border">•</span>
+                <span className="truncate max-w-[150px] font-sans italic text-muted-foreground">
+                  {isCreditAdj
+                    ? (isAr ? "تسوية زيادة مستحقات" : "Credit Adjustment")
+                    : (isAr ? "تسوية تخفيض مستحقات" : "Debit Adjustment")}
+                </span>
+              </>
+            ) : isOpening ? (
+              <>
+                <span className="text-border">•</span>
+                <span className="truncate max-w-[150px] font-sans italic text-muted-foreground">
+                  {isAr ? "رصيد افتتاحي عند بدء الحساب" : "Carried forward balance"}
+                </span>
+              </>
+            ) : null}
           </div>
         </div>
       </div>
@@ -1150,7 +1278,7 @@ function CompactSupplierMovementRow({
           <div className="flex items-center gap-2.5 sm:gap-3.5 text-xs font-mono">
             {/* Total */}
             <div className="text-end">
-              <span className="text-[9px] text-muted-foreground block">{isAr ? "الإجمالي" : "Total"}</span>
+              <span className="text-[9px] text-muted-foreground block font-sans">{isAr ? "الإجمالي" : "Total"}</span>
               <span className="font-bold text-foreground tabular-nums">
                 <Ltr>{money(item.amount)}</Ltr>
               </span>
@@ -1158,7 +1286,7 @@ function CompactSupplierMovementRow({
 
             {/* Paid */}
             <div className="text-end hidden sm:block">
-              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block">
+              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block font-sans">
                 {isAr ? "المسدد" : "Paid"}
               </span>
               <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
@@ -1168,7 +1296,7 @@ function CompactSupplierMovementRow({
 
             {/* Remaining */}
             <div className="text-end">
-              <span className="text-[9px] text-amber-600 dark:text-amber-400 block">
+              <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-sans">
                 {isAr ? "متبقي" : "Remaining"}
               </span>
               <span
@@ -1183,31 +1311,61 @@ function CompactSupplierMovementRow({
               </span>
             </div>
           </div>
+        ) : isAdjustment ? (
+          /* Adjustment Row Figures */
+          <div className="flex items-center gap-3 text-xs font-mono">
+            <div className="text-end">
+              <span
+                className={cn(
+                  "text-[9px] block font-sans",
+                  isCreditAdj ? "text-indigo-600 dark:text-indigo-400" : "text-purple-600 dark:text-purple-400"
+                )}
+              >
+                {isCreditAdj
+                  ? (isAr ? "زيادة مستحق للمورد" : "Credit (+)")
+                  : (isAr ? "تخفيض مستحق للمورد" : "Debit (−)")}
+              </span>
+              <span
+                className={cn(
+                  "font-bold tabular-nums text-xs sm:text-sm",
+                  isCreditAdj ? "text-indigo-600 dark:text-indigo-400" : "text-purple-600 dark:text-purple-400"
+                )}
+              >
+                <Ltr>{isCreditAdj ? `+${money(item.amount)}` : `−${money(item.amount)}`}</Ltr>
+              </span>
+            </div>
+          </div>
+        ) : isOpening ? (
+          /* Opening Balance Row Figures */
+          <div className="flex items-center gap-3 text-xs font-mono">
+            <div className="text-end">
+              <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-sans">
+                {isAr ? "رصيد أول المدة" : "Opening Bal."}
+              </span>
+              <span className="font-bold tabular-nums text-xs sm:text-sm text-amber-600 dark:text-amber-400">
+                <Ltr>{money(item.amount)}</Ltr>
+              </span>
+            </div>
+          </div>
         ) : (
           /* Payment / Return Single Row */
           <div className="flex items-center gap-3 text-xs font-mono">
             <div className="text-end">
-              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block">
+              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block font-sans">
                 {isPayment
                   ? isAr
                     ? "المبلغ المنصرف"
                     : "Disbursed"
-                  : isReturn
-                    ? isAr
-                      ? "قيمة المرتجع"
-                      : "Return Value"
-                    : isAr
-                      ? "تسوية"
-                      : "Adjustment"}
+                  : isAr
+                    ? "قيمة المرتجع"
+                    : "Return Value"}
               </span>
               <span
                 className={cn(
                   "font-bold tabular-nums text-xs sm:text-sm",
                   isPayment
                     ? "text-emerald-600 dark:text-emerald-400"
-                    : isReturn
-                      ? "text-sky-600 dark:text-sky-400"
-                      : "text-purple-600 dark:text-purple-400",
+                    : "text-sky-600 dark:text-sky-400"
                 )}
               >
                 <Ltr>{`−${money(item.amount)}`}</Ltr>
