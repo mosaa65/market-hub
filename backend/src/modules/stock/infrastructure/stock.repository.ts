@@ -40,9 +40,9 @@ export interface InsertMovementArgs {
 export class StockRepository {
   async companyCostingMethod(tx: PoolClient): Promise<string | null> {
     const { rows } = await tx.query<{ costing_method: string | null }>(
-      "SELECT costing_method FROM public.company_settings WHERE id = 1 FOR SHARE",
+      "SELECT public.company_costing_method()::text AS costing_method",
     );
-    return rows[0]?.costing_method ?? null;
+    return rows[0]?.costing_method ?? "MOVING_AVERAGE";
   }
 
   async companyAllowsNegativeSales(tx: PoolClient): Promise<boolean> {

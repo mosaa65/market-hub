@@ -6,6 +6,8 @@ export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+import { PgService } from "@/core/database/pg.service";
+
 export interface InsertInvoiceArgs {
   invoiceNumber: string;
   customerId: string | null;
@@ -35,6 +37,8 @@ export interface ResolvedSaleLine {
 
 @Injectable()
 export class SalesRepository {
+  constructor(private readonly pgService: PgService) {}
+
   async nextInvoiceNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('sales_invoice') AS n",
@@ -189,13 +193,14 @@ export class SalesRepository {
     customerId: string,
     incrementalDebit: number,
   ): Promise<{ allowed: boolean; currentBalance: number; creditLimit: number }> {
-    const { rows } = await tx.query<{
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query<{
       credit_limit: string | null;
       balance: string | null;
     }>(
-      `SELECT coalesce(c.credit_limit, 0)::text AS credit_limit,
-              coalesce(c.balance, 0)::text AS balance
-         FROM public.customers c WHERE c.id = $1::uuid FOR UPDATE`,
+      `SELECT coalesce(c.credit_limit, 0) AS credit_limit,
+              coalesce(c.balance, 0) AS balance
+         FROM public.customers c WHERE c.id = $1`,
       [customerId],
     );
     const row = rows[0];
@@ -209,14 +214,14 @@ export class SalesRepository {
 
   async recalculateCustomerBalance(tx: PoolClient, customerId: string): Promise<number> {
     const { rows } = await tx.query<{ balance: string | null }>(
-      "SELECT public.recalculate_customer_balance($1::uuid)::text AS balance",
+      "SELECT public.recalculate_customer_balance($1) AS balance",
       [customerId],
     );
     return rows[0]?.balance !== null ? Number(rows[0].balance) : 0;
   }
 
   async customerBalanceLock(tx: PoolClient, customerId: string): Promise<void> {
-    await tx.query("SELECT public.customer_balance_lock($1::uuid)", [customerId]);
+    await tx.query("SELECT public.customer_balance_lock($1)", [customerId]);
   }
 
   async nextSalesReturnNumber(tx: PoolClient): Promise<string> {

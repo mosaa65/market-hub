@@ -85,7 +85,7 @@ export class PurchasingService {
         discount,
         total,
         paid,
-        status: "COMPLETED",
+        status: "confirmed",
         note: input.note ?? null,
         createdBy: session.userId,
       });
