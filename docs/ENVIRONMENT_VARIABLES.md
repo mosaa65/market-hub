@@ -11,7 +11,7 @@
 # ==============================================================================
 # [1] لوحة VERCEL (Project Settings -> Environment Variables)
 # ==============================================================================
-# انسخ هذه المجموعة كما هي إلى Vercel عند النشر السحابي:
+# انسخ هذه المتغيرات كما هي وضعها في لوحة تحكم Vercel (لكل من Production و Preview):
 
 VITE_SUPABASE_PROJECT_ID=lnpyovtnedqrmxtrojjs
 VITE_SUPABASE_URL=https://lnpyovtnedqrmxtrojjs.supabase.co
@@ -31,14 +31,16 @@ SUPABASE_DB_NAME=postgres
 SUPABASE_DB_USER=postgres.lnpyovtnedqrmxtrojjs
 SUPABASE_DB_PASSWORD=Py4ZiOafmQgG6ieO
 
-# رابط الاتصال المباشر بقاعدة البيانات مع فرض تشفير SSL الإجباري للسحابة:
-SUPABASE_DB_URL=postgresql://postgres.lnpyovtnedqrmxtrojjs:Py4ZiOafmQgG6ieO@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=require
+# رابط الاتصال المباشر عبر مجمع اتصالات Supabase (Pooler) مع تعطيل فحص الشهادة الذاتية لمنع خطأ الاتصال:
+SUPABASE_DB_URL=postgresql://postgres.lnpyovtnedqrmxtrojjs:Py4ZiOafmQgG6ieO@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=no-verify
+SUPABASE_DB_SSL_REJECT_UNAUTHORIZED=false
 
 # ------------------------------------------------------------------------------
 # ملاحظات هامة لـ Vercel:
-# 1. لا تضع VITE_BACKEND_API_URL في Vercel إطلاقاً (لأنه سيعتمد /api تلقائياً).
+# 1. لا تضع VITE_BACKEND_API_URL في Vercel إطلاقاً (سيعتمد الواجهة تلقائياً مسار /api لنفس النطاق Same-Origin).
 # 2. لا تضع SERVER_DATABASE_URL في Vercel (هذا مخصص لشبكة Docker الداخلية فقط).
-# 3. لا تضع SUPABASE_DB_SSL_REJECT_UNAUTHORIZED=false في Vercel.
+# 3. يجب التأكد من وضع SUPABASE_DB_SSL_REJECT_UNAUTHORIZED=false و sslmode=no-verify في SUPABASE_DB_URL
+#    لأن حاويات Serverless في Node.js تفشل في التحقق من شهادة مجمع الاتصال (Pooler) وتسبب رسالة "فشل الاتصال بالخادم".
 # ------------------------------------------------------------------------------
 
 

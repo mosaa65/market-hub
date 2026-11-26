@@ -42,7 +42,7 @@ export class SalesService {
     paid: number;
     remaining: number;
   }> {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
       if (!input.items || input.items.length === 0) {
@@ -240,7 +240,7 @@ export class SalesService {
     session: ServerSession,
     input: CreateSalesReturnDto,
   ): Promise<{ returnId: string; returnNumber: string; total: number }> {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+    return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
       let total = 0;

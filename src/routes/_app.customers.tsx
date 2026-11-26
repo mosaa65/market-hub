@@ -47,7 +47,11 @@ import { formatFormalDate, toSystemDigits, formatSystemNumber } from "@/lib/form
 import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { statementKeys } from "@/hooks/use-statement";
 import { StatementIntegrityBadge } from "@/components/statements/statement-integrity-badge";
-import { VortexCollectionSheet, VortexMetricCard, VortexCustomerDetailsSheet } from "@/components/vortex-ui";
+import {
+  VortexCollectionSheet,
+  VortexMetricCard,
+  VortexCustomerDetailsSheet,
+} from "@/components/vortex-ui";
 import { toast } from "sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
@@ -90,11 +94,17 @@ function movementLabel(row: CustomerMovement, lang: "ar" | "en"): string {
   const ar = lang === "ar";
   switch (row.kind) {
     case "invoice":
-      return row.reference ? `${ar ? "فاتورة" : "Invoice"} ${row.reference}` : (ar ? "فاتورة بيع" : "Sales invoice");
+      return row.reference
+        ? `${ar ? "فاتورة" : "Invoice"} ${row.reference}`
+        : ar
+          ? "فاتورة بيع"
+          : "Sales invoice";
     case "receipt":
       return row.reference
         ? `${ar ? "سداد فاتورة" : "Payment for invoice"} ${row.reference}`
-        : (ar ? "سند قبض" : "Receipt");
+        : ar
+          ? "سند قبض"
+          : "Receipt";
     case "opening":
       return ar ? "رصيد افتتاحي" : "Opening balance";
     case "refund":
@@ -207,6 +217,7 @@ function CustomersPage() {
   const [collectionCustomer, setCollectionCustomer] = useState<Customer | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [activity, setActivity] = useState<CustomerActivityItem[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [hoveredRow, setHoveredRow] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState<"all" | "invoices" | "payments">("all");
@@ -723,6 +734,7 @@ function CustomersPage() {
   async function openCustomer(customer: Customer) {
     setSelected(customer);
     setActivity([]);
+    setActivityLoading(true);
     setDetailTab("all");
     /*
      * نفس مصدر بطاقة العميل الكاملة: الدفتر للفواتير والسندات والرصيد
@@ -757,6 +769,8 @@ function CustomersPage() {
           : "Could not load customer movements. Reopen the card to retry.",
       );
       return;
+    } finally {
+      setActivityLoading(false);
     }
 
     // أمانات المطحنة: الرصيد العيني + فواتير الأجور — تظهر في التفاصيل فقط
@@ -1424,7 +1438,10 @@ function CustomersPage() {
         onNewSale={() => selected && goPOS(selected)}
         onViewProfile={() => {
           if (selected) {
-            void navigate({ to: "/customers/" as never, params: { customerId: selected.id } as never });
+            void navigate({
+              to: "/customers/" as never,
+              params: { customerId: selected.id } as never,
+            });
           }
         }}
         onEdit={() => {
