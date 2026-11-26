@@ -69,6 +69,30 @@ export class PurchasingRepository {
     return rows[0].id;
   }
 
+  async getSupplierBalanceForUpdate(tx: PoolClient, supplierId: string): Promise<number> {
+    const { rows } = await tx.query<{ balance: string | null }>(
+      "SELECT coalesce(balance, 0)::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",
+      [supplierId],
+    );
+    return Number(rows[0]?.balance ?? 0);
+  }
+
+  async applyAdvanceToPurchaseInvoice(
+    tx: PoolClient,
+    invoiceId: string,
+    advanceApplied: number,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.purchase_invoices
+          SET paid = round(paid + $2::numeric, 2),
+              advance_applied = round(coalesce(advance_applied, 0) + $2::numeric, 2),
+              payment_status = public.derive_payment_status(round(paid + $2::numeric, 2), total),
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [invoiceId, String(advanceApplied)],
+    );
+  }
+
   async insertPurchaseInvoiceItem(
     tx: PoolClient,
     item: {

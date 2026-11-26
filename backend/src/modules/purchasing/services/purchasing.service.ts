@@ -71,6 +71,26 @@ export class PurchasingService {
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
 
+      // فحص الرصيد الدائن المسبق للمورد (إن وجد: balance < 0) وتسويته تلقائياً
+      let advanceApplied = 0;
+      if (remaining > 0 && input.supplierId) {
+        const currentSupplierBalance = await this.purchasingRepo.getSupplierBalanceForUpdate(
+          tx,
+          input.supplierId,
+        );
+        if (currentSupplierBalance < 0) {
+          advanceApplied = round2(Math.min(-currentSupplierBalance, remaining));
+        }
+      }
+
+      const invoiceNote =
+        [
+          input.note?.trim() || null,
+          advanceApplied > 0 ? `[تسوية تلقائية من الرصيد المقدم للمورد: ${advanceApplied}]` : null,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
+
       const invoiceNumber = await this.purchasingRepo.nextPurchaseNumber(tx);
       const invoiceId = await this.purchasingRepo.insertPurchaseInvoice(tx, {
         invoiceNumber,
@@ -86,10 +106,15 @@ export class PurchasingService {
         total,
         paid,
         status: "confirmed",
-        note: input.note ?? null,
+        note: invoiceNote,
         createdBy: session.userId,
         invoiceDate: input.invoiceDate ?? null,
       });
+
+      // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
+      if (advanceApplied > 0) {
+        await this.purchasingRepo.applyAdvanceToPurchaseInvoice(tx, invoiceId, advanceApplied);
+      }
 
       // إدراج السطور وإضافة الكميات والتكلفة للمخزون
       for (const line of processedLines) {
@@ -232,8 +257,8 @@ export class PurchasingService {
         invoiceId,
         invoiceNumber,
         total,
-        paid,
-        remaining,
+        paid: round2(paid + advanceApplied),
+        remaining: round2(total - paid - advanceApplied),
       };
     });
   }

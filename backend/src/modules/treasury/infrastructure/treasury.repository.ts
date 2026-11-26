@@ -209,6 +209,85 @@ export class TreasuryRepository {
     );
   }
 
+  async getPurchaseInvoiceForUpdate(
+    tx: PoolClient,
+    invoiceId: string,
+  ): Promise<{
+    id: string;
+    supplier_id: string;
+    total: string;
+    paid: string;
+    status: string;
+    invoice_number: string;
+  } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      supplier_id: string;
+      total: string;
+      paid: string;
+      status: string;
+      invoice_number: string;
+    }>(
+      `SELECT id::text, supplier_id::text, total::text, paid::text, status::text, invoice_number
+         FROM public.purchase_invoices
+        WHERE id = $1::uuid
+          FOR UPDATE`,
+      [invoiceId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async fetchOpenPurchaseInvoices(
+    tx: PoolClient,
+    supplierId: string,
+    excludeInvoiceId?: string | null,
+  ): Promise<Array<{ id: string; invoice_number: string; total: string; paid: string }>> {
+    const { rows } = await tx.query<{
+      id: string;
+      invoice_number: string;
+      total: string;
+      paid: string;
+    }>(
+      `SELECT id::text, invoice_number, total::text, paid::text
+         FROM public.purchase_invoices
+        WHERE supplier_id = $1::uuid
+          AND total > paid
+          AND status NOT IN ('cancelled', 'returned')
+          AND ($2::uuid IS NULL OR id <> $2::uuid)
+        ORDER BY created_at ASC, id ASC
+        FOR UPDATE`,
+      [supplierId, excludeInvoiceId ?? null],
+    );
+    return rows;
+  }
+
+  async updatePurchaseInvoicePaid(
+    tx: PoolClient,
+    invoiceId: string,
+    additionalPaid: number,
+  ): Promise<{ id: string; total: number; paid: number; payment_status: string }> {
+    const { rows } = await tx.query<{
+      id: string;
+      total: string;
+      paid: string;
+      payment_status: string;
+    }>(
+      `UPDATE public.purchase_invoices
+          SET paid = round(paid + $2::numeric, 2),
+              payment_status = public.derive_payment_status(round(paid + $2::numeric, 2), total),
+              updated_at = now()
+        WHERE id = $1::uuid
+        RETURNING id::text, total::text, paid::text, payment_status::text`,
+      [invoiceId, String(additionalPaid)],
+    );
+    return {
+      id: rows[0].id,
+      total: Number(rows[0].total),
+      paid: Number(rows[0].paid),
+      payment_status: rows[0].payment_status,
+    };
+  }
+
   async supplierCurrentBalance(tx: PoolClient, supplierId: string): Promise<number> {
     const { rows } = await tx.query<{ balance: string | null }>(
       "SELECT balance::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",

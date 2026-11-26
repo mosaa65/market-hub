@@ -156,7 +156,7 @@ export function PaymentMethodsSection() {
   const [draft, setDraft] = useState<DraftState>({ rows: {}, order: [] });
   const [savedSnapshot, setSavedSnapshot] = useState<DraftState>({ rows: {}, order: [] });
   const [query, setQuery] = useState("");
-  const [viewMode, setViewMode] = usePersistedViewMode("payment-methods", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("payment-methods", "list");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState("");
 
@@ -803,11 +803,13 @@ export function PaymentMethodsSection() {
                 <div
                   className={cn(
                     viewMode === "cards"
-                      ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"
+                      ? "grid max-h-[70vh] grid-cols-1 gap-3.5 overflow-y-auto overscroll-y-contain pr-1 md:grid-cols-2 xl:grid-cols-3"
                       : viewMode === "list"
-                        ? "grid grid-cols-1 gap-2.5"
+                        ? "grid max-h-[70vh] grid-cols-1 gap-2.5 overflow-y-auto overscroll-y-contain pr-1"
                         : "overflow-x-auto rounded-2xl border border-border/70",
                   )}
+                  role="list"
+                  aria-label={isAr ? "دليل طرق الدفع" : "Payment methods directory"}
                 >
                   {visibleMethods.map((method) => {
                     const index = ordered.findIndex((item) => item.id === method.id);
@@ -818,6 +820,18 @@ export function PaymentMethodsSection() {
                     return (
                       <div
                         key={method.id}
+                        role="listitem"
+                        tabIndex={0}
+                        onKeyDown={(event) => {
+                          if (event.altKey && event.key === "ArrowUp") {
+                            event.preventDefault();
+                            if (index > 0) move(method.id, -1);
+                          }
+                          if (event.altKey && event.key === "ArrowDown") {
+                            event.preventDefault();
+                            if (index < ordered.length - 1) move(method.id, 1);
+                          }
+                        }}
                         className={cn(
                           "rounded-2xl border p-4 transition-all space-y-3 bg-card/85",
                           row.enabled
@@ -1088,13 +1102,8 @@ export function PaymentMethodsSection() {
                           </div>
                         )}
 
-                        {/* ── Card Footer: Identity Editor & Delete Tenant Method ── */}
                         <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5">
-                          <PaymentMethodIdentityEditor
-                            method={method}
-                            onSaved={() => void refetch()}
-                          />
-
+                          <PaymentMethodIdentityEditor method={method} onSaved={() => void refetch()} />
                           {!method.isSystem && (
                             <Button
                               type="button"
@@ -1102,7 +1111,6 @@ export function PaymentMethodsSection() {
                               size="sm"
                               onClick={() => setMethodToDelete(method)}
                               className="h-7 gap-1 px-2 text-[11px] text-rose-600 hover:bg-rose-500/10 hover:text-rose-700"
-                              title={isAr ? "حذف طريقة الدفع" : "Delete method"}
                             >
                               <Trash2 className="h-3 w-3" />
                               <span>{isAr ? "حذف" : "Delete"}</span>
@@ -1116,78 +1124,76 @@ export function PaymentMethodsSection() {
               )}
             </CardContent>
           </Card>
-
-          {/* Sticky action bar when dirty */}
-          {mainTab === "catalog" && (isDirty || isSaving) && (
-            <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 rounded-2xl border border-border/80 bg-card/95 p-2.5 shadow-xl backdrop-blur-md">
-              <span className="px-2 text-xs font-semibold text-foreground">
-                {isAr ? "لديك تعديلات غير محفوظة على طرق الدفع" : "You have unsaved changes"}
-              </span>
-              <ActionButton
-                tone="ghost"
-                size="sm"
-                icon={<RotateCcw />}
-                onClick={reset}
-                disabled={isSaving}
-              >
-                {isAr ? "تراجع" : "Revert"}
-              </ActionButton>
-              <ActionButton size="sm" icon={<Save />} onClick={handleSave} loading={isSaving}>
-                {isAr ? "حفظ التغييرات" : "Save changes"}
-              </ActionButton>
-            </div>
-          )}
-
-          {/* Add Custom Payment Method Dialog */}
-          <AddPaymentMethodDialog
-            open={isAddDialogOpen}
-            onOpenChange={setIsAddDialogOpen}
-            onCreated={() => {
-              void refetch();
-              toast.success(
-                isAr ? "تم إنشاء طريقة الدفع الجديدة بنجاح" : "Custom payment method created",
-              );
-            }}
-          />
-
-          {/* Delete Tenant Method Confirmation Dialog */}
-          <AlertDialog
-            open={Boolean(methodToDelete)}
-            onOpenChange={(open) => !open && setMethodToDelete(null)}
-          >
-            <AlertDialogContent className="rounded-3xl border-border/80">
-              <AlertDialogHeader>
-                <AlertDialogTitle className="flex items-center gap-2 text-base font-bold text-rose-600">
-                  <Trash2 className="h-5 w-5" />
-                  <span>{isAr ? "تأكيد حذف طريقة الدفع" : "Confirm Method Deletion"}</span>
-                </AlertDialogTitle>
-                <AlertDialogDescription className="text-xs leading-relaxed">
-                  {isAr
-                    ? `هل أنت متأكد من رغبتك في حذف طريقة الدفع «${methodToDelete?.nameAr}»؟ في حال وُجدت فواتير سابقة تعتمد عليها، سيمنع النظام الحذف لحماية القيود المحاسبية، وسيمكنك تعطيلها بدلاً من ذلك.`
-                    : `Are you sure you want to delete "${methodToDelete?.nameAr}"? If prior records exist, deletion will be blocked to protect ledger integrity.`}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter className="gap-2">
-                <AlertDialogCancel className="rounded-xl text-xs">
-                  {isAr ? "إلغاء" : "Cancel"}
-                </AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={confirmDeleteTenantMethod}
-                  disabled={isDeletingTenantMethod}
-                  className="rounded-xl bg-rose-600 text-white hover:bg-rose-700 text-xs font-bold"
-                >
-                  {isDeletingTenantMethod ? (
-                    <LoaderCircle className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="h-4 w-4" />
-                  )}
-                  {isAr ? "تأكيد الحذف" : "Confirm Delete"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
         </>
       )}
+
+      {/* Sticky action bar when dirty */}
+      {isDirty || isSaving ? (
+        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 rounded-2xl border border-border/80 bg-card/95 p-2.5 shadow-xl backdrop-blur-md">
+          <span className="px-2 text-xs font-semibold text-foreground">
+            {isAr ? "لديك تعديلات غير محفوظة على طرق الدفع" : "You have unsaved changes"}
+          </span>
+          <ActionButton
+            tone="ghost"
+            size="sm"
+            icon={<RotateCcw />}
+            onClick={reset}
+            disabled={isSaving}
+          >
+            {isAr ? "تراجع" : "Revert"}
+          </ActionButton>
+          <ActionButton size="sm" icon={<Save />} onClick={handleSave} loading={isSaving}>
+            {isAr ? "حفظ التغييرات" : "Save changes"}
+          </ActionButton>
+        </div>
+      ) : null}
+
+      <AddPaymentMethodDialog
+        open={isAddDialogOpen}
+        onOpenChange={setIsAddDialogOpen}
+        onCreated={() => {
+          void refetch();
+          toast.success(
+            isAr ? "تم إنشاء طريقة الدفع الجديدة بنجاح" : "Custom payment method created",
+          );
+        }}
+      />
+
+      <AlertDialog
+        open={Boolean(methodToDelete)}
+        onOpenChange={(open) => !open && setMethodToDelete(null)}
+      >
+        <AlertDialogContent className="rounded-3xl border-border/80">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-base font-bold text-rose-600">
+              <Trash2 className="h-5 w-5" />
+              <span>{isAr ? "تأكيد حذف طريقة الدفع" : "Confirm Method Deletion"}</span>
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs leading-relaxed">
+              {isAr
+                ? `هل أنت متأكد من رغبتك في حذف طريقة الدفع «${methodToDelete?.nameAr}»؟ في حال وُجدت فواتير سابقة تعتمد عليها، سيمنع النظام الحذف لحماية القيود المحاسبية، وسيمكنك تعطيلها بدلاً من ذلك.`
+                : `Are you sure you want to delete "${methodToDelete?.nameEn ?? methodToDelete?.nameAr}"? If prior records exist, deletion will be blocked to protect ledger integrity.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel className="rounded-xl text-xs">
+              {isAr ? "إلغاء" : "Cancel"}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeleteTenantMethod}
+              disabled={isDeletingTenantMethod}
+              className="rounded-xl bg-rose-600 text-white hover:bg-rose-700 text-xs font-bold"
+            >
+              {isDeletingTenantMethod ? (
+                <LoaderCircle className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              {isAr ? "تأكيد الحذف" : "Confirm Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

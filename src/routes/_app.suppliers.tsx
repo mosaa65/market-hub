@@ -42,7 +42,11 @@ import {
   isSystemCashSupplierName,
   type SupplierRecord,
 } from "@/components/contacts/supplier-form-dialog";
-import { VortexMetricCard, VortexSupplierDetailsSheet } from "@/components/vortex-ui";
+import {
+  VortexMetricCard,
+  VortexSupplierDetailsSheet,
+  VortexInvoiceDetailsSheet,
+} from "@/components/vortex-ui";
 import {
   TableToolbar,
   ToolbarAction,
@@ -165,6 +169,40 @@ function SuppliersPage() {
     },
     qc,
   );
+
+  const [viewingPurchaseInvoice, setViewingPurchaseInvoice] = useState<any | null>(null);
+  const [viewingPurchaseLines, setViewingPurchaseLines] = useState<any[]>([]);
+  const [loadingPurchaseLines, setLoadingPurchaseLines] = useState(false);
+
+  async function handleOpenPurchaseInvoice(invoiceNumber: string) {
+    try {
+      const { data: inv, error } = await supabase
+        .from("purchase_invoices")
+        .select("*, suppliers(name, phone), warehouses(name, name_ar)")
+        .eq("invoice_number", invoiceNumber)
+        .maybeSingle();
+
+      if (error || !inv) {
+        toast.error(isRtl ? "تعذر العثور على فاتورة المشتريات" : "Purchase invoice not found");
+        return;
+      }
+
+      setViewingPurchaseInvoice(inv);
+      setLoadingPurchaseLines(true);
+      const { data: lines } = await supabase
+        .from("purchase_invoice_items")
+        .select(
+          "id,quantity,unit_cost,tax,total,products(name,name_ar,sku),uom:units!purchase_invoice_items_uom_id_fkey(name,name_ar)",
+        )
+        .eq("invoice_id", inv.id);
+
+      setViewingPurchaseLines(lines ?? []);
+    } catch {
+      toast.error(isRtl ? "حدث خطأ أثناء تحميل تفاصيل الفاتورة" : "Error loading invoice");
+    } finally {
+      setLoadingPurchaseLines(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     let list = rows.filter((r) => {
@@ -901,11 +939,56 @@ function SuppliersPage() {
           }
         }}
         onOpenInvoice={(ref) => {
-          void navigate({
-            to: "/purchases" as never,
-            search: { search: ref } as never,
-          });
+          void handleOpenPurchaseInvoice(ref);
         }}
+      />
+
+      <VortexInvoiceDetailsSheet
+        open={Boolean(viewingPurchaseInvoice)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setViewingPurchaseInvoice(null);
+        }}
+        type="purchase"
+        invoice={
+          viewingPurchaseInvoice
+            ? {
+                id: viewingPurchaseInvoice.id,
+                invoice_number: viewingPurchaseInvoice.invoice_number,
+                created_at: viewingPurchaseInvoice.created_at,
+                status: viewingPurchaseInvoice.status,
+                subtotal: viewingPurchaseInvoice.subtotal,
+                discount: viewingPurchaseInvoice.discount,
+                tax: viewingPurchaseInvoice.tax,
+                total: viewingPurchaseInvoice.total,
+                paid: viewingPurchaseInvoice.paid,
+                payment_method: viewingPurchaseInvoice.payment_method,
+                note: viewingPurchaseInvoice.note,
+                warehouseName:
+                  viewingPurchaseInvoice.warehouses?.name_ar ||
+                  viewingPurchaseInvoice.warehouses?.name ||
+                  null,
+              }
+            : null
+        }
+        party={{
+          name:
+            viewingPurchaseInvoice?.suppliers?.name ||
+            selectedSupplier?.name ||
+            (isRtl ? "المورد" : "Supplier"),
+          phone: viewingPurchaseInvoice?.suppliers?.phone || selectedSupplier?.phone,
+          roleLabel: isRtl ? "المورد" : "Supplier",
+        }}
+        items={viewingPurchaseLines.map((l) => ({
+          id: l.id,
+          name: l.products?.name || "—",
+          name_ar: l.products?.name_ar,
+          sku: l.products?.sku,
+          quantity: l.quantity,
+          unit: (l as any).uom?.name_ar || (l as any).uom?.name || null,
+          unitPrice: l.unit_cost,
+          total: l.total,
+        }))}
+        loadingItems={loadingPurchaseLines}
       />
 
       <SupplierFormDialog

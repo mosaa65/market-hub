@@ -26,6 +26,7 @@
     "db:selfhosted:bootstrap:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap-local-production.ps1",
     "db:selfhosted:owner:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap-local-owner.ps1",
     "db:selfhosted:protect:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/protect-local-production-env.ps1",
+    "db:rebuild": "node scripts/db-rebuild-local.mjs",
     "mobile:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local-mobile-access.ps1",
     "mobile:local:off": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop-local-mobile-access.ps1",
     "format": "prettier --write .",

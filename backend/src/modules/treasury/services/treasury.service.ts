@@ -567,11 +567,73 @@ export class TreasuryService {
         createdBy: session.userId,
       });
 
+      // ─── تسديد وتخصيص فواتير المشتريات بالتسلسل الزمني FIFO ───
+      let remainingToAllocate = round2(input.amount);
+      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> = [];
+
+      if (input.invoiceId) {
+        const inv = await this.treasuryRepo.getPurchaseInvoiceForUpdate(tx, input.invoiceId);
+        if (!inv) {
+          throw new NotFoundError("فاتورة المشتريات المحددة غير موجودة");
+        }
+        if (inv.supplier_id !== input.supplierId) {
+          throw new BusinessRuleError("فاتورة المشتريات المحددة لا تخص هذا المورد");
+        }
+        const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
+        if (invRem <= 0) {
+          throw new BusinessRuleError(`فاتورة المشتريات رقم ${inv.invoice_number} مسددة بالكامل بالفعل`);
+        }
+
+        const primaryAlloc = round2(Math.min(remainingToAllocate, invRem));
+        await this.treasuryRepo.updatePurchaseInvoicePaid(tx, inv.id, primaryAlloc);
+        allocatedInvoices.push({
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoice_number,
+          amount: primaryAlloc,
+        });
+        remainingToAllocate = round2(remainingToAllocate - primaryAlloc);
+      }
+
+      if (remainingToAllocate > 0) {
+        const openInvoices = await this.treasuryRepo.fetchOpenPurchaseInvoices(
+          tx,
+          input.supplierId,
+          input.invoiceId ?? null,
+        );
+
+        for (const openInv of openInvoices) {
+          if (remainingToAllocate <= 0) break;
+          const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
+          if (openRem <= 0) continue;
+
+          const alloc = round2(Math.min(remainingToAllocate, openRem));
+          await this.treasuryRepo.updatePurchaseInvoicePaid(tx, openInv.id, alloc);
+          allocatedInvoices.push({
+            invoiceId: openInv.id,
+            invoiceNumber: openInv.invoice_number,
+            amount: alloc,
+          });
+          remainingToAllocate = round2(remainingToAllocate - alloc);
+        }
+      }
+
+      const allocationDesc =
+        allocatedInvoices.length > 0
+          ? ` (سداد: ${allocatedInvoices.map((a) => `#${a.invoiceNumber}`).join(", ")})`
+          : "";
+      const surplusDesc = remainingToAllocate > 0 ? ` [دفعة مقدمة للمورد: ${remainingToAllocate}]` : "";
+      const ledgerNotes = [
+        input.notes?.trim() || null,
+        `سند صرف مورد رقم: ${voucherNumber}${allocationDesc}${surplusDesc}`,
+      ]
+        .filter(Boolean)
+        .join(" — ");
+
       await this.treasuryRepo.insertSupplierLedgerPayment(tx, {
         supplierId: input.supplierId,
         amount: input.amount,
         referenceId: paymentId,
-        notes: `سند صرف مورد رقم: ${voucherNumber}`,
+        notes: ledgerNotes,
         createdBy: session.userId,
         createdAt: paymentDate,
       });

@@ -30,6 +30,7 @@ export class RecordCustomerPaymentDto extends createZodDto(recordCustomerPayment
 
 export const recordSupplierPaymentSchema = z.object({
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
+  invoiceId: z.string().uuid().nullable().optional(),
   amount: z.number().positive({ message: "مبلغ الصرف يجب أن يكون أكبر من صفر" }),
   paymentMethod: z.string().nullable().optional(),
   accountCode: z.string().nullable().optional(),
