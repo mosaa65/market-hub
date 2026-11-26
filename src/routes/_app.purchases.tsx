@@ -76,6 +76,7 @@ import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
 import { useRealtimeTable } from "@/lib/realtime";
 import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-voucher-dialog";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 
 export const Route = createFileRoute("/_app/purchases")({
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
@@ -2027,6 +2028,7 @@ function CreateDialog({
   const [paymentSelection, setPaymentSelection] = useState<PaymentSettlementSelection>({
     method: "bank_transfer",
   });
+  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);
@@ -2368,6 +2370,8 @@ function CreateDialog({
         data: {
           warehouseId,
           supplierId,
+          // B5: تاريخ الفاتورة كما اختاره المستخدم — يُكتب في created_at.
+          invoiceDate,
           paymentMethod: toLegacyPaymentValue(paymentMethod),
           cashboxId: paymentSelection.cashboxId || null,
           bankAccountId: paymentSelection.bankAccountId || null,
@@ -2810,6 +2814,13 @@ function CreateDialog({
               onChange={(e) => setNote(e.target.value)}
               placeholder={t("purchases.note_optional")}
               className="h-9 w-full rounded-md border border-input bg-surface px-2 text-sm"
+            />
+            {/* B5: تاريخ الفاتورة — يُكتب في created_at لتحسب الدفاتر والتقارير occurred_at منه. */}
+            <PosDatePicker
+              value={invoiceDate}
+              onChange={setInvoiceDate}
+              lang={lang}
+              label={t("common.date")}
             />
           </div>
           <div className="space-y-1.5">

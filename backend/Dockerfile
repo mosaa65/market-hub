@@ -22,7 +22,7 @@ ENV HOST=0.0.0.0
 
 # Copy package manifests and install production dependencies only
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # Copy built dist from builder stage
 COPY --from=builder /app/dist ./dist

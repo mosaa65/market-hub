@@ -41,3 +41,24 @@ export const reverseProductionOrderSchema = z.object({
 });
 
 export class ReverseProductionOrderDto extends createZodDto(reverseProductionOrderSchema) {}
+
+/** B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture. */
+export const smartManufactureSchema = z.object({
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  grainItemId: z.string().uuid({ message: "معرف صنف القمح مطلوب" }),
+  grainQty: z.number().positive({ message: "كمية القمح يجب أن تكون أكبر من صفر" }),
+  /** وحدة كمية القمح — تُغفل فتُستخدم وحدة الأساس. */
+  grainUomId: z.string().uuid().nullable().optional(),
+  outputs: z
+    .array(
+      z.object({
+        item_id: z.string().uuid({ message: "معرف الناتج مطلوب" }),
+        qty: z.number().positive({ message: "كمية الناتج يجب أن تكون أكبر من صفر" }),
+        uom_id: z.string().uuid().nullable().optional(),
+      }),
+    )
+    .min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+});
+
+export class SmartManufactureDto extends createZodDto(smartManufactureSchema) {}

@@ -177,11 +177,11 @@ export class CatalogService {
       // Best-effort audit log
       try {
         await tx.query(
-          `INSERT INTO public.backup_logs (log_type, status, message, details)
-           VALUES ('settings', 'success', $1, $2::jsonb)`,
+          `INSERT INTO public.backup_logs (action_type, status, metadata)
+           VALUES ('settings', 'success', $1::jsonb)`,
           [
-            `Document numbering updated: ${input.documentType}`,
             JSON.stringify({
+              message: `Document numbering updated: ${input.documentType}`,
               document_type: input.documentType,
               next_value: input.nextValue ?? null,
               prefix: updated[0].prefix,

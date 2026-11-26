@@ -9,6 +9,16 @@ export interface ProductionOrderRow {
   total_cost: string;
 }
 
+export interface ProductionMaterialRow {
+  product_id: string;
+  quantity: string;
+}
+
+export interface ProductionOutputRow {
+  product_id: string;
+  quantity: string;
+}
+
 @Injectable()
 export class ProductionRepository {
   async nextProductionOrderNumber(tx: PoolClient): Promise<string> {
@@ -50,9 +60,12 @@ export class ProductionRepository {
     },
   ): Promise<void> {
     await tx.query(
+      // عقد القاعدة: base_quantity > 0 و uom_conversion_factor > 0 إلزاميان.
+      // المواد تُدخل بالوحدة الأساس في هذا المسار (factor = 1)؛ مسارات الوحدات البديلة تُمرر factor صريحاً لاحقاً.
       `INSERT INTO public.production_order_materials
-         (order_id, product_id, quantity, unit_cost, total_cost)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric)`,
+         (production_order_id, product_id, entered_quantity, base_quantity,
+          uom_conversion_factor, unit_cost, total_cost)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric)`,
       [m.orderId, m.productId, String(m.quantity), String(m.unitCost), String(m.totalCost)],
     );
   }
@@ -69,9 +82,11 @@ export class ProductionRepository {
     },
   ): Promise<void> {
     await tx.query(
+      // عقد القاعدة: base_quantity > 0 و uom_conversion_factor > 0 إلزاميان (factor = 1 للوحدة الأساس).
       `INSERT INTO public.production_order_outputs
-         (order_id, product_id, quantity, unit_cost, total_cost, batch_number)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6)`,
+         (production_order_id, product_id, entered_quantity, base_quantity,
+          uom_conversion_factor, unit_cost, allocated_cost, batch_number)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric, $6)`,
       [
         out.orderId,
         out.productId,
@@ -92,9 +107,63 @@ export class ProductionRepository {
     return rows[0] ?? null;
   }
 
+  async loadOrderMaterials(tx: PoolClient, orderId: string): Promise<ProductionMaterialRow[]> {
+    const { rows } = await tx.query<ProductionMaterialRow>(
+      `SELECT product_id::text, entered_quantity::text AS quantity
+         FROM public.production_order_materials
+        WHERE production_order_id = $1::uuid AND entered_quantity > 0
+        ORDER BY id`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async loadOrderOutputs(tx: PoolClient, orderId: string): Promise<ProductionOutputRow[]> {
+    const { rows } = await tx.query<ProductionOutputRow>(
+      `SELECT product_id::text, entered_quantity::text AS quantity
+         FROM public.production_order_outputs
+        WHERE production_order_id = $1::uuid AND entered_quantity > 0
+        ORDER BY id`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  /** القيد المحاسبي المرحل المرتبط بأمر الإنتاج (إن وجد) */
+  async findOrderJournalEntry(tx: PoolClient, orderId: string): Promise<string | null> {
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id::text FROM public.journal_entries
+        WHERE source_type = 'production_order' AND source_id = $1::uuid
+          AND status = 'POSTED' AND reverses_id IS NULL
+        ORDER BY created_at DESC LIMIT 1`,
+      [orderId],
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  /** تحديث الحالة مع أعمدة التدقيق الإلزامية (عقد القاعدة) */
+  async reverseOrderAudit(
+    tx: PoolClient,
+    orderId: string,
+    reason: string,
+    reversedBy: string,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.production_orders
+          SET status = 'REVERSED',
+              reversal_reason = $2,
+              reversed_at = now(),
+              reversed_by = $3::uuid,
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [orderId, reason, reversedBy],
+    );
+  }
+
   async updateOrderPosted(tx: PoolClient, orderId: string, totalCost: number): Promise<void> {
     await tx.query(
-      "UPDATE public.production_orders SET status = 'COMPLETED', total_cost = $2::numeric, updated_at = now() WHERE id = $1::uuid",
+      // عقد القاعدة: POSTED يتطلب completed_at (production_orders_posted_has_completion)
+      "UPDATE public.production_orders SET status = 'POSTED', completed_at = now(), total_cost = $2::numeric, updated_at = now() WHERE id = $1::uuid",
       [orderId, String(totalCost)],
     );
   }

@@ -71,23 +71,76 @@ export class SalesService {
 
       const discount = round2(input.discount ?? 0);
       const total = round2(Math.max(0, subtotal + totalTax - discount));
-      const paid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
-      const remaining = round2(total - paid);
+      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? total)));
+      const remainingBeforeCredit = round2(total - cashPaid);
 
       // فحص حد الائتمان إذا كان هناك متبقٍ آجل
-      if (remaining > 0) {
+      // عقد القاعدة (reject_paid_credit_sale_creation): فاتورة بائتمان لا تقبل مبلغًا مدفوعًا.
+      if (input.paymentMethod === "credit" && cashPaid > 0) {
+        throw new BusinessRuleError(
+          "فاتورة مبيعات بائتمان لا تقبل مبلغًا مدفوعًا — اترك المبلغ صفرًا أو اختر وسيلة دفع فعلية",
+        );
+      }
+
+      // B4: فحص مبكر للدفع المجزأ — العقد يسمح فقط بطرق الصرف الفعلية،
+      // ويُطلب صفان+ مجموعها = المدفوع (مطابق لـ guard_split_tender_approved و trg_split_balance).
+      if (input.paymentMethod === "split") {
+        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
+        if (splits.length < 2) {
+          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
+        }
+        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
+        if (splitsTotal !== cashPaid) {
+          throw new BusinessRuleError(
+            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${cashPaid.toFixed(2)})`,
+          );
+        }
+        for (const s of splits) {
+          if (s.method === "credit" || s.method === "split") {
+            throw new BusinessRuleError(
+              `قسط غير معتمد "${s.method}" — القنوات المسموحة: نقدية / تحويل بنكي / محفظة`,
+            );
+          }
+        }
+      }
+
+      let advanceApplied = 0;
+      let effectivePaid = cashPaid;
+      let finalRemaining = remainingBeforeCredit;
+
+      if (remainingBeforeCredit > 0) {
         if (!input.customerId) {
           throw new BusinessRuleError("يجب تحديد عميل للفواتير الآجلة أو التي تحوي متبقياً");
         }
         await this.salesRepo.customerBalanceLock(tx, input.customerId);
         const { allowed, currentBalance, creditLimit } =
-          await this.salesRepo.customerCreditLimitAllows(tx, input.customerId, remaining);
+          await this.salesRepo.customerCreditLimitAllows(
+            tx,
+            input.customerId,
+            remainingBeforeCredit,
+          );
         if (!allowed) {
           throw new BusinessRuleError(
-            `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remaining}) يتجاوز الحد (${creditLimit})`,
+            `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remainingBeforeCredit}) يتجاوز الحد (${creditLimit})`,
           );
         }
+
+        // تسوية الرصيد الدائن المسبق للعميل تلقائياً عند البيع بالآجل
+        if (currentBalance < 0) {
+          const availableCredit = round2(-currentBalance);
+          advanceApplied = round2(Math.min(availableCredit, remainingBeforeCredit));
+          effectivePaid = round2(cashPaid + advanceApplied);
+          finalRemaining = round2(total - effectivePaid);
+        }
       }
+
+      const invoiceNote =
+        [
+          input.note?.trim() || null,
+          advanceApplied > 0 ? `[تسوية تلقائية من الرصيد الدائن: ${advanceApplied}]` : null,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
 
       const invoiceNumber = await this.salesRepo.nextInvoiceNumber(tx);
       const invoiceId = await this.salesRepo.insertSalesInvoice(tx, {
@@ -102,15 +155,27 @@ export class SalesService {
         tax: totalTax,
         discount,
         total,
-        paid,
+        paid: effectivePaid,
         status: "confirmed",
-        note: input.note ?? null,
+        note: invoiceNote,
         createdBy: session.userId,
         saleDate: input.saleDate ?? null,
       });
 
-      // إدراج السطور وخصم المخزون
+      // إدراج السطور مع تحليل عقد السطر من القاعدة، وخصم المخزون للأصناف المخزنية فقط
       for (const line of processedLines) {
+        const resolved = line.productId
+          ? await this.salesRepo.resolveSaleLine(tx, {
+              productId: line.productId,
+              quantity: line.quantity,
+              isService: line.isService ?? false,
+              name: line.name ?? null,
+            })
+          : null;
+        const lineType = resolved?.lineType ?? "AD_HOC_SERVICE";
+        const stockEffect = resolved?.stockEffect ?? "NONE";
+        const affectsStock = stockEffect === "STOCK_ISSUE" || stockEffect === "STOCK_RECEIPT";
+
         await this.salesRepo.insertSalesInvoiceItem(tx, {
           invoiceId,
           productId: line.productId ?? null,
@@ -122,10 +187,12 @@ export class SalesService {
           batchId: line.batchId ?? null,
           batchNumber: line.batchNumber ?? null,
           uomId: line.uomId ?? null,
+          lineType,
+          stockEffect,
         });
 
-        // خصم المخزون للأصناف المخزنية
-        if (line.productId && !line.isService) {
+        // خصم المخزون فقط عندما تحسم القاعدة أن السطر يُخرج مخزونًا فعليًا
+        if (line.productId && affectsStock) {
           await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
             warehouseId: input.warehouseId,
@@ -143,14 +210,18 @@ export class SalesService {
         }
       }
 
-      // تسجيل حركة دفتر العميل للمتبقي إن وجد
-      if (input.customerId && remaining > 0) {
+      // تسجيل حركة دفتر العميل للمتبقي قبل خصم الرصيد الدائن (لأن الرصيد الدائن مسجل مسبقاً كدائن)
+      if (input.customerId && remainingBeforeCredit > 0) {
         await this.salesRepo.insertCustomerLedgerEntry(tx, {
           customerId: input.customerId,
           entryType: "INVOICE",
-          amount: remaining,
+          amount: remainingBeforeCredit,
           referenceId: invoiceId,
-          notes: `فاتورة بيع آجل رقم: ${invoiceNumber}`,
+          referenceType: "sales_invoice",
+          notes:
+            advanceApplied > 0
+              ? `فاتورة بيع رقم: ${invoiceNumber} (مُسوى جزئياً من رصيد دائن: ${advanceApplied})`
+              : `فاتورة بيع آجل رقم: ${invoiceNumber}`,
           createdAt: input.saleDate ?? null,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
@@ -181,34 +252,51 @@ export class SalesService {
         credit?: number;
         memo?: string | null;
       }> = [];
-      // 1. الطرف المدين: النقدية أو الذمم
-      if (paid > 0) {
+      // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
+      if (cashPaid > 0) {
         journalLines.push({
           account_code: "1101",
-          debit: paid,
+          debit: cashPaid,
           memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
         });
       }
-      if (remaining > 0) {
+      if (remainingBeforeCredit > 0) {
         journalLines.push({
           account_code: "1211",
-          debit: remaining,
+          debit: remainingBeforeCredit,
           memo: `ذمم عملاء — فاتورة ${invoiceNumber}`,
         });
       }
-      // 2. الطرف الدائن: إيرادات المبيعات وضريبة القيمة المضافة
+      // 2. الطرف الدائن: إيراد المبيعات الصافي (بعد الخصم) وضريبة القيمة المضافة.
+      // M6: لا يوجد حساب خصومات في دليل الحسابات — الخصم يُضم للإيراد كي يبقى
+      // القيد متوازنًا (بطرف المدين = total) مع توثيقه في المذكرة.
       if (subtotal > 0) {
-        journalLines.push({
-          account_code: "4111",
-          credit: subtotal,
-          memo: `إيراد مبيعات فاتورة ${invoiceNumber}`,
-        });
+        const netRevenue = round2(subtotal - discount);
+        if (netRevenue > 0) {
+          journalLines.push({
+            account_code: "4111",
+            credit: netRevenue,
+            memo:
+              discount > 0
+                ? `إيراد مبيعات صافي (بعد خصم ${discount.toFixed(2)}) — ${invoiceNumber}`
+                : `إيراد مبيعات فاتورة ${invoiceNumber}`,
+          });
+        }
       }
       if (totalTax > 0) {
         journalLines.push({
           account_code: "2311",
           credit: totalTax,
           memo: `ضريبة القيمة المضافة لمبيعات ${invoiceNumber}`,
+        });
+      }
+      // M6: الخصم طرف مدين (حساب الخصومات المسموح بها — مقابل الإيراد) —
+      // بدونه القيد غير متوازن كلما وُجد خصم (الإيراد أكبر من الأطراف).
+      if (discount > 0) {
+        journalLines.push({
+          account_code: "4119",
+          debit: discount,
+          memo: `خصم فاتورة ${invoiceNumber}`,
         });
       }
 
@@ -227,8 +315,8 @@ export class SalesService {
         invoiceId,
         invoiceNumber,
         total,
-        paid,
-        remaining,
+        paid: effectivePaid,
+        remaining: finalRemaining,
       };
     });
   }
@@ -251,7 +339,6 @@ export class SalesService {
 
       const returnNumber = await this.salesRepo.nextSalesReturnNumber(tx);
       const isCredit = input.refundMethod === "credit";
-      const refundAmount = isCredit ? 0 : total;
       const creditAmount = isCredit ? total : 0;
 
       const returnId = await this.salesRepo.insertSalesReturn(tx, {
@@ -261,8 +348,6 @@ export class SalesService {
         warehouseId: input.warehouseId,
         refundMethod: input.refundMethod,
         total,
-        refundAmount,
-        creditAmount,
         note: input.note ?? null,
         createdBy: session.userId,
         returnDate: input.returnDate ?? null,
@@ -292,7 +377,8 @@ export class SalesService {
           sourceId: returnId,
           note: `مرتجع مبيعات رقم: ${returnNumber}`,
           actorId: session.userId,
-          movementTypeLegacy: "adjustment",
+          // B3: التصنيف يُحسم من sourceType (sales_return → sale_return) لا «تسوية».
+          movementTypeLegacy: null,
         });
       }
 
@@ -303,6 +389,7 @@ export class SalesService {
           entryType: "PAYMENT",
           amount: creditAmount,
           referenceId: returnId,
+          referenceType: "sales_return",
           notes: `رصيد دائن من مرتجع مبيعات ${returnNumber}`,
           createdAt: input.returnDate ?? null,
         });

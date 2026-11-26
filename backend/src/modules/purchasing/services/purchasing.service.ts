@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { ServerSession } from "@/core/auth/session-context";
-import { AuthorizationError, ValidationError } from "@/core/errors/domain-error";
+import { AuthorizationError, BusinessRuleError, ValidationError } from "@/core/errors/domain-error";
 import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
 import { StockEngine } from "@/modules/stock/domain/stock-engine";
 import { AccountingService } from "@/modules/accounting/services/accounting.service";
@@ -88,6 +88,7 @@ export class PurchasingService {
         status: "confirmed",
         note: input.note ?? null,
         createdBy: session.userId,
+        invoiceDate: input.invoiceDate ?? null,
       });
 
       // إدراج السطور وإضافة الكميات والتكلفة للمخزون
@@ -125,29 +126,59 @@ export class PurchasingService {
       }
 
       // تحديث دفتر المورد ورصيده بالمتبقي
-      if (remaining > 0) {
-        await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
-          supplierId: input.supplierId,
-          entryType: "INVOICE",
-          amount: remaining,
-          referenceId: invoiceId,
-          notes: `فاتورة شراء آجل رقم: ${invoiceNumber}`,
-        });
-        await this.purchasingRepo.addSupplierBalance(tx, input.supplierId, remaining);
-      }
+      // دفتر المورد يُدار بواسطة مُشغّل القاعدة trg_purchase_invoice_to_supplier_ledger
+      // (يُدرج PURCHASE_INVOICE credit=total و PAYMENT debit=paid تلقائياً) —
+      // أي إدراج يدوي هنا يكرر الحركة ويمضاعف الرصيد.
+      // مُشغّل المزامنة يعيد احتساب suppliers.balance من الدفتر تلقائياً.
 
       // القيد المحاسبي المتوازن: Dr المخزون 1311 وضريبة المدخلات 1316 / Cr النقدية 1101 والموردين 2111
+      // دفعات مجزأة: القيد trg_purchase_invoice_split_balance يتطلب صفين على الأقل
+      // في payment_splits مجموعها = المدفوع، وإلا يفشل الإدراج عند الالتزام.
+      if (input.paymentMethod === "split") {
+        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
+        if (splits.length < 2) {
+          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
+        }
+        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
+        if (splitsTotal !== paid) {
+          throw new BusinessRuleError(
+            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${paid.toFixed(2)})`,
+          );
+        }
+        for (const s of splits) {
+          // B4 (الجولة السابقة): تحقق مبكر برسالة عربية بدل خطأ مُشغّل guard_split_tender_approved الغامض.
+          if (s.method === "credit" || s.method === "split") {
+            throw new BusinessRuleError(`قناة الدفع المجزأ "${s.method}" غير معتمدة`);
+          }
+          await this.purchasingRepo.insertPaymentSplit(tx, {
+            documentId: invoiceId,
+            method: s.method,
+            amount: s.amount,
+            cashboxId: s.cashboxId ?? null,
+            bankAccountId: s.bankAccountId ?? null,
+            paymentMethodId: s.paymentMethodId ?? null,
+            reference: s.reference ?? null,
+            createdBy: session.userId,
+          });
+        }
+      }
       const journalLines: Array<{
         account_code: string;
         debit?: number;
         credit?: number;
         memo?: string | null;
       }> = [];
+      // M7: لا يوجد حساب خصم مكتسب في دليل الحسابات — الخصم يُضم للمخزون كي
+      // يبقى القيد متوازنًا (طرف الدائن = total) مع توثيقه في المذكرة.
       if (subtotal > 0) {
+        const netCost = round2(Math.max(0, subtotal - discount));
         journalLines.push({
           account_code: "1311",
-          debit: subtotal,
-          memo: `مخزون بضاعة مشتريات ${invoiceNumber}`,
+          debit: netCost,
+          memo:
+            discount > 0
+              ? `مخزون بضاعة مشتريات صافي (بعد خصم ${discount.toFixed(2)}) — ${invoiceNumber}`
+              : `مخزون بضاعة مشتريات ${invoiceNumber}`,
         });
       }
       if (totalTax > 0) {
@@ -176,6 +207,8 @@ export class PurchasingService {
       if (journalLines.length >= 2) {
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة شراء ${invoiceNumber}`,
+          // H13: تاريخ القيد = تاريخ الفاتورة (وليس اليوم) — صامت في الإغلاق السنوي.
+          entryDate: input.invoiceDate ?? null,
           sourceType: "purchase_invoice",
           sourceId: invoiceId,
           isSystem: true,
@@ -259,19 +292,13 @@ export class PurchasingService {
           sourceId: returnId,
           note: `مرتجع مشتريات رقم: ${returnNumber}`,
           actorId: session.userId,
-          movementTypeLegacy: "adjustment",
+          // B3: التصنيف يُحسم من sourceType (purchase_return → purchase_return) لا «تسوية».
+          movementTypeLegacy: null,
         });
       }
 
-      // خصم رصيد المورد
-      await this.purchasingRepo.subtractSupplierBalance(tx, input.supplierId, total);
-      await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
-        supplierId: input.supplierId,
-        entryType: "RETURN",
-        amount: -total,
-        referenceId: returnId,
-        notes: `مرتجع مشتريات رقم: ${returnNumber}`,
-      });
+      // دفتر المورد في المرتجعات يُدار بواسطة مُشغّل القاعدة
+      // trg_purchase_return_supplier_ledger (يُدرج PURCHASE_RETURN debit=total تلقائياً).
 
       return { returnId, returnNumber, total };
     });
@@ -318,14 +345,17 @@ export class PurchasingService {
       const totalCost = input.costItems.reduce((acc, c) => acc + c.amount, 0);
       const totalSubtotal = items.reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
       const lines = items.map((item) => {
-        const ratio = totalSubtotal > 0 ? Number(item.subtotal || 0) / totalSubtotal : 1 / (items.length || 1);
+        const ratio =
+          totalSubtotal > 0 ? Number(item.subtotal || 0) / totalSubtotal : 1 / (items.length || 1);
         const allocated = Number((totalCost * ratio).toFixed(2));
         return {
           invoiceItemId: item.id,
           productId: item.product_id,
           originalUnitCost: Number(item.unit_cost),
           allocatedCost: allocated,
-          newUnitCost: Number((Number(item.unit_cost) + allocated / Number(item.quantity)).toFixed(2)),
+          newUnitCost: Number(
+            (Number(item.unit_cost) + allocated / Number(item.quantity)).toFixed(2),
+          ),
         };
       });
       return {
@@ -346,7 +376,7 @@ export class PurchasingService {
       const { rows } = await tx.query(
         `INSERT INTO public.landed_cost_vouchers (
            voucher_number, voucher_date, warehouse_id, split_method,
-           total_allocated_cost, status, note, created_by
+           total_cost_amount, status, note, created_by
          ) VALUES (
            $1, coalesce($2::date, CURRENT_DATE), $3::uuid, $4,
            $5, 'DRAFT', $6, $7::uuid
@@ -374,5 +404,4 @@ export class PurchasingService {
       return { voucherId, status: "POSTED" };
     });
   }
-
 }

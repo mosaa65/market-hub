@@ -30,6 +30,29 @@ function legacyMovementType(kind: StockDeltaArgs["movementKind"]): string {
   }
 }
 
+/**
+ * B3: خريطة نوع الحركة القديم من نوع المستند المصدر — المرجع الوحيد للتصنيف.
+ * كانت المرتجعات/الإنتاج تُمرر يدويًا 'adjustment' فتظهر في تقارير الحركات كتسويات.
+ */
+function legacyMovementTypeFromSource(sourceType: string | null): string | null {
+  switch (sourceType) {
+    case "purchase_invoice":
+      return "purchase";
+    case "purchase_return":
+      return "purchase_return";
+    case "sales_invoice":
+      return "sale";
+    case "sales_return":
+      return "sale_return";
+    case "production_order":
+      return null; // يتحدد بمحرك الإنتاج (in/out) صراحة
+    case "opening_balance":
+      return "opening";
+    default:
+      return null; // لا حسم من المصدر — يسقط إلى legacyMovementType(kind)
+  }
+}
+
 @Injectable()
 export class StockEngine {
   constructor(private readonly stockRepo: StockRepository) {}
@@ -181,7 +204,12 @@ export class StockEngine {
       a.movementKind === "ISSUE" &&
       a.sourceType === "sales_invoice";
 
-    const movementType = a.movementTypeLegacy ?? legacyMovementType(a.movementKind);
+    // B3: التصنيف يحسم من sourceType أولًا، ثم القيمة القديمة الصريحة إن وُجدت،
+    // ثم المحرك العام من movementKind — بحيث لا يظهر أي مرتجع/إنتاج ك«تسوية».
+    const movementType =
+      legacyMovementTypeFromSource(a.sourceType) ??
+      a.movementTypeLegacy ??
+      legacyMovementType(a.movementKind);
 
     const { nature, policy } = await this.stockRepo.itemNatureAndPolicy(tx, a.productId);
     if (nature === "SERVICE" || policy !== "TRACKED") {

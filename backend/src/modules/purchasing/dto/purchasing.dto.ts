@@ -40,13 +40,21 @@ export const inlineLandedCostItemSchema = z.object({
 
 export const inlineLandedCostsSchema = z.object({
   splitMethod: z.enum(["BY_VALUE", "BY_QUANTITY", "BY_WEIGHT", "MANUAL"]),
-  costItems: z.array(inlineLandedCostItemSchema).min(1, { message: "يجب إضافة بند تكلفة واحد على الأقل" }),
+  costItems: z
+    .array(inlineLandedCostItemSchema)
+    .min(1, { message: "يجب إضافة بند تكلفة واحد على الأقل" }),
 });
 
 export const createPurchaseSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  /** B5: تاريخ الفاتورة — يُكتب في created_at لتحسب مُشغّل دفتر المورد occurred_at منه. */
+  invoiceDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
   paid: z.number().min(0).nullable().optional(),
   discount: z.number().min(0).nullable().optional(),
   note: z.string().nullable().optional(),

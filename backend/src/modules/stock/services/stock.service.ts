@@ -11,6 +11,7 @@ import {
   StockTransferDto,
   StockAdjustmentDto,
   CostingMethodDto,
+  ConvertStockDto,
 } from "../dto/stock.dto";
 
 @Injectable()
@@ -312,7 +313,9 @@ export class StockService {
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
       if (!isOwner && !isManager && !isAccountant) {
-        throw new AuthorizationError("Only owner, manager or accountant may manage opening balances");
+        throw new AuthorizationError(
+          "Only owner, manager or accountant may manage opening balances",
+        );
       }
 
       const { rows: seqRows } = await tx.query<{ n: string }>(
@@ -322,8 +325,8 @@ export class StockService {
       const number = seqRows[0].n;
 
       const { rows } = await tx.query<{ id: string }>(
-        `INSERT INTO public.opening_balance_documents (number, effective_date, notes, status, created_by)
-         VALUES ($1, $2::date, $3, 'DRAFT', $4::uuid)
+        `INSERT INTO public.opening_balance_documents (document_number, effective_date, fiscal_year, notes, status, created_by)
+         VALUES ($1, $2::date, EXTRACT(YEAR FROM $2::date)::int, $3, 'DRAFT', $4::uuid)
          RETURNING id::text AS id`,
         [number, input.effectiveDate, input.notes ?? null, session.userId],
       );
@@ -334,12 +337,12 @@ export class StockService {
           await tx.query(
             `INSERT INTO public.opening_balance_lines (
                document_id, section, side, ref_type, ref_id, product_id,
-               warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
-               quantity, unit_cost, debit, credit, description
+               warehouse_id, customer_id, supplier_id,
+               quantity, unit_cost, amount, description
              ) VALUES (
                $1::uuid, $2, coalesce($3, 'DEBIT'), $4, $5::uuid, $6::uuid,
-               $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid,
-               $12, $13, $14, $15, $16
+               $7::uuid, $8::uuid, $9::uuid,
+               $10, $11, $12, $13
              )`,
             [
               documentId,
@@ -351,12 +354,9 @@ export class StockService {
               l.warehouseId || l.warehouse_id || null,
               l.customerId || l.customer_id || null,
               l.supplierId || l.supplier_id || null,
-              l.cashboxId || l.cashbox_id || null,
-              l.bankAccountId || l.bank_account_id || null,
               l.quantity || 0,
               l.unitCost || l.unit_cost || 0,
-              l.debit || 0,
-              l.credit || 0,
+              (l.credit || 0) > 0 ? -(l.credit || 0) : l.debit || 0,
               l.description || null,
             ],
           );
@@ -376,19 +376,21 @@ export class StockService {
         "UPDATE public.opening_balance_documents SET effective_date = $2::date, notes = $3 WHERE id = $1::uuid",
         [input.documentId, input.effectiveDate, input.notes ?? null],
       );
-      await tx.query("DELETE FROM public.opening_balance_lines WHERE document_id = $1::uuid", [input.documentId]);
+      await tx.query("DELETE FROM public.opening_balance_lines WHERE document_id = $1::uuid", [
+        input.documentId,
+      ]);
 
       if (Array.isArray(input.lines)) {
         for (const l of input.lines) {
           await tx.query(
             `INSERT INTO public.opening_balance_lines (
                document_id, section, side, ref_type, ref_id, product_id,
-               warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
-               quantity, unit_cost, debit, credit, description
+               warehouse_id, customer_id, supplier_id,
+               quantity, unit_cost, amount, description
              ) VALUES (
                $1::uuid, $2, coalesce($3, 'DEBIT'), $4, $5::uuid, $6::uuid,
-               $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid,
-               $12, $13, $14, $15, $16
+               $7::uuid, $8::uuid, $9::uuid,
+               $10, $11, $12, $13
              )`,
             [
               input.documentId,
@@ -400,12 +402,9 @@ export class StockService {
               l.warehouseId || l.warehouse_id || null,
               l.customerId || l.customer_id || null,
               l.supplierId || l.supplier_id || null,
-              l.cashboxId || l.cashbox_id || null,
-              l.bankAccountId || l.bank_account_id || null,
               l.quantity || 0,
               l.unitCost || l.unit_cost || 0,
-              l.debit || 0,
-              l.credit || 0,
+              (l.credit || 0) > 0 ? -(l.credit || 0) : l.debit || 0,
               l.description || null,
             ],
           );
@@ -426,7 +425,10 @@ export class StockService {
     });
   }
 
-  async reverseOpeningBalance(session: ServerSession, input: { documentId: string; reason: string }) {
+  async reverseOpeningBalance(
+    session: ServerSession,
+    input: { documentId: string; reason: string },
+  ) {
     return this.txRunner.withTransaction(async (tx) => {
       await tx.query(
         "UPDATE public.opening_balance_documents SET status = 'REVERSED', notes = coalesce(notes, '') || ' — Reversed: ' || $2 WHERE id = $1::uuid",
@@ -435,5 +437,108 @@ export class StockService {
       return { reversalDocumentId: input.documentId };
     });
   }
+}
 
+@Injectable()
+export class StockConversionService {
+  /** B2: تحويل مخزني بعدّ المنتجات (V1) — المصدر يُصرف، النواتج تدخل، الفاقد اختياري. */
+  constructor(
+    private readonly txRunner: TransactionRunner,
+    private readonly stockRepo: StockRepository,
+    private readonly stockEngine: StockEngine,
+    private readonly identityRepo: IdentityRepository,
+  ) {}
+
+  private async assertWarehouseRole(session: ServerSession, tx: any): Promise<void> {
+    for (const r of ["owner", "manager", "warehouse"]) {
+      if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
+    }
+    throw new AuthorizationError("غير مصرح لك بتحويل المخزون");
+  }
+
+  async convertStock(
+    session: ServerSession,
+    input: ConvertStockDto,
+  ): Promise<{ ok: boolean; ref: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertWarehouseRole(session, tx);
+
+      const lossQty = roundN(input.lossQty ?? 0, 3);
+      const outputs = input.outputs.filter((o) => Number(o.qty) > 0);
+      if (input.sourceQty <= 0) {
+        throw new BusinessRuleError("كمية المصدر يجب أن تكون أكبر من صفر");
+      }
+      if (outputs.length === 0) {
+        throw new BusinessRuleError("أضف ناتجاً واحداً على الأقل (منتج + كمية)");
+      }
+      const totalOut = roundN(outputs.reduce((s, o) => s + Number(o.qty), 0) + lossQty, 3);
+      if (Math.abs(totalOut - input.sourceQty) > 0.001) {
+        throw new BusinessRuleError(
+          `النواتج + الفاقد (${totalOut.toFixed(3)}) يجب أن تساوي كمية المصدر (${input.sourceQty.toFixed(3)})`,
+        );
+      }
+
+      // التحقق من رصيد المصدر قبل الصرف (قفل تكلفة الطبقة)
+      await this.stockRepo.lockCostLayer(tx, {
+        productId: input.sourceItemId,
+        warehouseId: input.warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+      });
+
+      // 1. صرف المصدر
+      await this.stockEngine.postStockDelta(tx, {
+        productId: input.sourceItemId,
+        warehouseId: input.warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -input.sourceQty,
+        unitCost: null,
+        movementKind: "ISSUE",
+        sourceType: "stock_conversion",
+        sourceId: null,
+        note: `تحويل مخزني — ${input.notes ?? ""}`,
+        actorId: session.userId,
+        movementTypeLegacy: "adjustment",
+      });
+
+      // 2. الفاقد كخروج تسوية صريح
+      if (lossQty > 0) {
+        await this.stockEngine.postStockDelta(tx, {
+          productId: input.sourceItemId,
+          warehouseId: input.warehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -lossQty,
+          unitCost: null,
+          movementKind: "ADJUSTMENT",
+          sourceType: "stock_conversion",
+          sourceId: null,
+          note: `فاقد تحويل مخزني — ${input.notes ?? "بدون سبب محدد"}`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+      }
+
+      // 3. توريد النواتج (تكلفة ثابتة لكل منتج يديرها المحرك بالمتوسط)
+      for (const o of outputs) {
+        await this.stockEngine.postStockDelta(tx, {
+          productId: o.itemId,
+          warehouseId: input.warehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: Number(o.qty),
+          unitCost: null,
+          movementKind: "RECEIPT",
+          sourceType: "stock_conversion",
+          sourceId: null,
+          note: `ناتج تحويل مخزني — ${input.notes ?? ""}`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+      }
+
+      return { ok: true, ref: `CONV-${Date.now()}` };
+    });
+  }
 }

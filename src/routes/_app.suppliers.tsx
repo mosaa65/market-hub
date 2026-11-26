@@ -885,9 +885,11 @@ function SuppliersPage() {
         }}
         onViewProfile={() => {
           if (selectedSupplier) {
+            const targetId = selectedSupplier.id;
+            setSelectedSupplier(null);
             void navigate({
-              to: "/suppliers/" as never,
-              params: { supplierId: selectedSupplier.id } as never,
+              to: "/suppliers/$supplierId" as never,
+              params: { supplierId: targetId } as never,
             });
           }
         }}

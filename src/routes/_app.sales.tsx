@@ -574,9 +574,17 @@ export function SalesPage() {
     );
   };
 
-  // Quick Collect trigger
+  // Quick Collect trigger مع الحماية الصارمة من السداد المزدوج
   const triggerQuickCollect = (inv: Invoice) => {
     const remaining = Math.max(0, Number(inv.total) - Number(inv.paid));
+    if (remaining <= 0.001 || inv.status === "cancelled" || (inv as any).payment_status === "paid") {
+      toast.info(
+        isRtl
+          ? "هذه الفاتورة مسددة بالكامل ولا تحتاج إلى أي تحصيل إضافي."
+          : "Invoice is fully settled and requires no additional collection.",
+      );
+      return;
+    }
     setCollectionTarget({
       invoiceId: inv.id,
       customerId: inv.customer_id,
@@ -1974,6 +1982,8 @@ export function SalesPage() {
               : []
           }
           onSuccess={() => {
+            qc.invalidateQueries({ queryKey: QUERY_KEYS.invoices });
+            qc.invalidateQueries({ queryKey: QUERY_KEYS.customers });
             void load();
           }}
         />

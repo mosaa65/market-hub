@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { PoolClient } from "pg";
 import { TransactionRunner } from "@/core/database/transaction-runner";
 import { ServerSession } from "@/core/auth/session-context";
 import { AuthorizationError, BusinessRuleError, NotFoundError } from "@/core/errors/domain-error";
@@ -7,7 +8,11 @@ import { StockEngine } from "@/modules/stock/domain/stock-engine";
 import { StockRepository, roundN } from "@/modules/stock/infrastructure/stock.repository";
 import { AccountingService } from "@/modules/accounting/services/accounting.service";
 import { ProductionRepository } from "../infrastructure/production.repository";
-import { CreateProductionOrderDto, ReverseProductionOrderDto } from "../dto/production.dto";
+import {
+  CreateProductionOrderDto,
+  ReverseProductionOrderDto,
+  SmartManufactureDto,
+} from "../dto/production.dto";
 
 @Injectable()
 export class ProductionService {
@@ -76,7 +81,8 @@ export class ProductionService {
           sourceId: orderId,
           note: `صرف خامات لأمر إنتاج ${orderNumber}`,
           actorId: session.userId,
-          movementTypeLegacy: "adjustment",
+          // B3: خروج المادة الخام للإنتاج = production_out (وليس «تسوية»).
+          movementTypeLegacy: "production_out",
         });
       }
 
@@ -110,7 +116,8 @@ export class ProductionService {
           sourceId: orderId,
           note: `إنتاج تام من أمر إنتاج ${orderNumber}`,
           actorId: session.userId,
-          movementTypeLegacy: "adjustment",
+          // B3: توريد المنتج التام = production_in (وليس «تسوية»).
+          movementTypeLegacy: "production_in",
         });
       }
 
@@ -150,18 +157,221 @@ export class ProductionService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
 
-      const order = await this.productionRepo.lockProductionOrder(tx, input.orderId);
-      if (!order) throw new NotFoundError("production order", input.orderId);
-      if (order.status !== "COMPLETED") {
-        throw new BusinessRuleError(`لا يمكن عكس أمر إنتاج حالته الحالية: ${order.status}`);
+      const reason = (input.reason ?? "").trim();
+      if (reason.length < 3) {
+        throw new BusinessRuleError("سبب العكس مطلوب (٣ أحرف على الأقل) لتوثيق إلغاء أمر الإنتاج");
       }
 
-      await tx.query(
-        "UPDATE public.production_orders SET status = 'REVERSED', notes = coalesce(notes, '') || ' [عكس: ' || $2 || ']', updated_at = now() WHERE id = $1::uuid",
-        [input.orderId, input.reason],
-      );
+      const order = await this.productionRepo.lockProductionOrder(tx, input.orderId);
+      if (!order) throw new NotFoundError("production order", input.orderId);
+      // عقد القاعدة: العكس مسموح من POSTED فقط (لا DRAFT ولا REVERSED).
+      if (order.status !== "POSTED") {
+        throw new BusinessRuleError(
+          `لا يمكن عكس أمر إنتاج حالته الحالية: ${order.status} — العكس مسموح من الحالة POSTED فقط`,
+        );
+      }
+
+      // 1. عكس حركات المخزون: إعادة المواد إلى المخزون وسحب المخرجات منه.
+      for (const mat of await this.productionRepo.loadOrderMaterials(tx, input.orderId)) {
+        await this.stockEngine.postStockDelta(tx, {
+          productId: mat.product_id,
+          warehouseId: order.warehouse_id,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: Number(mat.quantity),
+          unitCost: null,
+          movementKind: "ADJUSTMENT",
+          sourceType: "production_reversal",
+          sourceId: input.orderId,
+          note: `عكس أمر إنتاج ${order.order_number} — إعادة خامات`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+      }
+      for (const out of await this.productionRepo.loadOrderOutputs(tx, input.orderId)) {
+        await this.stockEngine.postStockDelta(tx, {
+          productId: out.product_id,
+          warehouseId: order.warehouse_id,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: -Number(out.quantity),
+          unitCost: null,
+          movementKind: "ADJUSTMENT",
+          sourceType: "production_reversal",
+          sourceId: input.orderId,
+          note: `عكس أمر إنتاج ${order.order_number} — سحب إنتاج تام`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+      }
+
+      // 2. عكس القيد المحاسبي المرحل المرتبط (إن وجد).
+      const journalEntryId = await this.productionRepo.findOrderJournalEntry(tx, input.orderId);
+      if (journalEntryId) {
+        await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: journalEntryId,
+          reason: `عكس أمر إنتاج ${order.order_number}: ${reason}`,
+        });
+      }
+
+      // 3. تحديث الحالة مع أعمدة التدقيق الإلزامية (عقد القاعدة).
+      await this.productionRepo.reverseOrderAudit(tx, input.orderId, reason, session.userId);
 
       return { ok: true };
+    });
+  }
+}
+
+/** B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture. */
+@Injectable()
+export class SmartManufactureService {
+  constructor(
+    private readonly txRunner: TransactionRunner,
+    private readonly stockRepo: StockRepository,
+    private readonly stockEngine: StockEngine,
+    private readonly identityRepo: IdentityRepository,
+    private readonly accountingService: AccountingService,
+  ) {}
+
+  private async assertProductionRole(session: ServerSession, tx: any): Promise<void> {
+    for (const r of ["owner", "manager", "warehouse", "production"]) {
+      if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
+    }
+    throw new AuthorizationError("غير مصرح لك بتنفيذ التصنيع الذكي");
+  }
+
+  /** تحويل كمية من وحدة قياس إلى وحدة أساس الصنف (factor_to_base). */
+  private async toBaseUnits(
+    tx: PoolClient,
+    productId: string,
+    qty: number,
+    uomId: string | null,
+  ): Promise<number> {
+    if (!uomId) return roundN(qty, 3);
+    const { rows } = await tx.query<{ factor: string | null }>(
+      `SELECT factor_to_base::text AS factor
+         FROM public.product_uoms
+        WHERE product_id = $1::uuid AND unit_id = $2::uuid`,
+      [productId, uomId],
+    );
+    const factor = rows[0]?.factor ? Number(rows[0].factor) : 1;
+    if (!factor || factor <= 0) {
+      throw new BusinessRuleError(
+        `وحدة القياس غير معرفة لهذا الصنف — أضف معامل التحويل أو استخدم وحدة الأساس`,
+      );
+    }
+    return roundN(qty * factor, 3);
+  }
+
+  async smartManufacture(
+    session: ServerSession,
+    input: SmartManufactureDto,
+  ): Promise<{ ok: boolean; ref: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertProductionRole(session, tx);
+
+      if (input.grainQty <= 0) {
+        throw new BusinessRuleError("كمية القمح يجب أن تكون أكبر من صفر");
+      }
+      const outputs = input.outputs.filter((o) => Number(o.qty) > 0);
+      if (outputs.length === 0) {
+        throw new BusinessRuleError("أضف ناتجاً واحداً على الأقل (صنف + كمية)");
+      }
+
+      // تحويل كل الكميات إلى وحدات الأساس
+      const grainQtyBase = await this.toBaseUnits(
+        tx,
+        input.grainItemId,
+        input.grainQty,
+        input.grainUomId ?? null,
+      );
+      const outputsBase: Array<{ itemId: string; qtyBase: number; cost: number }> = [];
+      for (const o of outputs) {
+        outputsBase.push({
+          itemId: o.item_id,
+          qtyBase: await this.toBaseUnits(tx, o.item_id, Number(o.qty), o.uom_id ?? null),
+          cost: 0,
+        });
+      }
+
+      // قفل تكلفة القمح لضمان التزامن وقراءة التكلفة قبل الصرف
+      const before = await this.stockRepo.lockCostLayer(tx, {
+        productId: input.grainItemId,
+        warehouseId: input.warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+      });
+      const grainAvgCost =
+        before.qty > 0
+          ? roundN(before.value / before.qty, 4)
+          : ((await this.stockRepo.productCostPrice(tx, input.grainItemId, input.warehouseId)) ??
+            0);
+      const totalGrainCost = roundN(grainAvgCost * grainQtyBase, 2);
+
+      // 1. صرف القمح (production_out)
+      await this.stockEngine.postStockDelta(tx, {
+        productId: input.grainItemId,
+        warehouseId: input.warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -grainQtyBase,
+        unitCost: null,
+        movementKind: "PRODUCTION",
+        sourceType: "smart_manufacture",
+        sourceId: null,
+        note: `تصنيع ذكي — صرف حبوب — ${input.notes ?? ""}`,
+        actorId: session.userId,
+        movementTypeLegacy: "production_out",
+      });
+
+      // 2. توزيع التكلفة نسبياً وتوريد النواتج (production_in)
+      const totalOutQty = outputsBase.reduce((s, o) => s + o.qtyBase, 0);
+      if (totalOutQty <= 0) {
+        throw new BusinessRuleError("مجموع النواتج بوحدة الأساس يجب أن يكون أكبر من صفر");
+      }
+      for (const o of outputsBase) {
+        const share = o.qtyBase / totalOutQty;
+        const lineCost = roundN(totalGrainCost * share, 2);
+        o.cost = o.qtyBase > 0 ? roundN(lineCost / o.qtyBase, 4) : 0;
+        await this.stockEngine.postStockDelta(tx, {
+          productId: o.itemId,
+          warehouseId: input.warehouseId,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: o.qtyBase,
+          unitCost: o.cost,
+          movementKind: "PRODUCTION",
+          sourceType: "smart_manufacture",
+          sourceId: null,
+          note: `تصنيع ذكي — ناتج تام — ${input.notes ?? ""}`,
+          actorId: session.userId,
+          movementTypeLegacy: "production_in",
+        });
+      }
+
+      // 3. قيد محاسبي متوازن: Dr بضاعة تامة الصنع 1315 / Cr خامات 1312
+      if (totalGrainCost > 0) {
+        await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `تصنيع ذكي — ${input.notes ?? "بدون ملاحظات"}`,
+          sourceType: "smart_manufacture",
+          sourceId: null,
+          isSystem: true,
+          lines: [
+            {
+              account_code: "1315",
+              debit: totalGrainCost,
+              memo: "إنتاج تام من التصنيع الذكي",
+            },
+            {
+              account_code: "1312",
+              credit: totalGrainCost,
+              memo: "صرف خامات للتصنيع الذكي",
+            },
+          ],
+        });
+      }
+
+      return { ok: true, ref: `SM-${Date.now()}` };
     });
   }
 }

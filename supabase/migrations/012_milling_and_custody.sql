@@ -371,6 +371,34 @@ CREATE TABLE public.milling_service_documents (
 -- Name: milling_delivery_seq; Type: SEQUENCE; Schema: public; Owner: supabase_admin
 --
 
+CREATE SEQUENCE IF NOT EXISTS public.customer_receipt_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE SEQUENCE IF NOT EXISTS public.supplier_voucher_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE SEQUENCE IF NOT EXISTS public.custody_receipt_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+CREATE SEQUENCE IF NOT EXISTS public.production_order_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
 CREATE SEQUENCE IF NOT EXISTS public.milling_delivery_seq
     START WITH 1
     INCREMENT BY 1
@@ -978,6 +1006,10 @@ CREATE FUNCTION public.fn_document_numbering_sequence_name(p_document_type text)
     WHEN 'milling_intake'     THEN 'public.milling_intake_seq'
     WHEN 'milling_service'    THEN 'public.milling_service_seq'
     WHEN 'journal_entry'      THEN 'public.journal_entry_seq'
+    WHEN 'customer_receipt'   THEN 'public.customer_receipt_seq'
+    WHEN 'supplier_voucher'   THEN 'public.supplier_voucher_seq'
+    WHEN 'custody_receipt'    THEN 'public.custody_receipt_seq'
+    WHEN 'production_order'   THEN 'public.production_order_seq'
     ELSE NULL
   END;
 $$;

@@ -69,7 +69,13 @@ VALUES
   ('customer_payment', 'receipts',   'سند قبض عميل',    'سند قبض عميل',      'RV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
   ('supplier_payment', 'payments',   'سند صرف مورد',    'سند صرف مورد',      'PV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
   ('expense',          'payments',   'سند مصروف',       'سند مصروف',         'EXP',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
-  ('journal_entry',    'finance',    'قيد يومية',       'قيد يومية',         'JV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none')
+  ('journal_entry',    'finance',    'قيد يومية',       'قيد يومية',         'JV',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+
+  -- ── سندات الخزينة والإنتاج والأمانات (تُستخدم من الباك اند مباشرة) ────────
+  ('customer_receipt', 'receipts',   'سند قبض عميل',    'Customer Receipt',  'CRV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('supplier_voucher', 'payments',   'سند صرف مورد',    'Supplier Voucher',  'SVV',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('custody_receipt',  'milling',    'سند حركة أمانة',  'Custody Receipt',   'CR',   '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none'),
+  ('production_order', 'production', 'أمر إنتاج',       'Production Order',  'PRO',  '-', '{PREFIX}-{YYYY}-{MM}-{SEQ}',  4, 'none')
 -- ⚠️ صيغة ON CONFLICT تطابق فهرس التعبير في الترحيل 14 حرفيًا.
 -- لا نكتب (document_type, scope, scope_id) مجرّدة: scope_id = NULL لا يتعارض
 -- مع NULL في SQL، فيمرّ الصف مكررًا كل تشغيل. راجع الشرح في الترحيل 14.
@@ -106,7 +112,8 @@ DECLARE
   v_required text[] := ARRAY[
     'sales_invoice', 'sales_return', 'purchase_invoice', 'purchase_return',
     'stock_transfer', 'expense', 'customer_payment', 'supplier_payment',
-    'journal_entry', 'milling_intake', 'milling_service'
+    'journal_entry', 'milling_intake', 'milling_service',
+    'customer_receipt', 'supplier_voucher', 'custody_receipt', 'production_order'
   ];
   v_missing text[];
 BEGIN

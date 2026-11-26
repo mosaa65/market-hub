@@ -1,27 +1,29 @@
-/** Transport — تصنيع ذكي وتحويل مخزون عبر RPC قاعدة البيانات. */
-import { supabase } from "@/integrations/supabase/client";
+/** Transport — تصنيع ذكي وتحويل مخزون عبر الباكند NestJS (B2: يستبدل RPC المحذوف). */
+import { nestApi } from "@/lib/api/nest-client";
 
 export const smartManufactureFn = async (args: { data: any }) => {
-  const { data, error } = await supabase.rpc("smart_manufacture", {
-    _warehouse_id: args.data.warehouseId,
-    _grain_item_id: args.data.grainItemId,
-    _grain_qty: args.data.grainQty,
-    _outputs: args.data.outputs,
-    _notes: args.data.notes ?? "",
+  const res = await nestApi.production.smartManufacture({
+    warehouseId: args.data.warehouseId,
+    grainItemId: args.data.grainItemId,
+    grainQty: args.data.grainQty,
+    grainUomId: args.data.grainUomId ?? null,
+    outputs: args.data.outputs ?? [],
+    notes: args.data.notes ?? null,
   });
-  if (error) throw new Error(error.message);
-  return { ok: true as const, ref: data };
+  return { ok: true as const, ref: res.ref };
 };
 
 export const convertStockFn = async (args: { data: any }) => {
-  const { data, error } = await supabase.rpc("convert_stock", {
-    _warehouse_id: args.data.warehouseId,
-    _source_item_id: args.data.sourceItemId,
-    _source_qty: args.data.sourceQty,
-    _target_item_id: args.data.outputs?.[0]?.item_id ?? args.data.sourceItemId,
-    _target_qty: args.data.outputs?.[0]?.qty ?? args.data.sourceQty,
-    _notes: args.data.notes ?? "",
+  const res = await nestApi.stock.convertStock({
+    warehouseId: args.data.warehouseId,
+    sourceItemId: args.data.sourceItemId,
+    sourceQty: args.data.sourceQty,
+    outputs: (args.data.outputs ?? []).map((o: any) => ({
+      itemId: o.item_id ?? o.itemId,
+      qty: o.qty,
+    })),
+    lossQty: args.data.lossQty ?? 0,
+    notes: args.data.notes ?? null,
   });
-  if (error) throw new Error(error.message);
-  return { ok: true as const, ref: data };
+  return { ok: true as const, ref: res.ref };
 };

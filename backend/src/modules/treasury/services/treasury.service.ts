@@ -23,6 +23,10 @@ import {
   UpdatePaymentMethodIdentityDto,
 } from "../dto/payment-methods.dto";
 
+function round2(num: number): number {
+  return Math.round(num * 100) / 100;
+}
+
 @Injectable()
 export class TreasuryService {
   constructor(
@@ -73,6 +77,17 @@ export class TreasuryService {
         createdBy: session.userId,
       });
 
+      // تخصيص الدفعة على الفاتورة مباشرة عند وجود ارتباط (عقد القاعدة: customer_payment_allocations)
+      if (input.invoiceId) {
+        await tx.query(
+          `INSERT INTO public.customer_payment_allocations
+             (customer_id, payment_id, invoice_id, amount, created_by)
+           VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::uuid)
+           ON CONFLICT (payment_id, invoice_id) DO NOTHING`,
+          [input.customerId, paymentId, input.invoiceId, input.amount, session.userId],
+        );
+      }
+
       // تسجيل الشيك في سجل الشيكات إذا كانت طريقة الدفع شيك
       if (input.method === "cheque") {
         if (!input.chequeNumber) {
@@ -90,12 +105,97 @@ export class TreasuryService {
         });
       }
 
+      // ─── تسديد وتخصيص الفواتير بالتسلسل الزمني FIFO وتوثيق التخصيصات ───
+      let remainingToAllocate = round2(input.amount);
+      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> = [];
+
+      // أ) إذا حُددت فاتورة معينة بالطلب
+      if (input.invoiceId) {
+        const inv = await this.treasuryRepo.getInvoiceForUpdate(tx, input.invoiceId);
+        if (!inv) {
+          throw new NotFoundError("الفاتورة المحددة غير موجودة");
+        }
+        if (inv.customer_id !== input.customerId) {
+          throw new BusinessRuleError("الفاتورة المحددة لا تنتمي لهذا العميل");
+        }
+        const invTotal = round2(Number(inv.total));
+        const invPaid = round2(Number(inv.paid));
+        const invRem = round2(Math.max(0, invTotal - invPaid));
+
+        if (invRem <= 0) {
+          throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} مسددة بالكامل بالفعل`);
+        }
+
+        const primaryAlloc = round2(Math.min(remainingToAllocate, invRem));
+        await this.treasuryRepo.updateSalesInvoicePaid(tx, inv.id, primaryAlloc);
+        await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+          customerId: input.customerId,
+          paymentId,
+          invoiceId: inv.id,
+          amount: primaryAlloc,
+          createdBy: session.userId,
+        });
+        allocatedInvoices.push({
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoice_number,
+          amount: primaryAlloc,
+        });
+        remainingToAllocate = round2(remainingToAllocate - primaryAlloc);
+      }
+
+      // ب) إذا تبقى فائض بعد سداد الفاتورة المحددة، أو كان السداد عاماً على الحساب:
+      // نسدد باقي فواتير العميل المفتوحة بالتسلسل الزمني من الأقدم إلى الأحدث (FIFO Waterfall)
+      if (remainingToAllocate > 0) {
+        const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(
+          tx,
+          input.customerId,
+          input.invoiceId ?? null,
+        );
+
+        for (const openInv of openInvoices) {
+          if (remainingToAllocate <= 0) break;
+          const openTotal = round2(Number(openInv.total));
+          const openPaid = round2(Number(openInv.paid));
+          const openRem = round2(Math.max(0, openTotal - openPaid));
+          if (openRem <= 0) continue;
+
+          const alloc = round2(Math.min(remainingToAllocate, openRem));
+          await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
+          await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+            customerId: input.customerId,
+            paymentId,
+            invoiceId: openInv.id,
+            amount: alloc,
+            createdBy: session.userId,
+          });
+          allocatedInvoices.push({
+            invoiceId: openInv.id,
+            invoiceNumber: openInv.invoice_number,
+            amount: alloc,
+          });
+          remainingToAllocate = round2(remainingToAllocate - alloc);
+        }
+      }
+
+      // صياغة بيان دفتر الأستاذ موثقاً بأرقام الفواتير المسددة
+      const allocationDesc =
+        allocatedInvoices.length > 0
+          ? ` (سداد: ${allocatedInvoices.map((a) => `#${a.invoiceNumber}`).join(", ")})`
+          : "";
+      const surplusDesc = remainingToAllocate > 0 ? ` [فائض دائن: ${remainingToAllocate}]` : "";
+      const ledgerNotes = [
+        input.note?.trim() || null,
+        `سند قبض رقم: ${receiptNumber}${allocationDesc}${surplusDesc}`,
+      ]
+        .filter(Boolean)
+        .join(" — ");
+
       // إضافة حركة إلى دفتر العميل وتحديث الرصيد
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
         amount: input.amount,
         referenceId: paymentId,
-        notes: `سند قبض رقم: ${receiptNumber}`,
+        notes: ledgerNotes,
         paymentMethodId: input.paymentMethodId ?? null,
         createdAt: paymentDate,
       });
@@ -144,35 +244,39 @@ export class TreasuryService {
 
       const todayStr = new Date().toISOString().slice(0, 10);
       const paymentDate = input.paymentDate ?? todayStr;
-      const voucherNumber = await this.treasuryRepo.nextSupplierVoucherNumber(tx);
+      const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
-      const paymentId = await this.treasuryRepo.insertSupplierPayment(tx, {
-        supplierId: input.customerId,
+      // سند صرف من رصيد العميل = customer_payments بـ transaction_type='refund'.
+      // الكتابة السابقة في supplier_payments بمعرّف عميل كانت تكسر FK المورد.
+      const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
+        customerId: input.customerId,
+        invoiceId: null,
         amount: input.amount,
-        paymentDate,
         paymentMethod: input.paymentMethod ?? "cash",
+        paymentDate,
         notes: input.notes ?? null,
-        voucherNumber,
-        dueDate: null,
+        receiptNumber,
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
+        paymentMethodId: input.paymentMethodId ?? null,
+        paymentReference: null,
+        status: "COMPLETED",
         createdBy: session.userId,
       });
+      const voucherNumber = receiptNumber;
 
-      // حركة دفتر العميل: سحب العميل لماله المدفوع مقدماً (ENTRY_TYPE='PAYOUT')
+      // حركة دفتر العميل: سحب العميل لماله المدفوع مقدماً (reference_type صحيح)
       await tx.query(
         `INSERT INTO public.customer_ledger
-           (customer_id, entry_type, amount, reference_id, notes,
-            source_vessel, source_vessel_id, payment_method_id, created_at)
-         VALUES ($1::uuid, 'PAYOUT'::public.customer_ledger_entry_type, $2::numeric, $3::uuid, $4,
-                 'customer_refund', $3::uuid, $5, coalesce($6::timestamptz, now()))`,
+           (customer_id, entry_type, reference_type, reference_id, note, occurred_at, debit)
+         VALUES ($1::uuid, 'credit', 'customer_refund', $2::uuid, $3,
+                 coalesce($4::timestamptz, now()), $5::numeric)`,
         [
           input.customerId,
-          String(input.amount),
           paymentId,
           `سند استرداد رصيد رقم: ${voucherNumber}`,
-          input.paymentMethodId ?? null,
           paymentDate,
+          String(input.amount),
         ],
       );
 
@@ -240,6 +344,26 @@ export class TreasuryService {
         status: "COMPLETED",
         createdBy: session.userId,
       });
+
+      // ─── تسديد وتخصيص أي فواتير مفتوحة للعميل أولاً ثم إبقاء البقية كدفعة مقدمة ───
+      let remainingAdvance = round2(input.amount);
+      const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(tx, input.customerId);
+      for (const openInv of openInvoices) {
+        if (remainingAdvance <= 0) break;
+        const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
+        if (openRem <= 0) continue;
+
+        const alloc = round2(Math.min(remainingAdvance, openRem));
+        await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
+        await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+          customerId: input.customerId,
+          paymentId,
+          invoiceId: openInv.id,
+          amount: alloc,
+          createdBy: session.userId,
+        });
+        remainingAdvance = round2(remainingAdvance - alloc);
+      }
 
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
@@ -338,6 +462,52 @@ export class TreasuryService {
         });
       }
 
+      // ─── تسديد وتخصيص الفواتير بالتسلسل الزمني FIFO للأقساط ───
+      let remainingSplitAlloc = round2(input.amount);
+      if (input.invoiceId) {
+        const inv = await this.treasuryRepo.getInvoiceForUpdate(tx, input.invoiceId);
+        if (inv && inv.customer_id === input.customerId) {
+          const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
+          if (invRem > 0) {
+            const primaryAlloc = round2(Math.min(remainingSplitAlloc, invRem));
+            await this.treasuryRepo.updateSalesInvoicePaid(tx, inv.id, primaryAlloc);
+            await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+              customerId: input.customerId,
+              paymentId: lastId,
+              invoiceId: inv.id,
+              amount: primaryAlloc,
+              createdBy: session.userId,
+            });
+            remainingSplitAlloc = round2(remainingSplitAlloc - primaryAlloc);
+          }
+        }
+      }
+
+      if (remainingSplitAlloc > 0) {
+        const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(
+          tx,
+          input.customerId,
+          input.invoiceId ?? null,
+        );
+
+        for (const openInv of openInvoices) {
+          if (remainingSplitAlloc <= 0) break;
+          const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
+          if (openRem <= 0) continue;
+
+          const alloc = round2(Math.min(remainingSplitAlloc, openRem));
+          await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
+          await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+            customerId: input.customerId,
+            paymentId: lastId,
+            invoiceId: openInv.id,
+            amount: alloc,
+            createdBy: session.userId,
+          });
+          remainingSplitAlloc = round2(remainingSplitAlloc - alloc);
+        }
+      }
+
       await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
       this.cacheService.delete("catalog:customers");
 
@@ -402,6 +572,7 @@ export class TreasuryService {
         amount: input.amount,
         referenceId: paymentId,
         notes: `سند صرف مورد رقم: ${voucherNumber}`,
+        createdBy: session.userId,
         createdAt: paymentDate,
       });
 
@@ -771,9 +942,9 @@ export class TreasuryService {
            created_by
          ) VALUES (
            $1, $2, $3, 'DRAFT',
-           $4, $5, $6, $7,
-           $8, $9, $10,
-           $11, $12, $13, $14, $15,
+           $4, $5::uuid, $6::uuid, $7,
+           $8, $9::uuid, $10,
+           $11, $12::numeric, $13, $14, $15,
            $16::uuid
          ) RETURNING id`,
         [

@@ -4,7 +4,18 @@ import { SupabaseAuthGuard } from "@/core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "@/core/auth/decorators/current-user.decorator";
 import { ServerSession } from "@/core/auth/session-context";
 import { MillingService } from "../services/milling.service";
-import { CustodyIntakeDto, CustodyMillingDto, CustodyDeliveryDto } from "../dto/milling.dto";
+import {
+  CustodyIntakeDto,
+  CustodyMillingDto,
+  CustodyDeliveryDto,
+  CustodyIntakeMultiDto,
+  CustodyMillingMultiDto,
+  CustodyDeliveryMultiDto,
+  CustodyAdjustmentDto,
+  CustodyLinkInvoiceDto,
+  MillingDocumentProcessDto,
+  MillingServiceDocumentDto,
+} from "../dto/milling.dto";
 
 @ApiTags("Milling")
 @ApiBearerAuth()
@@ -37,5 +48,77 @@ export class MillingController {
   async custodyDelivery(@CurrentUser() session: ServerSession, @Body() dto: CustodyDeliveryDto) {
     const result = await this.millingService.custodyDelivery(session, dto);
     return { ok: true, ...result };
+  }
+
+  /* ── B1: العمليات متعددة الأصناف والتعديل والربط والمستندات ── */
+
+  @Post("custody/intake-multi")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "استلام أمانة متعدد الأصناف بسند واحد (B1)" })
+  async custodyIntakeMulti(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyIntakeMultiDto,
+  ) {
+    return this.millingService.custodyIntakeMulti(session, dto);
+  }
+
+  @Post("custody/milling-multi")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "طحن متعدد الأصناف: عدة حبوب صرفاً وعدة نواتج دخولاً (B1)" })
+  async custodyMillingMulti(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyMillingMultiDto,
+  ) {
+    return this.millingService.custodyMillingMulti(session, dto);
+  }
+
+  @Post("documents/delivery")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تسليم متعدد الأصناف من مستند إذن صرف معتمد وإغلاقه (B1)" })
+  async documentsDelivery(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyDeliveryMultiDto,
+  ) {
+    return this.millingService.custodyDeliveryMulti(session, dto);
+  }
+
+  @Post("custody/adjustment")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "تعديل أمانة بإشارة صريحة وسبب إلزامي (B1)" })
+  async custodyAdjustment(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyAdjustmentDto,
+  ) {
+    return this.millingService.custodyAdjustment(session, dto);
+  }
+
+  @Post("documents/link-invoice")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "ربط مستند أمانة بفاتورة مبيعات رسمية (B1)" })
+  async documentsLinkInvoice(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyLinkInvoiceDto,
+  ) {
+    return this.millingService.linkCustodyInvoice(session, dto);
+  }
+
+  @Post("documents/process")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "معالجة مستند خدمة مطحنة: صرف حبوب + دخول نواتج (B1)" })
+  async documentsProcess(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: MillingDocumentProcessDto,
+  ) {
+    return this.millingService.processMillingDocument(session, dto);
+  }
+
+  @Post("documents/service")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "فاتورة خدمة مطحنة كاملة: استلام + فاتورة + دفتر + قيد (B1)" })
+  async createServiceDocument(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: MillingServiceDocumentDto,
+  ) {
+    return this.millingService.createServiceDocument(session, dto);
   }
 }

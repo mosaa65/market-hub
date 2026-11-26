@@ -719,6 +719,7 @@ export function PurchaseInvoiceComposer() {
           await executePurchase({
             warehouseId,
             supplierId,
+            invoiceDate,
             paymentMethod: toLegacyPaymentValue(paymentMethod),
             paid: paidNum,
             discount: discountNum,

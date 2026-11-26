@@ -116,11 +116,11 @@ export class StockRepository {
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.item_cost_layers
-         (product_id, warehouse_id, owner_type, owner_id, quantity, total_value, costing_method, last_unit_cost, updated_at)
+         (product_id, warehouse_id, owner_type, owner_id, quantity, total_value, valuation_method, last_unit_cost, updated_at)
        VALUES ($1::uuid, $2::uuid, $3::public.owner_type, $4::uuid, $5::numeric, $6::numeric, $7, $8::numeric, now())
        ON CONFLICT (product_id, warehouse_id, owner_type, owner_id)
        DO UPDATE SET quantity = EXCLUDED.quantity, total_value = EXCLUDED.total_value,
-                     costing_method = EXCLUDED.costing_method, last_unit_cost = EXCLUDED.last_unit_cost,
+                     valuation_method = EXCLUDED.valuation_method, last_unit_cost = EXCLUDED.last_unit_cost,
                      updated_at = now()`,
       [
         k.productId,
@@ -221,8 +221,8 @@ export class StockRepository {
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.item_cost_transactions
-         (product_id, warehouse_id, owner_type, owner_id, direction, quantity, unit_cost, total_value,
-          costing_method, qty_before, val_before, qty_after, val_after, source_type, source_id, note)
+         (product_id, warehouse_id, owner_type, owner_id, direction, quantity, unit_cost, value,
+          method, quantity_before, value_before, quantity_after, value_after, source_type, source_id, note)
        VALUES ($1::uuid, $2::uuid, $3::public.owner_type, $4::uuid, $5, $6::numeric, $7::numeric, $8::numeric,
                $9, $10::numeric, $11::numeric, $12::numeric, $13::numeric, $14, $15::uuid, $16)`,
       [
@@ -388,14 +388,13 @@ export class StockRepository {
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.stock_transfers
-         (transfer_number, from_warehouse_id, to_warehouse_id, transfer_date, status, note, created_by)
-       VALUES ($1, $2::uuid, $3::uuid, $4::date, $5, $6, $7::uuid)
+         (transfer_number, from_warehouse_id, to_warehouse_id, status, note, created_by)
+       VALUES ($1, $2::uuid, $3::uuid, $4, $5, $6::uuid)
        RETURNING id::text AS id`,
       [
         args.transferNumber,
         args.fromWarehouseId,
         args.toWarehouseId,
-        args.transferDate,
         args.status,
         args.note,
         args.createdBy,
@@ -416,9 +415,9 @@ export class StockRepository {
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.stock_transfer_items
-         (transfer_id, product_id, quantity, unit_cost, note)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5)`,
-      [args.transferId, args.productId, String(args.quantity), String(args.unitCost), args.note],
+         (transfer_id, product_id, quantity)
+       VALUES ($1::uuid, $2::uuid, $3::numeric)`,
+      [args.transferId, args.productId, String(args.quantity)],
     );
   }
 

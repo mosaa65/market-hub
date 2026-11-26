@@ -240,7 +240,7 @@ export class InventoryService {
         sourceId: crypto.randomUUID(),
         note: input.note ?? null,
         actorId: session.userId,
-        movementTypeLegacy: "in",
+        movementTypeLegacy: "adjustment",
       });
       return { movementId };
     });
@@ -263,7 +263,7 @@ export class InventoryService {
         sourceId: crypto.randomUUID(),
         note: input.note ?? null,
         actorId: session.userId,
-        movementTypeLegacy: "out",
+        movementTypeLegacy: "adjustment",
       });
       return { movementId };
     });

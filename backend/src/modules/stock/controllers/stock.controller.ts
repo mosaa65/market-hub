@@ -3,12 +3,13 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagg
 import { SupabaseAuthGuard } from "@/core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "@/core/auth/decorators/current-user.decorator";
 import { ServerSession } from "@/core/auth/session-context";
-import { StockService } from "../services/stock.service";
+import { StockService, StockConversionService } from "../services/stock.service";
 import {
   DirectStockInDto,
   StockTransferDto,
   StockAdjustmentDto,
   CostingMethodDto,
+  ConvertStockDto,
 } from "../dto/stock.dto";
 
 @ApiTags("Stock")
@@ -61,20 +62,14 @@ export class StockController {
   @Post("opening-balances")
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "إنشاء مستند أرصدة أول المدة" })
-  async createOpeningBalance(
-    @CurrentUser() session: ServerSession,
-    @Body() body: any,
-  ) {
+  async createOpeningBalance(@CurrentUser() session: ServerSession, @Body() body: any) {
     return this.stockService.createOpeningBalance(session, body);
   }
 
   @Post("opening-balances/update")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "تحديث مستند أرصدة أول المدة" })
-  async updateOpeningBalance(
-    @CurrentUser() session: ServerSession,
-    @Body() body: any,
-  ) {
+  async updateOpeningBalance(@CurrentUser() session: ServerSession, @Body() body: any) {
     return this.stockService.updateOpeningBalance(session, body);
   }
 
@@ -96,5 +91,22 @@ export class StockController {
     @Body() body: { documentId: string; reason: string },
   ) {
     return this.stockService.reverseOpeningBalance(session, body);
+  }
+}
+
+@ApiTags("Stock")
+@ApiBearerAuth()
+@UseGuards(SupabaseAuthGuard)
+@Controller("stock")
+export class StockConversionController {
+  constructor(private readonly stockConversionService: StockConversionService) {}
+
+  /** B2: تحويل مخزني بعدّ المنتجات — يستبدل RPC المحذوف convert_stock. */
+  @Post("convert")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تحويل مخزني: صرف المصدر + توريد النواتج + فاقد اختياري (B2)" })
+  @ApiResponse({ status: 200, description: "تم التحويل المخزني بنجاح" })
+  async convertStock(@CurrentUser() session: ServerSession, @Body() dto: ConvertStockDto) {
+    return this.stockConversionService.convertStock(session, dto);
   }
 }

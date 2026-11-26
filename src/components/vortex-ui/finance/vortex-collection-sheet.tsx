@@ -15,6 +15,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { VortexDrawerDialog } from "../form/vortex-drawer-dialog";
 import { VortexTransactionDetailContent } from "./vortex-transaction-detail-sheet";
 import { money } from "@/lib/format";
@@ -130,6 +131,22 @@ export function VortexCollectionSheet({
   const currentBalance = customer?.balance || 0;
   const payAmount = parseFloat(amount) || 0;
   const balanceAfterPayment = currentBalance - payAmount;
+
+  // الحماية المحاسبية الصارمة من تجاوز متبقي الفاتورة المحددة
+  const isInvoiceSpecific = Boolean(initialInvoiceId);
+  const targetInvoiceRemaining = useMemo(() => {
+    if (!initialInvoiceId) return null;
+    const inv = invoices?.find((i) => i.id === initialInvoiceId);
+    if (inv) {
+      return Math.max(0, Number(inv.total) - Number(inv.paid));
+    }
+    return customer?.balance && customer.balance > 0 ? customer.balance : null;
+  }, [initialInvoiceId, invoices, customer?.balance]);
+
+  const isOverpayingTargetInvoice =
+    isInvoiceSpecific &&
+    targetInvoiceRemaining != null &&
+    payAmount > targetInvoiceRemaining + 0.001;
   // Settlement is the single source of truth so the visible method and the
   // method submitted to treasury cannot drift apart.
   const method = settlement.paymentMethodId || settlement.method || "cash";
@@ -251,6 +268,16 @@ export function VortexCollectionSheet({
       paymentMethods[0];
     const paymentMethodId = resolvedMethod?.id ?? settlement.paymentMethodId ?? method;
     if (!customer || payAmount <= 0 || (needsReference && !effectiveReference)) return;
+
+    // منع تجاوز متبقي الفاتورة المحددة قطيعاً
+    if (isOverpayingTargetInvoice && targetInvoiceRemaining != null) {
+      toast.error(
+        lang === "ar"
+          ? `لا يمكن أن يتجاوز مبلغ التحصيل متبقي الفاتورة المحدد (${money(targetInvoiceRemaining)}). للتحصيل بمبلغ أكبر لسداد فواتير متعددة، سدد كتحصيل عام من بطاقة العميل.`
+          : `Payment cannot exceed the target invoice remaining balance (${money(targetInvoiceRemaining)}).`,
+      );
+      return;
+    }
 
     const trimmedReference = effectiveReference;
     const trimmedNotes = notes.trim();
@@ -669,15 +696,24 @@ export function VortexCollectionSheet({
                 {collectionMode === "receivable" && currentBalance > 0 && (
                   <button
                     type="button"
-                    onClick={() => setAmount(String(currentBalance))}
+                    onClick={() =>
+                      setAmount(
+                        String(
+                          isInvoiceSpecific && targetInvoiceRemaining != null
+                            ? targetInvoiceRemaining
+                            : currentBalance,
+                        ),
+                      )
+                    }
                     className="shrink-0 text-[10px] font-bold text-primary hover:underline cursor-pointer"
                   >
-                    سداد كامل المستحق
+                    {isInvoiceSpecific ? "سداد كامل الفاتورة" : "سداد كامل المستحق"}
                   </button>
                 )}
               </div>
               <AmountInput
                 min={0.01}
+                max={isInvoiceSpecific && targetInvoiceRemaining != null ? targetInvoiceRemaining : undefined}
                 value={toNumberOrNull(amount)}
                 onValueChange={(v) => setAmount(v == null ? "" : String(v))}
                 placeholder="0"
@@ -685,6 +721,18 @@ export function VortexCollectionSheet({
                 wordsClassName="text-[10px]"
                 containerClassName="min-w-0 [&_input]:h-9 [&_input]:rounded-xl [&_input]:bg-card [&_input]:text-sm [&_input]:font-black"
               />
+              {isInvoiceSpecific && targetInvoiceRemaining != null && (
+                <div className="pt-1 text-[10px] flex items-center justify-between">
+                  <span className="text-muted-foreground">
+                    متبقي الفاتورة: <span className="font-mono font-bold text-foreground">{money(targetInvoiceRemaining)}</span>
+                  </span>
+                  {isOverpayingTargetInvoice && (
+                    <span className="font-bold text-rose-600 dark:text-rose-400 animate-pulse">
+                      المبلغ يتجاوز متبقي الفاتورة!
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -740,7 +788,7 @@ export function VortexCollectionSheet({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || isPosting || payAmount <= 0}
+              disabled={isSubmitting || isPosting || payAmount <= 0 || isOverpayingTargetInvoice}
               className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               dir="rtl"
             >

@@ -36,3 +36,105 @@ export const custodyDeliverySchema = z.object({
 });
 
 export class CustodyDeliveryDto extends createZodDto(custodyDeliverySchema) {}
+
+/* ── B1: نقاط نهاية العمليات متعددة الأصناف والتعديل والربط ── */
+
+const custodyLineSchema = z.object({
+  itemId: z.string().uuid({ message: "معرف الصنف مطلوب" }),
+  bags: z.number().min(0).default(0),
+  kg: z.number().min(0).default(0),
+});
+
+const custodyMultiLineSchema = z
+  .object({
+    itemId: z.string().uuid(),
+    bags: z.number().min(0),
+    kg: z.number().min(0),
+  })
+  .refine((l) => l.bags > 0 || l.kg > 0, { message: "كل سطر يحتاج كمية (أكياس أو كجم)" });
+
+export const custodyIntakeMultiSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  lines: z.array(custodyMultiLineSchema).min(1, { message: "سطر استلام واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+});
+
+export class CustodyIntakeMultiDto extends createZodDto(custodyIntakeMultiSchema) {}
+
+export const custodyMillingMultiSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
+  outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+});
+
+export class CustodyMillingMultiDto extends createZodDto(custodyMillingMultiSchema) {}
+
+export const custodyDeliveryMultiSchema = z.object({
+  documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),
+  lines: z.array(custodyMultiLineSchema).min(1, { message: "سطر تسليم واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+});
+
+export class CustodyDeliveryMultiDto extends createZodDto(custodyDeliveryMultiSchema) {}
+
+export const custodyAdjustmentSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  itemId: z.string().uuid({ message: "معرف الصنف مطلوب" }),
+  bagsDelta: z.number().int().default(0),
+  kgDelta: z.number().default(0),
+  reason: z.string().min(1, { message: "سبب التعديل إلزامي" }),
+});
+
+export class CustodyAdjustmentDto extends createZodDto(custodyAdjustmentSchema) {}
+
+export const custodyLinkInvoiceSchema = z.object({
+  documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),
+  invoiceId: z.string().uuid({ message: "معرف الفاتورة مطلوب" }),
+  serviceUnitPrice: z.number().min(0).nullable().optional(),
+  serviceAmount: z.number().min(0).nullable().optional(),
+});
+
+export class CustodyLinkInvoiceDto extends createZodDto(custodyLinkInvoiceSchema) {}
+
+export const millingDocumentProcessSchema = z.object({
+  documentId: z.string().uuid({ message: "معرف المستند مطلوب" }),
+  grainItemId: z.string().uuid({ message: "معرف صنف الحبوب مطلوب" }),
+  bagsOut: z.number().min(0).default(0),
+  kgOut: z.number().min(0).default(0),
+  outputs: z.array(custodyMultiLineSchema).min(1, { message: "ناتج واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+});
+
+export class MillingDocumentProcessDto extends createZodDto(millingDocumentProcessSchema) {}
+
+export const millingServiceDocumentSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
+  serviceItemId: z.string().uuid({ message: "معرف صنف خدمة الطحن مطلوب" }),
+  serviceTotal: z.number().min(0).default(0),
+  discount: z.number().min(0).default(0),
+  paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  paid: z.number().min(0).default(0),
+  paymentMethodId: z.string().nullable().optional(),
+  paymentSplits: z
+    .array(
+      z.object({
+        method: z.string().min(1),
+        amount: z.number().positive(),
+        payment_method_id: z.string().nullable().optional(),
+        reference: z.string().nullable().optional(),
+      }),
+    )
+    .nullable()
+    .optional(),
+  notes: z.string().nullable().optional(),
+  billingBasis: z.enum(["PER_BAG", "PER_KG"]).default("PER_KG"),
+  feeQuantity: z.number().min(0).default(0),
+});
+
+export class MillingServiceDocumentDto extends createZodDto(millingServiceDocumentSchema) {}

@@ -31,13 +31,13 @@ export class ReportsRepository {
   ) {
     const pool = this.pgService.getPool();
     const { rows } = await pool.query(
-      `SELECT id, entry_type, amount::text, reference_id, notes, created_at,
-              sum(amount) OVER (ORDER BY created_at ASC, id ASC) AS running_balance
+      `SELECT id, entry_type, (debit - credit)::text AS amount, reference_id, note, occurred_at,
+              sum(debit - credit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
          FROM public.supplier_ledger
         WHERE supplier_id = $1::uuid
-          AND ($2::date IS NULL OR created_at::date >= $2::date)
-          AND ($3::date IS NULL OR created_at::date <= $3::date)
-        ORDER BY created_at ASC, id ASC`,
+          AND ($2::date IS NULL OR occurred_at::date >= $2::date)
+          AND ($3::date IS NULL OR occurred_at::date <= $3::date)
+        ORDER BY occurred_at ASC, id ASC`,
       [supplierId, startDate ?? null, endDate ?? null],
     );
     return rows;

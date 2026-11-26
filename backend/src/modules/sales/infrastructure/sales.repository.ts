@@ -1,6 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { NotFoundError } from "@/core/errors/domain-error";
+import {
+  resolveWritablePaymentMethod,
+  assertNotCreditTender,
+} from "@/core/database/payment-method-resolver";
 
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -39,6 +43,43 @@ export interface ResolvedSaleLine {
 export class SalesRepository {
   constructor(private readonly pgService: PgService) {}
 
+  /**
+   * تحليل سطر بيع عبر دالة القاعدة resolve_sale_line (عقد السطر):
+   * lineType (STOCKED_GOOD/SERVICE/…) و stockEffect (STOCK_ISSUE/NONE) مصدرهما القاعدة لا الواجهة.
+   */
+  async resolveSaleLine(
+    tx: PoolClient,
+    line: {
+      productId?: string | null;
+      quantity: number;
+      isService?: boolean;
+      name?: string | null;
+    },
+  ): Promise<ResolvedSaleLine> {
+    const { rows } = await tx.query<{
+      o_product_id: string | null;
+      o_quantity: number | null;
+      o_line_type: string | null;
+      o_stock_effect: string | null;
+      o_service_name: string | null;
+    }>("SELECT * FROM public.resolve_sale_line($1::jsonb)", [
+      JSON.stringify({
+        product_id: line.productId ?? null,
+        quantity: line.quantity,
+        is_service: line.isService ?? false,
+        name: line.name ?? null,
+      }),
+    ]);
+    const r = rows[0];
+    return {
+      productId: r?.o_product_id ?? null,
+      quantity: line.quantity,
+      lineType: r?.o_line_type ?? "AD_HOC_SERVICE",
+      stockEffect: r?.o_stock_effect ?? "NONE",
+      serviceName: r?.o_service_name ?? null,
+    };
+  }
+
   async nextInvoiceNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
       "SELECT public.fn_next_document_number('sales_invoice') AS n",
@@ -46,7 +87,23 @@ export class SalesRepository {
     return rows[0].n;
   }
 
+  /** B1: جلب رقم فاتورة محفوظ حديثاً للعرض/الربط. */
+  async getInvoiceNumber(tx: PoolClient, invoiceId: string): Promise<string | null> {
+    const { rows } = await tx.query<{ invoice_number: string | null }>(
+      "SELECT invoice_number FROM public.sales_invoices WHERE id = $1::uuid",
+      [invoiceId],
+    );
+    return rows[0]?.invoice_number ?? null;
+  }
+
   async insertSalesInvoice(tx: PoolClient, a: InsertInvoiceArgs): Promise<string> {
+    // B6/P1-10: القيمة المخزّنة يجب أن تطابق نتيجة الحارس الموحّد في القاعدة
+    // (مُشغّل trg_four_payment_methods_sales_invoice يقارن ويرفض عدم التطابق).
+    const paymentMethod = await resolveWritablePaymentMethod(
+      tx,
+      a.paymentMethodId ?? a.paymentMethod,
+      "sales",
+    );
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_invoices
          (invoice_number, customer_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
@@ -60,7 +117,7 @@ export class SalesRepository {
         a.invoiceNumber,
         a.customerId,
         a.warehouseId,
-        a.paymentMethod,
+        paymentMethod,
         a.cashboxId,
         a.bankAccountId,
         a.paymentMethodId,
@@ -91,24 +148,29 @@ export class SalesRepository {
       batchId?: string | null;
       batchNumber?: string | null;
       uomId?: string | null;
+      lineType?: string | null;
+      stockEffect?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO public.sales_invoice_lines
-         (invoice_id, product_id, quantity, unit_price, tax_rate, tax_amount, total, batch_id, batch_number, uom_id)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::uuid, $9, $10::uuid)
+      `INSERT INTO public.sales_invoice_items
+         (invoice_id, product_id, quantity, unit_price, tax, total, batch_id, batch_number, uom_id,
+          line_type, stock_effect)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::uuid, $8, $9::uuid,
+               $10, $11)
        RETURNING id::text AS id`,
       [
         item.invoiceId,
         item.productId,
         String(item.quantity),
         String(item.unitPrice),
-        String(item.taxRate),
         String(item.taxAmount),
         String(item.total),
         item.batchId ?? null,
         item.batchNumber ?? null,
         item.uomId ?? null,
+        item.lineType ?? null,
+        item.stockEffect ?? null,
       ],
     );
     return rows[0].id;
@@ -118,35 +180,36 @@ export class SalesRepository {
     tx: PoolClient,
     args: {
       customerId: string;
+      /** INVOICE = بيع آجل (debit) · PAYMENT = مرتجع مبيعات دائن (credit) · CUSTOMER_PAYMENT = دفعة عميل (credit) */
       entryType: string;
       amount: number;
       referenceId: string;
+      referenceType: string;
       notes: string | null;
-      sourceVessel?: string | null;
-      sourceVesselId?: string | null;
-      paymentMethodId?: string | null;
-      financialTxId?: string | null;
       createdAt?: string | null;
     },
   ): Promise<string> {
+    const isDebit = args.entryType === "INVOICE";
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.customer_ledger
-         (customer_id, entry_type, amount, reference_id, notes,
-          source_vessel, source_vessel_id, payment_method_id, financial_tx_id, created_at)
-       VALUES ($1::uuid, $2::public.customer_ledger_entry_type, $3::numeric, $4::uuid, $5,
-               $6, $7::uuid, $8, $9::uuid, coalesce($10::timestamptz, now()))
-       RETURNING id::text AS id`,
+              (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
+               debit, credit)
+              VALUES ($1::uuid,
+                    CASE WHEN $2::boolean THEN 'sale' ELSE
+                      CASE WHEN $5::text = 'sales_return' THEN 'return' ELSE 'payment' END
+                    END,
+                    $5::text, $3::uuid, $4, coalesce($6::timestamptz, now()),
+                    CASE WHEN $2::boolean THEN $7::numeric ELSE 0 END,
+                    CASE WHEN $2::boolean THEN 0 ELSE $7::numeric END)
+            RETURNING id::text AS id`,
       [
         args.customerId,
-        args.entryType,
-        String(args.amount),
+        isDebit,
         args.referenceId,
         args.notes,
-        args.sourceVessel ?? null,
-        args.sourceVesselId ?? null,
-        args.paymentMethodId ?? null,
-        args.financialTxId ?? null,
+        args.referenceType,
         args.createdAt ?? null,
+        String(args.amount),
       ],
     );
     return rows[0].id;
@@ -166,17 +229,24 @@ export class SalesRepository {
       createdBy: string;
     },
   ): Promise<string> {
+    // B6/P1-10: مُشغّل customer_payment_splits سياقه 'customer_collection'.
+    const method = await resolveWritablePaymentMethod(
+      tx,
+      split.paymentMethodId ?? split.paymentMethod,
+      "customer_collection",
+    );
+    assertNotCreditTender(method, "قسط الدفع المجزأ");
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.customer_payment_splits
-         (customer_id, invoice_id, payment_method, payment_method_id, cashbox_id, bank_account_id,
-          amount, reference, created_by)
+         (customer_id, invoice_id, method, payment_method_id, cashbox_id, bank_account_id,
+          amount, reference_no, created_by)
        VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6::uuid,
                $7::numeric, $8, $9::uuid)
        RETURNING id::text AS id`,
       [
         split.customerId,
         split.invoiceId,
-        split.paymentMethod,
+        method,
         split.paymentMethodId,
         split.cashboxId,
         split.bankAccountId,
@@ -213,11 +283,12 @@ export class SalesRepository {
   }
 
   async recalculateCustomerBalance(tx: PoolClient, customerId: string): Promise<number> {
-    const { rows } = await tx.query<{ balance: string | null }>(
-      "SELECT public.recalculate_customer_balance($1) AS balance",
+    const { rows } = await tx.query<{ recalc: string }>(
+      "SELECT public.recalculate_customer_balance($1::uuid, NULL, 'recalculation')::text AS recalc",
       [customerId],
     );
-    return rows[0]?.balance !== null ? Number(rows[0].balance) : 0;
+    const parsed = JSON.parse(rows[0]?.recalc ?? "{}") as { corrected_balance?: number };
+    return Number(parsed.corrected_balance ?? 0);
   }
 
   async customerBalanceLock(tx: PoolClient, customerId: string): Promise<void> {
@@ -240,30 +311,29 @@ export class SalesRepository {
       warehouseId: string;
       refundMethod: string;
       total: number;
-      refundAmount: number;
-      creditAmount: number;
       note: string | null;
       createdBy: string;
       returnDate?: string | null;
     },
   ): Promise<string> {
+    // B6/P1-10: الحارس الموحّد — مُشغّل sales_returns يقبل الائتمان كحالة "استرداد إلى رصيد"،
+    // لكنه يرفض أي قيمة مخزّنة لا تطابق نتيجة الحل.
+    const refundMethod = await resolveWritablePaymentMethod(tx, args.refundMethod, "sales_returns");
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_returns
          (return_number, invoice_id, customer_id, warehouse_id, refund_method,
-          total, refund_amount, credit_amount, note, created_by, created_at)
+          subtotal, tax, total, note, created_by, created_at)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
-               $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid,
-               coalesce($11::timestamptz, now()))
+               $6::numeric, 0, $6::numeric, $7, $8::uuid,
+               coalesce($9::timestamptz, now()))
        RETURNING id::text AS id`,
       [
         args.returnNumber,
         args.invoiceId,
         args.customerId,
         args.warehouseId,
-        args.refundMethod,
+        refundMethod,
         String(args.total),
-        String(args.refundAmount),
-        String(args.creditAmount),
         args.note,
         args.createdBy,
         args.returnDate ?? null,
@@ -285,8 +355,8 @@ export class SalesRepository {
     },
   ): Promise<void> {
     await tx.query(
-      `INSERT INTO public.sales_return_lines
-         (return_id, invoice_line_id, product_id, quantity, unit_price, total, uom_id)
+      `INSERT INTO public.sales_return_items
+         (return_id, invoice_item_id, product_id, quantity, unit_price, total, uom_id)
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::uuid)`,
       [
         item.returnId,
@@ -309,8 +379,8 @@ export class SalesRepository {
     createdBy: string,
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO public.loyalty_points_ledger
-         (customer_id, points, transaction_type, notes, created_by)
+      `INSERT INTO public.loyalty_transactions
+         (customer_id, points, kind, note, created_by)
        VALUES ($1::uuid, $2::int, $3, $4, $5::uuid)
        RETURNING id::text AS id`,
       [customerId, points, kind, note, createdBy],

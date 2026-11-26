@@ -1547,11 +1547,11 @@ function PurchasePOSPage() {
         res = await executePurchase({
           warehouseId,
           supplierId,
+          invoiceDate: purchaseDate,
           paymentMethod:
             paymentMethod === "split"
               ? "split"
-              : (selectedPurchasePaymentMethod?.legacyValue ??
-                toLegacyPaymentValue(paymentMethod)),
+              : (selectedPurchasePaymentMethod?.legacyValue ?? toLegacyPaymentValue(paymentMethod)),
           paid: paidN,
           discount: discountN,
           note: composedNote as any,

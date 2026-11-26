@@ -32,6 +32,7 @@ import {
   HelpCircle,
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowUpDown,
 } from "lucide-react";
 import {
   Sheet,
@@ -52,7 +53,11 @@ import {
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
 import { money } from "@/lib/format";
-import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
+import {
+  formatFormalDate,
+  formatFormalDateTime,
+  toSystemDigits,
+} from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -167,6 +172,30 @@ function getInitials(name: string) {
   return clean.slice(0, 2);
 }
 
+function getDateGroupKey(dateStr: string): string {
+  if (!dateStr) return "other";
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return "other";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function getDateGroupLabel(groupKey: string, isAr: boolean): string {
+  if (groupKey === "other") return isAr ? "حركات أخرى" : "Other Activity";
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
+
+  if (groupKey === todayKey) return isAr ? "اليوم" : "Today";
+  if (groupKey === yesterdayKey) return isAr ? "أمس" : "Yesterday";
+  return formatFormalDate(groupKey, { isRtl: isAr });
+}
+
 export function VortexSupplierDetailsSheet({
   open,
   onOpenChange,
@@ -189,6 +218,7 @@ export function VortexSupplierDetailsSheet({
   const [activeTab, setActiveTab] = useState<"all" | "invoices" | "payments" | "returns" | "adjustments" | "profile">("all");
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const [showAdjustmentHelp, setShowAdjustmentHelp] = useState(false);
 
   const avatarStyle = useMemo(() => {
@@ -268,7 +298,7 @@ export function VortexSupplierDetailsSheet({
     openWhatsApp(phone, msg);
   };
 
-  // Filtered movements based on tab and search
+  // Filtered & chronologically sorted movements based on tab, search, and sortOrder
   const filteredItems = useMemo(() => {
     let items = activity;
 
@@ -282,18 +312,42 @@ export function VortexSupplierDetailsSheet({
       items = adjustments;
     }
 
-    if (!searchQuery.trim()) return items;
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase().trim();
+      items = items.filter((item) => {
+        const refMatch = item.reference?.toLowerCase().includes(query);
+        const descMatch = item.description?.toLowerCase().includes(query);
+        const methodMatch = item.paymentMethod?.toLowerCase().includes(query);
+        const numMatch = item.invoice?.number?.toLowerCase().includes(query);
+        const amountMatch = String(item.amount).includes(query);
+        return refMatch || descMatch || methodMatch || numMatch || amountMatch;
+      });
+    }
 
-    const query = searchQuery.toLowerCase().trim();
-    return items.filter((item) => {
-      const refMatch = item.reference?.toLowerCase().includes(query);
-      const descMatch = item.description?.toLowerCase().includes(query);
-      const methodMatch = item.paymentMethod?.toLowerCase().includes(query);
-      const numMatch = item.invoice?.number?.toLowerCase().includes(query);
-      const amountMatch = String(item.amount).includes(query);
-      return refMatch || descMatch || methodMatch || numMatch || amountMatch;
+    return [...items].sort((a, b) => {
+      const dateA = new Date(a.occurredAt).getTime() || 0;
+      const dateB = new Date(b.occurredAt).getTime() || 0;
+      if (dateA !== dateB) {
+        return sortOrder === "desc" ? dateB - dateA : dateA - dateB;
+      }
+      return sortOrder === "desc" ? b.id.localeCompare(a.id) : a.id.localeCompare(b.id);
     });
-  }, [activity, activeTab, searchQuery, invoices, payments, returns, adjustments]);
+  }, [activity, activeTab, searchQuery, sortOrder, invoices, payments, returns, adjustments]);
+
+  const timelineGroups = useMemo(() => {
+    const map = new Map<string, SupplierMovement[]>();
+    for (const item of filteredItems) {
+      const key = getDateGroupKey(item.occurredAt);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(item);
+    }
+    return Array.from(map.entries()).map(([groupKey, items]) => ({
+      groupKey,
+      label: getDateGroupLabel(groupKey, isAr),
+      items,
+      count: items.length,
+    }));
+  }, [filteredItems, isAr]);
 
   if (!supplier) return null;
 
@@ -725,26 +779,48 @@ export function VortexSupplierDetailsSheet({
                 ))}
               </div>
 
-              {/* Quick Search */}
+              {/* Sort Toggle & Quick Search */}
               {activeTab !== "profile" && (
-                <div className="relative min-w-[180px] sm:w-56">
-                  <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={isAr ? "بحث في الحركات..." : "Search entries..."}
-                    className="h-8 w-full rounded-lg border border-border/80 bg-surface/80 ps-8 pe-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchQuery("")}
-                      className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  )}
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSortOrder(sortOrder === "desc" ? "asc" : "desc")}
+                    className="h-8 gap-1.5 px-2.5 rounded-lg border-border/80 text-xs font-bold cursor-pointer"
+                    title={
+                      sortOrder === "desc"
+                        ? isAr
+                          ? "الترتيب الحالي: الأحدث أولاً (انقر للتبديل للأقدم)"
+                          : "Newest first"
+                        : isAr
+                          ? "الترتيب الحالي: الأقدم أولاً (انقر للتبديل للأحدث)"
+                          : "Oldest first"
+                    }
+                  >
+                    <ArrowUpDown className="size-3 text-primary" />
+                    <span>{sortOrder === "desc" ? (isAr ? "الأحدث" : "Newest") : (isAr ? "الأقدم" : "Oldest")}</span>
+                  </Button>
+
+                  <div className="relative min-w-[160px] sm:w-48">
+                    <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground pointer-events-none" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={isAr ? "بحث في الحركات..." : "Search entries..."}
+                      className="h-8 w-full rounded-lg border border-border/80 bg-surface/80 ps-8 pe-7 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-hidden"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -864,12 +940,12 @@ export function VortexSupplierDetailsSheet({
                 </div>
               </div>
             ) : (
-              /* Movement Ledger List */
-              <div className="space-y-2">
+              /* Movement Ledger Timeline */
+              <div className="space-y-4">
                 {loadingActivity ? (
                   <div className="flex items-center justify-center gap-2 rounded-2xl border border-border/70 p-10 text-xs text-muted-foreground">
                     <Clock className="size-4 animate-spin text-primary" />
-                    <span>{isAr ? "جارٍ تحميل حركات المورد..." : "Loading movements..."}</span>
+                    <span>{isAr ? "جارٍ تحميل وترتيب حركات المورد..." : "Loading timeline..."}</span>
                   </div>
                 ) : filteredItems.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-border/80 bg-surface/30 py-10 text-center">
@@ -885,13 +961,32 @@ export function VortexSupplierDetailsSheet({
                     </p>
                   </div>
                 ) : (
-                  filteredItems.map((item) => (
-                    <CompactSupplierMovementRow
-                      key={item.id}
-                      item={item}
-                      isAr={isAr}
-                      onOpenInvoice={onOpenInvoice}
-                    />
+                  timelineGroups.map((group) => (
+                    <div key={group.groupKey} className="space-y-2.5">
+                      {/* رأس المجموعة الزمنية */}
+                      <div className="sticky top-0 z-10 flex items-center justify-between gap-2 py-1 px-1 bg-background/95 backdrop-blur-md">
+                        <div className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-surface/90 px-2.5 py-0.5 text-[11px] font-bold text-foreground shadow-2xs">
+                          <Calendar className="size-3 text-primary" />
+                          <span>{group.label}</span>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            ({toSystemDigits(group.count)} {isAr ? "حركة" : "items"})
+                          </span>
+                        </div>
+                        <div className="h-px flex-1 bg-border/50" />
+                      </div>
+
+                      {/* بطاقات الحركات ضمن هذا التاريخ */}
+                      <div className="space-y-2 ps-2 sm:ps-3 border-s-2 border-primary/20 ms-3 sm:ms-4">
+                        {group.items.map((item) => (
+                          <CompactSupplierMovementRow
+                            key={item.id}
+                            item={item}
+                            isAr={isAr}
+                            onOpenInvoice={onOpenInvoice}
+                          />
+                        ))}
+                      </div>
+                    </div>
                   ))
                 )}
               </div>
@@ -1103,6 +1198,8 @@ function CompactSupplierMovementRow({
   isAr,
   onOpenInvoice,
 }: CompactSupplierMovementRowProps) {
+  const [copied, setCopied] = useState(false);
+
   const isInvoice = item.kind === "invoice";
   const isPayment = item.kind === "payment";
   const isReturn = item.kind === "return";
@@ -1110,29 +1207,42 @@ function CompactSupplierMovementRow({
   const isOpening = item.kind === "opening";
 
   const isCreditAdj = (item.credit || 0) > 0;
-  const isDebitAdj = (item.debit || 0) > 0;
+  const dt = formatFormalDateTime(item.occurredAt, { isRtl: isAr });
+
+  const invTotal = item.invoice?.total ?? item.amount;
+  const invPaid = item.invoice?.paid ?? 0;
+  const invRemaining = item.invoice?.remaining ?? Math.max(0, invTotal - invPaid);
+  const paidPercent = invTotal > 0 ? Math.min(100, Math.round((invPaid / invTotal) * 100)) : 0;
+
+  const handleCopyRef = (ref: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(ref);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
 
   const getStatusBadge = () => {
     if (isInvoice) {
-      if (item.paymentStatus === "paid") {
+      if (item.paymentStatus === "paid" || invRemaining <= 0) {
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-            <span className="size-1 rounded-full bg-emerald-500" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
             {isAr ? "مسددة بالكامل" : "Paid"}
           </span>
         );
       }
-      if (item.paymentStatus === "partial") {
+      if (item.paymentStatus === "partial" || (invPaid > 0 && invRemaining > 0)) {
         return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 border border-amber-500/25">
-            <span className="size-1 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 border border-amber-500/25">
+            <span className="size-1.5 rounded-full bg-amber-500" />
             {isAr ? "مسددة جزئياً" : "Partial"}
           </span>
         );
       }
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[9px] font-bold text-rose-600 dark:text-rose-400 border border-rose-500/25">
-          <span className="size-1 rounded-full bg-rose-500" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400 border border-rose-500/25">
+          <span className="size-1.5 rounded-full bg-rose-500" />
           {isAr ? "غير مسددة" : "Unpaid"}
         </span>
       );
@@ -1140,16 +1250,16 @@ function CompactSupplierMovementRow({
 
     if (isPayment) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[9px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-          <Banknote className="size-3" />
-          {isAr ? "سند صرف" : "Payment Voucher"}
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
+          <CheckCircle2 className="size-3 text-emerald-500" />
+          {isAr ? "تم الصرف" : "Disbursed"}
         </span>
       );
     }
 
     if (isReturn) {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[9px] font-bold text-sky-600 dark:text-sky-400 border border-sky-500/20">
+        <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400 border border-sky-500/25">
           <RotateCcw className="size-3" />
           {isAr ? "مرتجع مشتريات" : "Return"}
         </span>
@@ -1157,235 +1267,261 @@ function CompactSupplierMovementRow({
     }
 
     if (isAdjustment) {
-      if (isCreditAdj) {
-        return (
-          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[9px] font-bold text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">
-            <ScaleIcon className="size-3" />
-            {isAr ? "تسوية حساب (إضافة +)" : "Credit Adjustment (+)"}
-          </span>
-        );
-      }
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-[9px] font-bold text-purple-600 dark:text-purple-400 border border-purple-500/25">
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border",
+            isCreditAdj
+              ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/25"
+              : "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/25",
+          )}
+        >
           <ScaleIcon className="size-3" />
-          {isAr ? "تسوية حساب (خصم −)" : "Debit Adjustment (−)"}
-        </span>
-      );
-    }
-
-    if (isOpening) {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-400 border border-amber-500/25">
-          <Calendar className="size-3" />
-          {isAr ? "رصيد افتتاحي مرحل" : "Opening Balance"}
+          {isCreditAdj
+            ? isAr
+              ? "تسوية (+)"
+              : "Credit Adj (+)"
+            : isAr
+              ? "تسوية (−)"
+              : "Debit Adj (−)"}
         </span>
       );
     }
 
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-purple-500/10 px-2 py-0.5 text-[9px] font-bold text-purple-600 dark:text-purple-400 border border-purple-500/20">
-        <ScaleIcon className="size-3" />
-        {isAr ? "تسوية دفتري" : "Adjustment"}
+      <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 border border-amber-500/25">
+        <Calendar className="size-3" />
+        {isAr ? "رصيد افتتاحي" : "Opening"}
       </span>
     );
   };
 
+  const docTitle = isInvoice
+    ? isAr
+      ? "فاتورة مشتريات"
+      : "Purchase Invoice"
+    : isPayment
+      ? isAr
+        ? "سند صرف مالي"
+        : "Payment Voucher"
+      : isReturn
+        ? isAr
+          ? "إشعار مرتجع مشتريات"
+          : "Purchase Return"
+        : isOpening
+          ? isAr
+            ? "رصيد افتتاحي مرحل"
+            : "Opening Balance"
+          : isAr
+            ? "قيد تسوية حساب"
+            : "Adjustment Entry";
+
+  const cleanRef = item.reference && item.reference !== "—" ? item.reference : null;
+
   return (
-    <div className="group relative flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 px-3.5 py-2.5 transition-all hover:border-primary/40 hover:bg-card/90 hover:shadow-xs">
-      {/* Right / Identity Block */}
-      <div className="flex min-w-0 items-center gap-3">
-        <div
-          className={cn(
-            "grid size-8 shrink-0 place-items-center rounded-lg border text-xs shadow-2xs",
-            isInvoice
-              ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20"
-              : isPayment
-                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                : isReturn
-                  ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20"
-                  : isAdjustment
-                    ? isCreditAdj
-                      ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20"
-                      : "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20"
-                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
-          )}
-        >
-          {isInvoice ? (
-            <Receipt className="size-4" />
-          ) : isPayment ? (
-            <Banknote className="size-4" />
-          ) : isReturn ? (
-            <RotateCcw className="size-4" />
-          ) : (
-            <ScaleIcon className="size-4" />
-          )}
+    <div
+      className={cn(
+        "group relative rounded-2xl border transition-all duration-200 p-3.5 sm:p-4 shadow-2xs hover:shadow-sm",
+        isInvoice
+          ? "border-border/80 bg-card/70 hover:border-primary/40 hover:bg-card"
+          : isPayment
+            ? "border-emerald-500/25 bg-emerald-500/[0.03] hover:border-emerald-500/40 hover:bg-emerald-500/[0.06]"
+            : isReturn
+              ? "border-sky-500/25 bg-sky-500/[0.03] hover:border-sky-500/40"
+              : "border-amber-500/25 bg-amber-500/[0.03] hover:border-amber-500/40",
+      )}
+    >
+      {/* 1. Header Row */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className={cn(
+              "grid size-9 shrink-0 place-items-center rounded-xl border shadow-2xs",
+              isInvoice
+                ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/25"
+                : isPayment
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                  : isReturn
+                    ? "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/25"
+                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25",
+            )}
+          >
+            {isInvoice ? (
+              <Receipt className="size-4.5 stroke-[2.2]" />
+            ) : isPayment ? (
+              <Banknote className="size-4.5 stroke-[2.2]" />
+            ) : isReturn ? (
+              <RotateCcw className="size-4.5 stroke-[2.2]" />
+            ) : (
+              <ScaleIcon className="size-4.5 stroke-[2.2]" />
+            )}
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-bold text-xs sm:text-sm text-foreground">{docTitle}</span>
+              {cleanRef && (
+                <button
+                  type="button"
+                  onClick={() => handleCopyRef(cleanRef)}
+                  className="inline-flex items-center gap-1 rounded-md bg-muted/60 hover:bg-muted px-1.5 py-0.5 font-mono text-xs font-bold text-foreground border border-border/60 transition cursor-pointer"
+                  title={isAr ? "انقر لنسخ رقم المستند" : "Click to copy"}
+                >
+                  <span>#{cleanRef}</span>
+                  {copied ? (
+                    <Check className="size-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="size-3 text-muted-foreground/60 opacity-0 group-hover:opacity-100 transition" />
+                  )}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-mono mt-0.5">
+              <span>{dt.date}</span>
+              {dt.time && (
+                <>
+                  <span className="text-border">•</span>
+                  <span>{dt.time}</span>
+                </>
+              )}
+              {item.paymentMethod && item.paymentMethod !== "—" && (
+                <>
+                  <span className="text-border">•</span>
+                  <span className="truncate max-w-[140px] font-sans">{item.paymentMethod}</span>
+                </>
+              )}
+            </div>
+          </div>
         </div>
 
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs font-bold text-foreground truncate">
-              {item.reference && item.reference !== "—"
-                ? `#${item.reference}`
-                : isInvoice
-                  ? (isAr ? "فاتورة شراء" : "Purchase")
-                  : isAdjustment
-                    ? (isAr ? "قيد تسوية" : "Adjustment Entry")
-                    : isOpening
-                      ? (isAr ? "رصيد مرحل" : "Brought Forward")
-                      : item.id}
-            </span>
-            {getStatusBadge()}
-          </div>
-          <div className="flex items-center gap-2 text-[10px] text-muted-foreground font-mono mt-0.5">
-            <span>{formatFormalDate(item.occurredAt, { isRtl: isAr })}</span>
-            {item.paymentMethod && (
-              <>
-                <span className="text-border">•</span>
-                <span className="truncate max-w-[120px] font-sans">{item.paymentMethod}</span>
-              </>
-            )}
-            {item.description ? (
-              <>
-                <span className="text-border">•</span>
-                <span className="truncate max-w-[150px] font-sans text-foreground/80 font-medium">
-                  {item.description}
-                </span>
-              </>
-            ) : isAdjustment ? (
-              <>
-                <span className="text-border">•</span>
-                <span className="truncate max-w-[150px] font-sans italic text-muted-foreground">
-                  {isCreditAdj
-                    ? (isAr ? "تسوية زيادة مستحقات" : "Credit Adjustment")
-                    : (isAr ? "تسوية تخفيض مستحقات" : "Debit Adjustment")}
-                </span>
-              </>
-            ) : isOpening ? (
-              <>
-                <span className="text-border">•</span>
-                <span className="truncate max-w-[150px] font-sans italic text-muted-foreground">
-                  {isAr ? "رصيد افتتاحي عند بدء الحساب" : "Carried forward balance"}
-                </span>
-              </>
-            ) : null}
-          </div>
-        </div>
+        <div className="shrink-0">{getStatusBadge()}</div>
       </div>
 
-      {/* Left / Figures & Action Block (Single Row Layout) */}
-      <div className="flex shrink-0 items-center gap-3 sm:gap-4">
+      {/* 2. Financial Breakdown */}
+      <div className="mt-3 pt-2.5 border-t border-border/50">
         {isInvoice ? (
-          <div className="flex items-center gap-2.5 sm:gap-3.5 text-xs font-mono">
-            {/* Total */}
-            <div className="text-end">
-              <span className="text-[9px] text-muted-foreground block font-sans">{isAr ? "الإجمالي" : "Total"}</span>
-              <span className="font-bold text-foreground tabular-nums">
-                <Ltr>{money(item.amount)}</Ltr>
-              </span>
+          <div className="space-y-2">
+            <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+              <div className="rounded-xl bg-surface/50 border border-border/40 p-2 text-start">
+                <span className="text-[10px] font-bold text-muted-foreground font-sans block mb-0.5">
+                  {isAr ? "إجمالي الفاتورة" : "Total"}
+                </span>
+                <span className="font-black text-foreground text-xs sm:text-sm tabular-nums">
+                  <Ltr>{money(invTotal)}</Ltr>
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-emerald-500/[0.04] border border-emerald-500/20 p-2 text-start">
+                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 font-sans block mb-0.5">
+                  {isAr ? "المسدد" : "Paid"}
+                </span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm tabular-nums">
+                  <Ltr>{money(invPaid)}</Ltr>
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-amber-500/[0.04] border border-amber-500/20 p-2 text-start">
+                <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 font-sans block mb-0.5">
+                  {isAr ? "المتبقي المستحق" : "Remaining"}
+                </span>
+                <span
+                  className={cn(
+                    "font-bold text-xs sm:text-sm tabular-nums",
+                    invRemaining > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+                  )}
+                >
+                  <Ltr>{money(invRemaining)}</Ltr>
+                </span>
+              </div>
             </div>
 
-            {/* Paid */}
-            <div className="text-end hidden sm:block">
-              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block font-sans">
-                {isAr ? "المسدد" : "Paid"}
-              </span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                <Ltr>{money(item.invoice?.paid ?? 0)}</Ltr>
-              </span>
-            </div>
-
-            {/* Remaining */}
-            <div className="text-end">
-              <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-sans">
-                {isAr ? "متبقي" : "Remaining"}
-              </span>
-              <span
-                className={cn(
-                  "font-bold tabular-nums",
-                  (item.invoice?.remaining ?? 0) > 0
-                    ? "text-amber-600 dark:text-amber-400"
-                    : "text-muted-foreground",
-                )}
-              >
-                <Ltr>{money(item.invoice?.remaining ?? 0)}</Ltr>
-              </span>
-            </div>
-          </div>
-        ) : isAdjustment ? (
-          /* Adjustment Row Figures */
-          <div className="flex items-center gap-3 text-xs font-mono">
-            <div className="text-end">
-              <span
-                className={cn(
-                  "text-[9px] block font-sans",
-                  isCreditAdj ? "text-indigo-600 dark:text-indigo-400" : "text-purple-600 dark:text-purple-400"
-                )}
-              >
-                {isCreditAdj
-                  ? (isAr ? "زيادة مستحق للمورد" : "Credit (+)")
-                  : (isAr ? "تخفيض مستحق للمورد" : "Debit (−)")}
-              </span>
-              <span
-                className={cn(
-                  "font-bold tabular-nums text-xs sm:text-sm",
-                  isCreditAdj ? "text-indigo-600 dark:text-indigo-400" : "text-purple-600 dark:text-purple-400"
-                )}
-              >
-                <Ltr>{isCreditAdj ? `+${money(item.amount)}` : `−${money(item.amount)}`}</Ltr>
-              </span>
-            </div>
-          </div>
-        ) : isOpening ? (
-          /* Opening Balance Row Figures */
-          <div className="flex items-center gap-3 text-xs font-mono">
-            <div className="text-end">
-              <span className="text-[9px] text-amber-600 dark:text-amber-400 block font-sans">
-                {isAr ? "رصيد أول المدة" : "Opening Bal."}
-              </span>
-              <span className="font-bold tabular-nums text-xs sm:text-sm text-amber-600 dark:text-amber-400">
-                <Ltr>{money(item.amount)}</Ltr>
-              </span>
-            </div>
+            {invTotal > 0 && (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
+                  <div
+                    className={cn(
+                      "h-full transition-all duration-300",
+                      paidPercent === 100
+                        ? "bg-emerald-500"
+                        : paidPercent > 0
+                          ? "bg-gradient-to-r from-emerald-500 to-amber-500"
+                          : "bg-muted",
+                    )}
+                    style={{ width: `${paidPercent}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono">
+                  <span>{isAr ? `تم سداد ${toSystemDigits(paidPercent)}% من الفاتورة` : `${paidPercent}% paid`}</span>
+                  {onOpenInvoice && cleanRef && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenInvoice(item.invoice?.number || cleanRef)}
+                      className="inline-flex items-center gap-1 text-primary hover:underline font-bold font-sans cursor-pointer"
+                    >
+                      <Eye className="size-3" />
+                      <span>{isAr ? "معاينة الفاتورة كاملة" : "View Invoice"}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
-          /* Payment / Return Single Row */
-          <div className="flex items-center gap-3 text-xs font-mono">
-            <div className="text-end">
-              <span className="text-[9px] text-emerald-600 dark:text-emerald-400 block font-sans">
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold text-muted-foreground">
                 {isPayment
                   ? isAr
-                    ? "المبلغ المنصرف"
-                    : "Disbursed"
-                  : isAr
-                    ? "قيمة المرتجع"
-                    : "Return Value"}
+                    ? "المبلغ المنصرف:"
+                    : "Disbursed:"
+                  : isReturn
+                    ? isAr
+                      ? "قيمة المرتجع:"
+                      : "Return Value:"
+                    : isOpening
+                      ? isAr
+                        ? "الرصيد الافتتاحي:"
+                        : "Opening Balance:"
+                      : isCreditAdj
+                        ? isAr
+                          ? "زيادة مستحق للمورد:"
+                          : "Credit (+):"
+                        : isAr
+                          ? "تخفيض مستحق للمورد:"
+                          : "Debit (−):"}
               </span>
               <span
                 className={cn(
-                  "font-bold tabular-nums text-xs sm:text-sm",
+                  "font-mono font-black text-sm sm:text-base tabular-nums",
                   isPayment
                     ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-sky-600 dark:text-sky-400"
+                    : isReturn
+                      ? "text-sky-600 dark:text-sky-400"
+                      : isAdjustment
+                        ? isCreditAdj
+                          ? "text-indigo-600 dark:text-indigo-400"
+                          : "text-purple-600 dark:text-purple-400"
+                        : "text-amber-600 dark:text-amber-400",
                 )}
               >
-                <Ltr>{`−${money(item.amount)}`}</Ltr>
+                <Ltr>
+                  {isPayment || isReturn
+                    ? `−${money(item.amount)}`
+                    : isAdjustment
+                      ? isCreditAdj
+                        ? `+${money(item.amount)}`
+                        : `−${money(item.amount)}`
+                      : money(item.amount)}
+                </Ltr>
               </span>
             </div>
+            {item.description && (
+              <span className="text-[11px] text-muted-foreground truncate max-w-[200px] italic">
+                {item.description}
+              </span>
+            )}
           </div>
-        )}
-
-        {/* Action Button: View invoice if reference or invoice is present */}
-        {isInvoice && item.reference && onOpenInvoice && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="size-7 rounded-lg text-muted-foreground opacity-80 group-hover:opacity-100 hover:bg-primary/10 hover:text-primary transition cursor-pointer"
-            onClick={() => onOpenInvoice(item.invoice?.number || item.reference!)}
-            title={isAr ? "عرض الفاتورة" : "View Invoice"}
-          >
-            <Eye className="size-3.5" />
-          </Button>
         )}
       </div>
     </div>

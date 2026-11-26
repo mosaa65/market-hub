@@ -93,9 +93,11 @@ export class ExpensesService {
         createdBy: session.userId,
       });
 
-      for (const line of lines) {
+      for (const [i, line] of lines.entries()) {
         await this.expensesRepo.insertExpenseLine(tx, {
           entryId,
+          lineNo: i + 1,
+          netAmount: line.totalAmount - line.taxAmount,
           ...line,
         });
       }
@@ -143,6 +145,7 @@ export class ExpensesService {
         action,
         decidedBy: session.userId,
         notes: input.reason ?? null,
+        toStatus: newStatus,
       });
 
       await this.expensesRepo.updateExpenseStatus(tx, input.entryId, newStatus);
@@ -163,18 +166,34 @@ export class ExpensesService {
 
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
       if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      if (expense.status !== "APPROVED" && expense.status !== "DRAFT") {
-        throw new BusinessRuleError(`لا يمكن ترحيل المصروف من حالة: ${expense.status}`);
+      // عقد القاعدة: الترحيل من دورة الاعتماد فقط (لا DRAFT مباشرة).
+      if (expense.status !== "APPROVED") {
+        throw new BusinessRuleError(
+          `لا يمكن ترحيل المصروف من حالة: ${expense.status} — يجب أن يمر بالاعتماد أولًا`,
+        );
       }
 
       await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "POSTED");
 
-      const total = Number(expense.total_amount);
-      const tax = Number(expense.tax_amount);
+      // إجمالي المصروف يُقرأ من السطور (المصدر المركزي) لا من رأس القيد.
+      const total = round2(Number(expense.total_amount));
+      const tax = round2(Number(expense.tax_amount));
       const net = round2(total - tax);
 
-      // قيد اليومية: Dr مصاريف عمومية 5501 + Dr ضريبة مدخلات 1316 / Cr ذمم دائنة أو نقدية
-      const creditAccount = input.payNow ? (input.bankAccountId ? "1102" : "1101") : "2111"; // ذمم موردين / دائنين
+      // حساب الدائن: أولوية لوسيلة الدفع من الكتالوج (عقد القاعدة)،
+      // ثم الحساب البنكي، ثم الصندوق، وإلا ذمم دائنة (استحقاق).
+      let creditAccount: string;
+      if (input.payNow) {
+        if (input.paymentMethodId) {
+          creditAccount =
+            (await this.expensesRepo.paymentMethodLedgerAccount(tx, input.paymentMethodId)) ??
+            (input.bankAccountId ? "1102" : "1101");
+        } else {
+          creditAccount = input.bankAccountId ? "1102" : "1101";
+        }
+      } else {
+        creditAccount = "2111"; // ذمم موردين / دائنين
+      }
 
       const lines: Array<{
         account_code: string;
@@ -210,6 +229,28 @@ export class ExpensesService {
         },
       );
 
+      // B5: السداد الفوري يترك أثرًا فعليًا — صف في expense_payments
+      // (المُشغّل tg_expense_payments_sync_entry يحدّث paid_amount/الحالة تلقائيًا).
+      if (input.payNow && total > 0) {
+        await this.expensesRepo.insertExpensePayment(tx, {
+          entryId: input.entryId,
+          amount: total,
+          paymentDate: input.paymentDate ?? todayStr,
+          paymentMethod: input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash"),
+          cashboxId: input.cashboxId ?? null,
+          bankAccountId: input.bankAccountId ?? null,
+          referenceNo: null,
+          notes: "سداد فوري عند الترحيل",
+          createdBy: session.userId,
+        });
+        await this.expensesRepo.logExpenseAction(tx, {
+          entryId: input.entryId,
+          action: "payment",
+          actorId: session.userId,
+          notes: `سداد فوري بمبلغ ‎${total.toFixed(2)} عند الترحيل`,
+        });
+      }
+
       return { ok: true, journalEntryId };
     });
   }
@@ -227,8 +268,17 @@ export class ExpensesService {
 
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
       if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      if (expense.status !== "POSTED") {
+      if (expense.status !== "POSTED" && expense.status !== "PARTIALLY_PAID") {
         throw new BusinessRuleError("لا يمكن سداد مصروف غير مرحل");
+      }
+
+      const total = round2(Number(expense.total_amount));
+      const alreadyPaid = round2(Number(expense.paid_amount));
+      const remaining = round2(total - alreadyPaid);
+      if (round2(input.amount) > remaining + 0.005) {
+        throw new BusinessRuleError(
+          `مبلغ السداد (‎${round2(input.amount).toFixed(2)}) يتجاوز المتبقي (‎${remaining.toFixed(2)}) من إجمالي المصروف (‎${total.toFixed(2)})`,
+        );
       }
 
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -246,7 +296,15 @@ export class ExpensesService {
         createdBy: session.userId,
       });
 
-      // قيد تسوية السداد: Dr ذمم دائنة 2111 / Cr الصندوق أو البنك
+      // توثيق حدث السداد في دورة المصروف (عقد القاعدة: expense_log_action)
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "payment",
+        actorId: session.userId,
+        notes: input.note?.trim() || `سداد بمبلغ ‎${round2(input.amount).toFixed(2)}`,
+      });
+
+      // قيد تسوية السداد: Dr ذمم دائنة 2111 / Cr الوعاء المحلول
       const creditAccount = input.bankAccountId ? "1102" : "1101";
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سداد مصروف ${expense.entry_number}`,

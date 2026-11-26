@@ -39,6 +39,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { money } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { PaymentMethodPicker } from "@/components/ui/payment-method";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { toLegacyPaymentValue } from "@/lib/payments/payment-methods";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { toast } from "sonner";
@@ -155,6 +156,7 @@ export function PurchaseFormSheet({
   const [discount, setDiscount] = useState<number | null>(null);
   const [paid, setPaid] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
+  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState("");
   const [additionalFreightCost, setAdditionalFreightCost] = useState<number | null>(null);
   const [freightSplitMethod, setFreightSplitMethod] = useState<
@@ -422,6 +424,8 @@ export function PurchaseFormSheet({
         data: {
           warehouseId: warehouseId,
           supplierId: supplierId,
+          // B5: تاريخ الفاتورة كما اختاره المستخدم — يُكتب في created_at.
+          invoiceDate,
           // Catalogue id -> the value the ENUM stores, at the RPC boundary only.
           paymentMethod: toLegacyPaymentValue(paymentMethod),
           paid: paymentMethod === "credit" ? 0 : (paid ?? total),
@@ -1015,6 +1019,14 @@ export function PurchaseFormSheet({
                 )}
               </FormField>
             )}
+
+            {/* B5: تاريخ الفاتورة — يُكتب في created_at لتحسب الدفاتر والتقارير occurred_at منه. */}
+            <PosDatePicker
+              value={invoiceDate}
+              onChange={setInvoiceDate}
+              lang={lang}
+              label={t("common.date")}
+            />
 
             <FormField label={t("common.discount")}>
               {(p) => (

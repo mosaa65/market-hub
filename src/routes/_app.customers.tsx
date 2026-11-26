@@ -51,6 +51,7 @@ import {
   VortexCollectionSheet,
   VortexMetricCard,
   VortexCustomerDetailsSheet,
+  VortexInvoiceDetailsSheet,
 } from "@/components/vortex-ui";
 import { toast } from "sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
@@ -94,17 +95,9 @@ function movementLabel(row: CustomerMovement, lang: "ar" | "en"): string {
   const ar = lang === "ar";
   switch (row.kind) {
     case "invoice":
-      return row.reference
-        ? `${ar ? "فاتورة" : "Invoice"} ${row.reference}`
-        : ar
-          ? "فاتورة بيع"
-          : "Sales invoice";
+      return ar ? "فاتورة بيع" : "Sales invoice";
     case "receipt":
-      return row.reference
-        ? `${ar ? "سداد فاتورة" : "Payment for invoice"} ${row.reference}`
-        : ar
-          ? "سند قبض"
-          : "Receipt";
+      return ar ? "سند قبض" : "Receipt";
     case "opening":
       return ar ? "رصيد افتتاحي" : "Opening balance";
     case "refund":
@@ -157,6 +150,9 @@ interface CustomerActivityItem {
     invoiceNumber: string;
     amount: number;
   }>;
+  tenderBreakdown?: string | null;
+  retainedCredit?: number;
+  description?: string | null;
 }
 
 function handleCustomerSMS(customer: Customer, lang: "ar" | "en") {
@@ -223,6 +219,41 @@ function CustomersPage() {
   const [detailTab, setDetailTab] = useState<"all" | "invoices" | "payments">("all");
   const [custodyBalances, setCustodyBalances] = useState<CustodyBalance[]>([]);
   const [custodyMoney, setCustodyMoney] = useState<CustodyMoneyRow[]>([]);
+
+  // معاينة تفاصيل الفاتورة عند النقر عليها من سجل حركات العميل
+  const [viewingInvoice, setViewingInvoice] = useState<any | null>(null);
+  const [viewingInvoiceLines, setViewingInvoiceLines] = useState<any[]>([]);
+  const [loadingInvoiceLines, setLoadingInvoiceLines] = useState(false);
+
+  const handleOpenInvoiceByNumber = useCallback(async (invoiceNumber: string) => {
+    try {
+      const { data: inv, error } = await supabase
+        .from("sales_invoices")
+        .select("*, customers(name, phone), warehouses(name, name_ar)")
+        .eq("invoice_number", invoiceNumber)
+        .maybeSingle();
+
+      if (error || !inv) {
+        toast.error(lang === "ar" ? "تعذر العثور على الفاتورة" : "Invoice not found");
+        return;
+      }
+
+      setViewingInvoice(inv);
+      setLoadingInvoiceLines(true);
+      const { data: lines } = await supabase
+        .from("sales_invoice_items")
+        .select(
+          "id,quantity,unit_price,tax,total,line_type,stock_effect,entered_quantity,entered_unit_price,uom_id,uom_conversion_factor,products(name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar)",
+        )
+        .eq("invoice_id", inv.id);
+
+      setViewingInvoiceLines(lines ?? []);
+    } catch {
+      toast.error(lang === "ar" ? "حدث خطأ أثناء تحميل تفاصيل الفاتورة" : "Error loading invoice details");
+    } finally {
+      setLoadingInvoiceLines(false);
+    }
+  }, [lang]);
 
   useEffect(() => {
     const sync = () => setDigitPreferenceVersion((version) => version + 1);
@@ -760,6 +791,9 @@ function CustomersPage() {
             invoiceNumber: inv.invoiceNumber,
             amount: inv.amount,
           })),
+          tenderBreakdown: row.tenderBreakdown,
+          retainedCredit: row.retainedCredit,
+          description: row.description,
         })),
       );
     } catch {
@@ -1438,9 +1472,11 @@ function CustomersPage() {
         onNewSale={() => selected && goPOS(selected)}
         onViewProfile={() => {
           if (selected) {
+            const targetId = selected.id;
+            setSelected(null);
             void navigate({
-              to: "/customers/" as never,
-              params: { customerId: selected.id } as never,
+              to: "/customers/$customerId" as never,
+              params: { customerId: targetId } as never,
             });
           }
         }}
@@ -1453,6 +1489,57 @@ function CustomersPage() {
         onOpenMillingStatement={() => {
           if (selected) void navigate({ to: "/milling/customers" as never });
         }}
+        onOpenInvoice={handleOpenInvoiceByNumber}
+      />
+
+      {/* ─── Luxury Invoice Details Sheet (Preview from Customer Movements) ─── */}
+      <VortexInvoiceDetailsSheet
+        open={Boolean(viewingInvoice)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setViewingInvoice(null);
+        }}
+        type="sale"
+        invoice={
+          viewingInvoice
+            ? {
+                id: viewingInvoice.id,
+                invoice_number: viewingInvoice.invoice_number,
+                created_at: viewingInvoice.created_at,
+                status: viewingInvoice.status,
+                subtotal: viewingInvoice.subtotal,
+                discount: viewingInvoice.discount,
+                tax: viewingInvoice.tax,
+                total: viewingInvoice.total,
+                paid: viewingInvoice.paid,
+                payment_method: viewingInvoice.payment_method,
+                note: viewingInvoice.note,
+                warehouseName:
+                  viewingInvoice.warehouses?.name_ar ||
+                  viewingInvoice.warehouses?.name ||
+                  null,
+              }
+            : null
+        }
+        party={{
+          name:
+            viewingInvoice?.customers?.name ||
+            selected?.name ||
+            (lang === "ar" ? "العميل" : "Customer"),
+          phone: viewingInvoice?.customers?.phone || selected?.phone,
+          roleLabel: lang === "ar" ? "العميل" : "Customer",
+        }}
+        items={viewingInvoiceLines.map((l) => ({
+          id: l.id,
+          name: l.products?.name || "—",
+          name_ar: l.products?.name_ar,
+          sku: l.products?.sku,
+          quantity: l.entered_quantity ?? l.quantity,
+          unit: (l as any).uom?.name_ar || (l as any).uom?.name || null,
+          unitPrice: l.entered_unit_price ?? l.unit_price,
+          total: l.total,
+          line_type: l.line_type,
+        }))}
+        loadingItems={loadingInvoiceLines}
       />
 
       {/* ─── Customer form — shared with POS (same fields, validation & save) ─── */}

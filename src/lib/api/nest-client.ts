@@ -11,7 +11,11 @@ import { supabase } from "@/integrations/supabase/client";
 export const API_BASE_URL =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
   (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL) ||
-  (typeof window !== "undefined" ? "/api" : "http://localhost:3001/api");
+  (typeof window !== "undefined"
+    ? // داخل المتصفح يجب استدعاء خادم الباكند على المضيف مباشرة.
+      // /api غير مسار مؤكد في كل عمليات النشر، لذا استخدم المنفذ المنشور 3001.
+      "http://localhost:3001/api"
+    : "http://localhost:3001/api");
 
 export interface ApiResponse<T> {
   ok: boolean;
@@ -37,10 +41,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
-  endpoint: string,
-  options: RequestInit = {},
-): Promise<T> {
+async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const sessionRes = await supabase.auth.getSession();
   const token = sessionRes.data?.session?.access_token;
 
@@ -77,7 +78,8 @@ async function request<T>(
 export const nestApi = {
   // System Health
   system: {
-    getHealth: () => request<{ status: string; database: { connected: boolean; latencyMs: number } }>("health"),
+    getHealth: () =>
+      request<{ status: string; database: { connected: boolean; latencyMs: number } }>("health"),
   },
 
   // Identity Domain
@@ -139,10 +141,18 @@ export const nestApi = {
         batchNumber?: string | null;
         uomId?: string | null;
       }>;
-    }) => request<{ ok: true; invoiceId: string; invoiceNumber: string; total: number; paid: number; remaining: number }>("sales", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{
+        ok: true;
+        invoiceId: string;
+        invoiceNumber: string;
+        total: number;
+        paid: number;
+        remaining: number;
+      }>("sales", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     createSalesReturn: (dto: {
       invoiceId?: string | null;
@@ -158,20 +168,25 @@ export const nestApi = {
         uomId?: string | null;
         unitPrice?: number | null;
       }>;
-    }) => request<{ ok: true; returnId: string; returnNumber: string; total: number }>("sales/returns", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; returnId: string; returnNumber: string; total: number }>(
+        "sales/returns",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     adjustLoyalty: (dto: {
       customerId: string;
       points: number;
       kind: "earn" | "redeem" | "adjust";
       note?: string | null;
-    }) => request<{ ok: true; transactionId: string }>("sales/loyalty/adjust", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; transactionId: string }>("sales/loyalty/adjust", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Stock Domain
@@ -182,10 +197,25 @@ export const nestApi = {
       quantity: number;
       unitCost?: number | null;
       note?: string | null;
-    }) => request<{ ok: boolean }>("stock/direct-in", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: boolean }>("stock/direct-in", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    /* B2: تحويل مخزني بعدّ المنتجات — يستبدل RPC المحذوف convert_stock */
+    convertStock: (dto: {
+      warehouseId: string;
+      sourceItemId: string;
+      sourceQty: number;
+      outputs: Array<{ itemId: string; qty: number }>;
+      lossQty?: number;
+      notes?: string | null;
+    }) =>
+      request<{ ok: boolean; ref: string }>("stock/convert", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     createTransfer: (dto: {
       fromWarehouseId: string;
@@ -199,10 +229,11 @@ export const nestApi = {
         batchId?: string | null;
         note?: string | null;
       }>;
-    }) => request<{ ok: true; transferId: string; transferNumber: string }>("stock/transfers", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; transferId: string; transferNumber: string }>("stock/transfers", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     postAdjustment: (dto: {
       warehouseId: string;
@@ -215,12 +246,17 @@ export const nestApi = {
         unitCost?: number;
         note?: string | null;
       }>;
-    }) => request<{ ok: true; adjustmentId: string }>("stock/adjustments", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; adjustmentId: string }>("stock/adjustments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
-    setCompanyCostingMethod: (dto: { method: string; source?: string | null; notes?: string | null }) =>
+    setCompanyCostingMethod: (dto: {
+      method: string;
+      source?: string | null;
+      notes?: string | null;
+    }) =>
       request<{ ok: boolean; changed: boolean }>("stock/costing-method", {
         method: "POST",
         body: JSON.stringify(dto),
@@ -343,6 +379,8 @@ export const nestApi = {
       warehouseId: string;
       supplierId: string;
       paymentMethod: string;
+      /** B5: تاريخ الفاتورة — يُكتب في created_at. */
+      invoiceDate?: string | null;
       paid?: number | null;
       discount?: number | null;
       note?: string | null;
@@ -368,10 +406,18 @@ export const nestApi = {
         expiryDate?: string | null;
         uomId?: string | null;
       }>;
-    }) => request<{ ok: true; invoiceId: string; invoiceNumber: string; total: number; paid: number; remaining: number }>("purchasing/invoices", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{
+        ok: true;
+        invoiceId: string;
+        invoiceNumber: string;
+        total: number;
+        paid: number;
+        remaining: number;
+      }>("purchasing/invoices", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     createPurchaseReturn: (dto: {
       invoiceId?: string | null;
@@ -387,20 +433,27 @@ export const nestApi = {
         uomId?: string | null;
         unitPrice?: number | null;
       }>;
-    }) => request<{ ok: true; returnId: string; returnNumber: string; total: number }>("purchasing/returns", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; returnId: string; returnNumber: string; total: number }>(
+        "purchasing/returns",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     getLandedCostCandidates: (dto: {
       warehouseId?: string | null;
       supplierId?: string | null;
       includeInvoiceId?: string | null;
     }) =>
-      request<{ costTypes: any[]; candidateInvoices: any[] }>("purchasing/landed-costs/candidates", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ costTypes: any[]; candidateInvoices: any[] }>(
+        "purchasing/landed-costs/candidates",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     previewLandedCostAllocation: (dto: any) =>
       request<{ ok: true; result: any }>("purchasing/landed-costs/preview", {
@@ -409,16 +462,22 @@ export const nestApi = {
       }),
 
     createLandedCostVoucher: (dto: any) =>
-      request<{ ok: true; voucherId: string; voucherNumber: string }>("purchasing/landed-costs/vouchers", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: true; voucherId: string; voucherNumber: string }>(
+        "purchasing/landed-costs/vouchers",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     postLandedCostVoucher: (dto: { voucherId: string }) =>
-      request<{ ok: true; voucherId: string; status: string }>("purchasing/landed-costs/vouchers/post", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: true; voucherId: string; status: string }>(
+        "purchasing/landed-costs/vouchers/post",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
   },
 
   // Treasury Domain
@@ -438,10 +497,14 @@ export const nestApi = {
       chequeBank?: string | null;
       chequeDueDate?: string | null;
       chequeDrawer?: string | null;
-    }) => request<{ ok: true; paymentId: string; receiptNumber: string }>("treasury/customer-payments", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; paymentId: string; receiptNumber: string }>(
+        "treasury/customer-payments",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     recordSupplierPayment: (dto: {
       supplierId: string;
@@ -453,20 +516,28 @@ export const nestApi = {
       dueDate?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
-    }) => request<{ ok: true; paymentId: string; voucherNumber: string; journalEntryId: string; newBalance: number }>("treasury/supplier-payments", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{
+        ok: true;
+        paymentId: string;
+        voucherNumber: string;
+        journalEntryId: string;
+        newBalance: number;
+      }>("treasury/supplier-payments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     clearCheque: (dto: {
       chequeId: string;
       clearingBankAccountId: string;
       clearedDate?: string | null;
       notes?: string | null;
-    }) => request<{ ok: boolean }>("treasury/cheques/clear", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: boolean }>("treasury/cheques/clear", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     bounceCheque: (dto: { chequeId: string; reason?: string | null }) =>
       request<{ ok: boolean }>("treasury/cheques/bounce", {
@@ -624,7 +695,8 @@ export const nestApi = {
 
     getCashboxes: () => request<{ ok: true; cashboxes: any[] }>("treasury/cashboxes"),
     getCompanyBankAccounts: () => request<{ ok: true; accounts: any[] }>("treasury/bank-accounts"),
-    getPostableAssetAccounts: () => request<{ ok: true; accounts: any[] }>("treasury/postable-asset-accounts"),
+    getPostableAssetAccounts: () =>
+      request<{ ok: true; accounts: any[] }>("treasury/postable-asset-accounts"),
   },
 
   // Accounting Domain
@@ -643,16 +715,20 @@ export const nestApi = {
         partner_id?: string | null;
         memo?: string | null;
       }>;
-    }) => request<{ ok: true; entryId: string; entryNumber: string }>("accounting/journal-entries", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
-
-    reverseJournalEntry: (dto: { entryId: string; reason: string; reversalDate?: string | null }) =>
-      request<{ ok: true; reversalId: string; reversalNumber: string }>("accounting/journal-entries/reverse", {
+    }) =>
+      request<{ ok: true; entryId: string; entryNumber: string }>("accounting/journal-entries", {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    reverseJournalEntry: (dto: { entryId: string; reason: string; reversalDate?: string | null }) =>
+      request<{ ok: true; reversalId: string; reversalNumber: string }>(
+        "accounting/journal-entries/reverse",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     setPeriodStatus: (dto: { periodId: string; status: "OPEN" | "CLOSED" }) =>
       request<{ ok: true; message: string }>("accounting/fiscal-periods/status", {
@@ -693,10 +769,11 @@ export const nestApi = {
       description?: string | null;
       note?: string | null;
       submit?: boolean;
-    }) => request<{ ok: true; entryId: string; entryNumber: string; totalAmount: number }>("expenses", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; entryId: string; entryNumber: string; totalAmount: number }>("expenses", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     submitExpense: (entryId: string) =>
       request<{ ok: boolean }>("expenses/submit", {
@@ -717,10 +794,11 @@ export const nestApi = {
       paymentDate?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
-    }) => request<{ ok: boolean; journalEntryId: string }>("expenses/post", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: boolean; journalEntryId: string }>("expenses/post", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Production Domain
@@ -743,10 +821,28 @@ export const nestApi = {
         batch_number?: string | null;
         expiry_date?: string | null;
       }>;
-    }) => request<{ ok: true; orderId: string; orderNumber: string; totalCost: number }>("production/orders", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; orderId: string; orderNumber: string; totalCost: number }>(
+        "production/orders",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
+
+    /* B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture */
+    smartManufacture: (dto: {
+      warehouseId: string;
+      grainItemId: string;
+      grainQty: number;
+      grainUomId?: string | null;
+      outputs: Array<{ item_id: string; qty: number; uom_id?: string | null }>;
+      notes?: string | null;
+    }) =>
+      request<{ ok: boolean; ref: string }>("production/smart-manufacture", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Milling Domain
@@ -758,10 +854,11 @@ export const nestApi = {
       bags?: number;
       kg: number;
       notes?: string | null;
-    }) => request<{ ok: true; entryId: string; receiptNumber: string }>("milling/custody/intake", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; entryId: string; receiptNumber: string }>("milling/custody/intake", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     custodyMilling: (dto: {
       customerId: string;
@@ -773,10 +870,11 @@ export const nestApi = {
       bagsOut?: number;
       kgOut: number;
       notes?: string | null;
-    }) => request<{ ok: boolean; referenceNumber: string }>("milling/custody/process", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: boolean; referenceNumber: string }>("milling/custody/process", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
 
     custodyDelivery: (dto: {
       customerId: string;
@@ -785,10 +883,109 @@ export const nestApi = {
       bags?: number;
       kg: number;
       notes?: string | null;
-    }) => request<{ ok: true; entryId: string; deliveryNumber: string }>("milling/custody/delivery", {
-      method: "POST",
-      body: JSON.stringify(dto),
-    }),
+    }) =>
+      request<{ ok: true; entryId: string; deliveryNumber: string }>("milling/custody/delivery", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    /* ── B1: نقاط النهاية الجديدة للعمليات متعددة الأصناف والمستندات ── */
+
+    custodyIntakeMulti: (dto: {
+      customerId: string;
+      warehouseId: string;
+      lines: Array<{ itemId: string; bags: number; kg: number }>;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; receiptNumber: string; entryIds: string[] }>(
+        "milling/custody/intake-multi",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
+    custodyMillingMulti: (dto: {
+      customerId: string;
+      warehouseId: string;
+      grains: Array<{ itemId: string; bags: number; kg: number }>;
+      outputs: Array<{ itemId: string; bags: number; kg: number }>;
+      notes?: string | null;
+    }) =>
+      request<{ ok: boolean; referenceNumber: string }>("milling/custody/milling-multi", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    documentDelivery: (dto: {
+      documentId: string;
+      lines: Array<{ itemId: string; bags: number; kg: number }>;
+      notes?: string | null;
+    }) =>
+      request<{ ok: boolean; deliveryNumber: string }>("milling/documents/delivery", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    custodyAdjustment: (dto: {
+      customerId: string;
+      warehouseId: string;
+      itemId: string;
+      bagsDelta: number;
+      kgDelta: number;
+      reason: string;
+    }) =>
+      request<{ ok: boolean; entryId: string }>("milling/custody/adjustment", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    linkDocumentInvoice: (dto: { documentId: string; invoiceId: string }) =>
+      request<{ ok: boolean }>("milling/documents/link-invoice", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    documentProcess: (dto: {
+      documentId: string;
+      grainItemId: string;
+      bagsOut?: number;
+      kgOut?: number;
+      outputs: Array<{ itemId: string; bags: number; kg: number }>;
+      notes?: string | null;
+    }) =>
+      request<{ ok: boolean; referenceNumber: string }>("milling/documents/process", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    createServiceDocument: (dto: {
+      customerId: string;
+      warehouseId: string;
+      grains: Array<{ itemId: string; bags: number; kg: number }>;
+      serviceItemId: string;
+      serviceTotal: number;
+      discount?: number;
+      paymentMethod: string;
+      paid: number;
+      paymentMethodId?: string | null;
+      paymentSplits?: Array<{
+        method: string;
+        amount: number;
+        payment_method_id?: string | null;
+        reference?: string | null;
+      }> | null;
+      notes?: string | null;
+      billingBasis: "PER_BAG" | "PER_KG";
+      feeQuantity: number;
+    }) =>
+      request<{
+        ok: true;
+        documentId: string;
+        documentNumber: string;
+        invoiceId: string | null;
+        invoiceNumber: string | null;
+      }>("milling/documents/service", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 
   // Reports Domain
@@ -796,7 +993,11 @@ export const nestApi = {
     getChartOfAccountsTree: () =>
       request<{ ok: true; tree: unknown[] }>("reports/chart-of-accounts-tree"),
 
-    getSupplierStatement: (dto: { supplierId: string; startDate?: string | null; endDate?: string | null }) =>
+    getSupplierStatement: (dto: {
+      supplierId: string;
+      startDate?: string | null;
+      endDate?: string | null;
+    }) =>
       request<{ ok: true; statement: unknown[] }>("reports/supplier-statement", {
         method: "POST",
         body: JSON.stringify(dto),

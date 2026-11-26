@@ -134,7 +134,7 @@ export class AccountingRepository {
   async markReversed(tx: PoolClient, entryId: string, reversalId: string): Promise<void> {
     await tx.query(
       `UPDATE public.journal_entries
-          SET status = 'REVERSED', reversal_of = $2::uuid, updated_at = now()
+          SET status = 'REVERSED', reverses_id = $2::uuid
         WHERE id = $1::uuid`,
       [entryId, reversalId],
     );
@@ -185,8 +185,7 @@ export class AccountingRepository {
       `UPDATE public.fiscal_periods
           SET status = $2::public.fiscal_period_status,
               closed_at = CASE WHEN $2 = 'CLOSED' THEN now() ELSE NULL END,
-              closed_by = CASE WHEN $2 = 'CLOSED' THEN $3::uuid ELSE NULL END,
-              updated_at = now()
+              closed_by = CASE WHEN $2 = 'CLOSED' THEN $3::uuid ELSE NULL END
         WHERE id = $1::uuid`,
       [periodId, status, closedBy],
     );

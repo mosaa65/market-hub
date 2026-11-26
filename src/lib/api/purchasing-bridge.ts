@@ -14,6 +14,8 @@ export interface CreatePurchaseUnifiedArgs {
   warehouseId: string;
   supplierId: string;
   paymentMethod: string;
+  /** B5: تاريخ الفاتورة — يُمرر إلى created_at في الباكند. */
+  invoiceDate?: string | null;
   paid?: number | null;
   discount?: number | null;
   note?: string | null;

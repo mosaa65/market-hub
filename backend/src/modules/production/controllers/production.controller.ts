@@ -3,8 +3,12 @@ import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagg
 import { SupabaseAuthGuard } from "@/core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "@/core/auth/decorators/current-user.decorator";
 import { ServerSession } from "@/core/auth/session-context";
-import { ProductionService } from "../services/production.service";
-import { CreateProductionOrderDto, ReverseProductionOrderDto } from "../dto/production.dto";
+import { ProductionService, SmartManufactureService } from "../services/production.service";
+import {
+  CreateProductionOrderDto,
+  ReverseProductionOrderDto,
+  SmartManufactureDto,
+} from "../dto/production.dto";
 
 @ApiTags("Production")
 @ApiBearerAuth()
@@ -34,5 +38,22 @@ export class ProductionController {
     @Body() dto: ReverseProductionOrderDto,
   ) {
     return this.productionService.reverseProductionOrder(session, dto);
+  }
+}
+
+/** B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture. */
+@ApiTags("Production")
+@ApiBearerAuth()
+@UseGuards(SupabaseAuthGuard)
+@Controller("production")
+export class SmartManufactureController {
+  constructor(private readonly smartManufactureService: SmartManufactureService) {}
+
+  @Post("smart-manufacture")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تصنيع ذكي: صرف حبوب بوحدة قياس + نواتج بتوزيع تكلفة نسبي (B2)" })
+  @ApiResponse({ status: 200, description: "تم التصنيع بنجاح" })
+  async smartManufacture(@CurrentUser() session: ServerSession, @Body() dto: SmartManufactureDto) {
+    return this.smartManufactureService.smartManufacture(session, dto);
   }
 }

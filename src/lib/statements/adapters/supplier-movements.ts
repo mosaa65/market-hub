@@ -270,17 +270,37 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     invoiceRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0),
   );
 
-  // إجمالي المسدد = ما تم سداده على فواتير الشراء + سندات الصرف المستقلة غير المخصصة للفواتير
-  const totalPaidOnInvoices = round2(
-    invoiceRows.reduce((sum, r) => sum + Number(r.paid ?? 0), 0),
-  );
+  // إجمالي المسدد = سندات الصرف المنصرفة + المبالغ المدفوعة فوريًا على فواتير الشراء النقدية/الجزئية
+  const voucherPaidByInvoice = new Map<string, number>();
+  let unlinkedVouchersTotal = 0;
+  for (const p of paymentRows) {
+    const amt = Number(p.amount ?? 0);
+    if (p.invoice_id) {
+      voucherPaidByInvoice.set(p.invoice_id, (voucherPaidByInvoice.get(p.invoice_id) ?? 0) + amt);
+    } else {
+      unlinkedVouchersTotal += amt;
+    }
+  }
+
+  let immediateCashOnInvoices = 0;
+  for (const r of invoiceRows) {
+    const invPaid = Number(r.paid ?? 0);
+    const fromDirectVoucher = voucherPaidByInvoice.get(r.id) ?? 0;
+    const remainderPaid = Math.max(0, invPaid - fromDirectVoucher);
+    // إذا كانت الفاتورة مسددة عبر سند عام غير مربوط بـ invoice_id، نتجنب الازدواجية بطرحه من السندات غير المربوطة
+    if (remainderPaid > 0 && r.payment_method === "credit" && unlinkedVouchersTotal > 0) {
+      const absorbed = Math.min(remainderPaid, unlinkedVouchersTotal);
+      unlinkedVouchersTotal = round2(unlinkedVouchersTotal - absorbed);
+      immediateCashOnInvoices = round2(immediateCashOnInvoices + (remainderPaid - absorbed));
+    } else {
+      immediateCashOnInvoices = round2(immediateCashOnInvoices + remainderPaid);
+    }
+  }
+
   const totalVoucherPayments = round2(
     paymentRows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0),
   );
-  // إن وُجدت سندات صرف فالمسدد الفعلي الموثق يشملها
-  const totalPaid = totalVoucherPayments > 0
-    ? Math.max(totalPaidOnInvoices, totalVoucherPayments)
-    : totalPaidOnInvoices;
+  const totalPaid = round2(totalVoucherPayments + immediateCashOnInvoices);
 
   const totalRemaining = round2(
     invoiceRows.reduce((sum, r) => {

@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import { resolveWritablePaymentMethod } from "@/core/database/payment-method-resolver";
 
 export interface InsertPurchaseArgs {
   invoiceNumber: string;
@@ -17,6 +18,8 @@ export interface InsertPurchaseArgs {
   status: string;
   note: string | null;
   createdBy: string;
+  /** B5: تاريخ الفاتورة كما اختاره المستخدم — الافتراضي الآن (يحسب المُشغّل occurred_at منه). */
+  invoiceDate?: string | null;
 }
 
 @Injectable()
@@ -29,19 +32,26 @@ export class PurchasingRepository {
   }
 
   async insertPurchaseInvoice(tx: PoolClient, a: InsertPurchaseArgs): Promise<string> {
+    // B6/P1-10: الحارس الموحّد — مُشغّل trg_four_payment_methods_purchase_invoice
+    // يقارن القيمة المخزّنة بنتيجة الحل ويرفض عدم التطابق.
+    const paymentMethod = await resolveWritablePaymentMethod(
+      tx,
+      a.paymentMethodId ?? a.paymentMethod,
+      "purchases",
+    );
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_invoices
          (invoice_number, supplier_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
-          payment_method_id, subtotal, tax, discount, total, paid, status, note, created_by)
+          payment_method_id, subtotal, tax, discount, total, paid, status, note, created_by, created_at)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8::numeric, $9::numeric, $10::numeric, $11::numeric, $12::numeric,
-               $13, $14, $15::uuid)
+               $13, $14, $15::uuid, coalesce($16::timestamptz, now()))
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,
         a.supplierId,
         a.warehouseId,
-        a.paymentMethod,
+        paymentMethod,
         a.cashboxId,
         a.bankAccountId,
         a.paymentMethodId,
@@ -53,6 +63,7 @@ export class PurchasingRepository {
         a.status,
         a.note,
         a.createdBy,
+        a.invoiceDate ?? null,
       ],
     );
     return rows[0].id;
@@ -74,16 +85,15 @@ export class PurchasingRepository {
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO public.purchase_invoice_lines
-         (invoice_id, product_id, quantity, unit_cost, tax_rate, tax_amount, total, batch_number, expiry_date, uom_id)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8, $9::date, $10::uuid)
+      `INSERT INTO public.purchase_invoice_items
+         (invoice_id, product_id, quantity, unit_cost, tax, total, batch_number, expiry_date, uom_id)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::date, $9::uuid)
        RETURNING id::text AS id`,
       [
         item.invoiceId,
         item.productId,
         String(item.quantity),
         String(item.unitCost),
-        String(item.taxRate),
         String(item.taxAmount),
         String(item.total),
         item.batchNumber ?? null,
@@ -107,36 +117,78 @@ export class PurchasingRepository {
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.supplier_ledger
-         (supplier_id, entry_type, amount, reference_id, notes, created_at)
-       VALUES ($1::uuid, $2, $3::numeric, $4::uuid, $5, coalesce($6::timestamptz, now()))
+         (supplier_id, entry_type, reference_type, reference_id, note, created_at,
+          debit, credit)
+       VALUES ($1::uuid,
+               CASE WHEN $2::text = 'INVOICE' THEN 'payment' ELSE 'return' END,
+               CASE WHEN $2::text = 'INVOICE' THEN 'purchase_invoice' ELSE 'purchase_return' END,
+               $3::uuid, $4, coalesce($5::timestamptz, now()),
+               CASE WHEN $2::text = 'INVOICE' THEN 0 ELSE $6::numeric END,
+               CASE WHEN $2::text = 'INVOICE' THEN $6::numeric ELSE 0 END)
        RETURNING id::text AS id`,
       [
         args.supplierId,
         args.entryType,
-        String(args.amount),
         args.referenceId,
         args.notes,
         args.createdAt ?? null,
+        String(Math.abs(args.amount)),
       ],
     );
     return rows[0].id;
   }
 
   async addSupplierBalance(tx: PoolClient, supplierId: string, amount: number): Promise<void> {
-    await tx.query(
-      `UPDATE public.suppliers
-          SET current_balance = current_balance + $2::numeric, updated_at = now()
-        WHERE id = $1::uuid`,
-      [supplierId, String(amount)],
-    );
+    await this.recalculateSupplierBalance(tx, supplierId);
   }
 
   async subtractSupplierBalance(tx: PoolClient, supplierId: string, amount: number): Promise<void> {
+    await this.recalculateSupplierBalance(tx, supplierId);
+  }
+
+  async recalculateSupplierBalance(tx: PoolClient, supplierId: string): Promise<number> {
+    const { rows } = await tx.query<{ b: string }>(
+      "SELECT public.recalculate_supplier_balance($1::uuid, 'recalculation')::text AS b",
+      [supplierId],
+    );
+    return Number(rows[0]?.b ?? 0);
+  }
+
+  async insertPaymentSplit(
+    tx: PoolClient,
+    s: {
+      documentId: string;
+      method: string;
+      amount: number;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      paymentMethodId: string | null;
+      reference: string | null;
+      createdBy: string;
+    },
+  ): Promise<void> {
+    // B6/P1-10: مُشغّل payment_splits سياقه 'document' → يُحلّ لـ 'purchases' لفاتورة الشراء.
+    const method = await resolveWritablePaymentMethod(
+      tx,
+      s.paymentMethodId ?? s.method,
+      "purchases",
+    );
     await tx.query(
-      `UPDATE public.suppliers
-          SET current_balance = current_balance - $2::numeric, updated_at = now()
-        WHERE id = $1::uuid`,
-      [supplierId, String(amount)],
+      `INSERT INTO public.payment_splits
+         (document_type, document_id, method, amount, cashbox_id, bank_account_id,
+          payment_method_id, reference, created_by)
+       VALUES ('purchase_invoice', $1::uuid, $2, $3::numeric, $4::uuid, $5::uuid,
+               $6, $7, $8::uuid)`,
+      [
+        s.documentId,
+        method,
+        String(s.amount),
+        s.cashboxId,
+        s.bankAccountId,
+        s.paymentMethodId,
+        s.reference,
+        s.createdBy,
+      ],
     );
   }
 
@@ -161,19 +213,26 @@ export class PurchasingRepository {
       returnDate?: string | null;
     },
   ): Promise<string> {
+    // B6/P1-10: الحارس الموحّد — مُشغّل purchase_returns يرفض عدم التطابق؛
+    // الائتمان كحالة "استرداد إلى رصيد المورد" مسموح كقيمة مخزّنة.
+    const refundMethod = await resolveWritablePaymentMethod(
+      tx,
+      args.refundMethod,
+      "purchase_returns",
+    );
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_returns
          (return_number, invoice_id, supplier_id, warehouse_id, refund_method,
-          total, note, created_by, created_at)
+          subtotal, tax, total, note, created_by, created_at)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
-               $6::numeric, $7, $8::uuid, coalesce($9::timestamptz, now()))
+               $6::numeric, 0, $6::numeric, $7, $8::uuid, coalesce($9::timestamptz, now()))
        RETURNING id::text AS id`,
       [
         args.returnNumber,
         args.invoiceId,
         args.supplierId,
         args.warehouseId,
-        args.refundMethod,
+        refundMethod,
         String(args.total),
         args.note,
         args.createdBy,
@@ -196,8 +255,8 @@ export class PurchasingRepository {
     },
   ): Promise<void> {
     await tx.query(
-      `INSERT INTO public.purchase_return_lines
-         (return_id, invoice_line_id, product_id, quantity, unit_cost, total, uom_id)
+      `INSERT INTO public.purchase_return_items
+         (return_id, invoice_item_id, product_id, quantity, unit_cost, total, uom_id)
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::uuid)`,
       [
         item.returnId,

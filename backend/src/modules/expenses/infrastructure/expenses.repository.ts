@@ -1,5 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import {
+  resolveWritablePaymentMethod,
+  assertNotCreditTender,
+} from "@/core/database/payment-method-resolver";
 
 export interface ExpenseRow {
   id: string;
@@ -7,9 +11,13 @@ export interface ExpenseRow {
   status: string;
   total_amount: string;
   tax_amount: string;
+  paid_amount: string;
+  payment_method_id: string | null;
   supplier_id: string | null;
   created_by: string;
 }
+// ملاحظة: total_amount وtax_amount يُحسبان من السطور وليس من رأس القيد
+// (عقد القاعدة: total_amount = sum(expense_lines.gross_amount) عند الترحيل)
 
 @Injectable()
 export class ExpensesRepository {
@@ -41,12 +49,12 @@ export class ExpensesRepository {
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.expense_entries
-         (entry_number, expense_date, due_date, status, supplier_id, employee_id,
-          warehouse_id, cost_center_id, project_id, description, notes,
-          total_amount, tax_amount, created_by)
+         (reference, expense_date, due_date, status, supplier_id, employee_id,
+          warehouse_id, cost_center_id, project_id, description, note,
+          total_amount, created_by)
        VALUES ($1, $2::date, $3::date, $4, $5::uuid, $6::uuid,
                $7::uuid, $8::uuid, $9::uuid, $10, $11,
-               $12::numeric, $13::numeric, $14::uuid)
+               $12::numeric, $13::uuid)
        RETURNING id::text AS id`,
       [
         e.entryNumber,
@@ -61,7 +69,6 @@ export class ExpensesRepository {
         e.description,
         e.note,
         String(e.totalAmount),
-        String(e.taxAmount),
         e.createdBy,
       ],
     );
@@ -72,6 +79,8 @@ export class ExpensesRepository {
     tx: PoolClient,
     line: {
       entryId: string;
+      lineNo: number;
+      netAmount: number;
       categoryId: string | null;
       description: string | null;
       quantity: number;
@@ -85,16 +94,18 @@ export class ExpensesRepository {
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.expense_lines
-         (entry_id, category_id, description, quantity, unit_price,
-          tax_rate, tax_amount, total_amount, cost_center_id, project_id)
-       VALUES ($1::uuid, $2::uuid, $3, $4::numeric, $5::numeric,
-               $6::numeric, $7::numeric, $8::numeric, $9::uuid, $10::uuid)`,
+         (entry_id, line_no, category_id, description, quantity, unit_price,
+          net_amount, tax_rate, tax_amount, gross_amount, cost_center_id, project_id)
+       VALUES ($1::uuid, $2, $3::uuid, $4, $5::numeric, $6::numeric,
+               $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11::uuid, $12::uuid)`,
       [
         line.entryId,
+        line.lineNo,
         line.categoryId,
         line.description,
         String(line.quantity),
         String(line.unitPrice),
+        String(line.netAmount),
         String(line.taxRate),
         String(line.taxAmount),
         String(line.totalAmount),
@@ -106,9 +117,13 @@ export class ExpensesRepository {
 
   async lockExpenseById(tx: PoolClient, entryId: string): Promise<ExpenseRow | null> {
     const { rows } = await tx.query<ExpenseRow>(
-      `SELECT id::text, entry_number, status, total_amount::text, tax_amount::text,
-              supplier_id::text, created_by::text
-         FROM public.expense_entries WHERE id = $1::uuid FOR UPDATE`,
+      `SELECT e.id::text, e.reference AS entry_number, e.status,
+              (SELECT coalesce(sum(l.gross_amount), 0) FROM public.expense_lines l WHERE l.entry_id = e.id)::text AS total_amount,
+              coalesce((SELECT sum(l.tax_amount) FROM public.expense_lines l WHERE l.entry_id = e.id), 0)::text AS tax_amount,
+              coalesce(e.paid_amount, 0)::text AS paid_amount,
+              (SELECT ep.payment_method_id FROM public.expense_payments ep WHERE ep.entry_id = e.id ORDER BY ep.payment_date DESC, ep.id DESC LIMIT 1) AS payment_method_id,
+              e.supplier_id::text, e.created_by::text
+         FROM public.expense_entries e WHERE e.id = $1::uuid FOR UPDATE`,
       [entryId],
     );
     return rows[0] ?? null;
@@ -121,6 +136,36 @@ export class ExpensesRepository {
     );
   }
 
+  /** كود حساب الوعاء المحاسبي لوسيلة الدفع (نقدي/بنك/بطاقة/محفظة) — عقد القاعدة */
+  async paymentMethodLedgerAccount(
+    tx: PoolClient,
+    paymentMethodId: string,
+  ): Promise<string | null> {
+    const { rows } = await tx.query<{ code: string | null }>(
+      "SELECT public.payment_method_ledger_account($1) AS code",
+      [paymentMethodId],
+    );
+    return rows[0]?.code ?? null;
+  }
+
+  /** التوثيق المركزي لأحداث دورة المصروف (expense_approvals) — عقد القاعدة */
+  async logExpenseAction(
+    tx: PoolClient,
+    a: {
+      entryId: string;
+      action: string;
+      actorId: string;
+      notes?: string | null;
+    },
+  ): Promise<void> {
+    await tx.query("SELECT public.expense_log_action($1::uuid, $2, $3::uuid, $4::text)", [
+      a.entryId,
+      a.action,
+      a.actorId,
+      a.notes ?? null,
+    ]);
+  }
+
   async insertExpenseApproval(
     tx: PoolClient,
     a: {
@@ -128,12 +173,16 @@ export class ExpensesRepository {
       action: "approved" | "rejected";
       decidedBy: string;
       notes: string | null;
+      toStatus: string;
     },
   ): Promise<void> {
     await tx.query(
-      `INSERT INTO public.expense_approvals (entry_id, action, decided_by, notes)
-       VALUES ($1::uuid, $2, $3::uuid, $4)`,
-      [a.entryId, a.action, a.decidedBy, a.notes],
+      `INSERT INTO public.expense_approvals
+         (entry_id, sequence, action, to_status, actor_id, reason)
+       VALUES ($1::uuid,
+               coalesce((SELECT max(sequence) + 1 FROM public.expense_approvals WHERE entry_id = $1::uuid), 1),
+               $2, $3, $4::uuid, $5)`,
+      [a.entryId, a.action, a.toStatus, a.decidedBy, a.notes],
     );
   }
 
@@ -151,18 +200,22 @@ export class ExpensesRepository {
       createdBy: string;
     },
   ): Promise<string> {
+    // B6/P1-10: الحارس الموحّد — مُشغّل expense_payments سياقه 'expenses'
+    // (الائتمان ليس وسيلة صرف فعلية هنا).
+    const method = await resolveWritablePaymentMethod(tx, p.paymentMethod, "expenses");
+    assertNotCreditTender(method, "سداد المصروف");
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.expense_payments
          (entry_id, amount, payment_date, payment_method, cashbox_id, bank_account_id,
-          reference_no, notes, status, created_by)
+          reference_no, note, created_by)
        VALUES ($1::uuid, $2::numeric, $3::date, $4, $5::uuid, $6::uuid,
-               $7, $8, 'COMPLETED', $9::uuid)
+               $7, $8, $9::uuid)
        RETURNING id::text AS id`,
       [
         p.entryId,
         String(p.amount),
         p.paymentDate,
-        p.paymentMethod,
+        method,
         p.cashboxId,
         p.bankAccountId,
         p.referenceNo,
