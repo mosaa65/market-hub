@@ -147,6 +147,7 @@ export function PaymentMethodSelect({
   const searchRef = React.useRef<HTMLInputElement | null>(null);
   const listRef = React.useRef<HTMLDivElement | null>(null);
   const optionRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const listboxId = `payment-method-options-${React.useId().replace(/:/g, "")}`;
 
   const chooseSplit = React.useCallback(() => {
     setOpen(false);
@@ -584,6 +585,7 @@ export function PaymentMethodSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t("methodLabel")}
+        aria-controls={open ? listboxId : undefined}
         className={cn(
           "flex h-9 w-full items-center gap-2 rounded-xl border bg-surface px-2.5 text-start transition text-xs",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25",
@@ -676,6 +678,7 @@ export function PaymentMethodSelect({
             onKeyDown={onListKeyDown}
             ref={listRef}
             className="min-h-0 flex-1 overflow-y-auto p-1 custom-scrollbar"
+            id={listboxId}
           >
             {filtered.length === 0 ? (
               <p className="px-3 py-4 text-center text-[11px] text-muted-foreground">

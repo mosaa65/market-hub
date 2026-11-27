@@ -59,14 +59,28 @@ export class ProductionRepository {
       totalCost: number;
     },
   ): Promise<void> {
+    // جلب inventory_account_code من دالة قاعدة البيانات بناءً على item_class للمنتج
+    const { rows: productRows } = await tx.query<{ item_class: string }>(
+      `SELECT COALESCE(item_class, 'FINISHED_GOOD') AS item_class
+         FROM public.products WHERE id = $1::uuid`,
+      [m.productId],
+    );
+    const itemClass = productRows[0]?.item_class ?? "FINISHED_GOOD";
+
+    const { rows: codeRows } = await tx.query<{ code: string }>(
+      `SELECT public.production_inventory_account_code($1::public.item_class) AS code`,
+      [itemClass],
+    );
+    const inventoryAccountCode = codeRows[0]?.code ?? "1313";
+
     await tx.query(
       // عقد القاعدة: base_quantity > 0 و uom_conversion_factor > 0 إلزاميان.
       // المواد تُدخل بالوحدة الأساس في هذا المسار (factor = 1)؛ مسارات الوحدات البديلة تُمرر factor صريحاً لاحقاً.
       `INSERT INTO public.production_order_materials
          (production_order_id, product_id, entered_quantity, base_quantity,
-          uom_conversion_factor, unit_cost, total_cost)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric)`,
-      [m.orderId, m.productId, String(m.quantity), String(m.unitCost), String(m.totalCost)],
+          uom_conversion_factor, unit_cost, total_cost, inventory_account_code)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric, $6)`,
+      [m.orderId, m.productId, String(m.quantity), String(m.unitCost), String(m.totalCost), inventoryAccountCode],
     );
   }
 
@@ -81,12 +95,26 @@ export class ProductionRepository {
       batchNumber: string | null;
     },
   ): Promise<void> {
+    // جلب inventory_account_code من دالة قاعدة البيانات بناءً على item_class للمنتج
+    const { rows: productRows } = await tx.query<{ item_class: string }>(
+      `SELECT COALESCE(item_class, 'FINISHED_GOOD') AS item_class
+         FROM public.products WHERE id = $1::uuid`,
+      [out.productId],
+    );
+    const itemClass = productRows[0]?.item_class ?? "FINISHED_GOOD";
+
+    const { rows: codeRows } = await tx.query<{ code: string }>(
+      `SELECT public.production_inventory_account_code($1::public.item_class) AS code`,
+      [itemClass],
+    );
+    const inventoryAccountCode = codeRows[0]?.code ?? "1313";
+
     await tx.query(
       // عقد القاعدة: base_quantity > 0 و uom_conversion_factor > 0 إلزاميان (factor = 1 للوحدة الأساس).
       `INSERT INTO public.production_order_outputs
          (production_order_id, product_id, entered_quantity, base_quantity,
-          uom_conversion_factor, unit_cost, allocated_cost, batch_number)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric, $6)`,
+          uom_conversion_factor, unit_cost, allocated_cost, batch_number, inventory_account_code)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric, $6, $7)`,
       [
         out.orderId,
         out.productId,
@@ -94,6 +122,7 @@ export class ProductionRepository {
         String(out.unitCost),
         String(out.totalCost),
         out.batchNumber,
+        inventoryAccountCode,
       ],
     );
   }

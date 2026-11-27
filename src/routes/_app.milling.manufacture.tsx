@@ -46,6 +46,8 @@ import { useExpenseLookups } from "@/hooks/use-expenses";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
+import type { PosTotalsRow } from "@/components/commerce/pos-totals-card";
 import {
   createAndPostProductionOrder,
   loadProductionBatches,
@@ -1051,6 +1053,20 @@ export function CompanyProductionPage() {
                                 onChange={(event) =>
                                   updateMaterial(index, { uomId: event.target.value })
                                 }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    // إذا كان هناك دفعة، انتقل إليها وإلا انتقل لبحث المواد
+                                    const nextIdx = index + 1;
+                                    const nextQtyEl = materialQtyInputRefs.current.get(nextIdx);
+                                    if (nextQtyEl) {
+                                      nextQtyEl.focus();
+                                      nextQtyEl.select();
+                                    } else {
+                                      outputSearchInputRef.current?.focus();
+                                    }
+                                  }
+                                }}
                                 className={rowSelectClass}
                               >
                                 {uoms.map((choice) => (
@@ -1358,6 +1374,20 @@ export function CompanyProductionPage() {
                                 onChange={(event) =>
                                   updateOutput(index, { uomId: event.target.value })
                                 }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    const nextIdx = index + 1;
+                                    const nextQtyEl = outputQtyInputRefs.current.get(nextIdx);
+                                    if (nextQtyEl) {
+                                      nextQtyEl.focus();
+                                      nextQtyEl.select();
+                                    } else {
+                                      // انتقل لقسم التكاليف أو البحث
+                                      materialSearchInputRef.current?.focus();
+                                    }
+                                  }
+                                }}
                                 className={rowSelectClass}
                               >
                                 {uoms.map((choice) => (
@@ -1664,20 +1694,20 @@ export function CompanyProductionPage() {
                 action={
                   <button
                     type="button"
-                    disabled={!massUnits.length}
+                    disabled={massUnits.length === 0 && outputs.length === 0}
                     onClick={() =>
                       setLosses((current) => [
                         ...current,
                         {
                           type: "NORMAL",
                           quantity: "",
-                          uomId: kiloUnit?.id ?? "",
+                          uomId: kiloUnit?.id ?? massUnits[0]?.id ?? "",
                           productId: "",
                           reason: "",
                         },
                       ])
                     }
-                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-bold hover:bg-muted transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-bold hover:bg-muted transition disabled:opacity-50 cursor-pointer"
                   >
                     <Plus className="h-4 w-4" /> إضافة فاقد
                   </button>
@@ -1909,50 +1939,39 @@ export function CompanyProductionPage() {
                   </div>
                 </div>
 
-                {/* تفصيل التكاليف المحسوبة تلقائياً */}
-                <div className="space-y-2 rounded-xl border border-border/70 bg-surface-2/30 p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">تكلفة المواد (متوسط مرجح تقديري)</span>
-                    <span className="font-bold tabular-nums text-foreground">
-                      {fmtNum(estimatedMaterialCost)} {currencySymbol}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-muted-foreground">
-                      التكاليف المباشرة (
-                      {directCosts.filter((d) => Number(d.amount) > 0).length +
-                        expenses.filter((e) => Number(e.amount) > 0).length}
-                      )
-                    </span>
-                    <span className="font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                      {fmtNum(estimatedConversionCost)} {currencySymbol}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-border/60 pt-2">
-                    <span className="font-bold text-foreground">إجمالي تكلفة التشغيلة</span>
-                    <span className="text-sm font-black tabular-nums text-primary">
-                      {fmtNum(estimatedTotalRunCost)} {currencySymbol}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <StatTile
-                    tone="emerald"
-                    title="التكاليف المباشرة"
-                    value={fmtNum(estimatedConversionCost)}
-                    unit={currencySymbol}
-                  />
-                  <StatTile
-                    tone="sky"
-                    title="ميزان الكتلة (كجم)"
-                    value={
-                      Number.isFinite(estimatedMaterialMass) && Number.isFinite(estimatedOutputMass)
-                        ? `${fmtNum(estimatedMaterialMass)} ← ${fmtNum(estimatedOutputMass + estimatedLossMass)}`
-                        : "—"
-                    }
-                  />
-                </div>
+                {/* تفصيل التكاليف المحسوبة تلقائياً — بطاقة POS */}
+                <PosTotalsCard
+                  countLabel="المواد المصروفة"
+                  count={materials.filter((m) => m.productId).length}
+                  rows={[
+                    {
+                      label: "تكلفة المواد (متوسط مرجح تقديري)",
+                      value: `${fmtNum(estimatedMaterialCost)} ${currencySymbol}`,
+                    },
+                    {
+                      label: `التكاليف المباشرة (${directCosts.filter((d) => Number(d.amount) > 0).length + expenses.filter((e) => Number(e.amount) > 0).length})`,
+                      value: (
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          {fmtNum(estimatedConversionCost)} {currencySymbol}
+                        </span>
+                      ),
+                    },
+                    ...(Number.isFinite(estimatedMaterialMass) && Number.isFinite(estimatedOutputMass)
+                      ? [
+                          {
+                            label: "ميزان الكتلة (كجم مدخل ← ناتج)",
+                            value: (
+                              <span className="text-sky-600 dark:text-sky-400 font-mono text-[11px]">
+                                {fmtNum(estimatedMaterialMass)} ← {fmtNum(estimatedOutputMass + estimatedLossMass)}
+                              </span>
+                            ),
+                          } as PosTotalsRow,
+                        ]
+                      : []),
+                  ]}
+                  totalLabel="إجمالي تكلفة التشغيلة"
+                  total={`${fmtNum(estimatedTotalRunCost)} ${currencySymbol}`}
+                />
               </div>
 
               <div className="shrink-0 space-y-2.5 border-t border-border/60 bg-surface-1/95 p-3">
