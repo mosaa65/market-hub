@@ -221,8 +221,15 @@ export function WarehousePicker({
         {/* بقية المستودعات مع البحث */}
         <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
           <CommandInput
+            ref={searchInputRef}
             placeholder={isArabic ? "ابحث عن مستودع أو كود..." : "Search warehouse or code..."}
             className="h-10 text-xs"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && regular.length === 0 && pinned.length > 0) {
+                e.preventDefault();
+                select(pinned[0].id);
+              }
+            }}
           />
           <CommandList className="max-h-[min(20rem,42dvh)] p-1.5">
             <CommandEmpty className="py-6 text-xs text-muted-foreground">

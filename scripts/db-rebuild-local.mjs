@@ -51,9 +51,10 @@ function psql(sql, user = "supabase_admin") {
 function psqlFile(localPath) {
   const remote = "/tmp/rebuild-" + Math.random().toString(36).slice(2) + ".sql";
   docker("cp", localPath, `${DB_CONTAINER}:${remote}`);
-  const r = spawnSync("docker", ["exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", remote], { encoding: "utf8" });
+  const r = spawnSync("docker", ["exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--quiet", "-f", remote], { encoding: "utf8" });
   docker("exec", DB_CONTAINER, "rm", "-f", remote);
-  if (r.status !== 0) throw new Error(`psql ${localPath} failed:\n${r.stdout}\n${r.stderr}`);
+  const errors = (r.stdout + r.stderr).split("\n").filter((l) => /\bERROR\b/i.test(l) && !/NOTICE/i.test(l));
+  if (errors.length) throw new Error(`psql ${localPath} failed:\n${errors.join("\n") || r.stdout.slice(-1500)}`);
   return r.stdout;
 }
 
@@ -112,9 +113,9 @@ for (const f of migFiles) {
   const ver = f.match(/^(\d+)_/)[1];
   const remote = "/tmp/mig-" + f;
   docker("cp", join(MIGRATIONS, f), `${DB_CONTAINER}:${remote}`);
-  const r = spawnSync("docker", ["exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", remote], { encoding: "utf8" });
+  const r = spawnSync("docker", ["exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--quiet", "-f", remote], { encoding: "utf8" });
   docker("exec", DB_CONTAINER, "rm", "-f", remote);
-  if (r.status !== 0) throw new Error(`Migration ${f} failed:\n${r.stdout}\n${r.stderr}`);
+  if (r.status !== 0) throw new Error(`Migration ${f} failed:\n${r.stdout.split("\n").filter((l) => /ERROR/i.test(l)).join("\n") || r.stdout.slice(-2000)}\n${r.stderr.slice(-1000)}`);
   psql(`INSERT INTO supabase_migrations.schema_migrations(version, statements, name) VALUES ('${ver}', '{}', '${f.replace(/'/g, "''")}') ON CONFLICT DO NOTHING`);
   console.log(`   applied ${f}`);
 }

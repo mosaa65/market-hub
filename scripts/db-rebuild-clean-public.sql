@@ -16,6 +16,7 @@ BEGIN
   END LOOP;
 
   -- 2) حذف كل الجداول والعروض والمواد المتجسدة والتسلسلات والأنواع
+  --    (لا نلمس الكائنات التابعة لامتداد pg_graphql داخل graphql — d.deptype = 'e')
   FOR r IN
     SELECT c.relname::text AS objname, c.relkind::text AS kind
     FROM pg_class c

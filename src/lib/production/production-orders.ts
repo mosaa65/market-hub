@@ -114,42 +114,39 @@ export interface ProductionOrderSummary {
   reversal_reason: string | null;
 }
 export async function loadProductionLookups() {
-  const [warehouses, centers, products, units, productUoms, inventory, costLayers] =
-    await Promise.all([
-      db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
-      db
-        .from("expense_cost_centers")
-        .select("id,code,name,name_ar")
-        .eq("is_active", true)
-        .order("name"),
-      db
-        .from("products")
-        .select(
-          "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,cost_price,sale_price,unit_id,base_uom_id,batch_dispatch_strategy",
-        )
-        .eq("is_active", true)
-        .order("name_ar"),
-      db
-        .from("units")
-        .select("id,name_ar,short_name,dimension_code,factor_to_reference")
-        .order("name_ar"),
-      db
-        .from("product_uoms")
-        .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
-        .eq("is_active", true),
-      db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
-      db
-        .from("item_cost_layers")
-        .select("product_id,warehouse_id,quantity,total_value")
-        .eq("owner_type", "COMPANY"),
-    ]);
+  const [warehouses, products, units, productUoms, inventory, costLayers] = await Promise.all([
+    db.from("warehouses").select("id,name,name_ar,is_default").eq("is_active", true),
+    db
+      .from("products")
+      .select(
+        "id,sku,name,name_ar,item_class,item_nature,inventory_policy,tracking,track_expiry,is_sellable,is_custody_item,package_weight_kg,cost_price,sale_price,unit_id,base_uom_id,batch_dispatch_strategy",
+      )
+      .eq("is_active", true)
+      .order("name_ar"),
+    db
+      .from("units")
+      .select("id,name_ar,short_name,dimension_code,factor_to_reference")
+      .order("name_ar"),
+    db
+      .from("product_uoms")
+      .select("product_id,unit_id,factor_to_base,can_purchase,can_sell,is_active,is_base")
+      .eq("is_active", true),
+    db.from("inventory").select("product_id,warehouse_id,quantity").eq("owner_type", "COMPANY"),
+    db
+      .from("item_cost_layers")
+      .select("product_id,warehouse_id,quantity,total_value")
+      .eq("owner_type", "COMPANY"),
+  ]);
 
-  const result = [warehouses, centers, products, units, productUoms, inventory, costLayers];
-  const failure = result.find((item) => item.error);
-  if (failure?.error) throw failure.error;
+  const critical = [warehouses, products, units, inventory];
+  const failure = critical.find((item) => item.error);
+  if (failure?.error) {
+    const err = failure.error as { message?: string };
+    throw new Error(err.message || "تعذر تحميل بيانات الإنتاج.");
+  }
 
   const uomsByProduct = new Map<string, ProductionProductUom[]>();
-  for (const uom of productUoms.data ?? []) {
+  for (const uom of productUoms.error ? [] : (productUoms.data ?? [])) {
     const list = uomsByProduct.get(uom.product_id) ?? [];
     list.push(uom);
     uomsByProduct.set(uom.product_id, list);
@@ -163,7 +160,7 @@ export async function loadProductionLookups() {
    */
   return {
     warehouses: (warehouses.data ?? []) as ProductionWarehouse[],
-    centers: (centers.data ?? []) as ProductionCostCenter[],
+    centers: [] as ProductionCostCenter[],
     products: ((products.data ?? []) as Omit<ProductionProduct, "uoms">[]).map((product) => ({
       ...product,
       uoms: uomsByProduct.get(product.id) ?? [],
@@ -175,7 +172,7 @@ export async function loadProductionLookups() {
       warehouse_id: string;
       quantity: number;
     }[],
-    costLayers: (costLayers.data ?? []) as ProductionCostLayer[],
+    costLayers: (costLayers.error ? [] : (costLayers.data ?? [])) as ProductionCostLayer[],
     expenseSources: [] as ProductionExpenseSource[],
     canAllocateExpenses: true,
     expenseSourcesError: null as string | null,

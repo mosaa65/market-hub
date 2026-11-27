@@ -7,20 +7,15 @@
 -- ═══ 0أ) الأدوار النظامية التي لا توفرها صورة db الحالية ═══
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    CREATE ROLE anon NOLOGIN NOINHERIT;
+  IF to_regrole('anon') IS NULL THEN CREATE ROLE anon NOLOGIN NOINHERIT;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    CREATE ROLE authenticated NOLOGIN NOINHERIT;
+  IF to_regrole('authenticated') IS NULL THEN CREATE ROLE authenticated NOLOGIN NOINHERIT;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
+  IF to_regrole('service_role') IS NULL THEN CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin') THEN
-    CREATE ROLE supabase_auth_admin LOGIN;
+  IF to_regrole('supabase_auth_admin') IS NULL THEN CREATE ROLE supabase_auth_admin LOGIN;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_storage_admin') THEN
-    CREATE ROLE supabase_storage_admin LOGIN NOINHERIT;
+  IF to_regrole('supabase_storage_admin') IS NULL THEN CREATE ROLE supabase_storage_admin LOGIN NOINHERIT;
   END IF;
 END $$;
 GRANT anon, authenticated, service_role TO supabase_admin;
@@ -86,29 +81,46 @@ END $$;
 -- ═══ 0أ) الأدوار النظامية التي لا توفرها صورة db الحالية ═══
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-    CREATE ROLE anon NOLOGIN NOINHERIT;
+  IF to_regrole('anon') IS NULL THEN CREATE ROLE anon NOLOGIN NOINHERIT;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-    CREATE ROLE authenticated NOLOGIN NOINHERIT;
+  IF to_regrole('authenticated') IS NULL THEN CREATE ROLE authenticated NOLOGIN NOINHERIT;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
+  IF to_regrole('service_role') IS NULL THEN CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin') THEN
-    CREATE ROLE supabase_auth_admin LOGIN;
+  IF to_regrole('supabase_auth_admin') IS NULL THEN CREATE ROLE supabase_auth_admin LOGIN;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_storage_admin') THEN
-    CREATE ROLE supabase_storage_admin LOGIN NOINHERIT;
+  IF to_regrole('supabase_storage_admin') IS NULL THEN CREATE ROLE supabase_storage_admin LOGIN NOINHERIT;
   END IF;
 END $$;
 GRANT anon, authenticated, service_role TO supabase_admin;
 GRANT supabase_auth_admin, supabase_storage_admin TO supabase_admin;
 
--- ═══ 0ب) مخطط graphql الذي تعتمد عليه ترحيلات التطبيق (increment_schema_version) ═══
+-- ═══ 0ب) مخطط graphql — التسلسل المطلوب من ترحيلات التطبيق. يُحذف بواسطة
+-- clean-public ثم يُعاد إنشاؤه هنا في كل جولة قبل الترحيلات.
 CREATE SCHEMA IF NOT EXISTS graphql AUTHORIZATION postgres;
 CREATE SEQUENCE IF NOT EXISTS graphql.seq_schema_version;
-GRANT USAGE ON SEQUENCE graphql.seq_schema_version TO postgres, anon, authenticated, service_role;
+CREATE OR REPLACE FUNCTION graphql.increment_schema_version()
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE _seq text;
+BEGIN
+  SELECT relname INTO _seq
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'graphql' AND relname = 'seq_schema_version'
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e');
+  IF _seq IS NOT NULL THEN
+    PERFORM pg_catalog.nextval('graphql.seq_schema_version');
+  END IF;
+END $$;
+GRANT USAGE ON SCHEMA graphql TO postgres, anon, authenticated, service_role;
+
+-- ═══ 0ج) عمود email_confirmed_at الذي تفتقده صورة db (ترقيع 002 يحتاجه) ═══
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS confirmed_at timestamptz;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_change_confirm_status smallint NOT NULL DEFAULT 0;
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS new_email varchar(255);
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS new_phone varchar(255);
+ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_change_token_global varchar(255) NOT NULL DEFAULT '';
 
 -- ═══ 1) أعمدة إضافية على auth.users (إن وفرتها الصورة جزئيًا) ═══
 ALTER TABLE auth.users
@@ -151,8 +163,7 @@ GRANT ALL ON auth.identities TO supabase_auth_admin;
 
 -- ═══ 3) مخطط storage كامل (جداول + دوال + ترحيلات) ═══
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_storage_admin') THEN
-    CREATE ROLE supabase_storage_admin LOGIN NOINHERIT;
+  IF to_regrole('supabase_storage_admin') IS NULL THEN CREATE ROLE supabase_storage_admin LOGIN NOINHERIT;
   END IF;
 END $$;
 GRANT supabase_storage_admin TO supabase_admin;
@@ -192,6 +203,7 @@ CREATE INDEX IF NOT EXISTS idx_frozen_objects ON storage.objects (bucket_id) WHE
 CREATE TABLE IF NOT EXISTS storage.migrations (
   id integer PRIMARY KEY,
   name text NOT NULL,
+  hash text,
   applied_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO storage.migrations (id, name)
@@ -244,3 +256,4 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA storage TO postgres, anon, authenticate
 
 -- ═══ 4) ترقيع علوي الهويات المفقودة من صورة db القديمة ═══
 -- (تُطبق دفعة واحدة ثم تُترك؛ لا تتكرر لأنها كلها IF NOT EXISTS)
+
