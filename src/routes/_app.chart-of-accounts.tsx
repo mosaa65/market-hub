@@ -114,7 +114,6 @@ function ChartOfAccountsPage() {
     try {
       const data = await chartOfAccountsFn();
       const rawList = data || [];
-      const codeMap = new Map<string, any>(rawList.map((a: any) => [a.code, a]));
 
       const mapped: AccountNode[] = rawList.map((a: any) => {
         let parentCode = a.parent_code ?? null;
@@ -128,7 +127,7 @@ function ChartOfAccountsPage() {
         return {
           id: a.id,
           code: a.code,
-          name_ar: a.name_ar,
+          name_ar: a.name_ar ?? a.name ?? "",
           account_type: a.account_type,
           parent_id: a.parent_id,
           parent_code: inferred.parentCode,

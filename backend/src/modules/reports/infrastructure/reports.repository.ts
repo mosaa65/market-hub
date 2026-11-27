@@ -84,9 +84,9 @@ export class ReportsRepository {
       `SELECT id, entry_type, (debit - credit)::text AS amount, reference_id, note, occurred_at,
               sum(debit - credit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
          FROM public.supplier_ledger
-        WHERE supplier_id = ::uuid
-          AND (::date IS NULL OR occurred_at::date >= ::date)
-          AND (::date IS NULL OR occurred_at::date <= ::date)
+        WHERE supplier_id = $1::uuid
+          AND ($2::date IS NULL OR occurred_at::date >= $2::date)
+          AND ($3::date IS NULL OR occurred_at::date <= $3::date)
         ORDER BY occurred_at ASC, id ASC`,
       [supplierId, startDate ?? null, endDate ?? null],
     );
