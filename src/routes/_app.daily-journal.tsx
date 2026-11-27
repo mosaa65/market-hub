@@ -90,29 +90,47 @@ const DEFAULT_SORT: DataTableSort = { key: "entry", direction: "desc" };
 const SOURCE_LABELS: Record<string, [string, string]> = {
   sales_invoice: ["فاتورة مبيعات", "Sales invoice"],
   purchase_invoice: ["فاتورة مشتريات", "Purchase invoice"],
+  purchase: ["فاتورة مشتريات", "Purchase invoice"],
+  purchases: ["فاتورة مشتريات", "Purchase invoice"],
   expense: ["مصروف", "Expense"],
   expense_payment: ["سداد مصروف", "Expense payment"],
   production_material_issue: ["صرف مواد للإنتاج", "Production material issue"],
   production_expense_allocation: ["تكلفة مباشرة للإنتاج", "Direct production cost"],
   production_completion: ["إقفال تشغيلة الإنتاج", "Production completion"],
+  smart_manufacture: ["أمر تصنيع ذكي", "Smart manufacture"],
+  stock_conversion: ["تحويل مخزني", "Stock conversion"],
   sales_return: ["مرتجع مبيعات", "Sales return"],
   purchase_return: ["مرتجع مشتريات", "Purchase return"],
   stock_adjustment: ["تسوية مخزون", "Stock adjustment"],
   customer_payment: ["تحصيل عميل", "Customer receipt"],
   customer_advance_payment: ["دفعة مقدمة من عميل", "Customer advance"],
   supplier_payment: ["سداد مورد", "Supplier payment"],
+  purchase_landed_cost: ["تكاليف مشتريات إضافية", "Purchase landed cost"],
   opening_balance: ["رصيد افتتاحي", "Opening balance"],
   journal_reversal: ["عكس قيد", "Journal reversal"],
 };
 
 function sourceTone(source: string | null): Tone {
-  const key = source ?? "";
-  if (["sales_invoice", "customer_payment", "customer_advance_payment"].includes(key))
+  const key = (source ?? "").toLowerCase().trim();
+  if (
+    ["sales_invoice", "customer_payment", "customer_advance_payment", "sale", "sales"].includes(key)
+  )
     return "success";
-  if (["purchase_invoice", "supplier_payment"].includes(key)) return "info";
+  if (
+    [
+      "purchase_invoice",
+      "supplier_payment",
+      "purchase",
+      "purchases",
+      "purchase_landed_cost",
+    ].includes(key)
+  )
+    return "info";
   if (["expense", "expense_payment"].includes(key)) return "warning";
-  if (key.startsWith("production_")) return "primary";
-  if (["sales_return", "purchase_return", "journal_reversal"].includes(key)) return "danger";
+  if (key.startsWith("production_") || key === "smart_manufacture" || key === "stock_conversion")
+    return "primary";
+  if (["sales_return", "purchase_return", "journal_reversal", "reversal"].includes(key))
+    return "danger";
   return "neutral";
 }
 
@@ -188,8 +206,10 @@ function DailyJournalPage() {
   const refreshing = journalQuery.isFetching && !journalQuery.isLoading;
 
   const sourceLabel = useCallback(
-    (source: string | null) =>
-      SOURCE_LABELS[source ?? ""]?.[ar ? 0 : 1] ?? (ar ? "قيد يدوي" : "Manual entry"),
+    (source: string | null) => {
+      const norm = (source ?? "").toLowerCase().trim();
+      return SOURCE_LABELS[norm]?.[ar ? 0 : 1] ?? (ar ? "قيد يدوي" : "Manual entry");
+    },
     [ar],
   );
 
@@ -287,7 +307,6 @@ function DailyJournalPage() {
         sortable: true,
         sortValue: (row) => journalSortValue(row, "entry"),
         width: "w-48",
-        sticky: true,
         cell: (row) => (
           <RecordIdentityCell
             number={row.entry.entry_number}
@@ -510,8 +529,6 @@ function DailyJournalPage() {
             <span className="hidden h-6 w-px bg-border sm:block" aria-hidden />
             <ReportActions
               isRtl={ar}
-              onRefresh={() => void journalQuery.refetch()}
-              refreshing={journalQuery.isFetching}
               onExport={handleExport}
               onPrint={handlePrint}
               empty={visibleRows.length === 0}

@@ -468,7 +468,7 @@ export function DataTable<T>({
     );
   }
 
-  const effectiveTableWidth = isScrollable ? Math.max(minWidth ?? 0, totalMinWidth) : undefined;
+  const effectiveTableWidth = Math.max(minWidth ?? 0, totalMinWidth);
 
   /**
    * `table-layout: auto` — the browser sizes columns to content,
@@ -583,9 +583,8 @@ export function DataTable<T>({
             onScroll={detachedHeader ? syncHorizontalScroll("body") : undefined}
             className={cn(
               /* الحاوية متزامنة بسلاسة ومطاطية طبيعية مع الرأس */
-              horizontalScroll || minWidth
-                ? "w-full overflow-x-auto touch-auto [-webkit-overflow-scrolling:touch] overscroll-x-contain scrollbar-x-none"
-                : "w-full overscroll-x-auto",
+              "w-full overflow-x-auto touch-pan-x [-webkit-overflow-scrolling:touch] overscroll-x-contain",
+              horizontalScroll || minWidth ? "scrollbar-x-none" : "",
               refreshing && "opacity-70 transition-opacity",
               scrollClassName,
             )}

@@ -99,10 +99,11 @@ export const toneClasses: Record<Tone, { badge: string; icon: string; text: stri
       bar: "bg-muted-foreground/40",
     },
     info: {
-      badge: "bg-tone-info text-tone-info-fg border-tone-info-fg/20",
-      icon: "text-tone-info-fg",
-      text: "text-tone-info-fg",
-      bar: "bg-tone-info-fg/60",
+      badge:
+        "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30 font-semibold shadow-2xs",
+      icon: "text-sky-600 dark:text-sky-400",
+      text: "text-sky-700 dark:text-sky-300 font-medium",
+      bar: "bg-sky-500",
     },
     success: {
       badge: "bg-tone-success text-tone-success-fg border-tone-success-fg/20",

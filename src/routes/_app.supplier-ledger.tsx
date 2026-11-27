@@ -340,7 +340,10 @@ function SupplierLedgerPage() {
     switch (type) {
       case "PURCHASE_INVOICE":
         return (
-          <Badge variant="outline" className="border-blue-500 text-blue-600">
+          <Badge
+            variant="outline"
+            className="bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30 font-semibold px-2.5 py-0.5 rounded-full"
+          >
             فاتورة مشتريات
           </Badge>
         );
