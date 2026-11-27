@@ -99,20 +99,36 @@ interface InvoiceStatusRow {
 type Tone = "success" | "info" | "warning" | "primary" | "danger" | "neutral";
 
 function sourceTone(source: string | null): Tone {
-  const key = source ?? "";
-  if (["sales_invoice", "customer_payment", "customer_advance_payment"].includes(key))
+  const key = (source ?? "").toLowerCase().trim();
+  if (
+    ["sales_invoice", "customer_payment", "customer_advance_payment", "sale", "sales"].includes(key)
+  )
     return "success";
-  if (["purchase_invoice", "supplier_payment"].includes(key)) return "info";
+  if (
+    [
+      "purchase_invoice",
+      "supplier_payment",
+      "purchase",
+      "purchases",
+      "purchase_landed_cost",
+    ].includes(key)
+  )
+    return "info";
   if (["expense", "expense_payment"].includes(key)) return "warning";
-  if (key.startsWith("production_")) return "primary";
-  if (["sales_return", "purchase_return", "journal_reversal"].includes(key)) return "danger";
+  if (key.startsWith("production_") || key === "smart_manufacture" || key === "stock_conversion")
+    return "primary";
+  if (["sales_return", "purchase_return", "journal_reversal", "reversal"].includes(key))
+    return "danger";
   return "neutral";
 }
 
 function sourceLabelForFilter(source: string | null, lang: string) {
+  const norm = (source ?? "").toLowerCase().trim();
   const labels: Record<string, [string, string]> = {
     sales_invoice: ["فاتورة مبيعات", "Sales Invoice"],
     purchase_invoice: ["فاتورة مشتريات", "Purchase Invoice"],
+    purchase: ["فاتورة مشتريات", "Purchase Invoice"],
+    purchases: ["فاتورة مشتريات", "Purchase Invoice"],
     expense: ["مصروف", "Expense"],
     expense_payment: ["سداد مصروف", "Expense Payment"],
     sales_return: ["مرتجع مبيعات", "Sales Return"],
@@ -120,12 +136,14 @@ function sourceLabelForFilter(source: string | null, lang: string) {
     stock_adjustment: ["تسوية مخزون", "Stock Adjustment"],
     customer_payment: ["تحصيل عميل", "Customer Receipt"],
     customer_advance_payment: ["دفعة مقدمة", "Customer Advance"],
+    supplier_payment: ["سداد مورد", "Supplier Payment"],
+    purchase_landed_cost: ["تكاليف مشتريات إضافية", "Purchase Landed Cost"],
     opening_balance: ["رصيد افتتاحي", "Opening Balance"],
     journal_reversal: ["عكس قيد", "Journal Reversal"],
+    smart_manufacture: ["أمر تصنيع ذكي", "Smart Manufacture"],
+    stock_conversion: ["تحويل مخزني", "Stock Conversion"],
   };
-  return (
-    labels[source ?? ""]?.[lang === "ar" ? 0 : 1] ?? (lang === "ar" ? "قيد يدوي" : "Manual Entry")
-  );
+  return labels[norm]?.[lang === "ar" ? 0 : 1] ?? (lang === "ar" ? "قيد يدوي" : "Manual Entry");
 }
 
 function quietChipClass(active: boolean) {
@@ -179,12 +197,28 @@ function GeneralLedgerPage() {
   }, []);
 
   async function loadAccounts() {
-    const { data } = await supabase
-      .from("accounts" as never)
-      .select("code,name_ar,name_en,account_type")
-      .eq("is_active", true)
-      .order("code");
-    setAccounts((data ?? []) as unknown as AccountOption[]);
+    try {
+      const { data, error: accErr } = await supabase
+        .from("accounts" as never)
+        .select("code,name_ar,account_type,is_postable")
+        .eq("is_active", true)
+        .order("code");
+
+      if (accErr) {
+        console.error("Failed to load accounts in general ledger:", accErr);
+        return;
+      }
+
+      setAccounts(
+        ((data ?? []) as any[]).map((a) => ({
+          code: a.code,
+          name_ar: a.name_ar,
+          category: a.account_type,
+        })),
+      );
+    } catch (err) {
+      console.error("Error loading accounts in general ledger:", err);
+    }
   }
 
   async function loadLedger() {
@@ -281,7 +315,7 @@ function GeneralLedgerPage() {
     [rows],
   );
 
-  const sourceLabel = (s: string | null) => sourceLabelForFilter(s, lang);
+  const sourceLabel = useCallback((s: string | null) => sourceLabelForFilter(s, lang), [lang]);
 
   const filterDefinitions = useMemo<FilterDefinition[]>(() => {
     return [
@@ -305,15 +339,18 @@ function GeneralLedgerPage() {
         ],
       },
     ];
-  }, [ar, ledgerSources, lang]);
+  }, [ar, ledgerSources, sourceLabel]);
 
-  const sortOptions = useMemo<SortOption[]>(() => [
-    { value: "entry_asc", label: ar ? "التاريخ: الأقدم أولاً" : "Date: Oldest first" },
-    { value: "entry_desc", label: ar ? "التاريخ: الأحدث أولاً" : "Date: Newest first" },
-    { value: "debit_desc", label: ar ? "الأعلى مديناً" : "Highest debit" },
-    { value: "credit_desc", label: ar ? "الأعلى دائناً" : "Highest credit" },
-    { value: "running_desc", label: ar ? "الأعلى رصيداً جارياً" : "Highest running balance" },
-  ], [ar]);
+  const sortOptions = useMemo<SortOption[]>(
+    () => [
+      { value: "entry_asc", label: ar ? "التاريخ: الأقدم أولاً" : "Date: Oldest first" },
+      { value: "entry_desc", label: ar ? "التاريخ: الأحدث أولاً" : "Date: Newest first" },
+      { value: "debit_desc", label: ar ? "الأعلى مديناً" : "Highest debit" },
+      { value: "credit_desc", label: ar ? "الأعلى دائناً" : "Highest credit" },
+      { value: "running_desc", label: ar ? "الأعلى رصيداً جارياً" : "Highest running balance" },
+    ],
+    [ar],
+  );
 
   const visibleRows = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -367,7 +404,7 @@ function GeneralLedgerPage() {
         a.entry_date.localeCompare(b.entry_date) || a.entry_number.localeCompare(b.entry_number)
       );
     });
-  }, [rows, search, sourceFilter, filters, sortKey, lang]);
+  }, [rows, search, sourceFilter, filters, sortKey, sourceLabel]);
 
   const totals = useMemo(() => {
     const debit = visibleRows.reduce((a, r) => a + r.debit, 0);
@@ -477,7 +514,7 @@ function GeneralLedgerPage() {
         ),
       },
     ];
-  }, [ar, lang]);
+  }, [ar, sourceLabel]);
 
   function handlePrintPDF() {
     printReport({
@@ -617,18 +654,10 @@ function GeneralLedgerPage() {
         {/* Primary Controls: PosDatePicker for From/To, AccountPicker, Refresh */}
         <div className="panel-elevated p-4 flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <PosDatePicker
-              label={ar ? "من" : "From"}
-              value={fromDate}
-              onChange={setFromDate}
-            />
+            <PosDatePicker label={ar ? "من" : "From"} value={fromDate} onChange={setFromDate} />
           </div>
           <div className="flex items-center gap-2">
-            <PosDatePicker
-              label={ar ? "إلى" : "To"}
-              value={toDate}
-              onChange={setToDate}
-            />
+            <PosDatePicker label={ar ? "إلى" : "To"} value={toDate} onChange={setToDate} />
           </div>
           <div className="min-w-64 flex-1">
             <AccountPicker
@@ -678,15 +707,11 @@ function GeneralLedgerPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{ar ? "العميل" : "Customer"}</TableHead>
-                      <TableHead className="text-end">
-                        {ar ? "رصيد الدفتر" : "Ledger"}
-                      </TableHead>
+                      <TableHead className="text-end">{ar ? "رصيد الدفتر" : "Ledger"}</TableHead>
                       <TableHead className="text-end">
                         {ar ? "الرصيد المخزَّن" : "Stored"}
                       </TableHead>
-                      <TableHead className="text-end">
-                        {ar ? "الفرق" : "Difference"}
-                      </TableHead>
+                      <TableHead className="text-end">{ar ? "الفرق" : "Difference"}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -739,9 +764,7 @@ function GeneralLedgerPage() {
                     <TableRow>
                       <TableHead>{ar ? "رقم الفاتورة" : "Invoice #"}</TableHead>
                       <TableHead>{ar ? "الحالة" : "Status"}</TableHead>
-                      <TableHead className="text-end">
-                        {ar ? "الإجمالي" : "Total"}
-                      </TableHead>
+                      <TableHead className="text-end">{ar ? "الإجمالي" : "Total"}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -769,7 +792,8 @@ function GeneralLedgerPage() {
               {ar ? "حركة الحساب (دفتر الأستاذ)" : "Account movement (General Ledger)"}
             </h3>
             <span className="text-xs text-muted-foreground font-mono">
-              {formatFormalDate(fromDate, { isRtl: ar })} → {formatFormalDate(toDate, { isRtl: ar })}
+              {formatFormalDate(fromDate, { isRtl: ar })} →{" "}
+              {formatFormalDate(toDate, { isRtl: ar })}
             </span>
           </div>
 
@@ -786,7 +810,11 @@ function GeneralLedgerPage() {
             filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
             sort={{ options: sortOptions, value: sortKey, onValueChange: setSortKey }}
             viewToggle={
-              <RecordsViewToggle value={viewMode} onChange={setViewMode} modes={["table", "cards", "list"]} />
+              <RecordsViewToggle
+                value={viewMode}
+                onChange={setViewMode}
+                modes={["table", "cards", "list"]}
+              />
             }
           >
             {ledgerSources.length > 0 ? (
@@ -831,11 +859,19 @@ function GeneralLedgerPage() {
             empty={{
               icon: <BookOpen className="size-6" />,
               title: rows.length
-                ? (ar ? "لا توجد حركات مطابقة للبحث أو التصفية" : "No matching movements")
-                : (ar ? "لا توجد قيود مرحّلة في هذه الفترة" : "No posted movements in this period"),
+                ? ar
+                  ? "لا توجد حركات مطابقة للبحث أو التصفية"
+                  : "No matching movements"
+                : ar
+                  ? "لا توجد قيود مرحّلة في هذه الفترة"
+                  : "No posted movements in this period",
               description: rows.length
-                ? (ar ? "جرّب تعديل البحث أو إزالة الفلاتر المحددة." : "Try clearing filters or search.")
-                : (ar ? "اختر فترة أخرى أو حساباً آخر لعرض حركاته." : "Select another date range or account."),
+                ? ar
+                  ? "جرّب تعديل البحث أو إزالة الفلاتر المحددة."
+                  : "Try clearing filters or search."
+                : ar
+                  ? "اختر فترة أخرى أو حساباً آخر لعرض حركاته."
+                  : "Select another date range or account.",
             }}
             renderCard={(row) => (
               <div className="flex h-full flex-col gap-3 rounded-2xl border border-border/80 bg-card p-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md">
@@ -852,7 +888,9 @@ function GeneralLedgerPage() {
                 </div>
                 <div className="flex items-center justify-between gap-2 border-y border-border/50 py-2 text-xs">
                   <span className="font-semibold text-foreground">{row.account_name}</span>
-                  <span className="font-mono text-[11px] text-muted-foreground">{row.account_code}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {row.account_code}
+                  </span>
                 </div>
                 {row.memo ? (
                   <p className="line-clamp-2 text-xs text-muted-foreground">{row.memo}</p>
@@ -905,7 +943,10 @@ function GeneralLedgerPage() {
                     <span className="font-mono text-[10px] text-muted-foreground">
                       ({row.account_code})
                     </span>
-                    <StatusBadge tone={sourceTone(row.source_type)} className="text-[10px] py-0 px-1.5">
+                    <StatusBadge
+                      tone={sourceTone(row.source_type)}
+                      className="text-[10px] py-0 px-1.5"
+                    >
                       {sourceLabel(row.source_type)}
                     </StatusBadge>
                   </div>

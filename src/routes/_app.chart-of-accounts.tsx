@@ -17,13 +17,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   FolderTree,
   ChevronDown,
   ChevronRight,
@@ -36,12 +29,18 @@ import {
   RefreshCw,
   FileText,
   X,
-  Landmark,
   SearchCheck,
-  ArrowUpDown,
+  Building2,
+  Wallet,
+  Scale,
+  TrendingUp,
+  TrendingDown,
+  Filter,
 } from "lucide-react";
 import { VortexSearchInput } from "@/components/vortex-ui/inputs/vortex-search-input";
+import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/chart-of-accounts")({
   head: () => ({
@@ -54,7 +53,7 @@ export const Route = createFileRoute("/_app/chart-of-accounts")({
   ),
 });
 
-interface AccountNode {
+export interface AccountNode {
   id: string;
   code: string;
   name_ar: string;
@@ -72,48 +71,104 @@ interface AccountNode {
   children_count: number;
 }
 
+type AccountTypeFilter = "ALL" | "ASSET" | "LIABILITY" | "EQUITY" | "REVENUE" | "EXPENSE";
+type AccountScopeFilter = "ALL" | "POSTABLE" | "PARENT" | "ACTIVE_BALANCE" | "SYSTEM";
+
+/** Derives correct structural hierarchy and parent code when database links are partial */
+function inferAccountHierarchy(
+  code: string,
+  rawParentCode: string | null,
+  rawLevel: number,
+): { parentCode: string | null; level: number } {
+  const clean = code.trim();
+  if (["1000", "2000", "3000", "4000", "5000"].includes(clean)) {
+    return { parentCode: null, level: 1 };
+  }
+  if (clean.length === 4 && clean.endsWith("00")) {
+    const rootCode = `${clean[0]}000`;
+    return { parentCode: rawParentCode ?? rootCode, level: 2 };
+  }
+  if (clean.length === 4) {
+    const groupCode = `${clean.slice(0, 2)}00`;
+    return { parentCode: rawParentCode ?? groupCode, level: 3 };
+  }
+  if (clean.length > 4) {
+    const parentCode = rawParentCode ?? clean.slice(0, 4);
+    return { parentCode, level: Math.max(rawLevel, 4) };
+  }
+  return { parentCode: rawParentCode, level: rawLevel || 1 };
+}
+
 function ChartOfAccountsPage() {
   const { dir } = useI18n();
   const isRtl = dir === "rtl";
   const [accounts, setAccounts] = useState<AccountNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<string>("ALL");
-  const [postableFilter, setPostableFilter] = useState<string>("ALL");
+  const [typeFilter, setTypeFilter] = useState<AccountTypeFilter>("ALL");
+  const [scopeFilter, setScopeFilter] = useState<AccountScopeFilter>("ALL");
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
 
   const fetchAccounts = useCallback(async () => {
     setLoading(true);
     try {
-      // شجرة الدليل عبر الباك اند (get_chart_of_accounts_tree المنقولة — المرحلة 12).
       const data = await chartOfAccountsFn();
-      const mapped = (data || []).map((a: any) => ({
-        id: a.id,
-        code: a.code,
-        name_ar: a.name_ar,
-        account_type: a.account_type,
-        parent_id: a.parent_id,
-        parent_code: a.parent_code,
-        level: Number(a.level) || 1,
-        is_postable: Boolean(a.is_postable),
-        is_system: Boolean(a.is_system),
-        is_active: Boolean(a.is_active),
-        notes: a.notes,
-        total_debit: Number(a.total_debit) || 0,
-        total_credit: Number(a.total_credit) || 0,
-        current_balance: Number(a.current_balance) || 0,
-        children_count: Number(a.children_count) || 0,
-      }));
+      const rawList = data || [];
+      const codeMap = new Map<string, any>(rawList.map((a: any) => [a.code, a]));
+
+      const mapped: AccountNode[] = rawList.map((a: any) => {
+        let parentCode = a.parent_code ?? null;
+        if (!parentCode && a.parent_id) {
+          const parentObj = rawList.find((p: any) => p.id === a.parent_id);
+          if (parentObj) parentCode = parentObj.code;
+        }
+
+        const inferred = inferAccountHierarchy(a.code, parentCode, Number(a.level) || 1);
+
+        return {
+          id: a.id,
+          code: a.code,
+          name_ar: a.name_ar,
+          account_type: a.account_type,
+          parent_id: a.parent_id,
+          parent_code: inferred.parentCode,
+          level: inferred.level,
+          is_postable: Boolean(a.is_postable),
+          is_system: Boolean(a.is_system),
+          is_active: Boolean(a.is_active),
+          notes: a.notes,
+          total_debit: Number(a.total_debit) || 0,
+          total_credit: Number(a.total_credit) || 0,
+          current_balance: Number(a.current_balance) || 0,
+          children_count: Number(a.children_count) || 0,
+        };
+      });
+
+      // Recalculate children_count if needed
+      const parentCounts = new Map<string, number>();
+      mapped.forEach((acc) => {
+        if (acc.parent_code) {
+          parentCounts.set(acc.parent_code, (parentCounts.get(acc.parent_code) || 0) + 1);
+        }
+      });
+
+      mapped.forEach((acc) => {
+        const derivedCount = parentCounts.get(acc.code) || 0;
+        if (derivedCount > 0 && acc.children_count === 0) {
+          acc.children_count = derivedCount;
+        }
+      });
+
       setAccounts(mapped);
-    } catch {
-      // keep empty
+    } catch (err) {
+      console.error("Failed to load chart of accounts tree:", err);
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchAccounts();
+    void fetchAccounts();
   }, [fetchAccounts]);
 
   const toggleCollapse = (code: string) => {
@@ -134,82 +189,207 @@ function ChartOfAccountsPage() {
     setCollapsedNodes(next);
   };
 
-  // Search is tolerant (Arabic letter variants, diacritics, and small typos).
-  // Matching descendants keep their ancestors visible so the tree context is never lost.
+  // Maps for fast tree lookups
+  const byCode = useMemo(() => new Map(accounts.map((a) => [a.code, a])), [accounts]);
+  const byId = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+
+  // Counts by Type
+  const countsByType = useMemo(() => {
+    const res: Record<AccountTypeFilter, number> = {
+      ALL: accounts.length,
+      ASSET: 0,
+      LIABILITY: 0,
+      EQUITY: 0,
+      REVENUE: 0,
+      EXPENSE: 0,
+    };
+    for (const a of accounts) {
+      if (res[a.account_type] !== undefined) {
+        res[a.account_type]++;
+      }
+    }
+    return res;
+  }, [accounts]);
+
+  // Counts by Scope
+  const countsByScope = useMemo(() => {
+    return {
+      ALL: accounts.length,
+      POSTABLE: accounts.filter((a) => a.is_postable).length,
+      PARENT: accounts.filter((a) => !a.is_postable).length,
+      ACTIVE_BALANCE: accounts.filter(
+        (a) => a.current_balance !== 0 || a.total_debit > 0 || a.total_credit > 0,
+      ).length,
+      SYSTEM: accounts.filter((a) => a.is_system).length,
+    };
+  }, [accounts]);
+
+  // Statistics for KPIs
+  const totalCount = accounts.length;
+  const parentCount = countsByScope.PARENT;
+  const postableCount = countsByScope.POSTABLE;
+  const systemCount = countsByScope.SYSTEM;
+
+  // Filter and hierarchical collapse processing
   const filteredAccounts = useMemo(() => {
     const query = searchQuery.trim();
+
+    // 1. Filter nodes by matching criteria
     const matches = accounts.filter((account) => {
       if (typeFilter !== "ALL" && account.account_type !== typeFilter) return false;
-      if (postableFilter === "POSTABLE" && !account.is_postable) return false;
-      if (postableFilter === "PARENT" && account.is_postable) return false;
+
+      if (scopeFilter === "POSTABLE" && !account.is_postable) return false;
+      if (scopeFilter === "PARENT" && account.is_postable) return false;
+      if (
+        scopeFilter === "ACTIVE_BALANCE" &&
+        account.current_balance === 0 &&
+        account.total_debit === 0 &&
+        account.total_credit === 0
+      )
+        return false;
+      if (scopeFilter === "SYSTEM" && !account.is_system) return false;
+
       if (!query) return true;
       return fuzzyMatch([account.code, account.name_ar, account.notes ?? ""].join(" "), query);
     });
 
+    // 2. Keep ancestors visible when searching
     const visibleIds = new Set(matches.map((account) => account.id));
     if (query) {
-      const byId = new Map(accounts.map((account) => [account.id, account]));
       for (const account of matches) {
         let parentId = account.parent_id;
+        let parentCode = account.parent_code;
         let guard = 0;
-        while (parentId && guard++ < 12) {
-          const parent = byId.get(parentId);
+        while ((parentId || parentCode) && guard++ < 15) {
+          const parent = parentId ? byId.get(parentId) : parentCode ? byCode.get(parentCode) : null;
           if (!parent) break;
           visibleIds.add(parent.id);
           parentId = parent.parent_id;
+          parentCode = parent.parent_code;
         }
       }
     }
 
-    const byCode = new Map(accounts.map((account) => [account.code, account]));
-    return accounts.filter((account) => {
+    // 3. Apply collapse hiding (ancestral check)
+    const afterCollapse = accounts.filter((account) => {
       if (!visibleIds.has(account.id)) return false;
-      if (query) return true;
-      let parentCode = account.parent_code;
+      if (query) return true; // Keep visible when searching
+
+      let currParentCode = account.parent_code;
+      let currParentId = account.parent_id;
       let guard = 0;
-      while (parentCode && guard++ < 12) {
-        if (collapsedNodes[parentCode]) return false;
-        parentCode = byCode.get(parentCode)?.parent_code ?? null;
+
+      while ((currParentCode || currParentId) && guard++ < 15) {
+        if (currParentCode && collapsedNodes[currParentCode]) return false;
+
+        const parentNode = currParentId
+          ? byId.get(currParentId)
+          : currParentCode
+            ? byCode.get(currParentCode)
+            : null;
+        if (!parentNode) {
+          if (currParentCode && currParentCode.length === 4 && !currParentCode.endsWith("000")) {
+            const rootCode = `${currParentCode[0]}000`;
+            if (collapsedNodes[rootCode]) return false;
+          }
+          break;
+        }
+
+        if (collapsedNodes[parentNode.code]) return false;
+        currParentCode = parentNode.parent_code;
+        currParentId = parentNode.parent_id;
       }
       return true;
     });
-  }, [accounts, typeFilter, postableFilter, searchQuery, collapsedNodes]);
 
-  // Statistics
-  const totalCount = accounts.length;
-  const parentCount = accounts.filter((a) => !a.is_postable).length;
-  const postableCount = accounts.filter((a) => a.is_postable).length;
-  const systemCount = accounts.filter((a) => a.is_system).length;
+    // 4. Stable depth-first hierarchical sorting
+    // Group accounts by parent_code so children immediately follow their parents
+    const childrenByParent = new Map<string | null, AccountNode[]>();
+    for (const acc of afterCollapse) {
+      const p = acc.parent_code;
+      const list = childrenByParent.get(p) || [];
+      list.push(acc);
+      childrenByParent.set(p, list);
+    }
+
+    // Sort each sibling group by code
+    for (const [, list] of childrenByParent) {
+      list.sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+    }
+
+    const result: AccountNode[] = [];
+    const visited = new Set<string>();
+
+    function appendBranch(parentCode: string | null) {
+      const children = childrenByParent.get(parentCode) || [];
+      for (const child of children) {
+        if (!visited.has(child.id)) {
+          visited.add(child.id);
+          result.push(child);
+          appendBranch(child.code);
+        }
+      }
+    }
+
+    // Start with root accounts (null or 1000-5000 whose parents are not in childrenByParent)
+    appendBranch(null);
+
+    // Any accounts that were orphaned or not reachable through null
+    for (const acc of afterCollapse) {
+      if (!visited.has(acc.id)) {
+        visited.add(acc.id);
+        result.push(acc);
+        appendBranch(acc.code);
+      }
+    }
+
+    return result;
+  }, [accounts, typeFilter, scopeFilter, searchQuery, collapsedNodes, byId, byCode]);
 
   const getTypeBadge = (type: string) => {
     switch (type) {
       case "ASSET":
         return (
-          <Badge variant="outline" className="border-blue-500 text-blue-600 bg-blue-50/50">
+          <Badge
+            variant="outline"
+            className="border-sky-500/40 text-sky-700 dark:text-sky-300 bg-sky-500/10 font-semibold"
+          >
             أصول
           </Badge>
         );
       case "LIABILITY":
         return (
-          <Badge variant="outline" className="border-amber-500 text-amber-700 bg-amber-50/50">
+          <Badge
+            variant="outline"
+            className="border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10 font-semibold"
+          >
             خصوم والتزامات
           </Badge>
         );
       case "EQUITY":
         return (
-          <Badge variant="outline" className="border-purple-500 text-purple-700 bg-purple-50/50">
+          <Badge
+            variant="outline"
+            className="border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10 font-semibold"
+          >
             حقوق ملكية
           </Badge>
         );
       case "REVENUE":
         return (
-          <Badge variant="outline" className="border-emerald-500 text-emerald-700 bg-emerald-50/50">
+          <Badge
+            variant="outline"
+            className="border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 font-semibold"
+          >
             إيرادات
           </Badge>
         );
       case "EXPENSE":
         return (
-          <Badge variant="outline" className="border-rose-500 text-rose-700 bg-rose-50/50">
+          <Badge
+            variant="outline"
+            className="border-rose-500/40 text-rose-700 dark:text-rose-300 bg-rose-500/10 font-semibold"
+          >
             مصروفات
           </Badge>
         );
@@ -218,12 +398,76 @@ function ChartOfAccountsPage() {
     }
   };
 
-  const activeFilters = Number(typeFilter !== "ALL") + Number(postableFilter !== "ALL");
+  const activeFilters = Number(typeFilter !== "ALL") + Number(scopeFilter !== "ALL");
   const clearFilters = () => {
     setSearchQuery("");
     setTypeFilter("ALL");
-    setPostableFilter("ALL");
+    setScopeFilter("ALL");
   };
+
+  // Sidebar list configurations
+  const typeFilterItems = [
+    {
+      key: "ALL",
+      label: "كل التصنيفات",
+      icon: Building2,
+      count: countsByType.ALL,
+      color: "text-primary",
+    },
+    {
+      key: "ASSET",
+      label: "الأصول (1000)",
+      icon: Wallet,
+      count: countsByType.ASSET,
+      color: "text-sky-600 dark:text-sky-400",
+    },
+    {
+      key: "LIABILITY",
+      label: "الخصوم (2000)",
+      icon: Scale,
+      count: countsByType.LIABILITY,
+      color: "text-amber-600 dark:text-amber-400",
+    },
+    {
+      key: "EQUITY",
+      label: "حقوق الملكية (3000)",
+      icon: ShieldAlert,
+      count: countsByType.EQUITY,
+      color: "text-purple-600 dark:text-purple-400",
+    },
+    {
+      key: "REVENUE",
+      label: "الإيرادات (4000)",
+      icon: TrendingUp,
+      count: countsByType.REVENUE,
+      color: "text-emerald-600 dark:text-emerald-400",
+    },
+    {
+      key: "EXPENSE",
+      label: "المصروفات (5000)",
+      icon: TrendingDown,
+      count: countsByType.EXPENSE,
+      color: "text-rose-600 dark:text-rose-400",
+    },
+  ] as const;
+
+  const scopeFilterItems = [
+    { key: "ALL", label: "جميع الحسابات", icon: FolderTree, count: countsByScope.ALL },
+    {
+      key: "POSTABLE",
+      label: "قابلة للترحيل (فرعية)",
+      icon: BookOpen,
+      count: countsByScope.POSTABLE,
+    },
+    { key: "PARENT", label: "حسابات رئيسية وتجميعية", icon: Layers, count: countsByScope.PARENT },
+    {
+      key: "ACTIVE_BALANCE",
+      label: "حسابات ذات رصيد نشط",
+      icon: CheckCircle2,
+      count: countsByScope.ACTIVE_BALANCE,
+    },
+    { key: "SYSTEM", label: "حسابات النظام المحمية", icon: Lock, count: countsByScope.SYSTEM },
+  ] as const;
 
   return (
     <div
@@ -242,7 +486,7 @@ function ChartOfAccountsPage() {
               disabled={loading}
               className="min-h-10 flex-1 gap-2 rounded-xl sm:flex-none"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw className={cn("size-4", loading && "animate-spin")} />
               تحديث
             </Button>
             <Button
@@ -251,7 +495,7 @@ function ChartOfAccountsPage() {
               onClick={expandAll}
               className="min-h-10 flex-1 gap-2 rounded-xl sm:flex-none"
             >
-              <Layers className="h-4 w-4" />
+              <Layers className="size-4" />
               توسيع الكل
             </Button>
             <Button
@@ -260,134 +504,77 @@ function ChartOfAccountsPage() {
               onClick={collapseAll}
               className="min-h-10 flex-1 gap-2 rounded-xl sm:flex-none"
             >
-              <FolderTree className="h-4 w-4" />
+              <FolderTree className="size-4" />
               طي الشجرة
             </Button>
           </div>
         }
       />
 
-      {/* Summary strip: keeps the key account counts without adding noisy descriptions. */}
+      {/* Unified Metric Cards */}
       <section className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="ملخص دليل الحسابات">
-        {[
-          {
-            label: "إجمالي الحسابات",
-            value: totalCount,
-            icon: FolderTree,
-            tone: "text-primary bg-primary/10",
-            detail: "حساب في الدليل",
-          },
-          {
-            label: "حسابات تجميعية",
-            value: parentCount,
-            icon: Layers,
-            tone: "text-amber-600 bg-amber-500/10",
-            detail: "للتنظيم والتجميع",
-          },
-          {
-            label: "قابلة للترحيل",
-            value: postableCount,
-            icon: BookOpen,
-            tone: "text-emerald-600 bg-emerald-500/10",
-            detail: "للقيد المباشر",
-          },
-          {
-            label: "حسابات محمية",
-            value: systemCount,
-            icon: Lock,
-            tone: "text-blue-600 bg-blue-500/10",
-            detail: "يديرها النظام",
-          },
-        ].map((item) => {
-          const Icon = item.icon;
-          return (
-            <Card
-              key={item.label}
-              className="overflow-hidden rounded-2xl border-border/70 shadow-sm transition-shadow hover:shadow-md"
-            >
-              <CardContent className="flex min-h-[88px] items-center justify-between gap-3 p-3.5 sm:p-4">
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-muted-foreground">
-                    {item.label}
-                  </p>
-                  <div className="mt-1 flex items-baseline gap-2">
-                    <span className="text-2xl font-black tabular-nums tracking-tight">
-                      {item.value}
-                    </span>
-                    <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                      {item.detail}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  className={`grid size-10 shrink-0 place-items-center rounded-xl ${item.tone}`}
-                >
-                  <Icon className="size-5" />
-                </span>
-              </CardContent>
-            </Card>
-          );
-        })}
+        <VortexMetricCard
+          title="إجمالي الحسابات"
+          value={totalCount}
+          icon={FolderTree}
+          tone="primary"
+          description="حساب مسجل بالدليل المحاسبي"
+          loading={loading}
+        />
+        <VortexMetricCard
+          title="حسابات تجميعية"
+          value={parentCount}
+          icon={Layers}
+          tone="warning"
+          description="للتنظيم وتجميع المراكز"
+          loading={loading}
+        />
+        <VortexMetricCard
+          title="قابلة للترحيل"
+          value={postableCount}
+          icon={BookOpen}
+          tone="success"
+          description="للقيود والحركات المباشرة"
+          loading={loading}
+        />
+        <VortexMetricCard
+          title="حسابات محمية"
+          value={systemCount}
+          icon={Lock}
+          tone="info"
+          description="حسابات نظام محكمة ومؤمنة"
+          loading={loading}
+        />
       </section>
 
-      {/* Unified search and compact filters */}
-      <Card className="overflow-hidden rounded-2xl border-border/70 shadow-sm">
+      {/* Search Header Strip */}
+      <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
         <CardContent className="space-y-3 p-3.5 sm:p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1">
               <VortexSearchInput
                 value={searchQuery}
                 onValueChange={setSearchQuery}
-                placeholder="ابحث برقم الحساب أو اسمه أو ملاحظاته… حتى مع أخطاء بسيطة"
+                placeholder="ابحث برقم الحساب أو اسمه أو ملاحظاته… حتى مع أخطاء كتابية بسيطة (اضغط / للتركيز)"
                 resultCount={filteredAccounts.length}
                 enableSlashShortcut
-                className="h-11 rounded-xl border-border/80 bg-background text-sm shadow-xs"
+                className="h-11 rounded-xl border-border/80 bg-background text-sm shadow-2xs"
                 aria-label="البحث في دليل الحسابات"
               />
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex min-w-[150px] flex-1 items-center gap-2 rounded-xl border border-border/70 bg-background px-3 sm:flex-none">
-                <Landmark className="size-4 shrink-0 text-muted-foreground" />
-                <Select value={typeFilter} onValueChange={setTypeFilter}>
-                  <SelectTrigger className="h-10 w-full border-0 bg-transparent px-0 text-xs shadow-none focus:ring-0 sm:w-[150px]">
-                    <SelectValue placeholder="نوع الحساب" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">كل الأنواع</SelectItem>
-                    <SelectItem value="ASSET">الأصول</SelectItem>
-                    <SelectItem value="LIABILITY">الخصوم والالتزامات</SelectItem>
-                    <SelectItem value="EQUITY">حقوق الملكية</SelectItem>
-                    <SelectItem value="REVENUE">الإيرادات</SelectItem>
-                    <SelectItem value="EXPENSE">المصروفات</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex min-w-[155px] flex-1 items-center gap-2 rounded-xl border border-border/70 bg-background px-3 sm:flex-none">
-                <ArrowUpDown className="size-4 shrink-0 text-muted-foreground" />
-                <Select value={postableFilter} onValueChange={setPostableFilter}>
-                  <SelectTrigger className="h-10 w-full border-0 bg-transparent px-0 text-xs shadow-none focus:ring-0 sm:w-[165px]">
-                    <SelectValue placeholder="قابلية الترحيل" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">جميع الحسابات</SelectItem>
-                    <SelectItem value="POSTABLE">قابلة للترحيل</SelectItem>
-                    <SelectItem value="PARENT">حسابات تجميعية</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
           </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
               <span className="inline-flex items-center gap-1.5 font-medium">
-                <SearchCheck className="size-3.5 text-primary" /> البحث يقبل اختلافات الكتابة
-                العربية البسيطة
+                <SearchCheck className="size-3.5 text-primary" /> البحث الذكي يحتفظ بالسياق الهرمي
+                للحسابات المطابقة
               </span>
               <span className="hidden text-border sm:inline">•</span>
-              <span>{filteredAccounts.length} نتيجة ظاهرة</span>
+              <span className="font-bold text-foreground">{filteredAccounts.length} حساب ظاهر</span>
               {activeFilters > 0 && (
-                <Badge variant="secondary" className="rounded-full">
-                  {activeFilters} مرشح نشط
+                <Badge variant="secondary" className="rounded-full font-semibold">
+                  {activeFilters} فلتر نشط
                 </Badge>
               )}
             </div>
@@ -398,206 +585,328 @@ function ChartOfAccountsPage() {
                 onClick={clearFilters}
                 className="h-8 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground hover:text-destructive"
               >
-                <X className="size-3.5" /> مسح البحث والمرشحات
+                <X className="size-3.5" /> مسح البحث والفلاتر
               </Button>
             )}
           </div>
         </CardContent>
       </Card>
 
-      {/* Responsive account tree */}
-      <Card className="overflow-hidden rounded-2xl border-border/70 shadow-sm">
-        <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-              <FolderTree className="size-5" />
-            </span>
-            <div className="min-w-0">
-              <CardTitle className="truncate text-sm font-bold sm:text-base">
-                شجرة دليل الحسابات
+      {/* Main Layout: 2 Sidebar Filter Lists + Responsive Tree Table */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-4">
+        {/* Elegant Filter Lists (Sidebar) */}
+        <aside className="space-y-4 lg:col-span-1">
+          {/* List 1: Types */}
+          <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
+            <CardHeader className="border-b border-border/60 bg-muted/20 px-4 py-3">
+              <CardTitle className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <Building2 className="size-4 text-primary" />
+                التصنيفات المحاسبية (الأنواع)
               </CardTitle>
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
-                الرمز، التصنيف، حالة الترحيل، والأرصدة المحاسبية
-              </p>
-            </div>
-          </div>
-          <Badge
-            variant="outline"
-            className="shrink-0 rounded-full bg-background px-2.5 py-1 text-[11px] font-semibold tabular-nums"
-          >
-            {filteredAccounts.length} / {totalCount}
-          </Badge>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="w-full overflow-x-auto">
-            <Table className="min-w-[950px]">
-              <TableHeader>
-                <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead className="min-w-[300px] px-4">الحساب</TableHead>
-                  <TableHead className="min-w-[125px]">التصنيف</TableHead>
-                  <TableHead className="w-[88px]">المستوى</TableHead>
-                  <TableHead className="min-w-[130px]">الترحيل</TableHead>
-                  <TableHead className="min-w-[130px] text-end">إجمالي المدين</TableHead>
-                  <TableHead className="min-w-[130px] text-end">إجمالي الدائن</TableHead>
-                  <TableHead className="min-w-[140px] text-end">الرصيد</TableHead>
-                  <TableHead className="w-[75px] text-center">الأستاذ</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={8}
-                      className="h-36 text-center text-sm text-muted-foreground"
+            </CardHeader>
+            <CardContent className="p-2">
+              <nav className="space-y-1" aria-label="فلاتر نوع الحساب">
+                {typeFilterItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = typeFilter === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setTypeFilter(item.key as AccountTypeFilter)}
+                      className={cn(
+                        "w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-primary/10 text-primary font-bold shadow-2xs ring-1 ring-primary/20"
+                          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                      )}
                     >
-                      <RefreshCw className="mx-auto mb-2 size-5 animate-spin text-primary" />
-                      جاري تحميل شجرة الحسابات…
-                    </TableCell>
-                  </TableRow>
-                ) : filteredAccounts.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={8} className="h-44 text-center">
-                      <div className="mx-auto flex max-w-sm flex-col items-center gap-2 text-muted-foreground">
-                        <span className="grid size-11 place-items-center rounded-full bg-muted">
-                          <Search className="size-5" />
-                        </span>
-                        <p className="font-semibold text-foreground">لا توجد حسابات مطابقة</p>
-                        <p className="text-xs">جرّب جزءاً من الاسم أو الرمز، أو خفف المرشحات.</p>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="mt-1 rounded-lg"
-                          onClick={clearFilters}
-                        >
-                          عرض جميع الحسابات
-                        </Button>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Icon className={cn("size-4 shrink-0", item.color)} />
+                        <span className="truncate">{item.label}</span>
                       </div>
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  filteredAccounts.map((a) => {
-                    const isCollapsed = collapsedNodes[a.code];
-                    const hasChildren = a.children_count > 0 || !a.is_postable;
-                    const indentPadding = Math.min((a.level - 1) * 18, 108);
-                    return (
-                      <TableRow
-                        key={a.id}
-                        className={`group border-b border-border/50 transition-colors hover:bg-primary/[0.035] ${!a.is_postable ? "bg-muted/15" : ""}`}
+                      <Badge
+                        variant={active ? "default" : "secondary"}
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[10px] tabular-nums shrink-0",
+                          active && "bg-primary text-primary-foreground",
+                        )}
                       >
-                        <TableCell className="px-4 py-2.5">
-                          <div
-                            className="flex min-w-0 items-center gap-2"
-                            style={{ paddingRight: `${indentPadding}px` }}
-                          >
-                            {hasChildren ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleCollapse(a.code)}
-                                className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                                aria-label={isCollapsed ? "توسيع الحساب" : "طي الحساب"}
-                              >
-                                {isCollapsed ? (
-                                  <ChevronRight className="size-4" />
-                                ) : (
-                                  <ChevronDown className="size-4" />
-                                )}
-                              </button>
-                            ) : (
-                              <span className="w-7 shrink-0 text-center text-muted-foreground/40">
-                                ·
-                              </span>
-                            )}
-                            <span className="shrink-0 rounded-md border border-primary/10 bg-primary/[0.06] px-2 py-1 font-mono text-[11px] font-bold tabular-nums text-primary">
-                              {a.code}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <span
-                                className={`block truncate text-xs ${a.is_postable ? "font-medium" : "font-bold"}`}
-                                title={a.name_ar}
-                              >
-                                {a.name_ar}
-                              </span>
-                              {a.parent_code && (
-                                <span className="block truncate font-mono text-[10px] text-muted-foreground/75">
-                                  تابع لـ {a.parent_code}
-                                </span>
-                              )}
-                            </div>
-                            {a.children_count > 0 && (
-                              <Badge
-                                variant="secondary"
-                                className="shrink-0 rounded-full px-2 py-0.5 text-[10px]"
-                              >
-                                {a.children_count} فرعي
-                              </Badge>
-                            )}
-                            {a.is_system && (
-                              <span
-                                title="حساب نظام محمي"
-                                className="grid size-6 shrink-0 place-items-center rounded-md bg-blue-500/10 text-blue-600"
-                              >
-                                <Lock className="size-3" />
-                              </span>
-                            )}
-                          </div>
-                        </TableCell>
-                        <TableCell>{getTypeBadge(a.account_type)}</TableCell>
-                        <TableCell>
-                          <Badge variant="outline" className="rounded-md text-[10px] tabular-nums">
-                            {a.level}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {a.is_postable ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                              <CheckCircle2 className="size-3.5" />
-                              قابل للقيد
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                              <ShieldAlert className="size-3.5" />
-                              تجميعي
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
-                          {a.total_debit > 0 ? money(a.total_debit) : "—"}
-                        </TableCell>
-                        <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
-                          {a.total_credit > 0 ? money(a.total_credit) : "—"}
-                        </TableCell>
-                        <TableCell className="text-end font-mono text-xs font-bold tabular-nums text-foreground">
-                          {a.current_balance !== 0 ? money(a.current_balance) : "0.00"}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          {a.is_postable && (
-                            <Link
-                              to="/general-ledger"
-                              search={{ accountCode: a.code } as any}
-                              className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                              title="عرض حركة الحساب في الأستاذ العام"
-                              aria-label={`فتح الأستاذ العام للحساب ${a.code}`}
-                            >
-                              <FileText className="size-4" />
-                            </Link>
-                          )}
+                        {item.count}
+                      </Badge>
+                    </button>
+                  );
+                })}
+              </nav>
+            </CardContent>
+          </Card>
+
+          {/* List 2: Nature & Posting Scope */}
+          <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
+            <CardHeader className="border-b border-border/60 bg-muted/20 px-4 py-3">
+              <CardTitle className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <Filter className="size-4 text-primary" />
+                طبيعة الحساب والترحيل
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-2">
+              <nav className="space-y-1" aria-label="فلاتر نطاق الحساب">
+                {scopeFilterItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = scopeFilter === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setScopeFilter(item.key as AccountScopeFilter)}
+                      className={cn(
+                        "w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-primary/10 text-primary font-bold shadow-2xs ring-1 ring-primary/20"
+                          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                      )}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Icon className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{item.label}</span>
+                      </div>
+                      <Badge
+                        variant={active ? "default" : "secondary"}
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[10px] tabular-nums shrink-0",
+                          active && "bg-primary text-primary-foreground",
+                        )}
+                      >
+                        {item.count}
+                      </Badge>
+                    </button>
+                  );
+                })}
+              </nav>
+            </CardContent>
+          </Card>
+        </aside>
+
+        {/* Account Tree Table View */}
+        <div className="lg:col-span-3">
+          <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
+            <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3 sm:px-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                  <FolderTree className="size-4.5" />
+                </span>
+                <div className="min-w-0">
+                  <CardTitle className="truncate text-sm font-bold sm:text-base">
+                    شجرة دليل الحسابات
+                  </CardTitle>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    انطواء هرمي تفاعلي، الرمز، التصنيف، وحالة الترحيل والأرصدة
+                  </p>
+                </div>
+              </div>
+              <Badge
+                variant="outline"
+                className="shrink-0 rounded-full bg-background px-2.5 py-1 text-[11px] font-semibold tabular-nums"
+              >
+                {filteredAccounts.length} / {totalCount}
+              </Badge>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="w-full overflow-x-auto touch-pan-x [-webkit-overflow-scrolling:touch] overscroll-x-contain">
+                <Table className="min-w-[960px]">
+                  <TableHeader>
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableHead className="min-w-[320px] px-4">الحساب والتسلسل الهرمي</TableHead>
+                      <TableHead className="min-w-[125px]">التصنيف</TableHead>
+                      <TableHead className="w-[75px] text-center">المستوى</TableHead>
+                      <TableHead className="min-w-[120px]">الترحيل</TableHead>
+                      <TableHead className="min-w-[125px] text-end">إجمالي المدين</TableHead>
+                      <TableHead className="min-w-[125px] text-end">إجمالي الدائن</TableHead>
+                      <TableHead className="min-w-[135px] text-end">الرصيد المحاسبي</TableHead>
+                      <TableHead className="w-[75px] text-center">الأستاذ</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {loading ? (
+                      <TableRow>
+                        <TableCell
+                          colSpan={8}
+                          className="h-36 text-center text-sm text-muted-foreground"
+                        >
+                          <RefreshCw className="mx-auto mb-2 size-5 animate-spin text-primary" />
+                          جاري تحميل شجرة الحسابات…
                         </TableCell>
                       </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/15 px-4 py-3 text-[11px] text-muted-foreground sm:px-5">
-            <span className="inline-flex items-center gap-1.5">
-              <Lock className="size-3.5 text-blue-600" />
-              حسابات النظام محمية من التعديل المباشر
-            </span>
-            <span>اضغط على رمز التوسيع لاستعراض الحسابات التابعة</span>
-          </div>
-        </CardContent>
-      </Card>
+                    ) : filteredAccounts.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={8} className="h-44 text-center">
+                          <div className="mx-auto flex max-w-sm flex-col items-center gap-2 text-muted-foreground">
+                            <span className="grid size-11 place-items-center rounded-full bg-muted">
+                              <Search className="size-5" />
+                            </span>
+                            <p className="font-semibold text-foreground">لا توجد حسابات مطابقة</p>
+                            <p className="text-xs">
+                              جرّب جزءاً من الاسم أو الرمز، أو خفف الفلاتر المختارة.
+                            </p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="mt-1 rounded-xl"
+                              onClick={clearFilters}
+                            >
+                              عرض جميع الحسابات
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredAccounts.map((a) => {
+                        const isCollapsed = collapsedNodes[a.code];
+                        const hasChildren = a.children_count > 0 || !a.is_postable;
+                        const indentPx = Math.min((a.level - 1) * 22, 110);
+
+                        return (
+                          <TableRow
+                            key={a.id}
+                            className={cn(
+                              "group border-b border-border/50 transition-colors hover:bg-primary/[0.035]",
+                              !a.is_postable && "bg-muted/15 font-semibold",
+                              a.level === 1 && "bg-muted/30 font-bold",
+                            )}
+                          >
+                            <TableCell className="px-4 py-2.5">
+                              <div
+                                className="flex min-w-0 items-center gap-2"
+                                style={{ paddingRight: `${indentPx}px` }}
+                              >
+                                {hasChildren ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCollapse(a.code)}
+                                    className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                                    aria-label={isCollapsed ? "توسيع الحساب" : "طي الحساب"}
+                                  >
+                                    {isCollapsed ? (
+                                      <ChevronRight className="size-4" />
+                                    ) : (
+                                      <ChevronDown className="size-4" />
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span className="w-7 shrink-0 text-center text-muted-foreground/40">
+                                    •
+                                  </span>
+                                )}
+                                <span
+                                  className={cn(
+                                    "shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums",
+                                    a.level === 1
+                                      ? "border-primary/40 bg-primary/15 text-primary"
+                                      : "border-border/70 bg-surface-2 text-foreground",
+                                  )}
+                                >
+                                  {a.code}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <span
+                                    className={cn(
+                                      "block truncate text-xs",
+                                      a.level === 1
+                                        ? "text-sm font-extrabold text-foreground"
+                                        : a.is_postable
+                                          ? "font-medium text-foreground"
+                                          : "font-bold text-foreground",
+                                    )}
+                                    title={a.name_ar}
+                                  >
+                                    {a.name_ar}
+                                  </span>
+                                  {a.parent_code && a.level > 1 && (
+                                    <span className="block truncate font-mono text-[10px] text-muted-foreground/75">
+                                      تابع لـ {a.parent_code}
+                                    </span>
+                                  )}
+                                </div>
+                                {a.children_count > 0 && (
+                                  <Badge
+                                    variant="secondary"
+                                    className="shrink-0 rounded-full px-2 py-0.5 text-[10px] tabular-nums font-semibold"
+                                  >
+                                    {a.children_count} فرعي
+                                  </Badge>
+                                )}
+                                {a.is_system && (
+                                  <span
+                                    title="حساب نظام محمي"
+                                    className="grid size-6 shrink-0 place-items-center rounded-md bg-blue-500/10 text-blue-600"
+                                  >
+                                    <Lock className="size-3" />
+                                  </span>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell>{getTypeBadge(a.account_type)}</TableCell>
+                            <TableCell className="text-center">
+                              <Badge
+                                variant="outline"
+                                className="rounded-md text-[10px] tabular-nums font-semibold"
+                              >
+                                {a.level}
+                              </Badge>
+                            </TableCell>
+                            <TableCell>
+                              {a.is_postable ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                  <CheckCircle2 className="size-3.5" />
+                                  قابل للقيد
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                  <ShieldAlert className="size-3.5" />
+                                  تجميعي
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
+                              {a.total_debit > 0 ? money(a.total_debit) : "—"}
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
+                              {a.total_credit > 0 ? money(a.total_credit) : "—"}
+                            </TableCell>
+                            <TableCell className="text-end font-mono text-xs font-bold tabular-nums text-foreground">
+                              {a.current_balance !== 0 ? money(a.current_balance) : "0.00"}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              {a.is_postable && (
+                                <Link
+                                  to="/general-ledger"
+                                  search={{ accountCode: a.code } as any}
+                                  className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                                  title="عرض حركة الحساب في الأستاذ العام"
+                                  aria-label={`فتح الأستاذ العام للحساب ${a.code}`}
+                                >
+                                  <FileText className="size-4" />
+                                </Link>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/15 px-4 py-3 text-[11px] text-muted-foreground sm:px-5">
+                <span className="inline-flex items-center gap-1.5">
+                  <Lock className="size-3.5 text-blue-600" />
+                  حسابات النظام محمية من التعديل المباشر
+                </span>
+                <span>اضغط على رمز التوسيع لاستعراض الحسابات الفرعية التابعة</span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }
