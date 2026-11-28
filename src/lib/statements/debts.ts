@@ -14,6 +14,7 @@ import { loadAllSupplierEntries } from "./adapters/supplier";
 import { supabase } from "@/integrations/supabase/client";
 import type { LedgerEntry, StatementEntityType } from "./types";
 import { EPSILON } from "./engine";
+import { todayKey } from "@/lib/time/business-date";
 
 export interface DebtRow {
   id: string;
@@ -97,7 +98,7 @@ export async function loadDebtsOverview(
   entityType: StatementEntityType,
   lang: "ar" | "en" = "ar",
 ): Promise<DebtsOverview> {
-  const asOfKey = new Date().toISOString().slice(0, 10);
+  const asOfKey = todayKey();
 
   if (entityType === "supplier") {
     return loadSupplierOverview(asOfKey, lang);

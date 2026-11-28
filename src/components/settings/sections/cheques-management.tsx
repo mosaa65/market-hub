@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,7 @@ export function ChequesManagement() {
 
   // Clear modal fields
   const [clearingBankAccountId, setClearingBankAccountId] = useState("");
-  const [clearedDate, setClearedDate] = useState(new Date().toISOString().slice(0, 10));
+  const [clearedDate, setClearedDate] = useState(todayKey);
   const [clearNotes, setClearNotes] = useState("");
 
   // Bounce modal fields
@@ -66,7 +67,7 @@ export function ChequesManagement() {
   const handleOpenClear = (cheque: ChequeRecord) => {
     setSelectedCheque(cheque);
     setClearingBankAccountId(banks[0]?.id || "");
-    setClearedDate(new Date().toISOString().slice(0, 10));
+    setClearedDate(todayKey());
     setClearNotes("");
     setClearModalOpen(true);
   };

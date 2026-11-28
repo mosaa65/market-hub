@@ -20,6 +20,7 @@ import type { ResolvedPaymentMethod } from "@/hooks/use-payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { todayKey } from "@/lib/time/business-date";
 
 /**
  * PaymentMethodSelect — المكوّن الموحّد الوحيد لاختيار طريقة الدفع في النظام.
@@ -394,7 +395,7 @@ export function PaymentMethodSelect({
               ? (settlement.cheque ?? {
                   chequeNumber: "",
                   bankName: "",
-                  dueDate: new Date().toISOString().slice(0, 10),
+                  dueDate: todayKey(),
                 })
               : null,
         });

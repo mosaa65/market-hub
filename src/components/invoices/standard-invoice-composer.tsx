@@ -36,6 +36,7 @@ import { createSalesInvoice, type InvoiceLine } from "@/lib/sales-invoice";
 import { toLegacyPaymentValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { todayKey } from "@/lib/time/business-date";
 import {
   CustomerFormDialog,
   type CustomerRecord,
@@ -1383,7 +1384,7 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
             invoice={{
               id: savedInvoice.id,
               invoiceNumber: savedInvoice.number,
-              date: new Date().toISOString().slice(0, 10),
+              date: todayKey(),
               subtotal,
               tax,
               discount: discount ?? 0,

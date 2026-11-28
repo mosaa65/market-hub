@@ -7,6 +7,7 @@ import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-pa
 import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { toLegacyPaymentValue } from "@/lib/payments/payment-methods";
+import { todayKey } from "@/lib/time/business-date";
 
 export type FinancialOperationType = "customer_collection" | "supplier_payment";
 
@@ -64,7 +65,7 @@ export function useFinancialPosting() {
           amount,
           method,
           invoiceId,
-          paymentDate = new Date().toISOString().slice(0, 10),
+          paymentDate = todayKey(),
           reference,
           note,
           collectionMode = "receivable",

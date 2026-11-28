@@ -33,6 +33,7 @@ import { executeSale } from "@/lib/api/sales-bridge";
 import { toCreateSaleItems } from "./sale-payload";
 export { toCreateSaleItems } from "./sale-payload";
 import { formatUnitLabel } from "@/lib/unit-label";
+import { todayKey } from "@/lib/time/business-date";
 
 const db = supabase as any;
 
@@ -403,7 +404,7 @@ export async function createSalesInvoice(
       paid,
       discount: Number(input.discount ?? 0),
       note: input.note ?? null,
-      saleDate: input.saleDate ?? new Date().toISOString().slice(0, 10),
+      saleDate: input.saleDate ?? todayKey(),
       paymentSplits: paymentSplits.map((line) => ({
         method: line.method,
         amount: Number(line.amount),
@@ -447,7 +448,7 @@ export async function createSalesInvoice(
           cheque_number: input.chequeNumber,
           bank_name: input.chequeBank || "شيك مصرفي",
           drawer_name: input.chequeDrawer || null,
-          due_date: input.chequeDueDate || new Date().toISOString().slice(0, 10),
+          due_date: input.chequeDueDate || todayKey(),
           amount: paid,
           status: "UNDER_COLLECTION",
           customer_id: input.customerId || null,

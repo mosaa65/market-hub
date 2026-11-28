@@ -9,7 +9,11 @@ export const productionOrderHistoryFn = async () => {
 };
 
 export const productionCostSourcesFn = async () => {
-  return [] as Array<Record<string, JsonValue>>;
+  const { data, error } = await supabase.rpc("production_cost_sources" as any);
+  if (error) {
+    return [] as Array<Record<string, JsonValue>>;
+  }
+  return (data ?? []) as Array<Record<string, JsonValue>>;
 };
 
 export const productionOrderCostDetailFn = async (args: { data: { orderId: string } }) => {

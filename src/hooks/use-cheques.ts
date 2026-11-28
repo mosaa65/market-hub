@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { ChequeRecord, ChequeStatus } from "@/lib/payments/treasury-types";
 import { bounceChequeFn, clearChequeFn } from "@/functions/treasury/cheques";
+import { todayKey } from "@/lib/time/business-date";
 
 export const CHEQUES_QUERY_KEY = ["treasury", "cheques"] as const;
 
@@ -64,7 +65,7 @@ export function useClearCheque() {
         data: {
           chequeId,
           clearingBankAccountId,
-          clearedDate: clearedDate || new Date().toISOString().slice(0, 10),
+          clearedDate: clearedDate || todayKey(),
           notes: notes || null,
         },
       });

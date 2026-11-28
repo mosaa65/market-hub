@@ -50,6 +50,7 @@ import { money } from "@/lib/format";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
+import { todayKey } from "@/lib/time/business-date";
 
 type ProductItem = {
   id: string;
@@ -345,7 +346,7 @@ export function SettlementWizardSheet({
         warehouseId,
         reason,
         note: note.trim() || undefined,
-        effectiveDate: new Date().toISOString().slice(0, 10),
+        effectiveDate: todayKey(),
         lines: resolved.map((line) => ({
           productId: line.product_id,
           quantity: line.diff,

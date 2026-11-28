@@ -357,6 +357,7 @@ AS $$
 $$;
 
 -- ── 5. expense_category_management ──────────────────────────────────────────
+DROP FUNCTION IF EXISTS public.expense_category_management();
 CREATE OR REPLACE FUNCTION public.expense_category_management()
 RETURNS TABLE(
   id uuid,
@@ -506,3 +507,49 @@ REVOKE ALL ON FUNCTION public.delete_expense_category(uuid) FROM anon, PUBLIC;
 COMMIT;
 
 NOTIFY pgrst, 'reload schema';
+
+-- ── 9. production_cost_sources (مصادر تكاليف ومصروفات الإنتاج المؤهلة) ──────
+CREATE OR REPLACE FUNCTION public.production_cost_sources()
+RETURNS TABLE(
+  expense_line_id uuid,
+  expense_entry_id uuid,
+  reference text,
+  expense_date date,
+  description text,
+  category_name text,
+  cost_center_id uuid,
+  account_code text,
+  account_name_ar text,
+  net_amount numeric,
+  allocated_amount numeric,
+  available_amount numeric
+)
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+  SELECT l.id, e.id, e.reference, e.expense_date,
+         coalesce(l.description, e.description, 'مصروف'),
+         coalesce(c.name_ar, c.name, 'مصروف'),
+         coalesce(l.cost_center_id, e.cost_center_id),
+         a.code::text,
+         a.name_ar,
+         l.net_amount,
+         coalesce(sum(pa.amount), 0)::numeric,
+         greatest(l.net_amount - coalesce(sum(pa.amount), 0), 0)::numeric
+    FROM public.expense_lines l
+    JOIN public.expense_entries e ON e.id = l.entry_id
+    JOIN public.expense_categories c ON c.id = l.category_id AND c.is_active
+    JOIN public.accounts a ON a.id = c.account_id AND a.account_type::text = 'EXPENSE'
+      AND a.is_active AND a.is_postable
+      AND (a.costing_scope = 'MANUFACTURING' OR a.code IN ('5251', '5252', '5253'))
+    LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
+   WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
+     AND l.net_amount > 0
+   GROUP BY l.id, e.id, e.reference, e.expense_date, l.description, e.description,
+            c.name_ar, c.name, l.cost_center_id, e.cost_center_id, a.code, a.name_ar, l.net_amount
+  HAVING l.net_amount - coalesce(sum(pa.amount), 0) > 0
+   ORDER BY e.expense_date DESC, e.reference, l.line_no;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.production_cost_sources() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.production_cost_sources() FROM anon, PUBLIC;

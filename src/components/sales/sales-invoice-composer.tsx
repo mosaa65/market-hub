@@ -49,6 +49,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useModules } from "@/lib/modules";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "sonner";
 import { printInvoice, type InvoiceTemplate } from "@/lib/invoice-print";
@@ -219,7 +220,7 @@ export function SalesInvoiceComposer() {
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
   /** تاريخ المستند — الافتراضي اليوم، ويمكن تعديله للفاتورة المؤجلة. */
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState(todayKey);
 
   // Document lines
   const [cart, setCart] = useState<PosCartLine[]>([]);
@@ -1205,7 +1206,7 @@ export function SalesInvoiceComposer() {
               ? {
                   id: lastInvoice.id,
                   invoiceNumber: lastInvoice.number,
-                  date: new Date().toISOString().split("T")[0],
+                  date: todayKey(),
                   subtotal: lastInvoice.total,
                   total: lastInvoice.total,
                   paid: lastInvoice.paid,

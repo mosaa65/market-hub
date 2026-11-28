@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { toast } from "sonner";
 import { printInvoice, type InvoiceTemplate } from "@/lib/invoice-print";
@@ -80,7 +81,7 @@ export function PurchaseInvoiceComposer() {
   const [paid, setPaid] = useState("");
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState(todayKey);
 
   // Inline Landed Costs
   const [activeSection, setActiveSection] = useState<"items" | "costs">("items");
@@ -1321,7 +1322,7 @@ export function PurchaseInvoiceComposer() {
               ? {
                   id: lastInvoice.id,
                   invoiceNumber: lastInvoice.number,
-                  date: new Date().toISOString().split("T")[0],
+                  date: todayKey(),
                   subtotal: lastInvoice.total,
                   total: lastInvoice.total,
                   paid: paidNum,

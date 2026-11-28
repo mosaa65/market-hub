@@ -28,6 +28,7 @@ import {
 
 import { supabase } from "@/integrations/supabase/client";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
+import { todayKey } from "@/lib/time/business-date";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { FormField } from "@/components/ui/form-field";
 import { FieldInput, NumberInput } from "@/components/ui/input";
@@ -156,7 +157,7 @@ export function PurchaseFormSheet({
   const [discount, setDiscount] = useState<number | null>(null);
   const [paid, setPaid] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState(todayKey);
   const [note, setNote] = useState("");
   const [additionalFreightCost, setAdditionalFreightCost] = useState<number | null>(null);
   const [freightSplitMethod, setFreightSplitMethod] = useState<

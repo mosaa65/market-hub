@@ -7,6 +7,7 @@
 
 import { getCachedCompanyProfile, type CompanyProfile } from "@/lib/printing/company-profile";
 import type { StatementResult } from "@/lib/statements/types";
+import { todayKey } from "@/lib/time/business-date";
 import type {
   CommunicationEventType,
   CustomerContext,
@@ -59,7 +60,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     invoiceCtx = {
       id: options.invoice.id || "",
       invoiceNumber: options.invoice.invoiceNumber || "",
-      date: options.invoice.date || new Date().toISOString().split("T")[0],
+      date: options.invoice.date || todayKey(),
       subtotal: Number(options.invoice.subtotal ?? 0),
       tax: Number(options.invoice.tax ?? 0),
       discount: Number(options.invoice.discount ?? 0),
@@ -77,7 +78,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     paymentCtx = {
       id: options.payment.id,
       receiptNumber: options.payment.receiptNumber || "",
-      date: options.payment.date || new Date().toISOString().split("T")[0],
+      date: options.payment.date || todayKey(),
       amount: Number(options.payment.amount ?? 0),
       method: options.payment.method || "—",
       remainingBalance: options.payment.remainingBalance,

@@ -62,7 +62,13 @@ export function formatLuxuryDate(
   dateInput: string | Date,
   options?: { showDayName?: boolean; showYear?: boolean },
 ): { day: string; month: string; year: string; weekday: string; full: string } {
-  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  const rawText = typeof dateInput === "string" ? dateInput.trim() : "";
+  const dateOnlyMatch = rawText ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawText) : null;
+  const d = dateOnlyMatch
+    ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+    : typeof dateInput === "string"
+      ? new Date(dateInput)
+      : dateInput;
   if (isNaN(d.getTime())) {
     return { day: "--", month: "--", year: "----", weekday: "--", full: "--" };
   }
