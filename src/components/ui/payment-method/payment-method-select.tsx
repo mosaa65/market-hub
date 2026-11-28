@@ -317,7 +317,7 @@ export function PaymentMethodSelect({
 
   const hasMultipleVessels = vesselOptions.length > 1;
   const needsDetail = !isCredit && (needsReference || accountMissing || hasMultipleVessels);
-  const showSearch = options.length > 5;
+  const showSearch = options.length > 3;
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -524,10 +524,8 @@ export function PaymentMethodSelect({
     }
     if (event.key === "Tab") {
       event.preventDefault();
-      const target = filtered[activeIndex];
-      if (!event.shiftKey && target) choose(target);
-      else if (!event.shiftKey && onChooseSplit && activeIndex === splitOptionIndex) chooseSplit();
-      else setOpen(false);
+      setOpen(false);
+      setQuery("");
       const trigger = rootRef.current?.querySelector<HTMLElement>("[data-pm-trigger]");
       if (trigger) {
         requestAnimationFrame(() => {
@@ -646,38 +644,33 @@ export function PaymentMethodSelect({
         minHeight={160}
         minWidth={300}
         maxWidth={420}
-        className="overflow-hidden rounded-xl border border-border/80 bg-popover shadow-2xl z-50"
+        className="z-50 overflow-hidden rounded-2xl border border-border/80 bg-popover/98 shadow-[0_18px_55px_-18px_hsl(var(--foreground)/0.38)] ring-1 ring-border/50 backdrop-blur-xl"
       >
-        <div className="flex h-full max-h-[inherit] flex-col">
+        <div className="flex h-full max-h-[inherit] flex-col" onKeyDown={onListKeyDown}>
           {showSearch && (
-            <div className="flex items-center gap-2 border-b border-border/60 px-2.5 py-2">
-              <Search className="size-3.5 shrink-0 text-muted-foreground" />
-              <input
-                ref={(el) => {
-                  searchRef.current = el;
-                  if (el) {
-                    setTimeout(() => el.focus(), 10);
-                  }
-                }}
-                autoFocus
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setActiveIndex(0);
-                }}
-                onKeyDown={onListKeyDown}
-                placeholder={t("search")}
-                className="h-6 w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground/70"
-              />
+            <div className="border-b border-border/60 bg-muted/20 p-2.5">
+              <div className="flex h-9 items-center gap-2 rounded-xl border border-border/70 bg-background px-2.5 shadow-sm transition focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
+                <Search className="size-4 shrink-0 text-primary" />
+                <input
+                  ref={searchRef}
+                  autoFocus
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setActiveIndex(0);
+                  }}
+                  placeholder={t("search")}
+                  className="h-full min-w-0 flex-1 bg-transparent text-xs font-medium text-foreground outline-none placeholder:text-muted-foreground/70"
+                />
+              </div>
             </div>
           )}
 
           <div
             role="listbox"
             aria-label={t("methodLabel")}
-            onKeyDown={onListKeyDown}
             ref={listRef}
-            className="min-h-0 flex-1 overflow-y-auto p-1 custom-scrollbar"
+            className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-contain p-1.5 custom-scrollbar"
             id={listboxId}
           >
             {filtered.length === 0 ? (
@@ -713,19 +706,30 @@ export function PaymentMethodSelect({
                       }
                     }}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors",
-                      isActive ? "bg-primary/10" : "hover:bg-muted/50",
+                      "flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+                      isActive
+                        ? "border-primary/35 bg-primary/10 shadow-sm"
+                        : "border-transparent hover:border-border/70 hover:bg-muted/45",
                     )}
                   >
-                    <span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted/60">
+                    <span
+                      className={cn(
+                        "grid size-8 shrink-0 place-items-center rounded-lg border",
+                        method.ledgerKind === "CASH" && "border-emerald-500/25 bg-emerald-500/10",
+                        method.ledgerKind === "BANK" && "border-sky-500/25 bg-sky-500/10",
+                        method.ledgerKind === "WALLET" && "border-cyan-500/25 bg-cyan-500/10",
+                        method.ledgerKind === "CARD" && "border-violet-500/25 bg-violet-500/10",
+                        method.ledgerKind === "CREDIT" && "border-amber-500/25 bg-amber-500/10",
+                      )}
+                    >
                       {asset ? (
-                        <img src={asset.src} alt="" className="size-3.5 object-contain" />
+                        <img src={asset.src} alt="" className="size-5 object-contain" />
                       ) : (
-                        <Icon className="size-3.5 text-primary" />
+                        <Icon className="size-4 text-primary" />
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-semibold text-foreground">
+                      <span className="block truncate text-xs font-bold text-foreground">
                         {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
                       </span>
                       <span className="block truncate text-[10px] text-muted-foreground">
@@ -762,10 +766,10 @@ export function PaymentMethodSelect({
                   onMouseEnter={() => setActiveIndex(splitOptionIndex)}
                   onClick={chooseSplit}
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition-colors",
+                    "flex min-h-11 w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
                     activeIndex === splitOptionIndex || isSplitMode
-                      ? "bg-primary/10"
-                      : "hover:bg-muted/50",
+                      ? "border-primary/35 bg-primary/10 shadow-sm"
+                      : "border-transparent hover:border-border/70 hover:bg-muted/45",
                   )}
                 >
                   <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">

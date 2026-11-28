@@ -97,6 +97,7 @@ export function VortexCollectionSheet({
   onSuccess,
   onSavePayment,
   initialInvoiceId,
+  invoices = [],
 }: VortexCollectionSheetProps) {
   const { postPayment, isPosting } = useFinancialPosting();
   const { lang } = useI18n();
