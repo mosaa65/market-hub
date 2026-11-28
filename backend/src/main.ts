@@ -13,7 +13,13 @@ import { GlobalExceptionFilter } from "./core/errors/filters/global-exception.fi
 dotenv.config({ path: "../.env" });
 dotenv.config();
 
-async function bootstrap() {
+let cachedApp: NestFastifyApplication | null = null;
+
+export async function createNestServer(): Promise<NestFastifyApplication> {
+  if (cachedApp) {
+    return cachedApp;
+  }
+
   const adapter = new FastifyAdapter({
     logger: process.env.NODE_ENV !== "production",
   });
@@ -81,6 +87,29 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup("api/docs", app, document);
 
+  await app.init();
+  const fastifyInstance = app.getHttpAdapter().getInstance();
+  await fastifyInstance.ready();
+
+  cachedApp = app;
+  return app;
+}
+
+// ─── Vercel Serverless Function Handler ───
+export default async function handler(req: any, res: any) {
+  const app = await createNestServer();
+  const fastifyInstance = app.getHttpAdapter().getInstance();
+  fastifyInstance.server.emit("request", req, res);
+}
+
+// ─── Standard Standalone Server Bootstrapper (Docker / Local) ───
+async function bootstrap() {
+  if (process.env.VERCEL) {
+    // When running inside Vercel Serverless environment, do not bind to port.
+    return;
+  }
+
+  const app = await createNestServer();
   const port = Number(process.env.PORT || 3001);
   const host = process.env.HOST || "0.0.0.0";
 
