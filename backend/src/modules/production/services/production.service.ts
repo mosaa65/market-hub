@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
 import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
@@ -39,7 +40,7 @@ export class ProductionService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const productionDate = input.productionDate ?? todayStr;
       const orderNumber = await this.productionRepo.nextProductionOrderNumber(tx);
 

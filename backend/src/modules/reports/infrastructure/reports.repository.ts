@@ -85,8 +85,8 @@ export class ReportsRepository {
               sum(debit - credit) OVER (ORDER BY occurred_at ASC, id ASC) AS running_balance
          FROM public.supplier_ledger
         WHERE supplier_id = $1::uuid
-          AND ($2::date IS NULL OR occurred_at::date >= $2::date)
-          AND ($3::date IS NULL OR occurred_at::date <= $3::date)
+          AND ($2::date IS NULL OR (occurred_at AT TIME ZONE public.business_timezone())::date >= $2::date)
+          AND ($3::date IS NULL OR (occurred_at AT TIME ZONE public.business_timezone())::date <= $3::date)
         ORDER BY occurred_at ASC, id ASC`,
       [supplierId, startDate ?? null, endDate ?? null],
     );

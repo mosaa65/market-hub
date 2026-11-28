@@ -395,7 +395,7 @@ export class PurchasingService {
   async createLandedCostVoucher(session: ServerSession, input: any) {
     return this.txRunner.withTransaction(async (tx) => {
       const { rows: seq } = await tx.query(
-        "SELECT 'LCV-' || to_char(now(), 'YYYYMMDD') || '-' || lpad(coalesce(count(*)+1, 1)::text, 4, '0') AS num FROM public.landed_cost_vouchers WHERE created_at::date = CURRENT_DATE",
+        "SELECT 'LCV-' || to_char(now() AT TIME ZONE public.business_timezone(), 'YYYYMMDD') || '-' || lpad(coalesce(count(*)+1, 1)::text, 4, '0') AS num FROM public.landed_cost_vouchers WHERE (created_at AT TIME ZONE public.business_timezone())::date = public.business_today()",
       );
       const voucherNumber = seq[0].num;
       const { rows } = await tx.query(
@@ -403,7 +403,7 @@ export class PurchasingService {
            voucher_number, voucher_date, warehouse_id, split_method,
            total_cost_amount, status, note, created_by
          ) VALUES (
-           $1, coalesce($2::date, CURRENT_DATE), $3::uuid, $4,
+           $1, coalesce($2::date, public.business_today()), $3::uuid, $4,
            $5, 'DRAFT', $6, $7::uuid
          ) RETURNING id::text AS id`,
         [

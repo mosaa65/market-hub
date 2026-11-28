@@ -11,6 +11,7 @@ export function round2(value: number): number {
 }
 
 import { PgService } from "../../../core/database/pg.service";
+import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 
 export interface InsertInvoiceArgs {
   invoiceNumber: string;
@@ -129,7 +130,7 @@ export class SalesRepository {
         a.status,
         a.note,
         a.createdBy,
-        a.saleDate ?? null,
+        resolveBusinessTimestamp(a.saleDate),
       ],
     );
     return rows[0].id;
@@ -208,7 +209,7 @@ export class SalesRepository {
         args.referenceId,
         args.notes,
         args.referenceType,
-        args.createdAt ?? null,
+        resolveBusinessTimestamp(args.createdAt),
         String(args.amount),
       ],
     );
@@ -336,7 +337,7 @@ export class SalesRepository {
         String(args.total),
         args.note,
         args.createdBy,
-        args.returnDate ?? null,
+        resolveBusinessTimestamp(args.returnDate),
       ],
     );
     return rows[0].id;

@@ -176,9 +176,9 @@ export class InventoryService {
         none: string;
       }>(
         `SELECT count(*) AS total,
-                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date <= CURRENT_DATE) AS expired,
-                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date > CURRENT_DATE AND expiry_date <= CURRENT_DATE + ($1::int || ' days')::interval) AS soon,
-                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date > CURRENT_DATE + ($1::int || ' days')::interval) AS valid,
+                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date <= public.business_today()) AS expired,
+                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date > public.business_today() AND expiry_date <= public.business_today() + ($1::int || ' days')::interval) AS soon,
+                count(*) FILTER (WHERE expiry_date IS NOT NULL AND expiry_date > public.business_today() + ($1::int || ' days')::interval) AS valid,
                 count(*) FILTER (WHERE expiry_date IS NULL) AS none
            FROM public.product_batches`,
         [warningDays],

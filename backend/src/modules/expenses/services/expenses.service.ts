@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
@@ -72,7 +73,7 @@ export class ExpensesService {
 
       const totalAmount = round2(subtotal + totalTax);
       const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const expenseDate = input.expenseDate ?? todayStr;
       const initialStatus = input.submit ? "PENDING_APPROVAL" : "DRAFT";
 
@@ -215,7 +216,7 @@ export class ExpensesService {
         memo: `استحقاق مصروف ${expense.entry_number}`,
       });
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
         tx,
         session,
@@ -281,7 +282,7 @@ export class ExpensesService {
         );
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
 
       const paymentId = await this.expensesRepo.insertExpensePayment(tx, {

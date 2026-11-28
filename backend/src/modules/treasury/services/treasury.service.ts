@@ -6,6 +6,10 @@ import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../c
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { CacheService } from "../../../core/cache/cache.service";
+import {
+  businessTodayKey,
+  resolveBusinessTimestamp,
+} from "../../../core/database/business-time";
 import { TreasuryRepository } from "../infrastructure/treasury.repository";
 import {
   RecordCustomerPaymentDto,
@@ -57,7 +61,7 @@ export class TreasuryService {
 
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
@@ -242,7 +246,7 @@ export class TreasuryService {
 
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
@@ -275,7 +279,7 @@ export class TreasuryService {
           input.customerId,
           paymentId,
           `سند استرداد رصيد رقم: ${voucherNumber}`,
-          paymentDate,
+          resolveBusinessTimestamp(paymentDate),
           String(input.amount),
         ],
       );
@@ -325,7 +329,7 @@ export class TreasuryService {
       await this.assertTreasuryRole(session, tx);
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const methodId = input.paymentMethodId ?? input.method;
 
@@ -428,7 +432,7 @@ export class TreasuryService {
         );
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
 
@@ -550,7 +554,7 @@ export class TreasuryService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const voucherNumber = await this.treasuryRepo.nextSupplierVoucherNumber(tx);
 
@@ -700,7 +704,7 @@ export class TreasuryService {
 
       // قيد تحصيل الشيك: Dr البنك 1102 / Cr شيكات تحت التحصيل 1104
       const amount = Number(cheque.amount);
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `تحصيل شيك رقم ${cheque.cheque_number}`,
         entryDate: input.clearedDate ?? todayStr,
@@ -935,7 +939,7 @@ export class TreasuryService {
       }
 
       const amt = Number(input.amount.toFixed(2));
-      const vDate = input.voucherDate || new Date().toISOString().split("T")[0];
+      const vDate = input.voucherDate || businessTodayKey();
       const vType = input.vesselType ?? (input.bankAccountId ? "bank" : "cashbox");
       const pMethod = input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash");
 

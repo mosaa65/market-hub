@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { resolveWritablePaymentMethod } from "../../../core/database/payment-method-resolver";
+import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 
 export interface InsertPurchaseArgs {
   invoiceNumber: string;
@@ -63,7 +64,7 @@ export class PurchasingRepository {
         a.status,
         a.note,
         a.createdBy,
-        a.invoiceDate ?? null,
+        resolveBusinessTimestamp(a.invoiceDate),
       ],
     );
     return rows[0].id;
@@ -155,7 +156,7 @@ export class PurchasingRepository {
         args.entryType,
         args.referenceId,
         args.notes,
-        args.createdAt ?? null,
+        resolveBusinessTimestamp(args.createdAt),
         String(Math.abs(args.amount)),
       ],
     );
@@ -260,7 +261,7 @@ export class PurchasingRepository {
         String(args.total),
         args.note,
         args.createdBy,
-        args.returnDate ?? null,
+        resolveBusinessTimestamp(args.returnDate),
       ],
     );
     return rows[0].id;

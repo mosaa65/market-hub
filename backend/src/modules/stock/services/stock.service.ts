@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
 import { AuthorizationError, BusinessRuleError } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
@@ -13,6 +14,7 @@ import {
   CostingMethodDto,
   ConvertStockDto,
 } from "../dto/stock.dto";
+import { normalizeAndBalanceOpeningLines } from "./opening-balance-lines";
 
 @Injectable()
 export class StockService {
@@ -34,6 +36,44 @@ export class StockService {
       if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
     }
     throw new AuthorizationError(message);
+  }
+
+  private async insertOpeningBalanceLines(
+    tx: any,
+    documentId: string,
+    lines: ReturnType<typeof normalizeAndBalanceOpeningLines>,
+  ): Promise<void> {
+    for (const line of lines) {
+      await tx.query(
+        `INSERT INTO public.opening_balance_lines (
+           document_id, section, side, ref_type, ref_id, product_id,
+           warehouse_id, customer_id, supplier_id, cashbox_id, bank_account_id,
+           quantity, unit_cost, amount, description, ledger_account_code
+         ) VALUES (
+           $1::uuid, $2, $3, $4, $5::uuid, $6::uuid,
+           $7::uuid, $8::uuid, $9::uuid, $10::uuid, $11::uuid,
+           $12, $13, $14, $15, $16
+         )`,
+        [
+          documentId,
+          line.section,
+          line.side,
+          line.ref_type,
+          line.ref_id,
+          line.product_id,
+          line.warehouse_id,
+          line.customer_id,
+          line.supplier_id,
+          line.cashbox_id,
+          line.bank_account_id,
+          line.quantity,
+          line.unit_cost,
+          line.amount,
+          line.description,
+          line.ledger_account_code,
+        ],
+      );
+    }
   }
 
   /**
@@ -91,7 +131,7 @@ export class StockService {
         throw new BusinessRuleError("لا يمكن التحويل لنفس المستودع");
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const transferDate = input.transferDate ?? todayStr;
       const transferNumber = await this.stockRepo.nextTransferNumber(tx);
 
@@ -175,7 +215,7 @@ export class StockService {
         tx,
       );
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = businessTodayKey();
       const effectiveDate = input.effectiveDate ?? todayStr;
       const documentNumber = await this.stockRepo.nextStockAdjustmentNumber(tx);
 
@@ -308,6 +348,7 @@ export class StockService {
     session: ServerSession,
     input: { effectiveDate: string; lines: any; notes?: string | null },
   ) {
+    const lines = normalizeAndBalanceOpeningLines(input.lines);
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
@@ -331,37 +372,7 @@ export class StockService {
         [number, input.effectiveDate, input.notes ?? null, session.userId],
       );
       const documentId = rows[0].id;
-
-      if (Array.isArray(input.lines)) {
-        for (const l of input.lines) {
-          await tx.query(
-            `INSERT INTO public.opening_balance_lines (
-               document_id, section, side, ref_type, ref_id, product_id,
-               warehouse_id, customer_id, supplier_id,
-               quantity, unit_cost, amount, description
-             ) VALUES (
-               $1::uuid, $2, coalesce($3, 'DEBIT'), $4, $5::uuid, $6::uuid,
-               $7::uuid, $8::uuid, $9::uuid,
-               $10, $11, $12, $13
-             )`,
-            [
-              documentId,
-              l.section,
-              l.side || "DEBIT",
-              l.refType || null,
-              l.refId || null,
-              l.productId || l.product_id || null,
-              l.warehouseId || l.warehouse_id || null,
-              l.customerId || l.customer_id || null,
-              l.supplierId || l.supplier_id || null,
-              l.quantity || 0,
-              l.unitCost || l.unit_cost || 0,
-              (l.credit || 0) > 0 ? -(l.credit || 0) : l.debit || 0,
-              l.description || null,
-            ],
-          );
-        }
-      }
+      await this.insertOpeningBalanceLines(tx, documentId, lines);
 
       return { documentId };
     });
@@ -371,7 +382,22 @@ export class StockService {
     session: ServerSession,
     input: { documentId: string; effectiveDate: string; lines: any; notes?: string | null },
   ) {
+    const lines = normalizeAndBalanceOpeningLines(input.lines);
     return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAnyRole(
+        session,
+        ["owner", "manager", "accountant"],
+        "Only owner, manager or accountant may manage opening balances",
+        tx,
+      );
+      const { rows: documents } = await tx.query<{ status: string }>(
+        "SELECT status FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
+        [input.documentId],
+      );
+      if (!documents[0]) throw new BusinessRuleError("Opening balance document not found");
+      if (documents[0].status !== "DRAFT") {
+        throw new BusinessRuleError("Only draft opening balance documents can be edited");
+      }
       await tx.query(
         "UPDATE public.opening_balance_documents SET effective_date = $2::date, notes = $3 WHERE id = $1::uuid",
         [input.documentId, input.effectiveDate, input.notes ?? null],
@@ -379,48 +405,15 @@ export class StockService {
       await tx.query("DELETE FROM public.opening_balance_lines WHERE document_id = $1::uuid", [
         input.documentId,
       ]);
-
-      if (Array.isArray(input.lines)) {
-        for (const l of input.lines) {
-          await tx.query(
-            `INSERT INTO public.opening_balance_lines (
-               document_id, section, side, ref_type, ref_id, product_id,
-               warehouse_id, customer_id, supplier_id,
-               quantity, unit_cost, amount, description
-             ) VALUES (
-               $1::uuid, $2, coalesce($3, 'DEBIT'), $4, $5::uuid, $6::uuid,
-               $7::uuid, $8::uuid, $9::uuid,
-               $10, $11, $12, $13
-             )`,
-            [
-              input.documentId,
-              l.section,
-              l.side || "DEBIT",
-              l.refType || null,
-              l.refId || null,
-              l.productId || l.product_id || null,
-              l.warehouseId || l.warehouse_id || null,
-              l.customerId || l.customer_id || null,
-              l.supplierId || l.supplier_id || null,
-              l.quantity || 0,
-              l.unitCost || l.unit_cost || 0,
-              (l.credit || 0) > 0 ? -(l.credit || 0) : l.debit || 0,
-              l.description || null,
-            ],
-          );
-        }
-      }
+      await this.insertOpeningBalanceLines(tx, input.documentId, lines);
 
       return { documentId: input.documentId };
     });
   }
 
   async postOpeningBalance(session: ServerSession, documentId: string) {
-    return this.txRunner.withTransaction(async (tx) => {
-      await tx.query(
-        "UPDATE public.opening_balance_documents SET status = 'POSTED', posted_at = now(), posted_by = $2::uuid WHERE id = $1::uuid",
-        [documentId, session.userId],
-      );
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await tx.query("SELECT public.post_opening_balance($1::uuid)", [documentId]);
       return { documentId };
     });
   }
@@ -429,12 +422,12 @@ export class StockService {
     session: ServerSession,
     input: { documentId: string; reason: string },
   ) {
-    return this.txRunner.withTransaction(async (tx) => {
-      await tx.query(
-        "UPDATE public.opening_balance_documents SET status = 'REVERSED', notes = coalesce(notes, '') || ' — Reversed: ' || $2 WHERE id = $1::uuid",
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      const { rows } = await tx.query<{ reversal_id: string }>(
+        "SELECT public.reverse_opening_balance($1::uuid, $2) AS reversal_id",
         [input.documentId, input.reason],
       );
-      return { reversalDocumentId: input.documentId };
+      return { reversalDocumentId: rows[0].reversal_id };
     });
   }
 }

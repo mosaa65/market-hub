@@ -4,6 +4,7 @@ import {
   resolveWritablePaymentMethod,
   assertNotCreditTender,
 } from "../../../core/database/payment-method-resolver";
+import { resolveBusinessTimestamp } from "../../../core/database/business-time";
 
 export interface ChequeLockRow {
   id: string;
@@ -104,7 +105,13 @@ export class TreasuryRepository {
                CASE WHEN $5::numeric < 0 THEN -$5::numeric ELSE 0 END,
                CASE WHEN $5::numeric >= 0 THEN $5::numeric ELSE 0 END)
        RETURNING id::text AS id`,
-      [args.customerId, args.referenceId, args.notes, args.createdAt ?? null, String(args.amount)],
+      [
+        args.customerId,
+        args.referenceId,
+        args.notes,
+        resolveBusinessTimestamp(args.createdAt),
+        String(args.amount),
+      ],
     );
     return rows[0].id;
   }
@@ -205,7 +212,14 @@ export class TreasuryRepository {
          (supplier_id, entry_type, reference_type, reference_id, note, created_by, created_at, debit)
        VALUES ($1::uuid, 'payment', 'supplier_payment', $2::uuid, $3, $4::uuid,
                coalesce($5::timestamptz, now()), $6::numeric)`,
-      [p.supplierId, p.referenceId, p.notes, p.createdBy, p.createdAt, String(p.amount)],
+      [
+        p.supplierId,
+        p.referenceId,
+        p.notes,
+        p.createdBy,
+        resolveBusinessTimestamp(p.createdAt),
+        String(p.amount),
+      ],
     );
   }
 
@@ -446,7 +460,7 @@ export class TreasuryRepository {
               cleared_at = CASE WHEN $2 = 'CLEARED' THEN coalesce($3::timestamptz, now()) ELSE cleared_at END,
               updated_at = now()
         WHERE id = $1::uuid`,
-      [chequeId, status, clearedDate ?? null],
+      [chequeId, status, clearedDate ? resolveBusinessTimestamp(clearedDate) : null],
     );
   }
 }
