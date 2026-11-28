@@ -1,3 +1,4 @@
+import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, NestFastifyApplication } from "@nestjs/platform-fastify";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
@@ -9,97 +10,143 @@ import rateLimit from "@fastify/rate-limit";
 import { AppModule } from "./app.module";
 import { GlobalExceptionFilter } from "./core/errors/filters/global-exception.filter";
 
-// Load environment variables from project root (.env) if present
-dotenv.config({ path: "../.env" });
-dotenv.config();
+// Load environment variables from project root (.env) for local/Docker runs
+if (!process.env.VERCEL) {
+  dotenv.config({ path: "../.env" });
+  dotenv.config();
+}
 
 let cachedApp: NestFastifyApplication | null = null;
+let cachedAppPromise: Promise<NestFastifyApplication> | null = null;
 
 export async function createNestServer(): Promise<NestFastifyApplication> {
   if (cachedApp) {
     return cachedApp;
   }
+  if (cachedAppPromise) {
+    return cachedAppPromise;
+  }
 
-  const adapter = new FastifyAdapter({
-    logger: process.env.NODE_ENV !== "production",
-  });
+  cachedAppPromise = (async () => {
+    const adapter = new FastifyAdapter({
+      logger: process.env.NODE_ENV !== "production",
+      trustProxy: true,
+    });
 
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
+    const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter);
 
-  // Security Hardening: Helmet with CSP customized for Swagger docs
-  await app.register(helmet, {
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: [`'self'`],
-        styleSrc: [`'self'`, `'unsafe-inline'`],
-        imgSrc: [`'self'`, "data:", "validator.swagger.io"],
-        scriptSrc: [`'self'`, `https: 'unsafe-inline'`],
+    // Security Hardening: Helmet with CSP customized for Swagger docs
+    await app.register(helmet, {
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: [`'self'`],
+          styleSrc: [`'self'`, `'unsafe-inline'`],
+          imgSrc: [`'self'`, "data:", "validator.swagger.io"],
+          scriptSrc: [`'self'`, `https: 'unsafe-inline'`],
+        },
       },
-    },
+    });
+
+    // Performance Hardening: High-performance Brotli / Gzip compression
+    await app.register(compress, {
+      encodings: ["br", "gzip", "deflate"],
+      threshold: 1024, // Compress responses larger than 1KB
+    });
+
+    // Protection Hardening: Distributed rate-limiting against DoS / brute-force
+    await app.register(rateLimit, {
+      max: 1000, // Up to 1000 requests
+      timeWindow: "1 minute", // per minute per IP
+    });
+
+    // Global API Prefix
+    app.setGlobalPrefix("api");
+
+    // Enable CORS
+    app.enableCors({
+      origin: true,
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    });
+
+    // Global Filters & Pipes
+    app.useGlobalFilters(new GlobalExceptionFilter());
+    app.useGlobalPipes(new ZodValidationPipe());
+
+    // Swagger Documentation Setup (non-fatal if static assets are unavailable in serverless bundles)
+    try {
+      const config = new DocumentBuilder()
+        .setTitle("Vortex ERP API")
+        .setDescription("High-Performance Backend Services for Vortex ERP")
+        .setVersion("2.0.0")
+        .addBearerAuth()
+        .addTag("System", "فحوصات النظام والاتصال")
+        .addTag("Identity", "إدارة المستخدمين والأدوار والملفات الشخصية")
+        .addTag("Catalog", "الكتالوج والأصناف والترقيم والتسلسلات")
+        .addTag("Sales", "المبيعات ونقاط البيع والمرتجعات والولاء")
+        .addTag("Stock", "المخزون والتسويات وحساب التكلفة والتحويلات")
+        .addTag("Purchasing", "المشتريات وتكاليف الشحن والتوريد")
+        .addTag("Treasury", "الخزينة والمقبوضات والمدفوعات والشيكات")
+        .addTag("Accounting", "القيود اليومية والأصول والضرائب والإقفال")
+        .addTag("Expenses", "دورة حياة المصروفات والاعتمادات")
+        .addTag("Production", "أوامر الإنتاج والتصنيع وحساب الكلفة")
+        .addTag("Milling", "أمانات وعمليات الطحن ونواتج الحبوب")
+        .addTag("Reports", "التقارير المالية والتحليلية والنسخ الاحتياطي")
+        .build();
+
+      const document = SwaggerModule.createDocument(app, config);
+      SwaggerModule.setup("api/docs", app, document, {
+        ui: !process.env.VERCEL,
+      });
+    } catch (swaggerErr) {
+      console.warn(
+        "Swagger setup skipped:",
+        swaggerErr instanceof Error ? swaggerErr.message : swaggerErr,
+      );
+    }
+
+    await app.init();
+    const fastifyInstance = app.getHttpAdapter().getInstance();
+    await fastifyInstance.ready();
+
+    cachedApp = app;
+    return app;
+  })().catch((err) => {
+    cachedAppPromise = null;
+    throw err;
   });
 
-  // Performance Hardening: High-performance Brotli / Gzip compression
-  await app.register(compress, {
-    encodings: ["br", "gzip", "deflate"],
-    threshold: 1024, // Compress responses larger than 1KB
-  });
-
-  // Protection Hardening: Distributed rate-limiting against DoS / brute-force
-  await app.register(rateLimit, {
-    max: 1000, // Up to 1000 requests
-    timeWindow: "1 minute", // per minute per IP
-  });
-
-  // Global API Prefix
-  app.setGlobalPrefix("api");
-
-  // Enable CORS
-  app.enableCors({
-    origin: true,
-    credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  });
-
-  // Global Filters & Pipes
-  app.useGlobalFilters(new GlobalExceptionFilter());
-  app.useGlobalPipes(new ZodValidationPipe());
-
-  // Swagger Documentation Setup
-  const config = new DocumentBuilder()
-    .setTitle("Vortex ERP API")
-    .setDescription("High-Performance Backend Services for Vortex ERP")
-    .setVersion("2.0.0")
-    .addBearerAuth()
-    .addTag("System", "فحوصات النظام والاتصال")
-    .addTag("Identity", "إدارة المستخدمين والأدوار والملفات الشخصية")
-    .addTag("Catalog", "الكتالوج والأصناف والترقيم والتسلسلات")
-    .addTag("Sales", "المبيعات ونقاط البيع والمرتجعات والولاء")
-    .addTag("Stock", "المخزون والتسويات وحساب التكلفة والتحويلات")
-    .addTag("Purchasing", "المشتريات وتكاليف الشحن والتوريد")
-    .addTag("Treasury", "الخزينة والمقبوضات والمدفوعات والشيكات")
-    .addTag("Accounting", "القيود اليومية والأصول والضرائب والإقفال")
-    .addTag("Expenses", "دورة حياة المصروفات والاعتمادات")
-    .addTag("Production", "أوامر الإنتاج والتصنيع وحساب الكلفة")
-    .addTag("Milling", "أمانات وعمليات الطحن ونواتج الحبوب")
-    .addTag("Reports", "التقارير المالية والتحليلية والنسخ الاحتياطي")
-    .build();
-
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup("api/docs", app, document);
-
-  await app.init();
-  const fastifyInstance = app.getHttpAdapter().getInstance();
-  await fastifyInstance.ready();
-
-  cachedApp = app;
-  return app;
+  return cachedAppPromise;
 }
 
 // ─── Vercel Serverless Function Handler ───
 export default async function handler(req: any, res: any) {
-  const app = await createNestServer();
-  const fastifyInstance = app.getHttpAdapter().getInstance();
-  fastifyInstance.server.emit("request", req, res);
+  try {
+    const app = await createNestServer();
+    const fastifyInstance = app.getHttpAdapter().getInstance();
+
+    await new Promise<void>((resolve, reject) => {
+      res.once("finish", resolve);
+      res.once("close", resolve);
+      res.once("error", reject);
+      fastifyInstance.server.emit("request", req, res);
+    });
+  } catch (err) {
+    console.error("Vercel handler error:", err);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: {
+            code: "FUNCTION_STARTUP_ERROR",
+            message: err instanceof Error ? err.message : "Unexpected server initialization error",
+          },
+        }),
+      );
+    }
+  }
 }
 
 // ─── Standard Standalone Server Bootstrapper (Docker / Local) ───

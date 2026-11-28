@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { NotFoundError } from "@/core/errors/domain-error";
+import { NotFoundError } from "../../../core/errors/domain-error";
 
 @Injectable()
 export class IdentityRepository {

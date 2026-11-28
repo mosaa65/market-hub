@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { BusinessRuleError } from "@/core/errors/domain-error";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
 import { StockRepository, roundN, type StockKeys } from "../infrastructure/stock.repository";
 
 export interface StockDeltaArgs extends StockKeys {

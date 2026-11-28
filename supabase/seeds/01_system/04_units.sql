@@ -35,6 +35,10 @@
 BEGIN;
 
 INSERT INTO public.units (name, short_name, name_ar, dimension_code, factor_to_reference) VALUES
+  -- ── الوحدات القياسية الأساسية (النظام المتري والعد) ──────────────────────
+  ('Kilogram',    'kg',   'كيلوجرام',   'MASS',      1000),
+  ('Gram',        'g',    'جرام',       'MASS',      1),
+  ('Piece',       'حبة',  'حبة',        'COUNT',     1),
   -- ── العبوات الأساسية (تُستخدم كوحدة افتراضية للمنتجات) ─────────────────────
   ('كيس',         'كيس',  'كيس',        'PACKAGING', NULL),
   ('قطمة',        'قطمة', 'قطمة',       'PACKAGING', NULL),

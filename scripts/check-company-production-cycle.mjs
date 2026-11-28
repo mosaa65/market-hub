@@ -5,7 +5,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 
-const client = new pg.Client("postgresql://postgres:postgres@127.0.0.1:5432/postgres");
+const connectionString =
+  process.env.SUPABASE_DB_URL ||
+  process.env.DATABASE_URL ||
+  "postgresql://postgres:postgres@127.0.0.1:5432/postgres";
+const client = new pg.Client(connectionString);
 await client.connect();
 const q = (sql, params = []) => client.query(sql, params);
 const closeEnough = (actual, expected, label) => {
@@ -91,18 +95,35 @@ try {
     assert.ok(row, `active postable expense account ${code} must exist`);
     return row.id;
   };
-  const createCategory = async (key, name, accountCode) =>
-    (
+  const getOrCreateCategory = async (accountCode, fallbackName) => {
+    const existing = (
       await q(
-        `INSERT INTO public.expense_categories(name,name_ar,account_id,is_active)
-         VALUES($1,$2,$3,true) RETURNING id`,
-        [key + token, `${name} ${token}`, await expenseAccount(accountCode)],
+        `SELECT ec.id FROM public.expense_categories ec
+           JOIN public.accounts a ON a.id = ec.account_id
+          WHERE a.code = $1 AND ec.is_active LIMIT 1`,
+        [accountCode],
+      )
+    ).rows[0];
+    if (existing) return existing.id;
+    const acc = (
+      await q("SELECT id, name FROM public.accounts WHERE code = $1 AND is_active LIMIT 1", [
+        accountCode,
+      ])
+    ).rows[0];
+    assert.ok(acc, `active account ${accountCode} must exist`);
+    const nameToUse = acc.name || fallbackName;
+    return (
+      await q(
+        `INSERT INTO public.expense_categories(name, name_ar, account_id, is_active)
+         VALUES($1, $1, $2, true) RETURNING id`,
+        [nameToUse, acc.id],
       )
     ).rows[0].id;
-  const laborCategoryId = await createCategory("Production labor ", "أجور إنتاج", "5251");
-  const energyCategoryId = await createCategory("Production fuel ", "وقود إنتاج", "5252");
-  const packagingCategoryId = await createCategory("Production packaging ", "تعبئة إنتاج", "5253");
-  const adminCategoryId = await createCategory("Office administration ", "إدارة ومكتب", "5317");
+  };
+  const laborCategoryId = await getOrCreateCategory("5251", "أجور عمالة الإنتاج");
+  const energyCategoryId = await getOrCreateCategory("5252", "وقود وديزل مباشر للإنتاج");
+  const packagingCategoryId = await getOrCreateCategory("5253", "مواد تعبئة غير مخزنية للإنتاج");
+  const adminCategoryId = await getOrCreateCategory("5317", "إدارة ومكتب");
 
   const rawId = (
     await q(

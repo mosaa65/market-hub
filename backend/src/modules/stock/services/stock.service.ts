@@ -1,9 +1,9 @@
 import { Injectable } from "@nestjs/common";
-import { TransactionRunner } from "@/core/database/transaction-runner";
-import { ServerSession } from "@/core/auth/session-context";
-import { AuthorizationError, BusinessRuleError } from "@/core/errors/domain-error";
-import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
-import { AccountingService } from "@/modules/accounting/services/accounting.service";
+import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { ServerSession } from "../../../core/auth/session-context";
+import { AuthorizationError, BusinessRuleError } from "../../../core/errors/domain-error";
+import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
+import { AccountingService } from "../../accounting/services/accounting.service";
 import { StockRepository, roundN } from "../infrastructure/stock.repository";
 import { StockEngine } from "../domain/stock-engine";
 import {

@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common";
-import { IdentityModule } from "@/modules/identity/identity.module";
-import { AccountingModule } from "@/modules/accounting/accounting.module";
+import { IdentityModule } from "../identity/identity.module";
+import { AccountingModule } from "../accounting/accounting.module";
 import { TreasuryRepository } from "./infrastructure/treasury.repository";
 import { TreasuryService } from "./services/treasury.service";
 import { TreasuryController } from "./controllers/treasury.controller";

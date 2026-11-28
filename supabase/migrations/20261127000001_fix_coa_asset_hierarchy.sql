@@ -66,7 +66,7 @@ RETURNS TABLE(
 )
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path TO 'public'
-AS 3886
+AS $$
   WITH RECURSIVE coa_tree AS (
     SELECT
       a.id,
@@ -142,7 +142,7 @@ AS 3886
   LEFT JOIN account_balances ab ON ab.account_id = t.id
   LEFT JOIN children_counts cc ON cc.parent_id = t.id
   ORDER BY t.code ASC;
-3886;
+$$;
 
 REVOKE ALL ON FUNCTION public.get_chart_of_accounts_tree() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_chart_of_accounts_tree() TO authenticated, service_role;

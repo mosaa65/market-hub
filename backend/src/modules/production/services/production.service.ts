@@ -1,12 +1,12 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { TransactionRunner } from "@/core/database/transaction-runner";
-import { ServerSession } from "@/core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, NotFoundError } from "@/core/errors/domain-error";
-import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
-import { StockEngine } from "@/modules/stock/domain/stock-engine";
-import { StockRepository, roundN } from "@/modules/stock/infrastructure/stock.repository";
-import { AccountingService } from "@/modules/accounting/services/accounting.service";
+import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { ServerSession } from "../../../core/auth/session-context";
+import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
+import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
+import { StockEngine } from "../../stock/domain/stock-engine";
+import { StockRepository, roundN } from "../../stock/infrastructure/stock.repository";
+import { AccountingService } from "../../accounting/services/accounting.service";
 import { ProductionRepository } from "../infrastructure/production.repository";
 import {
   CreateProductionOrderDto,

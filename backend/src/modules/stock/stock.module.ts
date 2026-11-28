@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common";
-import { IdentityModule } from "@/modules/identity/identity.module";
-import { AccountingModule } from "@/modules/accounting/accounting.module";
+import { IdentityModule } from "../identity/identity.module";
+import { AccountingModule } from "../accounting/accounting.module";
 import { StockRepository } from "./infrastructure/stock.repository";
 import { StockEngine } from "./domain/stock-engine";
 import { StockService, StockConversionService } from "./services/stock.service";

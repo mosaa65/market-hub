@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { PgService } from "@/core/database/pg.service";
+import { PgService } from "../../../core/database/pg.service";
 
 @Injectable()
 export class ReportsRepository {

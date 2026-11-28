@@ -1,16 +1,16 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { NotFoundError } from "@/core/errors/domain-error";
+import { NotFoundError } from "../../../core/errors/domain-error";
 import {
   resolveWritablePaymentMethod,
   assertNotCreditTender,
-} from "@/core/database/payment-method-resolver";
+} from "../../../core/database/payment-method-resolver";
 
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-import { PgService } from "@/core/database/pg.service";
+import { PgService } from "../../../core/database/pg.service";
 
 export interface InsertInvoiceArgs {
   invoiceNumber: string;

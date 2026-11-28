@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { TransactionRunner } from "@/core/database/transaction-runner";
-import { ServerSession } from "@/core/auth/session-context";
-import { AuthorizationError, ValidationError } from "@/core/errors/domain-error";
+import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { ServerSession } from "../../../core/auth/session-context";
+import { AuthorizationError, ValidationError } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../infrastructure/identity.repository";
 import { SetProfileActiveDto } from "../dto/set-profile-active.dto";
 

@@ -1,14 +1,14 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { TransactionRunner } from "@/core/database/transaction-runner";
-import { ServerSession } from "@/core/auth/session-context";
+import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { ServerSession } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
   ValidationError,
   NotFoundError,
-} from "@/core/errors/domain-error";
-import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
+} from "../../../core/errors/domain-error";
+import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import {
   AccountingRepository,
   roundN,

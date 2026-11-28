@@ -1,7 +1,7 @@
 import { Module } from "@nestjs/common";
-import { IdentityModule } from "@/modules/identity/identity.module";
-import { StockModule } from "@/modules/stock/stock.module";
-import { AccountingModule } from "@/modules/accounting/accounting.module";
+import { IdentityModule } from "../identity/identity.module";
+import { StockModule } from "../stock/stock.module";
+import { AccountingModule } from "../accounting/accounting.module";
 import { PurchasingRepository } from "./infrastructure/purchasing.repository";
 import { PurchasingService } from "./services/purchasing.service";
 import { PurchasingController } from "./controllers/purchasing.controller";

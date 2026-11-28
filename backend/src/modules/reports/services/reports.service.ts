@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
-import { ServerSession } from "@/core/auth/session-context";
-import { AuthorizationError } from "@/core/errors/domain-error";
-import { CacheService } from "@/core/cache/cache.service";
+import { ServerSession } from "../../../core/auth/session-context";
+import { AuthorizationError } from "../../../core/errors/domain-error";
+import { CacheService } from "../../../core/cache/cache.service";
 import { ReportsRepository } from "../infrastructure/reports.repository";
 import { SupplierStatementDto } from "../dto/reports.dto";
 

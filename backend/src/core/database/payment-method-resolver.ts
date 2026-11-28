@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { BusinessRuleError } from "@/core/errors/domain-error";
+import { BusinessRuleError } from "../errors/domain-error";
 
 /**
  * B6 / P1-10: الحارس الموحّد لكتابة طريقة الدفع.

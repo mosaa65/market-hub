@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
-import { resolveWritablePaymentMethod } from "@/core/database/payment-method-resolver";
+import { resolveWritablePaymentMethod } from "../../../core/database/payment-method-resolver";
 
 export interface InsertPurchaseArgs {
   invoiceNumber: string;

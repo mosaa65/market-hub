@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import {
   resolveWritablePaymentMethod,
   assertNotCreditTender,
-} from "@/core/database/payment-method-resolver";
+} from "../../../core/database/payment-method-resolver";
 
 export interface ExpenseRow {
   id: string;

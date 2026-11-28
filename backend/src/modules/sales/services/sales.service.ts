@@ -1,11 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { TransactionRunner } from "@/core/database/transaction-runner";
-import { ServerSession } from "@/core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, ValidationError } from "@/core/errors/domain-error";
-import { IdentityRepository } from "@/modules/identity/infrastructure/identity.repository";
-import { StockEngine } from "@/modules/stock/domain/stock-engine";
-import { AccountingService } from "@/modules/accounting/services/accounting.service";
-import { CacheService } from "@/core/cache/cache.service";
+import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { ServerSession } from "../../../core/auth/session-context";
+import { AuthorizationError, BusinessRuleError, ValidationError } from "../../../core/errors/domain-error";
+import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
+import { StockEngine } from "../../stock/domain/stock-engine";
+import { AccountingService } from "../../accounting/services/accounting.service";
+import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../infrastructure/sales.repository";
 import { CreateSaleDto, CreateSalesReturnDto, AdjustLoyaltyDto } from "../dto/sales.dto";
 
