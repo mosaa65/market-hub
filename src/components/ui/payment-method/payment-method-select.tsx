@@ -646,7 +646,11 @@ export function PaymentMethodSelect({
         maxWidth={420}
         className="z-50 overflow-hidden rounded-2xl border border-border/80 bg-popover/98 shadow-[0_18px_55px_-18px_hsl(var(--foreground)/0.38)] ring-1 ring-border/50 backdrop-blur-xl"
       >
-        <div className="flex h-full max-h-[inherit] flex-col" onKeyDown={onListKeyDown}>
+        <div
+          data-form-nav-skip
+          className="flex h-full max-h-[inherit] flex-col"
+          onKeyDown={onListKeyDown}
+        >
           {showSearch && (
             <div className="border-b border-border/60 bg-muted/20 p-2.5">
               <div className="flex h-9 items-center gap-2 rounded-xl border border-border/70 bg-background px-2.5 shadow-sm transition focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15">
