@@ -9,6 +9,10 @@ DECLARE
     'customer_payments',
     'customers',
     'inventory',
+    'journal_entries',
+    'journal_entry_lines',
+    'opening_balance_documents',
+    'opening_balance_lines',
     'product_batches',
     'products',
     'purchase_invoice_items',
@@ -21,6 +25,7 @@ DECLARE
     'sales_returns',
     'stock_movements',
     'stock_transfers',
+    'supplier_ledger',
     'suppliers',
     'warehouses'
   ];

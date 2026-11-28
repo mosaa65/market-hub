@@ -36,6 +36,7 @@ import {
   fmtNum,
 } from "@/components/milling/milling-ui";
 import { getCompanyCurrencySymbol } from "@/lib/format";
+import { toDateKey } from "@/lib/time/business-date";
 
 export const Route = createFileRoute("/_app/milling/performance")({
   head: () => ({ meta: [{ title: "تقرير أداء قسم الطحن — فورتكس ERP" }] }),
@@ -129,7 +130,7 @@ function MillingPerformancePage() {
   const cutoff = useMemo(() => {
     const d = new Date();
     d.setMonth(d.getMonth() - (Number(monthsBack) || 12));
-    return d.toISOString().slice(0, 10);
+    return toDateKey(d);
   }, [monthsBack]);
 
   const customers = useQuery({

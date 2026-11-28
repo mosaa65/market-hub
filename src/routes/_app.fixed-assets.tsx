@@ -11,6 +11,7 @@ import {
   runDepreciationFn,
 } from "@/functions/accounting/assets";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -107,12 +108,12 @@ function FixedAssetsPage() {
   // حوار تشغيل الإهلاك
   const [deprOpen, setDeprOpen] = useState(false);
   const [deprAssetId, setDeprAssetId] = useState<string | null>(null);
-  const [deprDate, setDeprDate] = useState(new Date().toISOString().slice(0, 10));
+  const [deprDate, setDeprDate] = useState(todayKey);
 
   // حوار استبعاد الأصل
   const [disposeOpen, setDisposeOpen] = useState(false);
   const [disposeAsset, setDisposeAsset] = useState<FixedAsset | null>(null);
-  const [disposeDate, setDisposeDate] = useState(new Date().toISOString().slice(0, 10));
+  const [disposeDate, setDisposeDate] = useState(todayKey);
   const [disposeProceeds, setDisposeProceeds] = useState("0");
   const [disposeAccount, setDisposeAccount] = useState("1101");
 
@@ -156,7 +157,7 @@ function FixedAssetsPage() {
       asset_code: newCode.trim(),
       name_ar: newName.trim(),
       category: newCategory,
-      purchase_date: new Date().toISOString().slice(0, 10),
+      purchase_date: todayKey(),
       purchase_cost: cost,
       salvage_value: salvage,
       useful_life_months: months,

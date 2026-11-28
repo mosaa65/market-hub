@@ -8,6 +8,7 @@ import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-pa
 import { supplierStatementFn } from "@/functions/reports/accounting-reads";
 import { money } from "@/lib/format";
 import { formatFormalDate } from "@/lib/format-preferences";
+import { todayKey } from "@/lib/time/business-date";
 import { VortexDateBadge } from "@/components/vortex-ui";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -146,7 +147,7 @@ function SupplierLedgerPage() {
   const [payAmount, setPayAmount] = useState("");
   const [payMethod, setPayMethod] = useState("CASH");
   const [payAccount, setPayAccount] = useState("1101");
-  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState(todayKey);
   const [payNotes, setPayNotes] = useState("");
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
@@ -212,8 +213,8 @@ function SupplierLedgerPage() {
         const data = await supplierStatementFn({
           data: {
             supplierId,
-            startDate: startDate ? new Date(startDate).toISOString() : null,
-            endDate: endDate ? new Date(endDate).toISOString() : null,
+            startDate: startDate || null,
+            endDate: endDate || null,
           },
         });
         setMovements(
@@ -305,7 +306,7 @@ function SupplierLedgerPage() {
           amount: amt,
           paymentMethod: resolvedMethod,
           accountCode: resolvedAccount,
-          paymentDate: payDate || new Date().toISOString().slice(0, 10),
+          paymentDate: payDate || todayKey(),
           notes: payNotes || null,
           cashboxId: resolvedCashbox,
           bankAccountId: resolvedBank,

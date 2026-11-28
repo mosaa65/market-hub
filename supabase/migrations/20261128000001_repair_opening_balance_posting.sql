@@ -68,15 +68,6 @@ BEGIN
         p_owner_type => 'COMPANY',
         p_owner_id => NULL
       );
-      PERFORM public.apply_cost_movement(
-        p_product_id => l.product_id,
-        p_warehouse_id => l.warehouse_id,
-        p_signed_qty => l.quantity,
-        p_incoming_cost => l.unit_cost,
-        p_source_type => 'opening_balance',
-        p_source_id => _document_id,
-        p_note => 'رصيد افتتاحي ' || v_doc.document_number
-      );
       SELECT coalesce(l.ledger_account_code,
         CASE p.item_class
           WHEN 'RAW_MATERIAL' THEN '1311'
@@ -298,15 +289,6 @@ BEGIN
         p_note => 'عكس رصيد افتتاحي ' || v_doc.document_number,
         p_owner_type => 'COMPANY',
         p_owner_id => NULL
-      );
-      PERFORM public.apply_cost_movement(
-        p_product_id => l.product_id,
-        p_warehouse_id => l.warehouse_id,
-        p_signed_qty => -l.quantity,
-        p_incoming_cost => NULL,
-        p_source_type => 'opening_balance_reversal',
-        p_source_id => v_new,
-        p_note => 'عكس رصيد افتتاحي ' || v_doc.document_number
       );
 
     ELSIF l.section = 'RECEIVABLE' THEN

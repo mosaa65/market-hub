@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { toDateKey } from "@/lib/time/business-date";
 import { printFinancialStatement } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
@@ -34,7 +35,7 @@ function defaultRange() {
   const to = new Date();
   const from = new Date();
   from.setMonth(from.getMonth() - 1);
-  return { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) };
+  return { from: toDateKey(from), to: toDateKey(to) };
 }
 
 interface LedgerAccountLine {

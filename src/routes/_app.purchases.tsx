@@ -36,6 +36,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -2028,7 +2029,7 @@ function CreateDialog({
   const [paymentSelection, setPaymentSelection] = useState<PaymentSettlementSelection>({
     method: "bank_transfer",
   });
-  const [invoiceDate, setInvoiceDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [invoiceDate, setInvoiceDate] = useState(todayKey);
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);

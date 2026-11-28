@@ -23,6 +23,7 @@ import {
   getDomainDimensions,
   type ReportDimensionKey,
 } from "@/lib/reports/registry/groupby-registry";
+import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { toast } from "sonner";
 
 interface GroupedRankingTemplateProps {
@@ -46,11 +47,12 @@ export function GroupedRankingTemplate({
 }: GroupedRankingTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
-  const [filters, setFilters] = useState<Record<string, any>>({
-    startDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-      .toISOString()
-      .split("T")[0],
-    endDate: new Date().toISOString().split("T")[0],
+  const [filters, setFilters] = useState<Record<string, any>>(() => {
+    const now = new Date();
+    return {
+      startDate: toDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
+      endDate: todayKey(),
+    };
   });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);

@@ -31,6 +31,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { executeSale } from "@/lib/api/sales-bridge";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { decomposeStock, formatDecomposed } from "@/lib/stock-decompose";
 import { type PageGuideConfig, PageGuideButton } from "@/components/page-guide";
 import {
@@ -407,7 +408,7 @@ function POSPage() {
   const [showAdditionalFields, setShowAdditionalFields] = useState(Boolean(note || discount));
   /** Transfer reference — appended to the note on submit; no DB column needed. */
   const [transferRef, setTransferRef] = useState("");
-  const [saleDate, setSaleDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [saleDate, setSaleDate] = useState(todayKey);
 
   // Mobile workspace: catalogue is never mounted behind the cart on phones.
   const isDesktop = useIsDesktop();
@@ -2475,7 +2476,7 @@ function POSPage() {
       setTransferRef("");
       setIsSplitPayment(false);
       setSplitPayments([]);
-      setSaleDate(new Date().toISOString().slice(0, 10));
+      setSaleDate(todayKey());
       await loadStock(warehouseId);
       searchRef.current?.focus();
     } catch (err: any) {

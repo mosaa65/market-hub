@@ -40,6 +40,7 @@ import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -103,7 +104,7 @@ export function TreasuryVouchersPage() {
 
   // حقول النموذج
   const [formVoucherNumber, setFormVoucherNumber] = useState("");
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [formDate, setFormDate] = useState(todayKey);
   const [formVesselType, setFormVesselType] = useState<"cashbox" | "bank" | "wallet">("cashbox");
   const [formCashboxId, setFormCashboxId] = useState<string>("");
   const [formBankAccountId, setFormBankAccountId] = useState<string>("");
@@ -178,7 +179,7 @@ export function TreasuryVouchersPage() {
     }
 
     setEditingVoucherId(null);
-    setFormDate(new Date().toISOString().split("T")[0]);
+    setFormDate(todayKey());
     setFormVesselType("cashbox");
     setFormCashboxId(defaultCashbox?.id || cashboxes?.[0]?.id || "");
     setFormBankAccountId("");

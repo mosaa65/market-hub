@@ -28,6 +28,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
 import { DollarSign, Archive, Zap, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -381,7 +382,7 @@ function PurchasePOSPage() {
   });
   const [note, setNote] = useState("");
   const [showAdditionalFields, setShowAdditionalFields] = useState(Boolean(note || discount));
-  const [purchaseDate, setPurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [purchaseDate, setPurchaseDate] = useState(todayKey);
   const [transferRef, setTransferRef] = useState("");
 
   // Mobile workspace: cart-first, catalogue opened on demand.

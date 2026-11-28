@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { getCompanyCurrencySymbol, money } from "@/lib/format";
+import { todayKey, toDateKey } from "@/lib/time/business-date";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { printReport } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
@@ -160,10 +161,9 @@ function GeneralLedgerPage() {
   const ar = lang === "ar";
   const currency = getCompanyCurrencySymbol();
 
-  const today = new Date().toISOString().slice(0, 10);
-  const firstOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
+  const today = todayKey();
+  const now = new Date();
+  const firstOfMonth = toDateKey(new Date(now.getFullYear(), now.getMonth(), 1));
 
   const [fromDate, setFromDate] = useState(firstOfMonth);
   const [toDate, setToDate] = useState(today);

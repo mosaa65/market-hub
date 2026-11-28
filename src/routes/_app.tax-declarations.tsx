@@ -11,6 +11,7 @@ import {
   taxDeclarationFn,
 } from "@/functions/accounting/tax-and-year-close";
 import { money } from "@/lib/format";
+import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -86,7 +87,7 @@ function TaxDeclarationsPage() {
   const { t } = useI18n();
   const currentYear = new Date().getFullYear();
   const [startDate, setStartDate] = useState(`${currentYear}-01-01`);
-  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(todayKey);
 
   const [declaration, setDeclaration] = useState<DeclarationData | null>(null);
   const [history, setHistory] = useState<TaxSettlement[]>([]);
@@ -100,7 +101,7 @@ function TaxDeclarationsPage() {
   const [periodCode, setPeriodCode] = useState(
     `TAX-${currentYear}-M${String(new Date().getMonth() + 1).padStart(2, "0")}`,
   );
-  const [settleDate, setSettleDate] = useState(new Date().toISOString().slice(0, 10));
+  const [settleDate, setSettleDate] = useState(todayKey);
 
   // حوار السداد
   const { data: postableAssetAccounts = [] } = usePostableAssetAccounts();
@@ -119,7 +120,7 @@ function TaxDeclarationsPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [payingSettlement, setPayingSettlement] = useState<TaxSettlement | null>(null);
   const [payAccount, setPayAccount] = useState("1101");
-  const [payDate, setPayDate] = useState(new Date().toISOString().slice(0, 10));
+  const [payDate, setPayDate] = useState(todayKey);
 
   const fetchDeclaration = useCallback(async () => {
     setLoading(true);

@@ -33,6 +33,7 @@ import type {
 import { searchReportFilterOptions } from "@/lib/reports/report-execution.functions";
 import { ReportTemplateSelector } from "./report-template-selector";
 import { ReportTemplateCreatorDialog } from "./report-template-creator-dialog";
+import { toDateKey } from "@/lib/time/business-date";
 import { ReportColumnVisibilityButton } from "./report-column-visibility-button";
 import { TemplateTypeIndicator } from "./template-type-indicator";
 import { UnifiedDimensionFilterControl } from "./unified-dimension-filter-control";
@@ -169,27 +170,27 @@ export function ReportFiltersBar({
     setSelectedPreset(preset);
     const today = new Date();
     let start = "";
-    let end = today.toISOString().split("T")[0];
+    let end = toDateKey(today);
 
     if (preset === "today") {
       start = end;
     } else if (preset === "yesterday") {
       const y = new Date();
       y.setDate(y.getDate() - 1);
-      start = y.toISOString().split("T")[0];
+      start = toDateKey(y);
       end = start;
     } else if (preset === "this_week") {
       const d = new Date();
       d.setDate(d.getDate() - 7);
-      start = d.toISOString().split("T")[0];
+      start = toDateKey(d);
     } else if (preset === "this_month") {
       const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
-      start = firstDay.toISOString().split("T")[0];
+      start = toDateKey(firstDay);
     } else if (preset === "last_month") {
       const firstDay = new Date(today.getFullYear(), today.getMonth() - 1, 1);
       const lastDay = new Date(today.getFullYear(), today.getMonth(), 0);
-      start = firstDay.toISOString().split("T")[0];
-      end = lastDay.toISOString().split("T")[0];
+      start = toDateKey(firstDay);
+      end = toDateKey(lastDay);
     } else if (preset === "all") {
       start = "";
       end = "";

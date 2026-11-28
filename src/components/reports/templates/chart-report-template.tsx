@@ -32,6 +32,7 @@ import { useReportCompanyInfo } from "@/hooks/use-report-company-info";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { generateDemoReportRows } from "@/lib/reports/demo-sample-data";
+import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { toast } from "sonner";
 
 interface ChartReportTemplateProps {
@@ -76,11 +77,12 @@ export function ChartReportTemplate({
 }: ChartReportTemplateProps) {
   const { companyName, currencySymbol } = useReportCompanyInfo();
 
-  const [filters, setFilters] = useState<Record<string, any>>({
-    startDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-      .toISOString()
-      .split("T")[0],
-    endDate: new Date().toISOString().split("T")[0],
+  const [filters, setFilters] = useState<Record<string, any>>(() => {
+    const now = new Date();
+    return {
+      startDate: toDateKey(new Date(now.getFullYear(), now.getMonth(), 1)),
+      endDate: todayKey(),
+    };
   });
 
   const [chartMode, setChartMode] = useState<"bar" | "area" | "pie">("bar");

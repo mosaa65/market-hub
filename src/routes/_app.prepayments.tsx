@@ -10,6 +10,7 @@ import {
   runContractAmortizationFn,
 } from "@/functions/accounting/assets";
 import { money } from "@/lib/format";
+import { toDateKey, todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -94,7 +95,7 @@ function PrepaymentsPage() {
   // حوار تشغيل التوزيع
   const [amortOpen, setAmortOpen] = useState(false);
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
-  const [amortDate, setAmortDate] = useState(new Date().toISOString().slice(0, 10));
+  const [amortDate, setAmortDate] = useState(todayKey);
 
   const loadContracts = useCallback(async () => {
     setLoading(true);
@@ -149,8 +150,8 @@ function PrepaymentsPage() {
         contract_type: type,
         title: title.trim(),
         total_amount: total,
-        start_date: new Date().toISOString().slice(0, 10),
-        end_date: new Date(Date.now() + count * 30 * 86400000).toISOString().slice(0, 10),
+        start_date: todayKey(),
+        end_date: toDateKey(new Date(Date.now() + count * 30 * 86400000)),
         total_periods: count,
         balance_account_code: balAccount,
         target_account_code: targetAccount,

@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useStatement } from "@/hooks/use-statement";
+import { toDateKey } from "@/lib/time/business-date";
 import { useStatementSettings } from "@/lib/statements/settings";
 import { printStatementDocument } from "@/lib/statements/print";
 import { exportStatementToCsv, statementFilename } from "@/lib/statements/export";
@@ -214,7 +215,7 @@ const STATEMENT_SORT_OPTIONS = [
 
 function periodPresets() {
   const today = new Date();
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const iso = toDateKey;
   const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
   const startOfYear = new Date(today.getFullYear(), 0, 1);
   const daysAgo = (n: number) => {

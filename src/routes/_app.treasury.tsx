@@ -56,6 +56,7 @@ import { kindLabel } from "@/lib/statements/engine";
 import type { StatementEntryKind } from "@/lib/statements/types";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { toDateKey, todayKey } from "@/lib/time/business-date";
 
 export const Route = createFileRoute("/_app/treasury")({
   head: () => ({ meta: [{ title: "السجلات والكشوفات — الصناديق والخزينة | فورتيكس ERP" }] }),
@@ -175,7 +176,9 @@ export function TreasuryRegistersPage() {
         return {
           id: entry.id,
           occurredAt: entry.occurredAt,
-          dateOnly: entry.occurredAt.slice(0, 10),
+          dateOnly: /^\d{4}-\d{2}-\d{2}$/.test(entry.occurredAt.trim())
+            ? entry.occurredAt.trim()
+            : toDateKey(new Date(entry.occurredAt)) || entry.occurredAt.slice(0, 10),
           kind: entry.kind,
           kindText: kindLabel(entry.kind as StatementEntryKind, "cash", lang),
           reference: entry.reference || entry.referenceId || "-",
@@ -214,13 +217,13 @@ export function TreasuryRegistersPage() {
 
     // فلترة بالتاريخ
     if (filters.dateRange === "today") {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayKey();
       result = result.filter((m) => m.dateOnly === today);
     } else if (filters.dateRange === "week") {
-      const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10);
+      const weekAgo = toDateKey(new Date(Date.now() - 7 * 86400000));
       result = result.filter((m) => m.dateOnly >= weekAgo);
     } else if (filters.dateRange === "month") {
-      const monthAgo = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+      const monthAgo = toDateKey(new Date(Date.now() - 30 * 86400000));
       result = result.filter((m) => m.dateOnly >= monthAgo);
     }
 
