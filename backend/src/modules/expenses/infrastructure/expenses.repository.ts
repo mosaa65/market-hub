@@ -15,6 +15,7 @@ export interface ExpenseRow {
   payment_method_id: string | null;
   supplier_id: string | null;
   created_by: string;
+  version: number;
 }
 // ملاحظة: total_amount وtax_amount يُحسبان من السطور وليس من رأس القيد
 // (عقد القاعدة: total_amount = sum(expense_lines.gross_amount) عند الترحيل)
@@ -122,7 +123,7 @@ export class ExpensesRepository {
               coalesce((SELECT sum(l.tax_amount) FROM public.expense_lines l WHERE l.entry_id = e.id), 0)::text AS tax_amount,
               coalesce(e.paid_amount, 0)::text AS paid_amount,
               (SELECT ep.payment_method_id FROM public.expense_payments ep WHERE ep.entry_id = e.id ORDER BY ep.payment_date DESC, ep.id DESC LIMIT 1) AS payment_method_id,
-              e.supplier_id::text, e.created_by::text
+              e.supplier_id::text, e.created_by::text, e.version
          FROM public.expense_entries e WHERE e.id = $1::uuid FOR UPDATE`,
       [entryId],
     );

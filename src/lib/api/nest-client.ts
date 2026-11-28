@@ -770,7 +770,7 @@ export const nestApi = {
       note?: string | null;
       submit?: boolean;
     }) =>
-      request<{ ok: true; entryId: string; entryNumber: string; totalAmount: number }>("expenses", {
+      request<{ ok: true; entryId: string; entryNumber: string; totalAmount: number; status: string; version: number }>("expenses", {
         method: "POST",
         body: JSON.stringify(dto),
       }),
@@ -782,7 +782,7 @@ export const nestApi = {
       }),
 
     decideExpense: (dto: { entryId: string; approve: boolean; reason?: string | null }) =>
-      request<{ ok: boolean }>("expenses/decide", {
+      request<{ ok: boolean; entryId: string; status: string; version: number }>("expenses/decide", {
         method: "POST",
         body: JSON.stringify(dto),
       }),

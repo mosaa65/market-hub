@@ -402,4 +402,12 @@ export class SalesRepository {
       [customerId, signedPoints],
     );
   }
+
+  async paymentMethodLedgerAccount(tx: PoolClient, paymentMethodId: string): Promise<string | null> {
+    const { rows } = await tx.query<{ code: string | null }>(
+      "SELECT public.payment_method_ledger_account($1) AS code",
+      [paymentMethodId],
+    );
+    return rows[0]?.code ?? null;
+  }
 }

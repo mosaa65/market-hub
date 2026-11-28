@@ -490,6 +490,18 @@ export class MillingService {
       });
       const invoiceNumber = await this.salesRepo.getInvoiceNumber(tx, invoiceId);
 
+      await this.salesRepo.insertSalesInvoiceItem(tx, {
+        invoiceId,
+        productId: input.serviceItemId,
+        quantity: input.feeQuantity ?? 0,
+        unitPrice: round2((input.feeQuantity ?? 0) > 0 ? gross / input.feeQuantity : gross),
+        taxRate: 0,
+        taxAmount: 0,
+        total: gross,
+        lineType: "SERVICE",
+        stockEffect: "NONE",
+      });
+
       // 2. إنشاء مستند خدمة مطحنة مرتبط بالفاتورة
       const { documentId, documentNumber } = await this.custodyDocRepo.insertServiceDocument(tx, {
         customerId: input.customerId,
@@ -543,7 +555,10 @@ export class MillingService {
       }> = [];
       if (paid > 0) {
         lines.push({
-          account_code: "1101",
+          account_code:
+            input.paymentMethodId
+              ? ((await this.salesRepo.paymentMethodLedgerAccount?.(tx, input.paymentMethodId)) ?? "1101")
+              : "1101",
           debit: paid,
           memo: `تحصيل أجور طحن ${documentNumber}`,
         });
@@ -553,6 +568,13 @@ export class MillingService {
           account_code: "1211",
           debit: remaining,
           memo: `ذمم عميل — أجور طحن ${documentNumber}`,
+        });
+      }
+      if (discount > 0) {
+        lines.push({
+          account_code: "4119",
+          debit: discount,
+          memo: `خصم خدمة طحن ${documentNumber}`,
         });
       }
       if (gross > 0) {

@@ -75,7 +75,7 @@ export class ExpensesService {
       const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
       const todayStr = businessTodayKey();
       const expenseDate = input.expenseDate ?? todayStr;
-      const initialStatus = input.submit ? "PENDING_APPROVAL" : "DRAFT";
+      const initialStatus = input.submit ? "SUBMITTED" : "DRAFT";
 
       const entryId = await this.expensesRepo.insertExpenseEntry(tx, {
         entryNumber,
@@ -103,7 +103,7 @@ export class ExpensesService {
         });
       }
 
-      return { entryId, entryNumber, totalAmount };
+      return { entryId, entryNumber, totalAmount, status: initialStatus, version: 1 };
     });
   }
 
@@ -117,12 +117,12 @@ export class ExpensesService {
         throw new BusinessRuleError(`لا يمكن رفع المصروف للاعتماد من حالة: ${expense.status}`);
       }
 
-      await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "PENDING_APPROVAL");
+      await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "SUBMITTED");
       return { ok: true };
     });
   }
 
-  async decideExpense(session: ServerSession, input: DecideExpenseDto): Promise<{ ok: boolean }> {
+  async decideExpense(session: ServerSession, input: DecideExpenseDto): Promise<{ ok: boolean; entryId: string; status: string; version: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
@@ -132,9 +132,9 @@ export class ExpensesService {
 
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
       if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      if (expense.status !== "PENDING_APPROVAL") {
+      if (expense.status !== "SUBMITTED" && expense.status !== "DRAFT") {
         throw new BusinessRuleError(
-          `المصروف ليس في حالة انتظار الاعتماد (الحالة: ${expense.status})`,
+          `المصروف ليس في حالة قابلة للاعتماد (الحالة: ${expense.status})`,
         );
       }
 
@@ -150,7 +150,7 @@ export class ExpensesService {
       });
 
       await this.expensesRepo.updateExpenseStatus(tx, input.entryId, newStatus);
-      return { ok: true };
+      return { ok: true, entryId: input.entryId, status: newStatus, version: expense.version };
     });
   }
 

@@ -22,12 +22,27 @@ export const decideExpenseFn = async (args: {
     approve: args.data.approve,
     reason: args.data.reason ?? null,
   });
-  return { ok: true as const, entry: res };
+  return {
+    ok: true as const,
+    entry: {
+      id: res.entryId,
+      status: res.status,
+      version: res.version,
+    },
+  };
 };
 
 export const postExpenseFn = async (args: { data: any }) => {
   const res = await nestApi.expenses.postExpense(args.data);
-  return { ok: true as const, entry: res };
+  return {
+    ok: true as const,
+    entry: {
+      id: args.data.entryId,
+      status: "POSTED" as const,
+      version: args.data.expectedVersion ?? 1,
+      journalEntryId: res.journalEntryId,
+    },
+  };
 };
 
 export const recordExpensePaymentFn = async (args: { data: any }) => {

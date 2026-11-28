@@ -33,7 +33,17 @@ export async function executeCreateExpense(args: {
   submit?: boolean;
 }): Promise<{ ok: boolean; entryId?: string; entry?: any }> {
   const res = await nestApi.expenses.createExpense(args);
-  return { ok: true, entryId: res.entryId, entry: res };
+  return {
+    ok: true,
+    entryId: res.entryId,
+    entry: {
+      id: res.entryId,
+      reference: res.entryNumber,
+      status: res.status,
+      version: res.version,
+      total_amount: res.totalAmount,
+    },
+  };
 }
 
 export async function executeSubmitExpense(entryId: string): Promise<{ ok: boolean }> {
