@@ -158,8 +158,8 @@ export interface MillingServiceDocument {
 export interface MillingServiceDocumentCreated {
   document_id: string;
   document_number: string;
-  invoice_id: string;
-  invoice_number: string;
+  invoice_id: string | null;
+  invoice_number: string | null;
   billing_basis?: string | null;
   fee_per_unit?: number | null;
   fee_quantity?: number | null;

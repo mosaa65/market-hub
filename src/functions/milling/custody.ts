@@ -95,6 +95,7 @@ export const createMillingServiceDocumentFn = async (args: { data: any }) => {
   return {
     ok: true as const,
     id: res.documentId,
+    document_id: res.documentId,
     invoice_id: res.invoiceId,
     invoice_number: res.invoiceNumber,
     document_number: res.documentNumber,

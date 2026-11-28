@@ -142,14 +142,15 @@ export function LandedCostVoucherDialog({
       try {
         const [{ supabase }] = await Promise.all([import("@/integrations/supabase/client")]);
         const res = await getLandedCostCandidatesFn({
-          data: {
-            supplierId: filterSupplierId || undefined,
-            includeInvoiceId: preselectedInvoice?.id || preselectedInvoiceId || undefined,
-          },
+          data:
+            {
+              supplierId: filterSupplierId || undefined,
+              includeInvoiceId: preselectedInvoice?.id || preselectedInvoiceId || undefined,
+            },
         });
         if (cancelled || runId !== loadRunIdRef.current) return;
 
-        let invoices = res.invoices ?? [];
+        let invoices = res.candidateInvoices ?? [];
         if (preselectedInvoice && !invoices.some((i: any) => i.invoiceId === preselectedInvoice.id)) {
           invoices = [
             {

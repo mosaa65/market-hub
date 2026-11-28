@@ -567,13 +567,13 @@ export const CAPABILITY_MATRIX: CapabilityGroup[] = [
         },
         superadmin: "full",
         owner: "full",
-        manager: "partial",
+        manager: "full",
         accountant: "full",
         cashier: "none",
         warehouse: "none",
         notes: {
-          ar: "المحاسب يدير الفترات والإقفال؛ المدير مطّلع فقط",
-          en: "Accountant manages periods & close; Manager read-only",
+          ar: "المدير والمحاسب والمالك يديرون الفترات والإقفال",
+          en: "Owner, Manager and Accountant manage periods and close",
         },
       },
       {

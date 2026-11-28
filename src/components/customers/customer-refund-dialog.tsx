@@ -163,8 +163,8 @@ export function CustomerRefundDialog({
     onSuccess: async (res) => {
       toast.success(
         isAr
-          ? `تم استرداد ${amount} ${currencySymbol} للعميل — إيصال ${res.receiptNumber}`
-          : `Refunded ${amount} to the customer — receipt ${res.receiptNumber}`,
+          ? `تم استرداد ${amount} ${currencySymbol} للعميل — إيصال ${res.voucherNumber}`
+          : `Refunded ${amount} to the customer — receipt ${res.voucherNumber}`,
       );
       onOpenChange(false);
       await Promise.all([

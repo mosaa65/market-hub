@@ -37,7 +37,8 @@ export const saveExpenseCategoryFn = async (args: { data: any }) => {
     p_sort_order: args.data.sortOrder ?? undefined,
   });
   if (error) throw new Error(error.message);
-  return data;
+  const row = Array.isArray(data) ? data[0] : data;
+  return typeof row === "string" ? { id: row } : row;
 };
 
 export const deleteExpenseCategoryFn = async (args: { data: { id: string } }) => {

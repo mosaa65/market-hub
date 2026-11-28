@@ -36,10 +36,11 @@ export class AccountingService {
     return this.txRunner.withTransaction(async (tx) => {
       if (!input.isSystem) {
         const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+        const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
         const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-        if (!isOwner && !isAccountant) {
+        if (!isOwner && !isManager && !isAccountant) {
           throw new AuthorizationError(
-            "Only an owner or accountant may create manual journal entries",
+            "Only an owner, manager or accountant may create manual journal entries",
           );
         }
       }
@@ -146,9 +147,10 @@ export class AccountingService {
   ): Promise<{ reversalId: string; reversalNumber: string }> {
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-      if (!isOwner && !isAccountant) {
-        throw new AuthorizationError("Only an owner or accountant may reverse journal entries");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("Only an owner, manager or accountant may reverse journal entries");
       }
 
       const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
@@ -228,9 +230,10 @@ export class AccountingService {
   async setPeriodStatus(session: ServerSession, input: SetPeriodStatusDto): Promise<void> {
     await this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-      if (!isOwner && !isAccountant) {
-        throw new AuthorizationError("Only an owner or accountant may manage fiscal periods");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("Only an owner, manager or accountant may manage fiscal periods");
       }
 
       const period = await this.accountingRepo.lockFiscalPeriod(tx, input.periodId);
@@ -258,9 +261,10 @@ export class AccountingService {
   async activatePrepaidContract(session: ServerSession, contractId: string): Promise<void> {
     await this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-      if (!isOwner && !isAccountant) {
-        throw new AuthorizationError("Only an owner or accountant may activate prepaid contracts");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("Only an owner, manager or accountant may activate prepaid contracts");
       }
 
       const { rows } = await tx.query<{

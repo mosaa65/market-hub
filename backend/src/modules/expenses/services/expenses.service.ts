@@ -160,14 +160,15 @@ export class ExpensesService {
   ): Promise<{ ok: boolean; journalEntryId: string }> {
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-      if (!isOwner && !isAccountant) {
-        throw new AuthorizationError("ترحيل المصروفات مقتصر على المالك أو المحاسب");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("ترحيل المصروفات مقتصر على المالك أو المدير أو المحاسب");
       }
 
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
       if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      // عقد القاعدة: الترحيل من دورة الاعتماد فقط (لا DRAFT مباشرة).
+      // لا يُقبل الترحيل من المسودة مباشرة؛ التدفق المباشر ينشئ المسودة ثم يسجل قرار اعتماد APPROVED قبل post.
       if (expense.status !== "APPROVED") {
         throw new BusinessRuleError(
           `لا يمكن ترحيل المصروف من حالة: ${expense.status} — يجب أن يمر بالاعتماد أولًا`,
@@ -262,9 +263,10 @@ export class ExpensesService {
   ): Promise<{ paymentId: string }> {
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
-      if (!isOwner && !isAccountant) {
-        throw new AuthorizationError("سداد المصروفات مقتصر على المالك أو المحاسب");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("سداد المصروفات مقتصر على المالك أو المدير أو المحاسب");
       }
 
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
