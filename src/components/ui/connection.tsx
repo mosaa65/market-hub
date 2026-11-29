@@ -45,11 +45,8 @@ export function ConnectionBanner() {
   }, [queryClient]);
 
   /*
-   * `online` is not only a visual banner state. When the browser reports that
-   * the connection came back, every open screen must refresh its live data
-   * without asking the cashier to press a button. The offline sync engine has
-   * its own `online` listener for queued operations; this completes the other
-   * half by refreshing regular React Query reads.
+   * `online` is a connectivity monitor. When the browser reports that
+   * the connection came back, active queries refresh their live data.
    *
    * The ref avoids an unnecessary refetch when the application first mounts
    * already connected. A transition from false → true runs exactly once.

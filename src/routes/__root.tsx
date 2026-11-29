@@ -30,6 +30,7 @@ import { VortexSplashScreen } from "@/components/VortexSplashScreen";
 import { HintProvider } from "@/components/ui/hint";
 import { VortexWelcomeOnboarding } from "@/components/VortexWelcomeOnboarding";
 import { VortexSmartError } from "@/components/vortex-smart-error";
+import { purgeLegacyOfflineStorage } from "@/lib/cleanup-offline-storage";
 
 function NotFoundComponent() {
   return (
@@ -170,6 +171,11 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  useEffect(() => {
+    purgeLegacyOfflineStorage();
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>

@@ -5,16 +5,13 @@ import { routeTree } from "./routeTree.gen";
 /**
  * Resilient QueryClient.
  *
- * The audit found the app had a bare `new QueryClient()` — no retry policy, no
- * offline awareness, no cache tuning. On a shop floor with flaky connectivity a
- * single dropped request showed an error immediately, and every navigation
- * refetched from scratch.
- *
+ * Configured with standard online client behavior.
  *  - retry transient failures with exponential backoff, never a 4xx
- *  - never retry while the browser reports offline — wait for reconnect
- *  - short stale window so navigation is instant, 5-minute cache
- *  - refetch on reconnect so returning from a dead zone self-heals
- *  - do NOT refetch on window focus (POS terminals keep several tabs open)
+ *  - short stale window so navigation is fast, 15-minute cache
+ *  - refetch on reconnect
+ *  - do NOT refetch on window focus
+ *  - networkMode: "online" ensures operations fail immediately when network is unreachable,
+ *    preventing silent offline queueing or false success indications.
  */
 function isRetryable(failureCount: number, error: unknown): boolean {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
@@ -44,12 +41,11 @@ export function createQueryClient() {
         // Keep the previous page visible while the next one loads instead of
         // flashing a skeleton on every filter change.
         placeholderData: (previous: unknown) => previous,
-        networkMode: "offlineFirst",
+        networkMode: "online",
       },
       mutations: {
-        // Mutations retry handling managed by offline SyncEngine.
         retry: 0,
-        networkMode: "offlineFirst",
+        networkMode: "online",
       },
     },
   });
