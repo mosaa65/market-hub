@@ -273,6 +273,7 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
                 quantity: line.quantity,
                 uomId: line.uom_id,
                 unitPrice: line.unit_price,
+                taxAmount: line.quantity * line.tax_per_unit,
               })),
             },
           })
@@ -290,6 +291,7 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
                 quantity: line.quantity,
                 uomId: line.uom_id,
                 unitPrice: line.unit_price,
+                taxAmount: line.quantity * line.tax_per_unit,
               })),
             },
           });

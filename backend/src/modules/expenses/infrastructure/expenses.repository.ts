@@ -215,15 +215,24 @@ export class ExpensesRepository {
       entryId: string;
       action: string;
       actorId: string;
+      fromStatus?: string | null;
+      toStatus?: string | null;
       notes?: string | null;
     },
   ): Promise<void> {
-    await tx.query("SELECT public.expense_log_action($1::uuid, $2, $3::uuid, $4::text)", [
-      a.entryId,
-      a.action,
-      a.actorId,
-      a.notes ?? null,
-    ]);
+    let toStatus = a.toStatus ?? null;
+    if (!toStatus) {
+      const { rows } = await tx.query<{ status: string }>(
+        "SELECT status::text AS status FROM public.expense_entries WHERE id = $1::uuid",
+        [a.entryId],
+      );
+      toStatus = rows[0]?.status ?? a.fromStatus ?? "POSTED";
+    }
+    const fromStatus = a.fromStatus ?? toStatus;
+    await tx.query(
+      "SELECT public.expense_log_action($1::uuid, $2::text, $3::public.expense_status, $4::public.expense_status, $5::text, $6::uuid)",
+      [a.entryId, a.action, fromStatus, toStatus, a.notes ?? null, a.actorId],
+    );
   }
 
   async insertExpenseApproval(

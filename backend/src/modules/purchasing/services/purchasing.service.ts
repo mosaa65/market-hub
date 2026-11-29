@@ -5,6 +5,7 @@ import { AuthorizationError, BusinessRuleError, ValidationError } from "../../..
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { AccountingService } from "../../accounting/services/accounting.service";
+import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { PurchasingRepository } from "../infrastructure/purchasing.repository";
 import { round2 } from "../../sales/infrastructure/sales.repository";
 import { CreatePurchaseDto, CreatePurchaseReturnDto } from "../dto/purchasing.dto";
@@ -273,59 +274,161 @@ export class PurchasingService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
 
-      let total = 0;
-      for (const item of input.items) {
-        const itemPrice = item.unitPrice ?? 0;
-        total = round2(total + item.quantity * itemPrice);
+      if (!input.invoiceId) throw new ValidationError("A purchase return must reference its original invoice");
+      const { rows: invoices } = await tx.query<{
+        supplier_id: string;
+        warehouse_id: string;
+        status: string;
+        subtotal: string;
+        discount: string;
+      }>(
+        `SELECT supplier_id::text, warehouse_id::text, status::text,
+                subtotal::text, discount::text
+           FROM public.purchase_invoices WHERE id = $1::uuid FOR UPDATE`,
+        [input.invoiceId],
+      );
+      const invoice = invoices[0];
+      if (!invoice) throw new ValidationError("Original purchase invoice was not found");
+      if (["draft", "cancelled"].includes(invoice.status)) {
+        throw new BusinessRuleError("A return requires a confirmed purchase invoice");
       }
+      if (invoice.supplier_id !== input.supplierId || invoice.warehouse_id !== input.warehouseId) {
+        throw new BusinessRuleError("Purchase return supplier and warehouse must match the original invoice");
+      }
+      if (new Set(input.items.map((item) => item.invoiceItemId)).size !== input.items.length) {
+        throw new ValidationError("Each original invoice line may appear only once in a return");
+      }
+      const discountFactor = Number(invoice.subtotal) > 0
+        ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
+        : 1;
 
+      let subtotal = 0;
+      let tax = 0;
+      for (const item of input.items) {
+        subtotal = round2(subtotal + item.quantity * (item.unitPrice ?? 0) * discountFactor);
+        tax = round2(tax + (item.taxAmount ?? 0));
+      }
+      const total = round2(subtotal + tax);
+      if (total <= 0) throw new ValidationError("Purchase return total must be greater than zero");
       const returnNumber = await this.purchasingRepo.nextPurchaseReturnNumber(tx);
-
       const returnId = await this.purchasingRepo.insertPurchaseReturn(tx, {
         returnNumber,
         invoiceId: input.invoiceId ?? null,
         supplierId: input.supplierId,
         warehouseId: input.warehouseId,
         refundMethod: input.refundMethod,
+        subtotal,
+        tax,
         total,
         note: input.note ?? null,
         createdBy: session.userId,
         returnDate: input.returnDate ?? null,
       });
 
+      const postingByAccount = new Map<string, { amount: number; tracked: boolean }>();
       for (const item of input.items) {
+        if (!item.invoiceItemId) throw new ValidationError("Every purchase return line must reference an invoice line");
+        const { rows: origins } = await tx.query<{
+          quantity: string;
+          factor: string;
+          product_id: string;
+          uom_id: string | null;
+          item_class: string | null;
+        }>(
+          `SELECT pii.quantity::text, coalesce(pii.uom_conversion_factor, 1)::text AS factor,
+                  pii.product_id::text, pii.uom_id::text, p.item_class::text
+             FROM public.purchase_invoice_items pii
+             JOIN public.products p ON p.id = pii.product_id
+            WHERE pii.id = $1::uuid AND pii.invoice_id = $2::uuid
+              AND pii.product_id = $3::uuid AND pii.uom_id IS NOT DISTINCT FROM $4::uuid
+            FOR UPDATE OF pii`,
+          [item.invoiceItemId, input.invoiceId, item.productId, item.uomId ?? null],
+        );
+        const origin = origins[0];
+        if (!origin) throw new BusinessRuleError("Purchase return line does not match the original invoice item and unit");
+        const baseQuantity = Number((item.quantity * Number(origin.factor)).toFixed(3));
+        const { rows: returnedRows } = await tx.query<{ quantity: string }>(
+          `SELECT coalesce(sum(pri.quantity), 0)::text AS quantity
+             FROM public.purchase_return_items pri
+             JOIN public.purchase_returns pr ON pr.id = pri.return_id
+            WHERE pr.invoice_id = $1::uuid AND pri.product_id = $2::uuid
+              AND (pri.invoice_item_id = $3::uuid OR pri.invoice_item_id IS NULL)`,
+          [input.invoiceId, item.productId, item.invoiceItemId],
+        );
+        if (Number(returnedRows[0]?.quantity ?? 0) + baseQuantity > Number(origin.quantity) + 0.000001) {
+          throw new BusinessRuleError("Purchase return exceeds the remaining quantity on the invoice line");
+        }
+        const lineSubtotal = round2(item.quantity * (item.unitPrice ?? 0) * discountFactor);
+        const itemClass = origin.item_class;
+        const stockEffect = await this.stockEngine.itemStockEffect(tx, item.productId, "out");
+        const inventoryCode = itemClass === "RAW_MATERIAL" ? "1311" : itemClass === "BY_PRODUCT" ? "1314" : itemClass === "FINISHED_GOOD" ? "1313" : itemClass === "PACKAGING" ? "1315" : "1313";
+        const creditCode = stockEffect === "STOCK_ISSUE" ? inventoryCode : "5911";
+        const prior = postingByAccount.get(creditCode);
+        postingByAccount.set(creditCode, {
+          amount: round2((prior?.amount ?? 0) + lineSubtotal),
+          tracked: stockEffect === "STOCK_ISSUE",
+        });
+
         await this.purchasingRepo.insertPurchaseReturnItem(tx, {
           returnId,
           invoiceItemId: item.invoiceItemId ?? null,
           productId: item.productId,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice ?? 0,
-          total: round2(item.quantity * (item.unitPrice ?? 0)),
+          quantity: baseQuantity,
+          unitPrice: (item.unitPrice ?? 0) / Number(origin.factor),
+          tax: item.taxAmount ?? 0,
+          total: round2(lineSubtotal + (item.taxAmount ?? 0)),
           uomId: item.uomId ?? null,
         });
 
-        // خروج الكميات من المخزون
-        await this.stockEngine.postStockDelta(tx, {
-          productId: item.productId,
-          warehouseId: input.warehouseId,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: -item.quantity,
-          unitCost: item.unitPrice ?? null,
-          movementKind: "ISSUE",
-          sourceType: "purchase_return",
-          sourceId: returnId,
-          note: `مرتجع مشتريات رقم: ${returnNumber}`,
-          actorId: session.userId,
-          // B3: التصنيف يُحسم من sourceType (purchase_return → purchase_return) لا «تسوية».
-          movementTypeLegacy: null,
-        });
+        if (stockEffect === "STOCK_ISSUE") {
+          await this.stockEngine.postStockDelta(tx, {
+            productId: item.productId,
+            warehouseId: input.warehouseId,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: -baseQuantity,
+            unitCost: (item.unitPrice ?? 0) / Number(origin.factor),
+            movementKind: "ISSUE",
+            sourceType: "purchase_return",
+            sourceId: returnId,
+            note: `مرتجع مشتريات رقم: ${returnNumber}`,
+            actorId: session.userId,
+            movementTypeLegacy: null,
+          });
+        }
       }
 
-      // دفتر المورد في المرتجعات يُدار بواسطة مُشغّل القاعدة
-      // trg_purchase_return_supplier_ledger (يُدرج PURCHASE_RETURN debit=total تلقائياً).
-
-      return { returnId, returnNumber, total };
+      const journalLines: JournalLineInput[] = [...postingByAccount.entries()].map(
+        ([account_code, value]) => ({
+          account_code,
+          credit: value.amount,
+          memo: `${value.tracked ? "عكس مخزون" : "عكس مصروف شراء"} مرتجع ${returnNumber}`,
+        }),
+      );
+      if (tax > 0) journalLines.push({ account_code: "1316", credit: tax, memo: `عكس ضريبة مشتريات ${returnNumber}` });
+      const { rows: paymentAccounts } = await tx.query<{ code: string | null }>(
+        "SELECT public.payment_method_ledger_account($1) AS code",
+        [input.refundMethod],
+      );
+      const cashAccount = paymentAccounts[0]?.code ?? null;
+      journalLines.push({
+        account_code: cashAccount ?? "2111",
+        debit: total,
+        memo: cashAccount ? `استرداد من المورد ${returnNumber}` : `تسوية ذمم المورد ${returnNumber}`,
+      });
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `مرتجع مشتريات ${returnNumber}`,
+        entryDate: input.returnDate ?? null,
+        sourceType: "purchase_return",
+        sourceId: returnId,
+        isSystem: true,
+        lines: journalLines,
+      });
+      return {
+        returnId,
+        returnNumber,
+        total,
+      };
     });
   }
 

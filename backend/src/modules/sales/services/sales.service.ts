@@ -5,6 +5,7 @@ import { AuthorizationError, BusinessRuleError, ValidationError } from "../../..
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { AccountingService } from "../../accounting/services/accounting.service";
+import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../infrastructure/sales.repository";
 import { CreateSaleDto, CreateSalesReturnDto, AdjustLoyaltyDto } from "../dto/sales.dto";
@@ -331,73 +332,205 @@ export class SalesService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
-      let total = 0;
-      for (const item of input.items) {
-        const itemPrice = item.unitPrice ?? 0;
-        total = round2(total + item.quantity * itemPrice);
+      if (!input.invoiceId) throw new ValidationError("A sales return must reference its original invoice");
+      const { rows: invoices } = await tx.query<{
+        customer_id: string | null;
+        warehouse_id: string;
+        status: string;
+        subtotal: string;
+        discount: string;
+        total: string;
+        paid: string;
+      }>(
+        `SELECT customer_id::text, warehouse_id::text, status::text,
+                subtotal::text, discount::text, total::text, paid::text
+           FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
+        [input.invoiceId],
+      );
+      const invoice = invoices[0];
+      if (!invoice) throw new ValidationError("Original sales invoice was not found");
+      if (["draft", "cancelled"].includes(invoice.status)) {
+        throw new BusinessRuleError("A return requires a confirmed sales invoice");
       }
+      if (invoice.warehouse_id !== input.warehouseId) {
+        throw new BusinessRuleError("Sales return warehouse must match the original invoice");
+      }
+      if (input.customerId && input.customerId !== invoice.customer_id) {
+        throw new BusinessRuleError("Sales return customer must match the original invoice");
+      }
+      if (new Set(input.items.map((item) => item.invoiceItemId)).size !== input.items.length) {
+        throw new ValidationError("Each original invoice line may appear only once in a return");
+      }
+      const discountFactor = Number(invoice.subtotal) > 0
+        ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
+        : 1;
 
+      let subtotal = 0;
+      let tax = 0;
+      for (const item of input.items) {
+        subtotal = round2(subtotal + item.quantity * (item.unitPrice ?? 0) * discountFactor);
+        tax = round2(tax + (item.taxAmount ?? 0));
+      }
+      const total = round2(subtotal + tax);
+      if (total <= 0) throw new ValidationError("Sales return total must be greater than zero");
       const returnNumber = await this.salesRepo.nextSalesReturnNumber(tx);
-      const isCredit = input.refundMethod === "credit";
-      const creditAmount = isCredit ? total : 0;
-
       const returnId = await this.salesRepo.insertSalesReturn(tx, {
         returnNumber,
-        invoiceId: input.invoiceId ?? null,
-        customerId: input.customerId ?? null,
+        invoiceId: input.invoiceId,
+        customerId: input.customerId ?? invoice.customer_id,
         warehouseId: input.warehouseId,
         refundMethod: input.refundMethod,
+        subtotal,
+        tax,
         total,
         note: input.note ?? null,
         createdBy: session.userId,
         returnDate: input.returnDate ?? null,
       });
 
+      const revenueByAccount = new Map<string, number>();
       for (const item of input.items) {
+        if (!item.invoiceItemId) throw new ValidationError("Every sales return line must reference an invoice line");
+        const { rows: origins } = await tx.query<{
+          quantity: string;
+          factor: string;
+          increment: string;
+          unit_price: string;
+          product_id: string;
+          item_class: string | null;
+        }>(
+          `SELECT sii.quantity::text, coalesce(sii.uom_conversion_factor, 1)::text AS factor,
+                  coalesce(sii.uom_quantity_increment, 0.001)::text AS increment,
+                  coalesce(sii.base_unit_price, sii.unit_price)::text AS unit_price,
+                  sii.product_id::text, p.item_class::text
+             FROM public.sales_invoice_items sii
+             JOIN public.products p ON p.id = sii.product_id
+            WHERE sii.id = $1::uuid AND sii.invoice_id = $2::uuid
+              AND sii.product_id = $3::uuid AND sii.uom_id IS NOT DISTINCT FROM $4::uuid
+            FOR UPDATE OF sii`,
+          [item.invoiceItemId, input.invoiceId, item.productId, item.uomId ?? null],
+        );
+        const origin = origins[0];
+        if (!origin) throw new BusinessRuleError("Sales return line does not match the original invoice item and unit");
+        const baseQuantity = Number((item.quantity * Number(origin.factor)).toFixed(3));
+        const { rows: returnedRows } = await tx.query<{ quantity: string }>(
+          `SELECT coalesce(sum(ri.quantity), 0)::text AS quantity
+             FROM public.sales_return_items ri
+             JOIN public.sales_returns sr ON sr.id = ri.return_id
+            WHERE sr.invoice_id = $1::uuid AND ri.product_id = $2::uuid
+              AND (ri.invoice_item_id = $3::uuid OR ri.invoice_item_id IS NULL)`,
+          [input.invoiceId, item.productId, item.invoiceItemId],
+        );
+        if (Number(returnedRows[0]?.quantity ?? 0) + baseQuantity > Number(origin.quantity) + 0.000001) {
+          throw new BusinessRuleError("Sales return exceeds the remaining quantity on the invoice line");
+        }
+        const lineSubtotal = round2(item.quantity * (item.unitPrice ?? 0) * discountFactor);
+        const revenueCode = origin.item_class === "SERVICE" ? "4311" : origin.item_class === "BY_PRODUCT" ? "4211" : "4111";
+        revenueByAccount.set(revenueCode, round2((revenueByAccount.get(revenueCode) ?? 0) + lineSubtotal));
+
         await this.salesRepo.insertSalesReturnItem(tx, {
           returnId,
           invoiceItemId: item.invoiceItemId ?? null,
           productId: item.productId,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice ?? 0,
-          total: round2(item.quantity * (item.unitPrice ?? 0)),
+          quantity: baseQuantity,
+          unitPrice: Number(origin.unit_price),
+          tax: item.taxAmount ?? 0,
+          total: round2(lineSubtotal + (item.taxAmount ?? 0)),
           uomId: item.uomId ?? null,
         });
 
-        // إعادة المخزون إلى المستودع
-        await this.stockEngine.postStockDelta(tx, {
-          productId: item.productId,
-          warehouseId: input.warehouseId,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: item.quantity,
-          unitCost: item.unitPrice ?? null,
-          movementKind: "RECEIPT",
-          sourceType: "sales_return",
-          sourceId: returnId,
-          note: `مرتجع مبيعات رقم: ${returnNumber}`,
-          actorId: session.userId,
-          // B3: التصنيف يُحسم من sourceType (sales_return → sale_return) لا «تسوية».
-          movementTypeLegacy: null,
-        });
+        if ((await this.stockEngine.itemStockEffect(tx, item.productId, "in")) === "STOCK_RECEIPT") {
+          await this.stockEngine.postStockDelta(tx, {
+            productId: item.productId,
+            warehouseId: input.warehouseId,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: baseQuantity,
+            unitCost: null,
+            movementKind: "RECEIPT",
+            sourceType: "sales_return",
+            sourceId: returnId,
+            note: `مرتجع مبيعات رقم: ${returnNumber}`,
+            actorId: session.userId,
+            movementTypeLegacy: null,
+          });
+        }
       }
 
-      // تعديل رصيد العميل إذا كان استرداداً دائناً
-      if (input.customerId && isCredit && creditAmount > 0) {
+      const journalLines: JournalLineInput[] = [...revenueByAccount.entries()].map(
+        ([account_code, debit]) => ({ account_code, debit, memo: `عكس إيراد مرتجع ${returnNumber}` }),
+      );
+      if (tax > 0) journalLines.push({ account_code: "2311", debit: tax, memo: `عكس ضريبة مبيعات ${returnNumber}` });
+      const creditApplied = round2(Math.min(total, Math.max(0, Number(invoice.total) - Number(invoice.paid))));
+      const cashRefund = round2(total - creditApplied);
+      const cashRefundAccount =
+        input.refundMethod === "credit"
+          ? null
+          : await this.salesRepo.paymentMethodLedgerAccount(tx, input.refundMethod);
+      if (input.refundMethod !== "credit" && cashRefund > 0 && !cashRefundAccount) {
+        throw new BusinessRuleError("No ledger account is configured for this refund method");
+      }
+      if (input.refundMethod === "credit") {
+        journalLines.push({ account_code: "1211", credit: total, partner_type: "customer", partner_id: invoice.customer_id, memo: `رصيد دائن مرتجع ${returnNumber}` });
+      } else {
+        if (creditApplied > 0) journalLines.push({ account_code: "1211", credit: creditApplied, partner_type: "customer", partner_id: invoice.customer_id, memo: `تسوية ذمم مرتجع ${returnNumber}` });
+        if (cashRefund > 0) journalLines.push({ account_code: cashRefundAccount!, credit: cashRefund, memo: `استرداد مرتجع ${returnNumber}` });
+      }
+
+      const { rows: costRows } = await tx.query<{ item_class: string; cost: string }>(
+        `SELECT p.item_class::text, coalesce(sum(sm.total_cost), 0)::text AS cost
+           FROM public.stock_movements sm
+           JOIN public.products p ON p.id = sm.product_id
+          WHERE sm.source_type = 'sales_return' AND sm.source_id = $1::uuid
+          GROUP BY p.item_class HAVING sum(sm.total_cost) > 0`,
+        [returnId],
+      );
+      for (const row of costRows) {
+        const inventoryCode = row.item_class === "RAW_MATERIAL" ? "1311" : row.item_class === "BY_PRODUCT" ? "1314" : row.item_class === "FINISHED_GOOD" ? "1313" : row.item_class === "PACKAGING" ? "1315" : "1313";
+        const cost = Number(row.cost);
+        journalLines.push({ account_code: inventoryCode, debit: cost, memo: `مخزون مرتجع ${returnNumber}` });
+        journalLines.push({ account_code: "5111", credit: cost, memo: `عكس تكلفة المبيعات ${returnNumber}` });
+      }
+
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `مرتجع مبيعات ${returnNumber}`,
+        entryDate: input.returnDate ?? null,
+        sourceType: "sales_return",
+        sourceId: returnId,
+        isSystem: true,
+        lines: journalLines,
+      });
+
+      const customerId = input.customerId ?? invoice.customer_id;
+      if (customerId && (creditApplied > 0 || input.refundMethod === "credit")) {
+        const customerCredit = input.refundMethod === "credit" ? total : creditApplied;
+        await tx.query(
+          `UPDATE public.sales_invoices
+              SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
+                  status = CASE WHEN round(total - (coalesce(paid, 0) + $2::numeric), 2) <= 0.005
+                                THEN 'returned'::public.invoice_status ELSE 'confirmed'::public.invoice_status END,
+                  payment_status = public.derive_payment_status(round(coalesce(paid, 0) + $2::numeric, 2), total),
+                  updated_at = now()
+            WHERE id = $1::uuid`,
+          [input.invoiceId, creditApplied],
+        );
         await this.salesRepo.insertCustomerLedgerEntry(tx, {
-          customerId: input.customerId,
+          customerId,
           entryType: "PAYMENT",
-          amount: creditAmount,
+          amount: customerCredit,
           referenceId: returnId,
           referenceType: "sales_return",
           notes: `رصيد دائن من مرتجع مبيعات ${returnNumber}`,
           createdAt: input.returnDate ?? null,
         });
-        await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
-        this.cacheService.delete("catalog:customers");
+        await this.salesRepo.recalculateCustomerBalance(tx, customerId);
       }
-
-      return { returnId, returnNumber, total };
+      this.cacheService.delete("catalog:customers");
+      return {
+        returnId,
+        returnNumber,
+        total,
+      };
     });
   }
 

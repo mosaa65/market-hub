@@ -57,6 +57,16 @@ function legacyMovementTypeFromSource(sourceType: string | null): string | null 
 export class StockEngine {
   constructor(private readonly stockRepo: StockRepository) {}
 
+  async itemStockEffect(
+    tx: PoolClient,
+    productId: string,
+    direction: "in" | "out",
+  ): Promise<"STOCK_RECEIPT" | "STOCK_ISSUE" | "NONE"> {
+    const { nature, policy } = await this.stockRepo.itemNatureAndPolicy(tx, productId);
+    if (nature === "SERVICE" || policy !== "TRACKED") return "NONE";
+    return direction === "in" ? "STOCK_RECEIPT" : "STOCK_ISSUE";
+  }
+
   /**
    * حساب وتطبيق التكلفة الفعلية للحركة (Moving Average Cost Layer)
    */

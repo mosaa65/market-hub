@@ -49,6 +49,7 @@ export const returnLineSchema = z.object({
   quantity: z.number().positive({ message: "كمية المرتجع يجب أن تكون موجبة" }),
   uomId: z.string().uuid().nullable().optional(),
   unitPrice: z.number().min(0).nullable().optional(),
+  taxAmount: z.number().min(0).optional(),
 });
 
 export const createSalesReturnSchema = z.object({

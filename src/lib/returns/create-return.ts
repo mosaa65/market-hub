@@ -184,7 +184,7 @@ export async function fetchInvoiceReturnItems(
         ),
         step: Number(item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001),
         unit_price: Number(item[enteredPriceColumn] ?? item[priceColumn] ?? 0),
-        tax_per_unit: moneyPerUnit(item.tax, item.quantity),
+        tax_per_unit: moneyPerUnit(item.tax, item.entered_quantity ?? item.quantity),
       } as ReturnItemOption;
     });
 

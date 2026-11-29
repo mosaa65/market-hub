@@ -75,6 +75,7 @@ export const returnPurchaseLineSchema = z.object({
   quantity: z.number().positive({ message: "الكمية يجب أن تكون أكبر من صفر" }),
   uomId: z.string().uuid().nullable().optional(),
   unitPrice: z.number().min(0).nullable().optional(),
+  taxAmount: z.number().min(0).optional(),
 });
 
 export const createPurchaseReturnSchema = z.object({

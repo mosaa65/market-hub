@@ -311,6 +311,8 @@ export class SalesRepository {
       customerId: string | null;
       warehouseId: string;
       refundMethod: string;
+      subtotal: number;
+      tax: number;
       total: number;
       note: string | null;
       createdBy: string;
@@ -325,8 +327,8 @@ export class SalesRepository {
          (return_number, invoice_id, customer_id, warehouse_id, refund_method,
           subtotal, tax, total, note, created_by, created_at)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
-               $6::numeric, 0, $6::numeric, $7, $8::uuid,
-               coalesce($9::timestamptz, now()))
+             $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid,
+             coalesce($11::timestamptz, now()))
        RETURNING id::text AS id`,
       [
         args.returnNumber,
@@ -334,6 +336,8 @@ export class SalesRepository {
         args.customerId,
         args.warehouseId,
         refundMethod,
+        String(args.subtotal),
+        String(args.tax),
         String(args.total),
         args.note,
         args.createdBy,
@@ -351,20 +355,22 @@ export class SalesRepository {
       productId: string;
       quantity: number;
       unitPrice: number;
+      tax: number;
       total: number;
       uomId?: string | null;
     },
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.sales_return_items
-         (return_id, invoice_item_id, product_id, quantity, unit_price, total, uom_id)
-       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::uuid)`,
+         (return_id, invoice_item_id, product_id, quantity, unit_price, tax, total, uom_id)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::numeric, $7::numeric, $8::uuid)`,
       [
         item.returnId,
         item.invoiceItemId,
         item.productId,
         String(item.quantity),
         String(item.unitPrice),
+        String(item.tax),
         String(item.total),
         item.uomId ?? null,
       ],

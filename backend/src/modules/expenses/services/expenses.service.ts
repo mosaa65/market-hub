@@ -254,6 +254,7 @@ export class ExpensesService {
           entryId: input.entryId,
           action: "payment",
           actorId: session.userId,
+          fromStatus: "POSTED",
           notes: `سداد فوري بمبلغ ‎${total.toFixed(2)} عند الترحيل`,
         });
       }
@@ -309,6 +310,7 @@ export class ExpensesService {
         entryId: input.entryId,
         action: "payment",
         actorId: session.userId,
+        fromStatus: expense.status,
         notes: input.note?.trim() || `سداد بمبلغ ‎${round2(input.amount).toFixed(2)}`,
       });
 
