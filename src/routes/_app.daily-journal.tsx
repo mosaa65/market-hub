@@ -10,7 +10,7 @@ import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences
 import { printReport } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { todayKey } from "@/lib/time/business-date";
-import { useRealtimeTable } from "@/lib/realtime";
+import { useJournalRealtime } from "@/domains/accounting/realtime/accounting-realtime";
 import { cn } from "@/lib/utils";
 import {
   MANUAL_SOURCE,
@@ -196,11 +196,11 @@ function DailyJournalPage() {
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
-  // New postings from any screen appear here without pressing refresh.
-  useRealtimeTable(
-    { table: "journal_entries", queryKey: JOURNAL_QUERY_KEY, mode: "invalidate", debounceMs: 400 },
-    queryClient,
-  );
+  // Centralized Journal Realtime subscription via RealtimeManager (strictly invalidates/refetches server truth)
+  useJournalRealtime({
+    dateRange: selectedDate,
+    queryKey: JOURNAL_QUERY_KEY,
+  });
 
   const loading = journalQuery.isLoading;
   const refreshing = journalQuery.isFetching && !journalQuery.isLoading;

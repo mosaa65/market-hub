@@ -93,6 +93,50 @@ export const transferKeys = {
   list: () => [...transferKeys.all, "list"] as const,
 };
 
+export const warehouseKeys = {
+  all: ["warehouses"] as const,
+  list: () => [...warehouseKeys.all, "list"] as const,
+  detail: (id: string) => [...warehouseKeys.all, "detail", id] as const,
+};
+
+export const companySettingsKeys = {
+  all: ["company_settings"] as const,
+  detail: () => [...companySettingsKeys.all, "detail"] as const,
+};
+
+export const salesKeys = {
+  all: ["sales"] as const,
+  list: (filters?: Record<string, unknown>) => [...salesKeys.all, "list", filters ?? {}] as const,
+  detail: (id: string) => [...salesKeys.all, "detail", id] as const,
+  movements: (customerId?: string) => [...salesKeys.all, "movements", customerId ?? "all"] as const,
+};
+
+export const expenseKeys = {
+  all: ["expenses"] as const,
+  list: (filters?: Record<string, unknown>) => [...expenseKeys.all, "list", filters ?? {}] as const,
+  detail: (id: string) => [...expenseKeys.all, "detail", id] as const,
+  summary: (filters?: Record<string, unknown>) => [...expenseKeys.all, "summary", filters ?? {}] as const,
+};
+
+export const accountingKeys = {
+  all: ["accounting"] as const,
+  entries: (dateRange?: string) => [...accountingKeys.all, "entries", dateRange ?? "all"] as const,
+  detail: (id: string) => [...accountingKeys.all, "detail", id] as const,
+  trialBalance: (range?: string) => [...accountingKeys.all, "trial-balance", range ?? "all"] as const,
+};
+
+export const treasuryKeys = {
+  all: ["treasury"] as const,
+  vouchers: (filters?: Record<string, unknown>) => [...treasuryKeys.all, "vouchers", filters ?? {}] as const,
+  detail: (id: string) => [...treasuryKeys.all, "detail", id] as const,
+};
+
+export const millingKeys = {
+  all: ["milling"] as const,
+  operations: () => [...millingKeys.all, "operations"] as const,
+  detail: (id: string) => [...millingKeys.all, "detail", id] as const,
+};
+
 /* ------------------------------------------------------------------ */
 /*  Cache lifecycle helpers                                            */
 /* ------------------------------------------------------------------ */

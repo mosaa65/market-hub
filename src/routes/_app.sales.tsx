@@ -78,6 +78,7 @@ import { RecordsView } from "@/components/ui/records-view";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
+import { useSalesRealtime } from "@/domains/sales/realtime/sales-realtime";
 import { useRealtimeTable } from "@/lib/realtime";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import {
@@ -321,26 +322,8 @@ export function SalesPage() {
     sentinelRef.current = node;
   };
 
-  useRealtimeTable<Invoice>(
-    {
-      table: "sales_invoices",
-      queryKey: QUERY_KEYS.invoices,
-      debounceMs: 100,
-      onInsert: (_, client) => {
-        void client?.invalidateQueries({
-          queryKey: SALES_INVOICE_COUNT_QUERY_KEY,
-          refetchType: "active",
-        });
-      },
-      onDelete: (_, client) => {
-        void client?.invalidateQueries({
-          queryKey: SALES_INVOICE_COUNT_QUERY_KEY,
-          refetchType: "active",
-        });
-      },
-    },
-    qc,
-  );
+  // Centralized Sales Realtime subscription via RealtimeManager
+  useSalesRealtime({ queryKey: QUERY_KEYS.invoices });
 
   async function openInvoice(inv: Invoice) {
     setSelected(inv);

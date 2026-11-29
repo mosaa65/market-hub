@@ -16,6 +16,7 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { useRealtimeSubscription } from "@/domains/realtime";
 import { toast } from "sonner";
 import {
   BookOpen,
@@ -207,31 +208,14 @@ export function OpeningBalancesPage() {
   const [postingId, setPostingId] = useState<string | null>(null);
   const openingColumns = useColumnVisibility("opening-balances", OPENING_BALANCES_COLUMNS);
 
-  // ── اشتراك ريل تايم لتحديث السجلات والقيود فورياً ─────────────────────────────
-  useEffect(() => {
-    const channel = supabase
-      .channel("opening-balances-live-sync")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "opening_balance_documents" },
-        () => {
-          void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
-        },
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "opening_balance_lines" },
-        () => {
-          void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
-          void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
-        },
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [qc]);
+  // ── اشتراك ريل تايم لتحديث السجلات والقيود فورياً عبر RealtimeManager ────────
+  useRealtimeSubscription({
+    domain: "opening-balances",
+    table: "opening_balance_documents",
+    queryKeys: [["opening", "documents"], ["opening", "lines"]],
+    mode: "invalidate",
+    debounceMs: 250,
+  });
 
   const documents = useQuery({
     queryKey: ["opening", "documents"],

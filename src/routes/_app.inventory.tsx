@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { QUERY_KEYS } from "@/lib/query-keys";
+import { useInventoryRealtime } from "@/domains/inventory/realtime/inventory-realtime";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import {
@@ -392,24 +393,8 @@ function InventoryPage() {
     return map;
   }, [valueRows, layerRows]);
 
-  useRealtimeTable<Row>(
-    { table: "inventory", queryKey: QUERY_KEYS.inventory(warehouseId), debounceMs: 150 },
-    qc,
-  );
-  useRealtimeTable(
-    { table: "products", queryKey: ["inventory"], mode: "invalidate", debounceMs: 250 },
-    qc,
-  );
-  useRealtimeTable(
-    {
-      table: "item_cost_layers",
-      filter: "owner_type=eq.COMPANY",
-      queryKey: QUERY_KEYS.costLayers,
-      mode: "invalidate",
-      debounceMs: 250,
-    },
-    qc,
-  );
+  // Centralized Inventory Realtime subscription via RealtimeManager
+  useInventoryRealtime({ warehouseId });
 
   const label = (en?: string | null, ar?: string | null) =>
     (lang === "ar" ? ar || en : en || ar) ?? "—";

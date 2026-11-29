@@ -4,6 +4,7 @@ import type { Session, User } from "@supabase/supabase-js";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { clearSessionQueryCache } from "@/lib/query-keys";
+import { realtimeManager } from "@/domains/realtime";
 
 type Role = "owner" | "manager" | "accountant" | "cashier" | "warehouse";
 
@@ -319,6 +320,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     retryPermissionLoad: () => retryPermissionLoadRef.current(),
     signOut: async () => {
+      await realtimeManager.clearSession();
       clearSessionQueryCache(queryClient);
       scopedUserIdRef.current = null;
       await supabase.auth.signOut();

@@ -823,52 +823,8 @@ export function useExpenseCategoryMutations() {
  * The invalidations are coalesced over a short window: approving twelve
  * documents in a row should produce one refetch, not twelve.
  */
-export function useExpenseRealtime(enabled = true) {
-  const client = useQueryClient();
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Guards against a reconnect delivering the events that arrived while the
-  // socket was down. Without it, a flaky connection means repeated refetches.
-  const lastFlush = useRef<number>(0);
-
-  useEffect(() => {
-    if (!enabled) return;
-
-    // A per-mount channel name. Supabase rejects two subscriptions with the same
-    // topic, so a fixed name would break the second component that mounts a
-    // list (e.g. a drawer opened over the register).
-    const channel = supabase
-      .channel(`expense-register-${Math.random().toString(36).slice(2, 9)}`)
-      .on(
-        "postgres_changes" as never,
-        { event: "*", schema: "public", table: "expense_entries" } as never,
-        () => {
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => {
-            lastFlush.current = Date.now();
-            void client.invalidateQueries({ queryKey: expenseKeys.all });
-          }, 400);
-        },
-      )
-      .subscribe();
-
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-      void supabase.removeChannel(channel);
-    };
-  }, [client, enabled]);
-
-  /**
-   * Force a refresh after a reconnect. TanStack's own refetch-on-reconnect
-   * covers the query data, but a change that happened while the socket was down
-   * produces no event at all, so the register can be stale for as long as the
-   * user stares at it.
-   */
-  const refresh = useCallback(() => {
-    void client.invalidateQueries({ queryKey: expenseKeys.all });
-  }, [client]);
-
-  return { refresh, lastFlushedAt: lastFlush };
-}
+import { useExpenseRealtime } from "@/domains/expenses/realtime/expenses-realtime";
+export { useExpenseRealtime };
 
 /* ------------------------------------------------------------------ */
 /*  Defaults                                                           */

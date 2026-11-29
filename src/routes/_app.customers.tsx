@@ -73,7 +73,7 @@ import { RecordsView } from "@/components/ui/records-view";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
-import { useRealtimeTable } from "@/lib/realtime";
+import { useCustomersRealtime } from "@/domains/customers/realtime/customers-realtime";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import {
   CustomerFormDialog,
@@ -293,26 +293,8 @@ function CustomersPage() {
     staleTime: 60_000,
   });
 
-  useRealtimeTable<Customer>(
-    {
-      table: "customers",
-      queryKey: QUERY_KEYS.customers,
-      debounceMs: 100,
-    },
-    qc,
-  );
-
-  // أرصدة البطاقات مشتقة من دفتر الذمم؛ تحديث صف customers وحده لا يحدّثها.
-  // استمع لحركة الدفتر ثم أعد جلب ملخص الذمم في الخلفية مع إبقاء البطاقات ظاهرة.
-  useRealtimeTable<{ id: string }>(
-    {
-      table: "customer_ledger",
-      queryKey: statementKeys.debts("customer"),
-      mode: "invalidate",
-      debounceMs: 80,
-    },
-    qc,
-  );
+  // Centralized Customers & Ledger Realtime subscriptions via RealtimeManager
+  useCustomersRealtime({ queryKey: QUERY_KEYS.customers });
 
   // Close menu on outside click
   useEffect(() => {

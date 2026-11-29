@@ -28,6 +28,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/format";
+import { usePurchasePosRealtime } from "@/domains/pos/realtime/pos-realtime";
 import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
 import { DollarSign, Archive, Zap, Truck } from "lucide-react";
@@ -437,106 +438,29 @@ function PurchasePOSPage() {
     if (warehouseId) void loadStock(warehouseId);
   }, [warehouseId]);
 
-  useEffect(() => {
-    const channel = supabase.channel("purchase-pos-live-meta");
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "suppliers" },
-      (payload) => {
-        if (payload.eventType === "DELETE") {
-          const deleted = payload.old as { id: string };
-          setSuppliers((current) => current.filter((supplier) => supplier.id !== deleted.id));
-          return;
-        }
-        const supplier = payload.new as Supplier;
-        setSuppliers((current) =>
-          [...current.filter((entry) => entry.id !== supplier.id), supplier].sort((a, b) =>
-            a.name.localeCompare(b.name),
-          ),
-        );
-      },
-    );
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "products" },
-      (payload) => {
-        if (payload.eventType === "DELETE") {
-          const deleted = payload.old as { id: string };
-          setProducts((current) => current.filter((product) => product.id !== deleted.id));
-          return;
-        }
-        const product = payload.new as Product;
-        if (!product.is_active || product.is_custody_item || !product.is_purchasable) {
-          setProducts((current) => current.filter((entry) => entry.id !== product.id));
-          setCart((current) => current.filter((line) => line.product_id !== product.id));
-          return;
-        }
-        setProducts((current) =>
-          current.map((entry) =>
-            entry.id === product.id
-              ? {
-                  ...entry,
-                  ...product,
-                  purchase_uoms: entry.purchase_uoms,
-                  category: entry.category,
-                  brand: entry.brand,
-                  unit: entry.unit,
-                  origin: entry.origin,
-                  quality: entry.quality,
-                }
-              : entry,
-          ),
-        );
-        setCart((current) =>
-          current.map((line) =>
-            line.product_id === product.id
-              ? { ...line, tracking: product.tracking ?? "NONE" }
-              : line,
-          ),
-        );
-      },
-    );
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "warehouses" },
-      (payload) => {
-        if (payload.eventType === "DELETE") {
-          const deleted = payload.old as { id: string };
-          setWarehouses((current) => current.filter((warehouse) => warehouse.id !== deleted.id));
-          return;
-        }
-        const warehouse = payload.new as Warehouse;
-        setWarehouses((current) =>
-          current.some((entry) => entry.id === warehouse.id)
-            ? current.map((entry) =>
-                entry.id === warehouse.id ? { ...entry, ...warehouse } : entry,
-              )
-            : [...current, warehouse],
-        );
-      },
-    );
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "inventory" },
-      (payload) => {
-        const row = (payload.new || payload.old) as {
-          product_id?: string;
-          warehouse_id?: string;
-          quantity?: number | null;
-        };
-        if (!row.product_id || row.warehouse_id !== warehouseId) return;
-        setStockMap((current) => ({
-          ...current,
-          [row.product_id as string]:
-            payload.eventType === "DELETE" ? 0 : Number(row.quantity ?? 0),
-        }));
-      },
-    );
-    channel.subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [warehouseId]);
+  // Centralized Realtime sync via RealtimeManager
+  usePurchasePosRealtime({
+    warehouseId,
+    onProductChange: () => {
+      void loadAll();
+    },
+    onSupplierChange: () => {
+      void supabase
+        .from("suppliers")
+        .select("id,name,phone,tax_number,commercial_reg,current_balance,opening_balance,payment_terms")
+        .then(({ data }) => {
+          if (data) {
+            setSuppliers(data.sort((a, b) => a.name.localeCompare(b.name)));
+          }
+        });
+    },
+    onStockChange: (productId, qty) => {
+      setStockMap((current) => ({
+        ...current,
+        [productId]: qty,
+      }));
+    },
+  });
 
   async function loadAll() {
     setPurchaseUomsLoaded(false);

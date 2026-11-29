@@ -29,6 +29,8 @@ export interface RealtimeTableConfig<T extends { id: string | number } = any> {
   mode?: "patch" | "invalidate";
 }
 
+import { realtimeManager, realtimeStatusStore } from "@/domains/realtime";
+
 /** Lifecycle of the underlying Supabase channel, for diagnostics and UI. */
 export type RealtimeStatus = "connecting" | "subscribed" | "error" | "closed";
 
@@ -224,114 +226,54 @@ export function useRealtimeTable<T extends { id: string | number }>(
   queryClient?: QueryClient,
 ): { status: RealtimeStatus } {
   const [status, setStatus] = useState<RealtimeStatus>("connecting");
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const configRef = useRef(config);
-  configRef.current = config;
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
 
-  /*
-   * One refetch per burst. The timer is intentionally NOT cleared by the effect
-   * cleanup on every render: it lives on a ref, survives re-renders, and is only
-   * cancelled when the subscription itself is torn down.
-   */
-  const scheduleReconcile = useCallback((queryKey: readonly unknown[]) => {
-    const client = queryClientRef.current;
-    if (!client) return;
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    debounceTimerRef.current = setTimeout(() => {
-      debounceTimerRef.current = null;
-      void client.invalidateQueries({ queryKey, refetchType: "active" });
-    }, configRef.current.debounceMs ?? 0);
-  }, []);
-
-  const { table, schema, filter } = config;
+  const { table, schema, filter, queryKey, mode, debounceMs, onInsert, onUpdate, onDelete } = config;
 
   useEffect(() => {
-    const filterSuffix = filter ? `-${filter.replace(/[^a-zA-Z0-9_-]/g, "_")}` : "";
-    const channelName = `realtime-${schema ?? "public"}-${table}${filterSuffix}`;
     const client = queryClientRef.current;
-    const channel = supabase.channel(channelName);
-    let cancelled = false;
-
-    channel.on(
-      "postgres_changes",
-      {
-        event: "*",
-        schema: schema ?? "public",
-        table,
-        ...(filter ? { filter } : {}),
-      },
-      (payload: RealtimePostgresChangesPayload<T>) => {
-        const currentConfig = configRef.current;
-        const queryKey = currentConfig.queryKey;
-
-        if (queryKey && client) {
-          const isInsert = payload.eventType === "INSERT";
-          const patchable =
-            currentConfig.mode !== "invalidate" &&
-            (!isInsert || canPatchRealtimeInsert(table, payload.new as T));
-
-          if (patchable) updateQueryListCache(client, queryKey, payload);
-          // Reconciliation is what makes the cache trustworthy: the patch keeps
-          // the current rows on screen, the refetch replaces them with the
-          // server's version (joins, filters, ordering, count).
-          scheduleReconcile(queryKey);
-        }
-
-        if (payload.eventType === "INSERT" && currentConfig.onInsert) {
-          currentConfig.onInsert(payload.new as T, client);
-        } else if (payload.eventType === "UPDATE" && currentConfig.onUpdate) {
-          currentConfig.onUpdate(payload.new as T, client);
-        } else if (payload.eventType === "DELETE" && currentConfig.onDelete) {
-          currentConfig.onDelete(payload.old as Partial<T>, client);
-        }
-      },
-    );
-
-    // Channel lifecycle is reported rather than swallowed: a topic that never
-    // subscribes is diagnosed instead of looking like "no events yet".
-    channel.subscribe((channelStatus) => {
-      if (cancelled) return;
-      if (channelStatus === "SUBSCRIBED") setStatus("subscribed");
-      else if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT")
-        setStatus("error");
-      else if (channelStatus === "CLOSED") setStatus("closed");
-    });
-
-    /*
-     * Reconnect reconciliation. Realtime does not replay the events that fired
-     * while the socket was down, and the QueryClient's own reconnect rule only
-     * refetches queries that are already stale — so refetch the subscribed key
-     * explicitly (skipping the very first connect, where the mount fetch covers
-     * it).
-     */
-    const reconcileOnReconnect = () => {
-      const currentConfig = configRef.current;
-      const currentClient = queryClientRef.current;
-      if (!currentConfig.queryKey || !currentClient) return;
-      void currentClient.invalidateQueries({
-        queryKey: currentConfig.queryKey,
-        refetchType: "active",
-      });
-    };
-    if (typeof window !== "undefined") {
-      window.addEventListener("online", reconcileOnReconnect);
+    if (client) {
+      realtimeManager.setQueryClient(client);
     }
 
+    const channelKey = realtimeManager.getDeterministicChannelKey(
+      schema ?? "public",
+      table,
+      filter,
+    );
+
+    // Subscribe via central RealtimeManager to guarantee reference counting and deduplication
+    const handle = realtimeManager.subscribe<T>({
+      domain: table,
+      table,
+      schema,
+      filter,
+      queryKeys: queryKey ? [queryKey] : [],
+      mode: mode ?? "patch",
+      debounceMs: debounceMs ?? 0,
+      onInsert: onInsert ? (item, qc) => onInsert(item, qc) : undefined,
+      onUpdate: onUpdate ? (item, qc) => onUpdate(item, qc) : undefined,
+      onDelete: onDelete ? (item, qc) => onDelete(item, qc) : undefined,
+    });
+
+    // Listen to status updates for this specific channel
+    const unsubscribeStatus = realtimeStatusStore.subscribe((summary) => {
+      const channelDiag = summary.channels.find((c) => c.channelKey === channelKey);
+      if (channelDiag) {
+        if (channelDiag.status === "reconnecting") {
+          setStatus("connecting");
+        } else {
+          setStatus(channelDiag.status as RealtimeStatus);
+        }
+      }
+    });
+
     return () => {
-      cancelled = true;
-      if (typeof window !== "undefined") {
-        window.removeEventListener("online", reconcileOnReconnect);
-      }
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      setStatus("closed");
-      void supabase.removeChannel(channel);
+      unsubscribeStatus();
+      void handle.unsubscribe();
     };
-  }, [table, schema, filter, scheduleReconcile]);
+  }, [table, schema, filter, queryKey, mode, debounceMs, onInsert, onUpdate, onDelete]);
 
   return { status };
 }

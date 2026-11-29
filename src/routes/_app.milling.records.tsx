@@ -33,6 +33,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
+import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
 import { useModules } from "@/lib/modules";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
@@ -367,26 +368,13 @@ export function MillingRecordsPage() {
     staleTime: 30_000,
   });
 
-  // Realtime subscription to refresh on new entries
-  useEffect(() => {
-    const channel = supabase
-      .channel("milling-records-realtime")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "milling_service_documents" },
-        () => {
-          void refetch();
-        },
-      )
-      .on("postgres_changes", { event: "*", schema: "public", table: "custody_ledger" }, () => {
-        void refetch();
-      })
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [refetch]);
+  // Centralized Milling & Custody Realtime subscription via RealtimeManager
+  useMillingRealtime({
+    queryKey: MILLING_RECORDS_QUERY_KEY,
+    onDocumentChange: () => {
+      void refetch();
+    },
+  });
 
   // Overall Statistics / Metrics
   const metrics = useMemo(() => {

@@ -60,7 +60,7 @@ import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-t
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
 import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
-import { useRealtimeTable } from "@/lib/realtime";
+import { useSuppliersRealtime } from "@/domains/customers/realtime/customers-realtime";
 import { supplierKeys } from "@/lib/query-keys";
 import { toast } from "sonner";
 
@@ -160,15 +160,8 @@ function SuppliersPage() {
    * balance. Re-reading the key gives the authoritative list for one extra
    * request per burst, and a supplier row can never be displayed half-built.
    */
-  useRealtimeTable<Supplier>(
-    {
-      table: "suppliers",
-      queryKey: supplierKeys.list(),
-      mode: "invalidate",
-      debounceMs: 150,
-    },
-    qc,
-  );
+  // Centralized Suppliers Realtime subscription via RealtimeManager
+  useSuppliersRealtime({ queryKey: supplierKeys.list() });
 
   const [viewingPurchaseInvoice, setViewingPurchaseInvoice] = useState<any | null>(null);
   const [viewingPurchaseLines, setViewingPurchaseLines] = useState<any[]>([]);

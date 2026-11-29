@@ -17,6 +17,7 @@
 8. [الربط مع سحابة Supabase Cloud](#8-الربط-مع-سحابة-supabase-cloud)
 9. [حل المشاكل الشائعة (Troubleshooting)](#9-حل-المشاكل-الشائعة-troubleshooting)
 10. [قرار إزالة Offline ERP والإبقاء على PWA](#10-قرار-إزالة-offline-erp-والإبقاء-على-pwa)
+11. [إعادة تصميم التحديث اللحظي والRealtime الموحد](#11-إعادة-تصميم-التحديث-اللحظي-والrealtime-الموحد)
 
 ---
 
@@ -244,6 +245,18 @@ Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
 - عند انقطاع الشبكة المحلية، يعرض النظام خطأ اتصال ويمنع الحفظ؛ لا يُستخدم localStorage كطابور أعمال أو كبديل قاعدة البيانات.
 
 هذه الخطة توثيق فقط في الوقت الحالي؛ لا تنفذها إلا بأمر تنفيذ مستقل وموافقة دقيقة لكل مرحلة.
+
+---
+
+## 11. إعادة تصميم التحديث اللحظي والRealtime الموحد
+
+تم توثيق الخطة المعمارية الكاملة للتحديث اللحظي في:
+
+- [خطة إعادة تصميم Realtime والكاش الموحد](plans/UNIFIED_REALTIME_REDESIGN_PLAN.md)
+
+النطاق المعتمد: مدير اشتراكات مركزي، typed query keys، RLS وpublication audit، reconciliation عند reconnect، فصل PWA وOffline ERP، واختبارات live وe2e وperformance.
+
+لا يبدأ التنفيذ قبل موافقة منفصلة لكل مرحلة. لا تعتبر أي migration قديمة مرجعًا للتعديل؛ تُستخدم migrations جديدة فقط مع backup وdry-run واختبار Docker ثم السحابة.
 
 ---
 *آخر تحديث: نوفمبر 2026 — الدليل الشامل المعتمد لمشروع Market Hub*

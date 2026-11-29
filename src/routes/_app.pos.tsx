@@ -33,6 +33,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
 import { decomposeStock, formatDecomposed } from "@/lib/stock-decompose";
+import { usePosRealtime } from "@/domains/pos/realtime/pos-realtime";
 import { type PageGuideConfig, PageGuideButton } from "@/components/page-guide";
 import {
   ShoppingCart,
@@ -506,125 +507,38 @@ function POSPage() {
     if (warehouseId) void loadStock(warehouseId);
   }, [warehouseId]);
 
-  // Granular Realtime sync: updates specific state without triggering full-page reload or re-fetching 11 tables
-  useEffect(() => {
-    const channel = supabase.channel("pos-live-meta-optimized");
-
-    // Granular updates for products without re-running loadAll
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "products" },
-      (payload) => {
-        if (payload.eventType === "UPDATE") {
-          const updated = payload.new as any;
-          /*
-           * احترام إعدادات الصنف لحظياً: إذا عُطّل الصنف أو أُزيل من البيع
-           * (أو صار ذمة عميل في نقطة البيع) يُحذف من الكتالوج فوراً، وإلا
-           * يبقى ظاهراً وقابلاً للبيع من القائمة القديمة حتى تحديث الصفحة.
-           */
-          const stillSellableHere =
-            updated.is_active === true &&
-            updated.is_sellable === true &&
-            updated.is_custody_item !== true;
-          setProducts((prev) =>
-            stillSellableHere
-              ? prev.map((p) =>
-                  p.id === updated.id
-                    ? {
-                        ...p,
-                        ...updated,
-                        // Realtime payloads don't include joined/enriched catalog fields.
-                        sale_uoms: p.sale_uoms,
-                        category: p.category,
-                        brand: p.brand,
-                        unit: p.unit,
-                        origin: p.origin,
-                        quality: p.quality,
-                      }
-                    : p,
-                )
-              : prev.filter((p) => p.id !== updated.id),
-          );
-        } else if (payload.eventType === "INSERT") {
-          // لا يُدرج صف Realtime الخام في كتالوج نقطة البيع: يفتقد إثراء
-          // الوحدات والأسعار. نطلب إكمال الفهرس لإضافته ببياناته الكاملة.
-          void loadAll();
-        } else if (payload.eventType === "DELETE") {
-          const deleted = payload.old as any;
-          setProducts((prev) => prev.filter((p) => p.id !== deleted.id));
+  // Centralized Realtime sync via RealtimeManager (deduplicated channels, reconnect sync)
+  usePosRealtime({
+    warehouseId,
+    onProductChange: () => {
+      void loadAll();
+    },
+    onStockChange: (productId, qty) => {
+      setStockMap((prev) => {
+        if (qty <= 0) {
+          const next = { ...prev };
+          delete next[productId];
+          return next;
         }
-      },
-    );
-
-    // Granular updates for customers
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "customers" },
-      (payload) => {
-        if (payload.eventType === "UPDATE") {
-          const updated = payload.new as any;
-          setCustomers((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)));
-        } else if (payload.eventType === "INSERT") {
-          setCustomers((prev) => [payload.new as any, ...prev]);
-        } else if (payload.eventType === "DELETE") {
-          setCustomers((prev) => prev.filter((c) => c.id !== (payload.old as any).id));
-        }
-      },
-    );
-
-    // Granular updates for warehouses
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "warehouses" },
-      (payload) => {
-        if (payload.eventType === "UPDATE") {
-          const updated = payload.new as any;
-          setWarehouses((prev) =>
-            prev.map((w) => (w.id === updated.id ? { ...w, ...updated } : w)),
-          );
-        } else if (payload.eventType === "INSERT") {
-          setWarehouses((prev) => [...prev, payload.new as any]);
-        }
-      },
-    );
-
-    // Granular updates for stock levels (inventory)
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "inventory" },
-      (payload) => {
-        const row = (payload.eventType === "DELETE" ? payload.old : payload.new) as any;
-        if (row && row.product_id && (!warehouseId || row.warehouse_id === warehouseId)) {
-          setStockMap((prev) => {
-            if (payload.eventType === "DELETE") {
-              const next = { ...prev };
-              delete next[row.product_id];
-              return next;
-            }
-            return { ...prev, [row.product_id]: Number(row.quantity ?? 0) };
-          });
-        }
-      },
-    );
-
-    channel.on(
-      "postgres_changes",
-      { event: "UPDATE", schema: "public", table: "company_settings" },
-      (payload) => {
-        const settings = payload.new as any;
-        if (settings.enable_pos_service_fee !== undefined) {
-          setEnableServiceFeeSetting(Boolean(settings.enable_pos_service_fee));
-          localStorage.setItem("pos_enable_service_fee", String(settings.enable_pos_service_fee));
-        }
-        setCompanySettings(settings);
-      },
-    );
-
-    channel.subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [warehouseId, millingMode]);
+        return { ...prev, [productId]: qty };
+      });
+    },
+    onCustomerChange: () => {
+      void supabase
+        .from("customers")
+        .select("id,name,phone,tax_number,commercial_reg,price_level,current_balance,opening_balance,payment_terms")
+        .then(({ data }) => {
+          if (data) setCustomers(data as any);
+        });
+    },
+    onSettingsChange: (settings) => {
+      if (settings?.enable_pos_service_fee !== undefined) {
+        setEnableServiceFeeSetting(Boolean(settings.enable_pos_service_fee));
+        localStorage.setItem("pos_enable_service_fee", String(settings.enable_pos_service_fee));
+      }
+      setCompanySettings(settings);
+    },
+  });
 
   async function loadAll() {
     setSaleUomsLoaded(false);

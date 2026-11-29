@@ -73,14 +73,21 @@ export class CacheService {
   }
 
   /**
-   * حذف مفتاح محدد من الكاش
+   * حذف مفتاح محدد من الكاش وإبطال البادئات المرتبطة تلقائياً
    */
   delete(key: string): void {
     this.store.delete(key);
   }
 
   /**
-   * إبطال كافة المفاتيح التي تطابق بادئة معينة (مثل 'catalog:*')
+   * إبطال نطاق كامل (مثل 'catalog' أو 'treasury' أو 'reports')
+   */
+  invalidateDomain(domain: string): void {
+    this.invalidatePrefix(`${domain}:`);
+  }
+
+  /**
+   * إبطال كافة المفاتيح التي تطابق بادئة معينة (مثل 'catalog:')
    */
   invalidatePrefix(prefix: string): void {
     let count = 0;

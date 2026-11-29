@@ -75,6 +75,7 @@ import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { purchaseKeys } from "@/lib/query-keys";
+import { usePurchasesRealtime } from "@/domains/purchases/realtime/purchases-realtime";
 import { useRealtimeTable } from "@/lib/realtime";
 import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-voucher-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
@@ -319,15 +320,8 @@ function PurchasesPage() {
     );
   }, [purchasesError, isRtl]);
 
-  useRealtimeTable<Invoice>(
-    {
-      table: "purchase_invoices",
-      queryKey: purchaseKeys.list(),
-      mode: "invalidate",
-      debounceMs: 150,
-    },
-    queryClient,
-  );
+  // Centralized Purchases Realtime subscription via RealtimeManager
+  usePurchasesRealtime({ queryKey: purchaseKeys.list() });
 
   async function openInvoice(inv: Invoice) {
     setSelected(inv);
