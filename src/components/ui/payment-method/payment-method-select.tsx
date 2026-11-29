@@ -1,3 +1,4 @@
+import { normalizeForSearch } from "@/design/fuzzy";
 "use client";
 
 import * as React from "react";
@@ -143,6 +144,23 @@ export interface PaymentMethodSelectProps {
   splitSummary?: string;
   settlementClassName?: string;
   triggerClassName?: string;
+}
+
+
+function paymentCommandFilter(value: string, search: string): number {
+  if (!search) return 1;
+  const normVal = normalizeForSearch(value);
+  const normSearch = normalizeForSearch(search);
+  if (!normSearch) return 1;
+  if (normVal.includes(normSearch)) return 1;
+
+  const searchTokens = normSearch.split(" ").filter(Boolean);
+  const valTokens = normVal.split(" ").filter(Boolean);
+  const allMatch = searchTokens.every((st) =>
+    valTokens.some((vt) => vt.includes(st) || vt.startsWith(st)),
+  );
+  if (allMatch) return 0.85;
+  return 0;
 }
 
 export function PaymentMethodSelect({
@@ -634,7 +652,7 @@ export function PaymentMethodSelect({
             </span>
           </div>
 
-          <Command dir={isAr ? "rtl" : "ltr"} className="rounded-none bg-transparent">
+          <Command dir={isAr ? "rtl" : "ltr"} filter={paymentCommandFilter} className="rounded-none bg-transparent">
             <CommandInput
               ref={searchInputRef}
               autoFocus

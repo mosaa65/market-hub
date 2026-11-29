@@ -181,7 +181,7 @@ export function PaymentMethodsSection() {
           id: wallet.account_id,
           label: wallet.name_ar,
           code: wallet.account?.code ?? "",
-          sublabel: isAr ? "محفظة إلكترونية" : "E-Wallet",
+          sublabel: LEDGER_KIND_LABELS.WALLET[isAr ? "ar" : "en"],
         }))
         .filter((entry, index, list) => list.findIndex((e) => e.id === entry.id) === index),
     }),

@@ -1,3 +1,6 @@
+import { cn } from "@/lib/utils";
+import { PaymentMethodAvatar } from "@/components/ui/payment-method/payment-method-select";
+import { ledgerKindLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 /**
  * حوار «استرداد رصيد العميل» — سحب نقدي أو تحويلي من رصيد العميل الدائن.
  *
@@ -267,22 +270,35 @@ export function CustomerRefundDialog({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               {(
                 [
-                  { key: "cash", label: isAr ? "نقداً من الصندوق" : "Cash" },
-                  { key: "bank_transfer", label: isAr ? "تحويل بنكي" : "Bank transfer" },
-                  { key: "mobile_money", label: isAr ? "محفظة إلكترونية" : "E-wallet" },
-                ] as const
+                  { key: "cash" as const, ledgerKind: "CASH" as const },
+                  { key: "bank_transfer" as const, ledgerKind: "BANK" as const },
+                  { key: "mobile_money" as const, ledgerKind: "WALLET" as const },
+                ]
               ).map((choice) => (
                 <button
                   key={choice.key}
                   type="button"
                   onClick={() => setMethod(choice.key)}
-                  className={
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-2xl border p-2.5 text-start transition",
                     method === choice.key
-                      ? "rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs font-bold text-primary"
-                      : "rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-foreground hover:bg-muted"
-                  }
+                      ? "border-primary bg-primary/10 ring-2 ring-primary/20 shadow-xs"
+                      : "border-border/70 bg-surface hover:border-primary/30 hover:bg-muted/50"
+                  )}
                 >
-                  {choice.label}
+                  <PaymentMethodAvatar
+                    methodId={choice.key}
+                    ledgerKind={choice.ledgerKind}
+                    className="size-7"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-foreground">
+                      {paymentMethodLabel(choice.key, isAr ? "ar" : "en")}
+                    </span>
+                    <span className="block truncate text-[10px] text-muted-foreground">
+                      {ledgerKindLabel(choice.ledgerKind, isAr ? "ar" : "en")}
+                    </span>
+                  </div>
                 </button>
               ))}
             </div>
