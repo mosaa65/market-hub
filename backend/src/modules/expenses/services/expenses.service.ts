@@ -184,18 +184,13 @@ export class ExpensesService {
 
       // حساب الدائن: أولوية لوسيلة الدفع من الكتالوج (عقد القاعدة)،
       // ثم الحساب البنكي، ثم الصندوق، وإلا ذمم دائنة (استحقاق).
-      let creditAccount: string;
-      if (input.payNow) {
-        if (input.paymentMethodId) {
-          creditAccount =
-            (await this.expensesRepo.paymentMethodLedgerAccount(tx, input.paymentMethodId)) ??
-            (input.bankAccountId ? "1102" : "1101");
-        } else {
-          creditAccount = input.bankAccountId ? "1102" : "1101";
-        }
-      } else {
-        creditAccount = "2111"; // ذمم موردين / دائنين
-      }
+      const creditAccount = input.payNow
+        ? await this.expensesRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId: input.paymentMethodId,
+            bankAccountId: input.bankAccountId,
+            cashboxId: input.cashboxId,
+          })
+        : "2111"; // ذمم موردين / دائنين
 
       const lines: Array<{
         account_code: string;
@@ -203,8 +198,18 @@ export class ExpensesService {
         credit?: number;
         memo?: string | null;
       }> = [];
-      if (net > 0)
-        lines.push({ account_code: "5501", debit: net, memo: `مصروف ${expense.entry_number}` });
+      const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
+      if (debitBreakdown.length > 0) {
+        for (const row of debitBreakdown) {
+          lines.push({
+            account_code: row.accountCode,
+            debit: round2(row.netAmount),
+            memo: `مصروف ${expense.entry_number}`,
+          });
+        }
+      } else if (net > 0) {
+        lines.push({ account_code: "5411", debit: net, memo: `مصروف ${expense.entry_number}` });
+      }
       if (tax > 0)
         lines.push({
           account_code: "1316",
@@ -308,7 +313,10 @@ export class ExpensesService {
       });
 
       // قيد تسوية السداد: Dr ذمم دائنة 2111 / Cr الوعاء المحلول
-      const creditAccount = input.bankAccountId ? "1102" : "1101";
+      const creditAccount = await this.expensesRepo.resolveVesselAccountCode(tx, {
+        bankAccountId: input.bankAccountId,
+        cashboxId: input.cashboxId,
+      });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سداد مصروف ${expense.entry_number}`,
         entryDate: paymentDate,

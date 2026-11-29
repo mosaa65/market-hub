@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 export const productionOrderHistoryFn = async () => {
-  const { data } = await supabase.from("production_orders").select("*").order("created_at", { ascending: false }).limit(250);
+  const { data } = await supabase.rpc("production_order_history", { p_limit: 250 });
   return (data ?? []) as Array<Record<string, JsonValue>>;
 };
 
@@ -17,7 +17,7 @@ export const productionCostSourcesFn = async () => {
 };
 
 export const productionOrderCostDetailFn = async (args: { data: { orderId: string } }) => {
-  const { data } = await supabase.from("production_orders").select("*, items:production_order_materials(*), outputs:production_order_outputs(*)").eq("id", args.data.orderId).single();
+  const { data } = await supabase.rpc("production_order_cost_detail", { p_order_id: args.data.orderId });
   return (data ?? {}) as { [key: string]: JsonValue };
 };
 

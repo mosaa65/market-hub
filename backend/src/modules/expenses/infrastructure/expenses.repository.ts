@@ -149,6 +149,65 @@ export class ExpensesRepository {
     return rows[0]?.code ?? null;
   }
 
+  /** توزيع صافي المصروف حسب حساب كل تصنيف، مع الرجوع لحساب المصروفات العمومية 5411. */
+  async getExpenseDebitBreakdown(
+    tx: PoolClient,
+    entryId: string,
+  ): Promise<Array<{ accountCode: string; netAmount: number }>> {
+    const { rows } = await tx.query<{ account_code: string; net_amount: string }>(
+      `SELECT coalesce(a.code, '5411') AS account_code,
+              coalesce(sum(l.net_amount), 0)::text AS net_amount
+         FROM public.expense_lines l
+         LEFT JOIN public.expense_categories c ON c.id = l.category_id
+         LEFT JOIN public.accounts a
+           ON a.id = c.account_id AND a.is_active AND a.is_postable
+        WHERE l.entry_id = $1::uuid
+        GROUP BY coalesce(a.code, '5411')`,
+      [entryId],
+    );
+    return rows
+      .map((r) => ({ accountCode: r.account_code, netAmount: Number(r.net_amount) }))
+      .filter((r) => r.netAmount > 0);
+  }
+
+  /** حل كود حساب الوعاء المالي (حساب بنكي / صندوق / وسيلة دفع) مع البدائل الصحيحة في دليل الحسابات. */
+  async resolveVesselAccountCode(
+    tx: PoolClient,
+    opts: {
+      paymentMethodId?: string | null;
+      bankAccountId?: string | null;
+      cashboxId?: string | null;
+    },
+  ): Promise<string> {
+    if (opts.paymentMethodId) {
+      const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
+      if (pmCode) return pmCode;
+    }
+    if (opts.bankAccountId) {
+      const { rows } = await tx.query<{ code: string }>(
+        `SELECT a.code
+           FROM public.company_bank_accounts b
+           JOIN public.accounts a ON a.id = b.account_id
+          WHERE b.id = $1::uuid AND a.is_active AND a.is_postable
+          LIMIT 1`,
+        [opts.bankAccountId],
+      );
+      return rows[0]?.code ?? "1111";
+    }
+    if (opts.cashboxId) {
+      const { rows } = await tx.query<{ code: string }>(
+        `SELECT a.code
+           FROM public.cashboxes cb
+           JOIN public.accounts a ON a.id = cb.account_id
+          WHERE cb.id = $1::uuid AND a.is_active AND a.is_postable
+          LIMIT 1`,
+        [opts.cashboxId],
+      );
+      return rows[0]?.code ?? "1101";
+    }
+    return "1101";
+  }
+
   /** التوثيق المركزي لأحداث دورة المصروف (expense_approvals) — عقد القاعدة */
   async logExpenseAction(
     tx: PoolClient,

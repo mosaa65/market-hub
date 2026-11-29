@@ -214,7 +214,7 @@ export class PurchasingService {
         });
       }
       if (paid > 0) {
-        const cashAccount = input.bankAccountId ? "1102" : "1101";
+        const cashAccount = input.bankAccountId ? "1111" : "1101";
         journalLines.push({
           account_code: cashAccount,
           credit: paid,

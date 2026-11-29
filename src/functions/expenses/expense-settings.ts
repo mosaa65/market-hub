@@ -17,12 +17,12 @@ export const expenseCategoryAccountsFn = async () => {
 };
 
 export const expenseLedgerAccountsFn = async () => {
-  const { data } = await supabase.from("accounts").select("id, code, name_ar, name_en").eq("is_postable", true);
+  const { data } = await (supabase as any).from("accounts").select("id, code, name_ar, name_en").eq("is_postable", true);
   return data ?? [];
 };
 
 export const expenseApprovalRulesFn = async () => {
-  const { data } = await supabase.from("expense_approval_rules").select("*").order("min_amount");
+  const { data } = await (supabase as any).from("expense_approval_rules").select("*").order("min_amount");
   return data ?? [];
 };
 
@@ -35,7 +35,7 @@ export const saveExpenseCategoryFn = async (args: { data: any }) => {
     p_is_active: args.data.isActive ?? true,
     p_notes: args.data.notes ?? undefined,
     p_sort_order: args.data.sortOrder ?? undefined,
-  });
+  } as any);
   if (error) throw new Error(error.message);
   const row = Array.isArray(data) ? data[0] : data;
   return typeof row === "string" ? { id: row } : row;
@@ -44,7 +44,7 @@ export const saveExpenseCategoryFn = async (args: { data: any }) => {
 export const deleteExpenseCategoryFn = async (args: { data: { id: string } }) => {
   const { data, error } = await supabase.rpc("delete_expense_category", {
     p_category_id: args.data.id,
-  });
+  } as any);
   if (error) throw new Error(error.message);
   return data;
 };

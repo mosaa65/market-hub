@@ -209,7 +209,7 @@ export class TreasuryService {
 
       // إنشاء القيد المحاسبي المتوازن (Dr النقدية أو أوراق القبض / Cr ذمم العملاء 1211)
       const debitAccount =
-        input.method === "cheque" ? "1104" : input.bankAccountId ? "1102" : "1101";
+        input.method === "cheque" ? "1221" : input.bankAccountId ? "1111" : "1101";
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند قبض ${receiptNumber} من عميل`,
         entryDate: paymentDate,
@@ -288,7 +288,7 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي: Dr ذمة العميل 1211 / Cr الصندوق أو البنك
-      const creditAccount = input.bankAccountId ? "1102" : "1101";
+      const creditAccount = input.bankAccountId ? "1111" : "1101";
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند استرداد رصيد عميل ${voucherNumber}`,
         entryDate: paymentDate,
@@ -382,7 +382,7 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي للدفعة المقدمة: Dr النقدية/الوعاء المحلول / Cr ذمم العملاء 1211
-      const debitAccount = input.bankAccountId ? "1102" : "1101";
+      const debitAccount = input.bankAccountId ? "1111" : "1101";
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `دفعة مقدمة من عميل`,
         entryDate: paymentDate,
@@ -517,7 +517,7 @@ export class TreasuryService {
 
       // القيد المحاسبي المتوازن: Dr الوعاء لكل قسط / Cr ذمم العملاء 1211 بالمجموع
       const lines = input.splits.map((s) => ({
-        account_code: s.bankAccountId ? "1102" : "1101",
+        account_code: s.bankAccountId ? "1111" : "1101",
         debit: s.amount,
         memo: `تحصيل مجزأ ${receiptNumber}`,
       }));
@@ -650,7 +650,7 @@ export class TreasuryService {
       this.cacheService.delete("catalog:suppliers");
 
       // القيد المحاسبي: Dr ذمم الموردين 2111 / Cr الصندوق أو البنك
-      const creditAccount = input.bankAccountId ? "1102" : "1101";
+      const creditAccount = input.bankAccountId ? "1111" : "1101";
       const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند صرف مورد ${voucherNumber}`,
         entryDate: paymentDate,
@@ -702,7 +702,7 @@ export class TreasuryService {
         input.clearedDate || null,
       );
 
-      // قيد تحصيل الشيك: Dr البنك 1102 / Cr شيكات تحت التحصيل 1104
+      // قيد تحصيل الشيك: Dr البنك 1111 / Cr شيكات تحت التحصيل 1221
       const amount = Number(cheque.amount);
       const todayStr = businessTodayKey();
       await this.accountingService.createJournalEntryInner(tx, session, {
@@ -713,12 +713,12 @@ export class TreasuryService {
         isSystem: true,
         lines: [
           {
-            account_code: "1102",
+            account_code: "1111",
             debit: amount,
             memo: `إيداع شيك ${cheque.cheque_number} في البنك`,
           },
           {
-            account_code: "1104",
+            account_code: "1221",
             credit: amount,
             memo: `تسوية أوراق قبض شيك ${cheque.cheque_number}`,
           },
