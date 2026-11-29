@@ -198,7 +198,7 @@ export function PurchaseLinesGrid({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
+    <div data-form-nav-skip className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
       <div className="overflow-x-auto">
         {deleteShortcutHint && <span className="sr-only">{deleteShortcutHint}</span>}
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
