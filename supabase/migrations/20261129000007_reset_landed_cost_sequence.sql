@@ -11,7 +11,11 @@ BEGIN
   FROM public.landed_cost_vouchers;
 
   -- تصحيح: لا نستخدم last_value القديم بعد أن كانت أول مزامنة جمعت السنة والأرقام.
-  PERFORM setval('public.landed_cost_voucher_seq', v_max, true);
+  PERFORM setval(
+    'public.landed_cost_voucher_seq',
+    greatest(v_max, 1),
+    v_max > 0
+  );
 END $$;
 
 COMMIT;

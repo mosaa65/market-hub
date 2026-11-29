@@ -366,6 +366,30 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    saveProductUomSettings: (dto: {
+      productId: string;
+      companyId?: number;
+      units: Array<{
+        unitId: string;
+        factorToBase: number;
+        conversionBasis?: string | null;
+        conversionNote?: string | null;
+        quantityIncrement: number;
+        canSell: boolean;
+        canPurchase: boolean;
+        defaultSale: boolean;
+        defaultPurchase: boolean;
+        isBase: boolean;
+        salePrice: number | null;
+        purchasePrice: number | null;
+      }>;
+      barcodes?: Array<{ unitId: string; barcode: string; isPrimary: boolean }>;
+    }) =>
+      request<{ ok: true; productId: string }>("inventory/products/uom-settings", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     approveItemPolicyChange: (dto: any) =>
       request<{ auditId: string }>("inventory/policy/approve", {
         method: "POST",
@@ -770,7 +794,14 @@ export const nestApi = {
       note?: string | null;
       submit?: boolean;
     }) =>
-      request<{ ok: true; entryId: string; entryNumber: string; totalAmount: number; status: string; version: number }>("expenses", {
+      request<{
+        ok: true;
+        entryId: string;
+        entryNumber: string;
+        totalAmount: number;
+        status: string;
+        version: number;
+      }>("expenses", {
         method: "POST",
         body: JSON.stringify(dto),
       }),
@@ -782,10 +813,13 @@ export const nestApi = {
       }),
 
     decideExpense: (dto: { entryId: string; approve: boolean; reason?: string | null }) =>
-      request<{ ok: boolean; entryId: string; status: string; version: number }>("expenses/decide", {
-        method: "POST",
-        body: JSON.stringify(dto),
-      }),
+      request<{ ok: boolean; entryId: string; status: string; version: number }>(
+        "expenses/decide",
+        {
+          method: "POST",
+          body: JSON.stringify(dto),
+        },
+      ),
 
     postExpense: (dto: {
       entryId: string;

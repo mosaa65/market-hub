@@ -10,6 +10,7 @@ import {
   SaveBatchSettingsDto,
   DeleteBatchDto,
   DeleteProductGuardDto,
+  SaveProductUomSettingsDto,
 } from "../dto/inventory.dto";
 
 @Injectable()
@@ -296,6 +297,230 @@ export class InventoryService {
         [input.itemId, input.itemNature, input.inventoryPolicy, input.costingMethod, input.tracking],
       );
       return { itemId: input.itemId };
+    });
+  }
+
+  async saveProductUomSettings(session: ServerSession, input: SaveProductUomSettingsDto) {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      if (!isOwner && !isManager) {
+        throw new AuthorizationError("Only an owner or manager can change item units and prices");
+      }
+      if (input.companyId !== 1) {
+        throw new BusinessRuleError("This database currently has one active company context");
+      }
+
+      const settings = await tx.query("SELECT 1 FROM public.company_settings WHERE id = $1", [input.companyId]);
+      if (settings.rowCount === 0) {
+        throw new BusinessRuleError("Company settings must be initialized before saving item prices");
+      }
+
+      const productResult = await tx.query<{
+        base_uom_id: string | null;
+        unit_id: string | null;
+        is_sellable: boolean;
+        is_purchasable: boolean;
+      }>(
+        `SELECT base_uom_id, unit_id, is_sellable, is_purchasable
+           FROM public.products
+          WHERE id = $1::uuid AND is_active
+          FOR UPDATE`,
+        [input.productId],
+      );
+      const product = productResult.rows[0];
+      if (!product) throw new BusinessRuleError(`Item ${input.productId} is not available`);
+
+      const distinctUnits = new Set(input.units.map((unit) => unit.unitId));
+      const bases = input.units.filter((unit) => unit.isBase);
+      const saleDefaults = input.units.filter((unit) => unit.defaultSale);
+      const purchaseDefaults = input.units.filter((unit) => unit.defaultPurchase);
+      if (distinctUnits.size !== input.units.length || bases.length !== 1 || saleDefaults.length > 1 || purchaseDefaults.length > 1) {
+        throw new BusinessRuleError("Configure one base unit and at most one default per transaction direction");
+      }
+      if ((product.is_sellable && saleDefaults.length !== 1) || (!product.is_sellable && saleDefaults.length !== 0)) {
+        throw new BusinessRuleError("Sales default unit does not match the item's sales setting");
+      }
+      if ((product.is_purchasable && purchaseDefaults.length !== 1) || (!product.is_purchasable && purchaseDefaults.length !== 0)) {
+        throw new BusinessRuleError("Purchase default unit does not match the item's purchasing setting");
+      }
+
+      const base = bases[0];
+      const baseResult = await tx.query<{ dimension_code: string; factor_to_reference: string | null }>(
+        `SELECT dimension_code, factor_to_reference::text
+           FROM public.units WHERE id = $1::uuid`,
+        [base.unitId],
+      );
+      const baseUnit = baseResult.rows[0];
+      if (!baseUnit) throw new BusinessRuleError("Base unit does not exist");
+
+      for (const unit of input.units) {
+        const basis = unit.conversionBasis || "STANDARD";
+        const note = unit.conversionNote?.trim() || null;
+        const numericValidation = await tx.query<{ valid: boolean }>(
+          `SELECT $1::numeric > 0
+                  AND $1::numeric = round($1::numeric, 12)
+                  AND $2::numeric > 0
+                  AND $2::numeric = round($2::numeric, 6)
+                  AND ($3::numeric IS NULL OR ($3::numeric >= 0 AND $3::numeric = round($3::numeric, 4)))
+                  AND ($4::numeric IS NULL OR ($4::numeric >= 0 AND $4::numeric = round($4::numeric, 4)))
+                  AND $1::numeric * $2::numeric = round($1::numeric * $2::numeric, 3) AS valid`,
+          [unit.factorToBase, unit.quantityIncrement, unit.salePrice, unit.purchasePrice],
+        );
+        if (!numericValidation.rows[0]?.valid) {
+          throw new BusinessRuleError("Unit factor, quantity step, or price has invalid precision");
+        }
+        if (unit.isBase && (unit.factorToBase !== 1 || basis !== "STANDARD" || note)) {
+          throw new BusinessRuleError("The base unit conversion factor must equal 1");
+        }
+        if ((unit.defaultSale && !unit.canSell) || (unit.defaultPurchase && !unit.canPurchase)) {
+          throw new BusinessRuleError("Default unit must be enabled for its transaction direction");
+        }
+        if ((unit.defaultSale || unit.canSell) && !product.is_sellable) {
+          throw new BusinessRuleError("The item is not enabled for sales");
+        }
+        if ((unit.defaultPurchase || unit.canPurchase) && !product.is_purchasable) {
+          throw new BusinessRuleError("The item is not enabled for purchasing");
+        }
+
+        const unitResult = await tx.query<{ dimension_code: string; factor_to_reference: string | null }>(
+          `SELECT dimension_code, factor_to_reference::text
+             FROM public.units WHERE id = $1::uuid`,
+          [unit.unitId],
+        );
+        const unitDefinition = unitResult.rows[0];
+        if (!unitDefinition) throw new BusinessRuleError(`Unit ${unit.unitId} does not exist`);
+
+        if (!unit.isBase) {
+          if (unitDefinition.dimension_code === baseUnit.dimension_code && unitDefinition.factor_to_reference && baseUnit.factor_to_reference) {
+            const expected = await tx.query<{ factor: string }>(
+              "SELECT round($1::numeric / $2::numeric, 12)::text AS factor",
+              [unitDefinition.factor_to_reference, baseUnit.factor_to_reference],
+            );
+            if (unit.factorToBase !== Number(expected.rows[0].factor) || basis !== "STANDARD" || note) {
+              throw new BusinessRuleError(`Standard unit conversion is ${expected.rows[0].factor}, not ${unit.factorToBase}`);
+            }
+          } else if (unitDefinition.dimension_code === "PACKAGING" || baseUnit.dimension_code === "PACKAGING") {
+            if (basis !== "FIXED_PACKAGE" || !note) {
+              throw new BusinessRuleError("Packaging conversions require a fixed content factor and a note");
+            }
+          } else if (unitDefinition.dimension_code === "CUSTOM" || baseUnit.dimension_code === "CUSTOM") {
+            if (basis !== "ITEM_SPECIFIC" || !note) {
+              throw new BusinessRuleError("Custom unit conversions require an item-specific explanation");
+            }
+          } else {
+            throw new BusinessRuleError(`Cannot convert between ${unitDefinition.dimension_code} and ${baseUnit.dimension_code}`);
+          }
+        }
+
+        if (unit.isBase && (product.base_uom_id ?? product.unit_id) !== unit.unitId) {
+          const history = await tx.query<{ has_history: boolean }>(
+            "SELECT public.item_has_stock_history($1::uuid) AS has_history",
+            [input.productId],
+          );
+          if (history.rows[0]?.has_history) {
+            throw new BusinessRuleError("Base unit cannot change after item stock history exists");
+          }
+        }
+
+        const invoiceCheck = await tx.query<{ used_without_snapshot: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1
+               FROM public.product_uoms old
+               LEFT JOIN public.sales_invoice_items si
+                 ON si.product_id = old.product_id AND si.uom_id = old.unit_id
+               LEFT JOIN public.purchase_invoice_items pi
+                 ON pi.product_id = old.product_id AND pi.uom_id = old.unit_id
+              WHERE old.product_id = $1::uuid AND old.unit_id = $2::uuid
+                AND old.factor_to_base <> $3::numeric
+                AND ((si.id IS NOT NULL AND si.uom_conversion_factor IS NULL)
+                  OR (pi.id IS NOT NULL AND pi.uom_conversion_factor IS NULL))
+           ) AS used_without_snapshot`,
+          [input.productId, unit.unitId, unit.factorToBase],
+        );
+        if (invoiceCheck.rows[0]?.used_without_snapshot) {
+          throw new BusinessRuleError("Cannot change a conversion used by an invoice without a saved conversion snapshot");
+        }
+      }
+
+      await tx.query(
+        `UPDATE public.product_uoms
+            SET is_base = false, is_default_sale = false, is_default_purchase = false,
+                is_active = false, can_sell = false, can_purchase = false, updated_at = now()
+          WHERE product_id = $1::uuid`,
+        [input.productId],
+      );
+
+      let salesUnit: string | null = null;
+      let purchaseUnit: string | null = null;
+      for (const unit of input.units) {
+        const basis = unit.conversionBasis || "STANDARD";
+        const note = unit.conversionNote?.trim() || null;
+        const salePrice = unit.isBase ? null : unit.salePrice;
+        const purchasePrice = unit.isBase ? null : unit.purchasePrice;
+        const saved = await tx.query<{ id: string }>(
+          `INSERT INTO public.product_uoms (
+             product_id, unit_id, factor_to_base, conversion_basis, conversion_note, quantity_increment,
+             can_purchase, can_sell, is_default_purchase, is_default_sale, is_base, is_active, updated_at
+           ) VALUES ($1::uuid, $2::uuid, $3::numeric, $4, $5, $6::numeric, $7, $8, $9, $10, $11, true, now())
+           ON CONFLICT (product_id, unit_id) DO UPDATE SET
+             factor_to_base = EXCLUDED.factor_to_base, conversion_basis = EXCLUDED.conversion_basis,
+             conversion_note = EXCLUDED.conversion_note, quantity_increment = EXCLUDED.quantity_increment,
+             can_purchase = EXCLUDED.can_purchase, can_sell = EXCLUDED.can_sell,
+             is_default_purchase = EXCLUDED.is_default_purchase, is_default_sale = EXCLUDED.is_default_sale,
+             is_base = EXCLUDED.is_base, is_active = true, updated_at = now()
+           RETURNING id::text`,
+          [input.productId, unit.unitId, unit.factorToBase, basis, note, unit.quantityIncrement,
+            unit.canPurchase, unit.canSell, unit.defaultPurchase, unit.defaultSale, unit.isBase],
+        );
+        await tx.query(
+          `INSERT INTO public.product_uom_prices (
+             company_id, product_id, product_uom_id, sale_price, purchase_price, updated_by, updated_at
+           ) VALUES ($1, $2::uuid, $3::uuid, $4::numeric, $5::numeric, $6::uuid, now())
+           ON CONFLICT (company_id, product_uom_id) DO UPDATE SET
+             sale_price = EXCLUDED.sale_price, purchase_price = EXCLUDED.purchase_price,
+             updated_by = EXCLUDED.updated_by, updated_at = now()`,
+          [input.companyId, input.productId, saved.rows[0].id, salePrice, purchasePrice, session.userId],
+        );
+        if (unit.defaultSale) salesUnit = unit.unitId;
+        if (unit.defaultPurchase) purchaseUnit = unit.unitId;
+      }
+
+      await tx.query(
+        `UPDATE public.product_uom_barcodes SET is_active = false
+          WHERE product_id = $1::uuid AND company_id = $2`,
+        [input.productId, input.companyId],
+      );
+      for (const barcode of input.barcodes) {
+        const uom = await tx.query<{ id: string }>(
+          `SELECT id::text FROM public.product_uoms
+            WHERE product_id = $1::uuid AND unit_id = $2::uuid AND is_active`,
+          [input.productId, barcode.unitId],
+        );
+        if (!uom.rows[0]) throw new BusinessRuleError(`Barcode unit ${barcode.unitId} is not configured for this item`);
+        const duplicate = await tx.query(
+          "SELECT 1 FROM public.products WHERE barcode = $1 AND id <> $2::uuid",
+          [barcode.barcode, input.productId],
+        );
+        if (duplicate.rowCount) throw new BusinessRuleError(`Barcode ${barcode.barcode} is already assigned to another item`);
+        await tx.query(
+          `INSERT INTO public.product_uom_barcodes (
+             company_id, product_id, product_uom_id, barcode, is_primary, is_active
+           ) VALUES ($1, $2::uuid, $3::uuid, $4, $5, true)
+           ON CONFLICT (company_id, barcode) DO UPDATE SET
+             product_id = EXCLUDED.product_id, product_uom_id = EXCLUDED.product_uom_id,
+             is_primary = EXCLUDED.is_primary, is_active = true`,
+          [input.companyId, input.productId, uom.rows[0].id, barcode.barcode, barcode.isPrimary],
+        );
+      }
+
+      await tx.query(
+        `UPDATE public.products SET base_uom_id = $2::uuid, unit_id = $2::uuid,
+                sales_uom_id = $3::uuid, purchase_uom_id = $4::uuid
+          WHERE id = $1::uuid`,
+        [input.productId, base.unitId, salesUnit, purchaseUnit],
+      );
+      return { ok: true, productId: input.productId };
     });
   }
 

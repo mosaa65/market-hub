@@ -2237,15 +2237,6 @@ export type Database = {
           sale_price: number;
         }[];
       };
-      save_product_uom_settings: {
-        Args: {
-          _product_id: string;
-          _units: Json;
-          _barcodes?: Json;
-          _company_id?: number;
-        };
-        Returns: undefined;
-      };
       reverse_expense: {
         Args: {
           p_entry_id: string;

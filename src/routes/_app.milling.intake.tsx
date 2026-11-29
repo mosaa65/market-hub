@@ -188,6 +188,13 @@ function MillingIntakePage() {
   const [savedIntakeGrains, setSavedIntakeGrains] = useState<
     Array<{ name: string; bags: number; bagSizeKg: number | null; weightKg: number }>
   >([]);
+  const [savedTotals, setSavedTotals] = useState<{
+    subtotal: number;
+    discount: number;
+    total: number;
+    paid: number;
+    remaining: number;
+  } | null>(null);
   const [showWorkflow, setShowWorkflow] = useState(false);
   const [quickGrainDialogOpen, setQuickGrainDialogOpen] = useState(false);
 
@@ -469,6 +476,13 @@ function MillingIntakePage() {
           };
         });
       setSavedIntakeGrains(grainLinesSnapshot);
+      setSavedTotals({
+        subtotal: currentSubtotal,
+        discount: currentDiscount,
+        total: grandTotal,
+        paid: currentPaid,
+        remaining: remainingDue,
+      });
 
       // تحميل التفاصيل فوراً لتجهيز الفاتورة الفاخرة للطباعة والمشاركة
       if (created?.document_id) {
@@ -554,6 +568,26 @@ function MillingIntakePage() {
     return "";
   }, [effectiveIntakeGrainLines]);
 
+  const effectiveFinancials = useMemo(() => {
+    const inv = activeDetails?.sales_invoices;
+    if (inv) {
+      const subtotal = Number(inv.subtotal ?? inv.total ?? savedTotals?.subtotal ?? 0);
+      const total = Number(inv.total ?? savedTotals?.total ?? 0);
+      const paid = Number(inv.paid ?? savedTotals?.paid ?? 0);
+      const remaining = Math.max(0, total - paid);
+      return { subtotal, total, paid, remaining };
+    }
+    if (savedTotals) {
+      return savedTotals;
+    }
+    return {
+      subtotal: currentSubtotal,
+      total: grandTotal,
+      paid: currentPaid,
+      remaining: remainingDue,
+    };
+  }, [activeDetails, savedTotals, currentSubtotal, grandTotal, currentPaid, remainingDue]);
+
   const intakeMillingContext = useMemo(() => {
     return {
       stage: "intake" as const,
@@ -565,23 +599,21 @@ function MillingIntakePage() {
       grainLines: effectiveIntakeGrainLines,
       bagCount: effectiveIntakeGrainLines.reduce((sum, g) => sum + g.bags, 0),
       totalWeightKg: effectiveIntakeGrainLines.reduce((sum, g) => sum + g.weightKg, 0),
-      grandTotal: Number(activeDetails?.sales_invoices?.total ?? grandTotal),
-      paidAmount: Number(activeDetails?.sales_invoices?.paid ?? currentPaid),
-      remainingAmount: remainingDue,
+      grandTotal: effectiveFinancials.total,
+      paidAmount: effectiveFinancials.paid,
+      remainingAmount: effectiveFinancials.remaining,
     };
   }, [
     createdDocument,
     effectiveGrainTypeName,
     effectiveIntakeGrainLines,
-    activeDetails,
-    grandTotal,
-    currentPaid,
-    remainingDue,
+    effectiveFinancials,
   ]);
 
   // إعادة ضبط الكاونتر لاستلام جديد
   function handleResetCounter() {
     setSavedIntakeGrains([]);
+    setSavedTotals(null);
     setCreatedDocument(null);
     setActiveDetails(null);
     setPrintDoc(null);
@@ -1481,7 +1513,7 @@ function MillingIntakePage() {
           operationId={createdDocument?.document_id}
           title="تم تسجيل استلام الحبوب بنجاح"
           subtitle="سند سريع يتضمن تفاصيل العميل والاستلام، ويمكنك طباعته أو إرساله مباشرة."
-          amount={Number(activeDetails?.sales_invoices?.total ?? grandTotal)}
+          amount={effectiveFinancials.total}
           currency={currencySymbol}
           referenceNumber={createdDocument?.document_number}
           customer={
@@ -1500,11 +1532,11 @@ function MillingIntakePage() {
                   id: createdDocument.invoice_id || createdDocument.document_id,
                   invoiceNumber: createdDocument.invoice_number,
                   date: new Date().toISOString(),
-                  subtotal: Number(activeDetails?.sales_invoices?.subtotal ?? currentSubtotal),
-                  total: Number(activeDetails?.sales_invoices?.total ?? grandTotal),
-                  paid: Number(activeDetails?.sales_invoices?.paid ?? currentPaid),
-                  remaining: remainingDue,
-                  status: remainingDue === 0 ? "paid" : "partial",
+                  subtotal: effectiveFinancials.subtotal,
+                  total: effectiveFinancials.total,
+                  paid: effectiveFinancials.paid,
+                  remaining: effectiveFinancials.remaining,
+                  status: effectiveFinancials.remaining === 0 ? "paid" : "partial",
                 }
               : null
           }
@@ -1560,13 +1592,11 @@ function MillingIntakePage() {
                   id: createdDocument.invoice_id || createdDocument.document_id,
                   invoiceNumber: createdDocument.invoice_number,
                   date: new Date().toISOString(),
-                  subtotal:
-                    currentSubtotal ||
-                    Number(activeDetails?.sales_invoices?.subtotal ?? grandTotal),
-                  total: grandTotal || Number(activeDetails?.sales_invoices?.total ?? 0),
-                  paid: currentPaid || Number(activeDetails?.sales_invoices?.paid ?? 0),
-                  remaining: remainingDue,
-                  status: remainingDue === 0 ? "paid" : "partial",
+                  subtotal: effectiveFinancials.subtotal,
+                  total: effectiveFinancials.total,
+                  paid: effectiveFinancials.paid,
+                  remaining: effectiveFinancials.remaining,
+                  status: effectiveFinancials.remaining === 0 ? "paid" : "partial",
                 }
               : undefined
           }

@@ -9,6 +9,7 @@ import {
   SaveBatchSettingsDto,
   DeleteBatchDto,
   DeleteProductGuardDto,
+  SaveProductUomSettingsDto,
 } from "../dto/inventory.dto";
 
 @ApiTags("Inventory")
@@ -103,6 +104,16 @@ export class InventoryController {
     @Body() body: any,
   ) {
     return this.inventoryService.saveItemPolicy(session, body);
+  }
+
+  @Post("products/uom-settings")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "حفظ وحدات الصنف وأسعاره وباركوداته" })
+  async saveProductUomSettings(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: SaveProductUomSettingsDto,
+  ) {
+    return this.inventoryService.saveProductUomSettings(session, dto);
   }
 
   @Post("policy/approve")

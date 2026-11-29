@@ -36,3 +36,31 @@ export const deleteProductGuardSchema = z.object({
 });
 
 export class DeleteProductGuardDto extends createZodDto(deleteProductGuardSchema) {}
+
+const productUomSchema = z.object({
+  unitId: z.string().uuid(),
+  factorToBase: z.number().positive(),
+  conversionBasis: z.enum(["STANDARD", "FIXED_PACKAGE", "ITEM_SPECIFIC"]).nullable().optional(),
+  conversionNote: z.string().nullable().optional(),
+  quantityIncrement: z.number().positive(),
+  canSell: z.boolean(),
+  canPurchase: z.boolean(),
+  defaultSale: z.boolean(),
+  defaultPurchase: z.boolean(),
+  isBase: z.boolean(),
+  salePrice: z.number().nonnegative().nullable(),
+  purchasePrice: z.number().nonnegative().nullable(),
+});
+
+export const saveProductUomSettingsSchema = z.object({
+  productId: z.string().uuid(),
+  companyId: z.number().int().positive().optional().default(1),
+  units: z.array(productUomSchema).min(1),
+  barcodes: z.array(z.object({
+    unitId: z.string().uuid(),
+    barcode: z.string().trim().min(1),
+    isPrimary: z.boolean(),
+  })).optional().default([]),
+});
+
+export class SaveProductUomSettingsDto extends createZodDto(saveProductUomSettingsSchema) {}
