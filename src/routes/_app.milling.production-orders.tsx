@@ -525,7 +525,7 @@ export function ProductionOrderHistoryPage() {
               size="sm"
               variant="ghost"
               tooltip
-              ariaLabel={isRtl ? "تفاصيل التكلفة" : "Cost Details"}
+              ariaLabel={isRtl ? "تفاصيل التشغيلة" : "Run Details"}
               icon={<Calculator className="size-4 text-primary" />}
               round
               onClick={() => setCostOrder(order)}
@@ -734,6 +734,7 @@ export function ProductionOrderHistoryPage() {
               <div
                 key={order.id}
                 data-qa="production-order-card"
+                onClick={() => setCostOrder(order)}
                 className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-border/70 bg-card p-3.5 sm:p-4.5 transition-all duration-200 hover:border-primary/40 hover:shadow-md"
               >
                 <div>
@@ -856,7 +857,7 @@ export function ProductionOrderHistoryPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2.5 py-1 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
                   >
                     <Calculator className="size-3.5 text-primary" />
-                    <span>{isRtl ? "تفاصيل التكلفة" : "Cost Details"}</span>
+                    <span>{isRtl ? "تفاصيل التشغيلة" : "Run Details"}</span>
                   </button>
 
                   {canReverse && order.status === "POSTED" && (
@@ -933,18 +934,10 @@ export function ProductionOrderHistoryPage() {
                       size="sm"
                       variant="ghost"
                       tooltip
-                      ariaLabel={isRtl ? "تفاصيل التكلفة" : "Cost Details"}
+                      ariaLabel={isRtl ? "تفاصيل التشغيلة" : "Run Details"}
                       icon={<Calculator className="size-4 text-primary" />}
                       round
-                      onClick={() => {
-                        if (order.status === "POSTED") setCostOrder(order);
-                        else
-                          toast.info(
-                            isRtl
-                              ? "تفاصيل التكلفة متاحة بعد ترحيل التشغيلة"
-                              : "Cost detail is available after the run is posted",
-                          );
-                      }}
+                      onClick={() => setCostOrder(order)}
                     />
                     {canReverse && order.status === "POSTED" && (
                       <IconButton
@@ -967,12 +960,18 @@ export function ProductionOrderHistoryPage() {
           }}
         />
 
-        {/* ─── Drawer تفاصيل تكلفة التشغيلة (يقرأ مباشرة من الخادم) ─── */}
+        {/* ─── Luxury Side Sheet تفاصيل تشغيلة الإنتاج ─── */}
         <ProductionCostDetailDrawer
           order={costOrder}
           open={Boolean(costOrder)}
           onOpenChange={(open) => {
             if (!open) setCostOrder(null);
+          }}
+          warehouseName={costOrder ? warehousesById.get(costOrder.warehouse_id) : undefined}
+          canReverse={canReverse}
+          onReverse={(order) => {
+            setReverseReason("");
+            setReverseOrderTarget(order);
           }}
         />
 

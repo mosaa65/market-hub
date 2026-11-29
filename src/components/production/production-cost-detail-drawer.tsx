@@ -1,31 +1,61 @@
-﻿import { useMemo, useState } from "react";
+﻿"use client";
+
+import * as React from "react";
+import { useMemo, useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Boxes, Calculator, FileText, Scale, Wrench } from "lucide-react";
-import { VortexDrawerDialog } from "@/components/vortex-ui";
+import {
+  Factory,
+  Boxes,
+  Sparkles,
+  Wrench,
+  Scale,
+  FileText,
+  Printer,
+  Copy,
+  Check,
+  RotateCcw,
+  Warehouse as WarehouseIcon,
+  AlertCircle,
+  Clock,
+  Layers,
+  ArrowUpRight,
+  TrendingUp,
+  Tag,
+  CheckCircle2,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetDescription,
+} from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { VortexDateBadge } from "@/components/vortex-ui";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import {
+  toSystemDigits,
+  formatSystemNumber,
+  formatFormalDate,
+} from "@/lib/format-preferences";
+import { useI18n } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 import {
   loadProductionOrderCostDetail,
   type ProductionOrderCostDetail,
   type ProductionOrderSummary,
 } from "@/lib/production/production-orders";
-import { formatFormalDate } from "@/lib/format-preferences";
-import { cn } from "@/lib/utils";
 
-/**
- * تفاصيل تكلفة أمر الإنتاج — تقرأ من production_order_cost_detail (9917).
- * لا تحسب أي تكلفة هنا؛ كل رقم معروض مصدره الخادم:
- *   • مصادر التكلفة: المواد + المصروفات المؤهلة المحمّلة (بحسابها وأساسها).
- *   • التوزيع: نصيب كل ناتج من التكلفة المشتركة ووزن التوزيع (قيمة بيع/وحدة أساس).
- *   • الفاقد: الطبيعي يظل تكلفة الناتج، وغير الطبيعي إلى 5911 (فروق التكلفة) كما يفعل المحرك.
- *   • القيود: صرف المواد، تحميل المصروف، إقفال WIP.
- *   • المصروفات المستبعدة مع سبب الاستبعاد.
- */
-type TabKey = "sources" | "distribution" | "losses" | "journals";
-
-/** سجل الإنتاج يُجلب عبر دالة خادم، والمفاتيح تأتي camelCase مع كائنات متداخلة. */
-type DrawerMaterial = ProductionOrderCostDetail["materials"][number];
-type DrawerOutput = ProductionOrderCostDetail["outputs"][number];
-type DrawerLoss = ProductionOrderCostDetail["losses"][number];
-type DrawerCostSource = ProductionOrderCostDetail["cost_sources"][number];
+export interface ProductionCostDetailDrawerProps {
+  order: ProductionOrderSummary | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  warehouseName?: string | null;
+  canReverse?: boolean;
+  onReverse?: (order: ProductionOrderSummary) => void;
+}
 
 const pick = (source: any, key: string) => source?.[key];
 
@@ -33,12 +63,16 @@ export function ProductionCostDetailDrawer({
   order,
   open,
   onOpenChange,
-}: {
-  order: ProductionOrderSummary | null;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const [tab, setTab] = useState<TabKey>("sources");
+  warehouseName,
+  canReverse = false,
+  onReverse,
+}: ProductionCostDetailDrawerProps) {
+  const { lang } = useI18n();
+  const isRtl = lang === "ar";
+  const { currencySymbol } = useCompanyCurrency();
+
+  const [copiedOrderNumber, setCopiedOrderNumber] = useState(false);
+
   const query = useQuery({
     queryKey: ["production-order-cost-detail", order?.id],
     queryFn: () => loadProductionOrderCostDetail(order!.id),
@@ -46,478 +80,681 @@ export function ProductionCostDetailDrawer({
   });
 
   const detail: ProductionOrderCostDetail | undefined = query.data;
-  /*
-   * تفاصيل التكلفة تُبنى على الخادم بالكامل: الأسماء camelCase (productionOrderCostDetail)
-   * أو snake_case (JSON الأدمن/القاعدة). قراءة مباشرة بـ `header.material_cost` تعطي
-   * undefined فتُعرض كل المبالغ صفراً. نقرأ المفتاحين معاً، والقيمة المالية واحدة.
-   */
-  const detailView = useMemo((): {
-    header: {
-      order_number: string;
-      material_cost: number | string | null | undefined;
-      conversion_cost: number | string | null | undefined;
-      total_cost: number | string | null | undefined;
-      output_cost: number | string | null | undefined;
-      abnormal_loss_cost: number | string | null | undefined;
-    };
-    materials: DrawerMaterial[];
-    cost_sources: DrawerCostSource[];
-    outputs: DrawerOutput[];
-    losses: DrawerLoss[];
-    journals: ProductionOrderCostDetail["journals"];
-    excluded_expenses: ProductionOrderCostDetail["excluded_expenses"];
-    summary: ProductionOrderCostDetail["summary"];
-  } | null => {
+
+  const detailView = useMemo(() => {
     if (!detail) return null;
-    const header: any = detail.order;
+    const header: any = detail.order ?? order;
     return {
       header: {
-        order_number: pick(header, "order_number") ?? pick(header, "orderNumber") ?? "",
-        material_cost: pick(header, "material_cost") ?? pick(header, "materialCost"),
-        conversion_cost: pick(header, "conversion_cost") ?? pick(header, "conversionCost"),
-        total_cost: pick(header, "total_cost") ?? pick(header, "totalCost"),
-        output_cost: pick(header, "output_cost") ?? pick(header, "outputCost"),
+        order_number: pick(header, "order_number") ?? pick(header, "orderNumber") ?? order?.order_number ?? "",
+        material_cost: pick(header, "material_cost") ?? pick(header, "materialCost") ?? order?.material_cost,
+        conversion_cost: pick(header, "conversion_cost") ?? pick(header, "conversionCost") ?? order?.conversion_cost,
+        total_cost: pick(header, "total_cost") ?? pick(header, "totalCost") ?? order?.total_cost,
+        output_cost: pick(header, "output_cost") ?? pick(header, "outputCost") ?? order?.output_cost,
         abnormal_loss_cost: pick(header, "abnormal_loss_cost") ?? pick(header, "abnormalLossCost"),
+        status: pick(header, "status") ?? order?.status ?? "POSTED",
+        production_date: pick(header, "production_date") ?? pick(header, "productionDate") ?? order?.production_date ?? "",
+        notes: pick(header, "notes") ?? order?.notes ?? null,
+        reversal_reason: pick(header, "reversal_reason") ?? pick(header, "reversalReason") ?? order?.reversal_reason ?? null,
       },
-      materials: (detail.materials ?? []) as DrawerMaterial[],
-      cost_sources: (detail.cost_sources ?? []) as DrawerCostSource[],
-      outputs: (detail.outputs ?? []) as DrawerOutput[],
-      losses: (detail.losses ?? []) as DrawerLoss[],
+      materials: detail.materials ?? [],
+      cost_sources: detail.cost_sources ?? [],
+      outputs: detail.outputs ?? [],
+      losses: detail.losses ?? [],
       journals: detail.journals ?? [],
-      excluded_expenses: detail.excluded_expenses ?? [],
       summary: detail.summary ?? ({} as ProductionOrderCostDetail["summary"]),
     };
-  }, [detail]);
-  const money = (value: number | string | null | undefined) =>
-    new Intl.NumberFormat("ar-YE", { maximumFractionDigits: 2 }).format(Number(value) || 0);
-  const qty = (value: number | string | null | undefined) =>
-    new Intl.NumberFormat("ar-YE", { maximumFractionDigits: 3 }).format(Number(value) || 0);
+  }, [detail, order]);
 
-  /** مجموعة الحقائق المعروضة أعلى النافذة — كل قيمة من الخادم. */
   const totals = useMemo(() => {
-    if (!detailView) return null;
-    const { header, summary } = detailView;
-    const materials = Number(header.material_cost) || 0;
-    const conversion = Number(header.conversion_cost) || 0;
-    const wip = Number(header.total_cost) || 0;
-    const outputs = Number(header.output_cost) || 0;
-    const abnormal = Number(header.abnormal_loss_cost) || 0;
-    // يفضَّل فرق التقريب الذي يقيّمه الخادم (summary.rounding_variance) إن وصَل،
-    // وإلا فالفرق الحسابي من رؤوس الأرقام — لا ربط منطقي إضافي هنا.
-    const variance =
-      summary?.rounding_variance === undefined || summary.rounding_variance === null
-        ? Math.round((wip - outputs - abnormal) * 100) / 100
-        : Number(summary.rounding_variance);
-    return {
-      materials,
-      // مجموع سطور المواد كما يعرضها الجدول (لا رأس الرقم المخزّن) — كان الفرق
-      // السالب للفاقد الطبيعي يبدو كخطأ في التذييل.
-      materialLines: (detailView.materials as any[]).reduce(
-        (sum, m) => sum + Number(m.total_cost ?? m.totalCost ?? 0),
-        0,
-      ),
-      conversion,
-      wip,
-      outputs,
-      abnormal,
-      variance,
-      wipBalanced: summary?.wip_balanced ?? Math.abs(variance) < 0.01,
-      wipDebit: Number(summary?.wip_debit) || 0,
-      wipCredit: Number(summary?.wip_credit) || 0,
-      conversionAllocated: Number(summary?.conversion_from_expenses) || 0,
-    };
-  }, [detailView]);
+    const materials = Number(detailView?.header.material_cost ?? order?.material_cost) || 0;
+    const conversion = Number(detailView?.header.conversion_cost ?? order?.conversion_cost) || 0;
+    const wip = Number(detailView?.header.total_cost ?? order?.total_cost) || 0;
+    const outputs = Number(detailView?.header.output_cost ?? order?.output_cost) || 0;
+    const abnormal = Number(detailView?.header.abnormal_loss_cost) || 0;
 
-  const tabs: { key: TabKey; label: string; icon: React.ReactNode }[] = [
-    { key: "sources", label: "مصادر التكلفة", icon: <Wrench className="size-4" /> },
-    { key: "distribution", label: "توزيع التكلفة", icon: <Boxes className="size-4" /> },
-    { key: "losses", label: "الفاقد", icon: <Scale className="size-4" /> },
-    { key: "journals", label: "القيود", icon: <FileText className="size-4" /> },
-  ];
+    const materialLines = (detailView?.materials ?? []).reduce(
+      (sum, m: any) => sum + Number(m.total_cost ?? m.totalCost ?? 0),
+      0,
+    );
+
+    const outputLines = (detailView?.outputs ?? []).reduce(
+      (sum, o: any) => sum + Number(o.allocated_cost ?? o.allocatedCost ?? 0),
+      0,
+    );
+
+    return {
+      materials: materials || materialLines,
+      materialLines: materialLines || materials,
+      conversion,
+      wip: wip || materials + conversion,
+      outputs: outputs || outputLines,
+      outputLines: outputLines || outputs,
+      abnormal,
+    };
+  }, [detailView, order]);
+
+  const handleCopyOrderNumber = useCallback(() => {
+    const num = detailView?.header.order_number || order?.order_number;
+    if (!num) return;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(num);
+      setCopiedOrderNumber(true);
+      toast.success(isRtl ? `تم نسخ رقم التشغيلة: ${num}` : `Copied run #: ${num}`);
+      setTimeout(() => setCopiedOrderNumber(false), 2000);
+    }
+  }, [detailView?.header.order_number, order?.order_number, isRtl]);
+
+  const handlePrint = useCallback(() => {
+    window.print();
+  }, []);
+
+  if (!order) return null;
+
+  const currentStatus = detailView?.header.status || order.status;
+  const currentNotes = detailView?.header.notes || order.notes;
+  const currentReversalReason = detailView?.header.reversal_reason || order.reversal_reason;
+  const currentOrderNumber = detailView?.header.order_number || order.order_number;
+  const currentProductionDate = detailView?.header.production_date || order.production_date;
 
   return (
-    <VortexDrawerDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={`تفاصيل تكلفة التشغيلة ${detailView?.header.order_number || order?.order_number || ""}`}
-      subtitle="مصادر التكلفة، توزيعها على المخرجات، الفاقد، والقيود المرتبطة."
-      icon={<Calculator className="size-5" />}
-      size="lg"
-    >
-      {query.isLoading ? (
-        <div className="p-10 text-center text-sm text-muted-foreground">
-          جارٍ تحميل تفاصيل التكلفة…
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="left"
+        className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
+        dir={isRtl ? "rtl" : "ltr"}
+      >
+        {/* Glow ambient top background */}
+        <div className="absolute -top-12 -right-12 size-48 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
+
+        {/* ─── Header: Exact Luxury Style matching Vortex Invoice Sheet ─── */}
+        <div className="shrink-0 p-5 sm:p-6 border-b border-border/60 bg-muted/20">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/30 bg-primary/10 text-primary shadow-xs">
+                <Factory className="size-6 stroke-[2.2]" />
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <SheetTitle className="text-lg sm:text-xl font-black text-foreground tracking-tight font-mono">
+                    {currentOrderNumber}
+                  </SheetTitle>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleCopyOrderNumber}
+                    className="h-7 px-2 gap-1 text-[11px] rounded-lg"
+                    title={isRtl ? "نسخ رقم التشغيلة" : "Copy run #"}
+                  >
+                    {copiedOrderNumber ? (
+                      <>
+                        <Check className="size-3 text-emerald-500 stroke-[3]" />
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                          {isRtl ? "تم النسخ" : "Copied"}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="size-3 text-muted-foreground" />
+                        <span>{isRtl ? "نسخ" : "Copy"}</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+
+                <SheetDescription className="text-xs text-muted-foreground flex items-center gap-2 mt-1 flex-wrap">
+                  <span className="font-semibold text-foreground">
+                    {isRtl ? "سند تشغيلة إنتاج" : "Production Run Order"}
+                  </span>
+                  <span>•</span>
+                  <VortexDateBadge date={currentProductionDate} variant="formal" showTime={false} />
+                  {warehouseName && (
+                    <>
+                      <span>•</span>
+                      <span className="flex items-center gap-1 font-medium text-foreground/80">
+                        <WarehouseIcon className="size-3 text-muted-foreground" />
+                        {warehouseName}
+                      </span>
+                    </>
+                  )}
+                </SheetDescription>
+              </div>
+            </div>
+          </div>
         </div>
-      ) : query.error ? (
-        <div className="m-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          تعذر تحميل تفاصيل التكلفة. {String(query.error)}
-        </div>
-      ) : !detailView || !totals ? (
-        <div className="p-10 text-center text-sm text-muted-foreground">
-          لا توجد تفاصيل لهذه التشغيلة.
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <SummaryCard label="مواد مصروفة" value={money(totals.materials)} />
-            <SummaryCard label="تحويل محمّل" value={money(totals.conversion)} />
-            <SummaryCard label="إجمالي WIP" value={money(totals.wip)} strong />
-            <SummaryCard label="تكلفة النواتج" value={money(totals.outputs)} />
-            <SummaryCard
-              label="فاقد غير طبيعي"
-              value={money(totals.abnormal)}
-              tone={totals.abnormal > 0 ? "warn" : undefined}
-            />
+
+        {/* ─── Scrollable Body ─── */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 custom-scrollbar">
+          {/* Status Badge Strip */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <StatusBadge
+              tone={
+                currentStatus === "POSTED"
+                  ? "success"
+                  : currentStatus === "REVERSED"
+                    ? "danger"
+                    : "neutral"
+              }
+              dot={currentStatus === "POSTED"}
+            >
+              {currentStatus === "POSTED"
+                ? isRtl
+                  ? "مرحّلة ومعتمدة"
+                  : "Posted & Approved"
+                : currentStatus === "REVERSED"
+                  ? isRtl
+                    ? "معكوسة ومستردة"
+                    : "Reversed"
+                  : isRtl
+                    ? "مسودة"
+                    : "Draft"}
+            </StatusBadge>
+
+            {currentStatus === "POSTED" && (
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-lg">
+                <CheckCircle2 className="size-3.5" />
+                {isRtl ? "الأثر المالي والمخزني مرحل" : "Ledger & Stock Effect Posted"}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {tabs.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setTab(item.key)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition",
-                  tab === item.key
-                    ? "bg-primary text-primary-foreground"
-                    : "border border-border bg-surface text-foreground hover:bg-muted",
-                )}
-              >
-                {item.icon}
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          {tab === "sources" && (
-            <div className="space-y-4">
-              <Section title="المواد المصروفة" icon={<Boxes className="size-4" />}>
-                {detailView.materials.length === 0 ? (
-                  <EmptyRow text="لا توجد مواد مسجلة." />
-                ) : (
-                  <Table
-                    head={[
-                      "الصنف",
-                      "الكمية المدخلة",
-                      "كمية الأساس",
-                      "الكتلة (كجم)",
-                      "تكلفة الوحدة",
-                      "التكلفة",
-                    ]}
-                    rows={detailView.materials.map((raw) => {
-                      const m = raw as any;
-                      // الخادم يعيد camelCase؛ ندعم snake_case أيضاً إن وصل مدفوعاً من القاعدة.
-                      const enteredQty = m.entered_quantity ?? m.enteredQuantity;
-                      const enteredUom = m.entered_uom ?? m.enteredUom;
-                      const baseQty = m.base_quantity ?? m.baseQuantity;
-                      const baseUom = m.base_uom ?? m.baseUom;
-                      const mass = m.mass_kg ?? m.massKg;
-                      const totalCost = Number(m.total_cost ?? m.totalCost ?? 0);
-                      return [
-                        m.product_name ?? m.productName ?? m.product_id ?? m.productId ?? "—",
-                        `${qty(enteredQty)} ${enteredUom ?? ""}`.trim(),
-                        `${qty(baseQty)} ${baseUom ?? ""}`.trim(),
-                        mass == null ? "—" : qty(mass),
-                        money(m.unit_cost ?? m.unitCost),
-                        // آخر عمود يطابق مجموع الصفوف بالضبط فلا يظهر فرق وهمي في التذييل.
-                        money(totalCost),
-                      ];
-                    })}
-                    footer={["الإجمالي", "", "", "", "", money(totals.materialLines)]}
-                  />
-                )}
-              </Section>
-
-              <Section title="مصروفات التحويل المحمّلة" icon={<Wrench className="size-4" />}>
-                {detailView.cost_sources.length === 0 ? (
-                  <EmptyRow text="لم يُحمَّل أي مصروف على هذه التشغيلة." />
-                ) : (
-                  <Table
-                    head={["المرجع", "التصنيف", "الحساب", "المبلغ", "أساس التوزيع"]}
-                    rows={detailView.cost_sources.map((raw) => {
-                      const s = raw as any;
-                      return [
-                        `${s.reference ?? "—"} · ${formatFormalDate(s.expense_date ?? s.expenseDate)}`,
-                        s.category ?? "—",
-                        s.expense_account_code ?? s.expenseAccountCode ?? "—",
-                        money(s.amount),
-                        s.allocation_basis ?? s.allocationBasis ?? "—",
-                      ];
-                    })}
-                    footer={["الإجمالي", "", "", money(totals.conversionAllocated), ""]}
-                  />
-                )}
-              </Section>
-
-              {detailView.excluded_expenses.length > 0 && (
-                <Section
-                  title="مصروفات لم تُحمَّل"
-                  icon={<AlertTriangle className="size-4 text-amber-600" />}
-                  note="تُعرض للتفسير فقط، ولا تدخل تكلفة هذه التشغيلة."
-                >
-                  <Table
-                    head={["المرجع", "التصنيف", "الصافي", "الضريبة", "السبب"]}
-                    rows={detailView.excluded_expenses.map((raw) => {
-                      const e = raw as any;
-                      return [
-                        `${e.reference ?? "—"} · ${formatFormalDate(e.expense_date ?? e.expenseDate)}`,
-                        e.category ?? "—",
-                        money(e.net_amount ?? e.netAmount),
-                        (e.tax_recoverable ?? e.taxRecoverable)
-                          ? `${money(e.tax_amount ?? e.taxAmount)} (قابلة للاسترداد)`
-                          : money(e.tax_amount ?? e.taxAmount),
-                        e.reason ?? "—",
-                      ];
-                    })}
-                  />
-                </Section>
-              )}
+          {/* Reversal Notice if order is reversed */}
+          {currentStatus === "REVERSED" && currentReversalReason && (
+            <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive space-y-1">
+              <span className="font-bold flex items-center gap-1.5">
+                <AlertCircle className="size-4 shrink-0" />
+                {isRtl ? "سبب عكس هذه التشغيلة:" : "Run Reversal Reason:"}
+              </span>
+              <p className="ps-5 text-[11px] leading-relaxed text-destructive/90">
+                {currentReversalReason}
+              </p>
             </div>
           )}
 
-          {tab === "distribution" && (
-            <Section
-              title="توزيع التكلفة المشتركة"
-              icon={<Boxes className="size-4" />}
-              note="الأساس: قيمة البيع التقديرية لوحدة الأساس (RELATIVE_SALES_VALUE)."
-            >
-              {detailView.outputs.length === 0 ? (
-                <EmptyRow text="لا توجد مخرجات." />
-              ) : (
-                <Table
-                  head={[
-                    "الناتج",
-                    "الكمية",
-                    "الكتلة (كجم)",
-                    "قيمة/وحدة أساس",
-                    "وزن التوزيع",
-                    "التكلفة الموزعة",
-                    "التكلفة الفعلية",
-                    "تكلفة الوحدة",
-                  ]}
-                  rows={detailView.outputs.map((raw) => {
-                    const o = raw as any;
-                    const itemClass = o.item_class ?? o.itemClass;
-                    return [
-                      `${o.product_name ?? o.productName ?? o.product_id ?? o.productId}${
-                        itemClass === "BY_PRODUCT" ? " (ناتج جانبي)" : ""
-                      }`,
-                      `${qty(o.base_quantity ?? o.baseQuantity)} ${o.base_uom ?? o.baseUom ?? ""}`.trim(),
-                      (o.mass_kg ?? o.massKg) == null ? "—" : qty(o.mass_kg ?? o.massKg),
-                      money(o.allocation_value_per_base ?? o.allocationValuePerBase),
-                      money(o.allocation_weight ?? o.allocationWeight),
-                      money(o.allocated_cost ?? o.allocatedCost),
-                      money(o.actual_stock_cost ?? o.actualStockCost),
-                      money(o.unit_cost ?? o.unitCost),
-                    ];
-                  })}
-                  footer={[
-                    "الإجمالي",
-                    "",
-                    "",
-                    "",
-                    "",
-                    money(
-                      detailView.outputs.reduce(
-                        (sum, raw) =>
-                          sum +
-                          Number((raw as any).allocated_cost ?? (raw as any).allocatedCost ?? 0),
-                        0,
-                      ),
-                    ),
-                    money(totals.outputs),
-                    "",
-                  ]}
-                />
-              )}
-              <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-                فرق التقريب بين WIP والنواتج:{" "}
-                <span className="font-bold">{money(totals.variance)}</span> — يُحمَّل على حساب فروق
-                التكلفة عند الاستلام ولا يبقى WIP مفتوحاً.
+          {/* 1. Financial Overview Cards (MiniStats style matching invoices) */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3.5 space-y-0.5">
+              <span className="text-[11px] font-bold text-primary block">
+                {isRtl ? "إجمالي التكلفة (WIP)" : "Total WIP Cost"}
+              </span>
+              <p className="font-mono text-base sm:text-lg font-black text-primary">
+                {toSystemDigits(formatSystemNumber(totals.wip))}
+                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
               </p>
-              <p
-                className={cn(
-                  "mt-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold",
-                  totals.wipBalanced
-                    ? "bg-emerald-500/10 text-emerald-700"
-                    : "bg-amber-500/10 text-amber-700",
-                )}
-              >
-                {totals.wipBalanced ? "توازن WIP مطابق للسجلات" : "توازن WIP يحتاج مراجعة محاسبية"}
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+              <span className="text-[11px] font-bold text-muted-foreground block">
+                {isRtl ? "تكلفة المواد الخام" : "Material Cost"}
+              </span>
+              <p className="font-mono text-base sm:text-lg font-black text-foreground">
+                {toSystemDigits(formatSystemNumber(totals.materials))}
+                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
               </p>
-            </Section>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+              <span className="text-[11px] font-bold text-muted-foreground block">
+                {isRtl ? "تكاليف التحويل والتشغيل" : "Conversion Costs"}
+              </span>
+              <p className="font-mono text-base sm:text-lg font-black text-foreground">
+                {toSystemDigits(formatSystemNumber(totals.conversion))}
+                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
+              <span className="text-[11px] font-bold text-muted-foreground block">
+                {isRtl ? "قيمة النواتج المضافة" : "Finished Outputs"}
+              </span>
+              <p className="font-mono text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">
+                {toSystemDigits(formatSystemNumber(totals.outputs))}
+                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
+              </p>
+            </div>
+          </div>
+
+          {/* Notes Card if present */}
+          {currentNotes && (
+            <div className="p-3.5 rounded-2xl bg-card border border-border/70 text-xs space-y-1">
+              <span className="font-bold text-foreground flex items-center gap-1.5">
+                <FileText className="size-3.5 text-primary" />
+                {isRtl ? "ملاحظات التشغيلة:" : "Run Notes:"}
+              </span>
+              <p className="text-muted-foreground ps-5 whitespace-pre-line leading-relaxed">
+                {currentNotes}
+              </p>
+            </div>
           )}
 
-          {tab === "losses" && (
-            <Section
-              title="الفاقد الإنتاجي"
-              icon={<Scale className="size-4" />}
-              note="الطبيعي يبقى ضمن تكلفة النواتج، وغير الطبيعي يُحمَّل على حساب فروق التكلفة (5911) — كما يفعل محرك الترحيل."
-            >
-              {detailView.losses.length === 0 ? (
-                <EmptyRow text="لم يُسجل فاقد لهذه التشغيلة." />
-              ) : (
-                <Table
-                  head={["النوع", "الكمية", "الكتلة (كجم)", "التكلفة المحمّلة", "السبب"]}
-                  rows={detailView.losses.map((raw) => {
-                    const l = raw as any;
-                    return [
-                      (l.loss_type ?? l.lossType) === "ABNORMAL" ? "غير طبيعي" : "طبيعي",
-                      `${qty(l.quantity)} ${l.uom ?? ""}`.trim(),
-                      qty(l.mass_kg ?? l.massKg),
-                      money(l.charged_cost ?? l.chargedCost),
-                      l.reason,
-                    ];
-                  })}
-                  footer={["الإجمالي", "", "", money(totals.abnormal), ""]}
-                />
-              )}
-            </Section>
+          {/* Loading State for detail records */}
+          {query.isLoading && (
+            <div className="py-12 text-center text-xs text-muted-foreground">
+              <div className="mx-auto size-6 rounded-full border-2 border-primary border-t-transparent animate-spin mb-2" />
+              <span>{isRtl ? "جارٍ جلب تفاصيل التكلفة والمواد والمخرجات..." : "Loading cost details..."}</span>
+            </div>
           )}
 
-          {tab === "journals" && (
-            <div className="space-y-4">
-              <Section title="القيود المرتبطة" icon={<FileText className="size-4" />}>
-                {detailView.journals.length === 0 ? (
-                  <EmptyRow text="لا توجد قيود مرتبطة." />
-                ) : (
-                  <Table
-                    head={["رقم القيد", "التاريخ", "النوع", "الحالة", "البيان"]}
-                    rows={detailView.journals.map((raw) => {
-                      const j = raw as any;
-                      const sourceType = j.source_type ?? j.sourceType;
-                      return [
-                        j.entry_number ?? j.entryNumber,
-                        formatFormalDate(j.entry_date ?? j.entryDate),
-                        sourceType === "production_completion"
-                          ? "إقفال الإنتاج"
-                          : sourceType === "production_material_issue"
-                            ? "صرف مواد"
-                            : "تحميل مصروف",
-                        j.status,
-                        j.memo,
-                      ];
-                    })}
-                  />
-                )}
-              </Section>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <SummaryCard label="مدين الإنتاج تحت التنفيذ 1312" value={money(totals.wipDebit)} />
-                <SummaryCard
-                  label="دائن الإنتاج تحت التنفيذ 1312"
-                  value={money(totals.wipCredit)}
-                />
+          {/* 2. Materials Consumed Section */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <Boxes className="size-4 text-primary" />
+                {isRtl ? "المواد والخامات المستهلكة" : "Raw Materials Consumed"}
+              </span>
+              <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
+                {toSystemDigits((detailView?.materials ?? []).length)}{" "}
+                {isRtl ? "أصناف" : "materials"}
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
+                    <tr>
+                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">#</th>
+                      <th className="px-3.5 py-2.5 text-start font-semibold">
+                        {isRtl ? "المادة الخام" : "Material"}
+                      </th>
+                      <th className="px-3.5 py-2.5 text-center font-semibold w-24">
+                        {isRtl ? "الكمية" : "Qty"}
+                      </th>
+                      <th className="px-3.5 py-2.5 text-end font-semibold w-24">
+                        {isRtl ? "تكلفة الوحدة" : "Unit Cost"}
+                      </th>
+                      <th className="px-3.5 py-2.5 text-end font-semibold w-28">
+                        {isRtl ? "الإجمالي" : "Total"}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {(detailView?.materials ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-muted-foreground text-xs">
+                          {query.isLoading
+                            ? isRtl ? "جارٍ التحميل…" : "Loading…"
+                            : isRtl ? "لا توجد مواد مسجلة" : "No materials recorded"}
+                        </td>
+                      </tr>
+                    ) : (
+                      detailView!.materials.map((raw: any, idx: number) => {
+                        const enteredQty = raw.entered_quantity ?? raw.enteredQuantity ?? 0;
+                        const enteredUom = raw.entered_uom ?? raw.enteredUom ?? "";
+                        const unitCost = Number(raw.unit_cost ?? raw.unitCost ?? 0);
+                        const lineTotal = Number(raw.total_cost ?? raw.totalCost ?? 0);
+                        const prodName =
+                          raw.product_name ?? raw.productName ?? raw.product_id ?? raw.productId ?? "—";
+
+                        return (
+                          <tr key={raw.id || idx} className="hover:bg-muted/20 transition-colors">
+                            <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
+                              {toSystemDigits(idx + 1)}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <span className="font-bold text-foreground block">{prodName}</span>
+                              {raw.inventory_account_code && (
+                                <span className="text-[10px] text-muted-foreground font-mono">
+                                  {isRtl ? "حساب المخزون: " : "Acc: "}
+                                  {raw.inventory_account_code}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-center font-mono font-bold text-foreground">
+                              {toSystemDigits(formatSystemNumber(enteredQty))}
+                              {enteredUom && (
+                                <span className="ms-1 text-[11px] font-normal text-muted-foreground">
+                                  {enteredUom}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono text-muted-foreground">
+                              {toSystemDigits(formatSystemNumber(unitCost))}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
+                              {toSystemDigits(formatSystemNumber(lineTotal))}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                  {(detailView?.materials ?? []).length > 0 && (
+                    <tfoot className="border-t border-border/80 bg-muted/30">
+                      <tr>
+                        <td colSpan={4} className="px-3.5 py-2 text-start font-bold text-xs text-foreground">
+                          {isRtl ? "مجموع تكلفة المواد الخام" : "Total Raw Material Cost"}
+                        </td>
+                        <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-foreground">
+                          {toSystemDigits(formatSystemNumber(totals.materialLines))} {currencySymbol}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Outputs Produced Section */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <Sparkles className="size-4 text-emerald-500" />
+                {isRtl ? "المنتجات والمخرجات التامة" : "Finished Outputs & Products"}
+              </span>
+              <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
+                {toSystemDigits((detailView?.outputs ?? []).length)}{" "}
+                {isRtl ? "منتجات" : "outputs"}
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
+                    <tr>
+                      <th className="px-3.5 py-2.5 text-start font-semibold w-8">#</th>
+                      <th className="px-3.5 py-2.5 text-start font-semibold">
+                        {isRtl ? "المنتج" : "Product"}
+                      </th>
+                      <th className="px-3.5 py-2.5 text-center font-semibold w-24">
+                        {isRtl ? "الكمية المنتجة" : "Produced"}
+                      </th>
+                      <th className="px-3.5 py-2.5 text-end font-semibold w-24">
+                        {isRtl ? "تكلفة الوحدة" : "Unit Cost"}
+                      </th>
+                      <th className="px-3.5 py-2.5 text-end font-semibold w-28">
+                        {isRtl ? "القيمة المحملة" : "Allocated Cost"}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/40">
+                    {(detailView?.outputs ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-muted-foreground text-xs">
+                          {query.isLoading
+                            ? isRtl ? "جارٍ التحميل…" : "Loading…"
+                            : isRtl ? "لا توجد مخرجات مسجلة" : "No outputs recorded"}
+                        </td>
+                      </tr>
+                    ) : (
+                      detailView!.outputs.map((raw: any, idx: number) => {
+                        const baseQty = raw.base_quantity ?? raw.baseQuantity ?? 0;
+                        const baseUom = raw.base_uom ?? raw.baseUom ?? "";
+                        const unitCost = Number(raw.unit_cost ?? raw.unitCost ?? 0);
+                        const allocatedCost = Number(
+                          raw.allocated_cost ?? raw.allocatedCost ?? raw.actual_stock_cost ?? 0,
+                        );
+                        const itemClass = raw.item_class ?? raw.itemClass;
+                        const isByProduct = itemClass === "BY_PRODUCT";
+                        const prodName =
+                          raw.product_name ?? raw.productName ?? raw.product_id ?? raw.productId ?? "—";
+                        const batchNum = raw.batch_number ?? raw.batchNumber;
+
+                        return (
+                          <tr key={raw.id || idx} className="hover:bg-muted/20 transition-colors">
+                            <td className="px-3.5 py-2.5 font-mono text-muted-foreground">
+                              {toSystemDigits(idx + 1)}
+                            </td>
+                            <td className="px-3.5 py-2.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-bold text-foreground">{prodName}</span>
+                                {isByProduct ? (
+                                  <span className="text-[10px] font-bold text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded">
+                                    {isRtl ? "ناتج جانبي" : "By-product"}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                    {isRtl ? "منتج تام" : "Finished"}
+                                  </span>
+                                )}
+                              </div>
+                              {batchNum && (
+                                <span className="text-[10px] text-muted-foreground font-mono block mt-0.5">
+                                  {isRtl ? "تشغيلة/دفعة: " : "Batch: "}
+                                  {batchNum}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-center font-mono font-bold text-foreground">
+                              {toSystemDigits(formatSystemNumber(baseQty))}
+                              {baseUom && (
+                                <span className="ms-1 text-[11px] font-normal text-muted-foreground">
+                                  {baseUom}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono text-muted-foreground">
+                              {toSystemDigits(formatSystemNumber(unitCost))}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              {toSystemDigits(formatSystemNumber(allocatedCost))}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                  {(detailView?.outputs ?? []).length > 0 && (
+                    <tfoot className="border-t border-border/80 bg-muted/30">
+                      <tr>
+                        <td colSpan={4} className="px-3.5 py-2 text-start font-bold text-xs text-foreground">
+                          {isRtl ? "مجموع قيمة النواتج المضافة للمخزون" : "Total Output Inventory Value"}
+                        </td>
+                        <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-emerald-600 dark:text-emerald-400">
+                          {toSystemDigits(formatSystemNumber(totals.outputs))} {currencySymbol}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Conversion & Direct Operating Expenses (Only if present) */}
+          {(detailView?.cost_sources ?? []).length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Wrench className="size-4 text-amber-500" />
+                  {isRtl ? "تكاليف ومصروفات التحويل المحملة" : "Allocated Conversion Expenses"}
+                </span>
+                <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
+                  {toSystemDigits(detailView!.cost_sources.length)} {isRtl ? "مصروفات" : "expenses"}
+                </span>
+              </div>
+
+              <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/40 border-b border-border/60 text-muted-foreground">
+                      <tr>
+                        <th className="px-3.5 py-2.5 text-start font-semibold">
+                          {isRtl ? "المرجع / التاريخ" : "Reference / Date"}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-start font-semibold">
+                          {isRtl ? "التصنيف" : "Category"}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-center font-semibold">
+                          {isRtl ? "أساس التوزيع" : "Allocation Basis"}
+                        </th>
+                        <th className="px-3.5 py-2.5 text-end font-semibold">
+                          {isRtl ? "المبلغ المحمل" : "Amount"}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/40">
+                      {detailView!.cost_sources.map((raw: any, idx: number) => {
+                        const ref = raw.reference || "—";
+                        const expDate = raw.expense_date ?? raw.expenseDate;
+                        const category = raw.category || "—";
+                        const amount = Number(raw.amount || 0);
+                        const basis = raw.allocation_basis ?? raw.allocationBasis ?? "—";
+
+                        return (
+                          <tr key={raw.id || idx} className="hover:bg-muted/20 transition-colors">
+                            <td className="px-3.5 py-2.5">
+                              <span className="font-bold text-foreground block">{ref}</span>
+                              {expDate && (
+                                <span className="text-[10px] text-muted-foreground">
+                                  {formatFormalDate(expDate)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-muted-foreground">{category}</td>
+                            <td className="px-3.5 py-2.5 text-center text-muted-foreground font-mono text-[11px]">
+                              {basis}
+                            </td>
+                            <td className="px-3.5 py-2.5 text-end font-mono font-bold text-foreground">
+                              {toSystemDigits(formatSystemNumber(amount))}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="border-t border-border/80 bg-muted/30">
+                      <tr>
+                        <td colSpan={3} className="px-3.5 py-2 text-start font-bold text-xs text-foreground">
+                          {isRtl ? "مجموع تكاليف التحويل" : "Total Conversion Expenses"}
+                        </td>
+                        <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-foreground">
+                          {toSystemDigits(formatSystemNumber(totals.conversion))} {currencySymbol}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5. Production Losses (Only if present) */}
+          {(detailView?.losses ?? []).length > 0 && (
+            <div className="space-y-2.5">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <Scale className="size-4 text-destructive" />
+                {isRtl ? "الفاقد والعوادم الإنتاجية" : "Production Losses"}
+              </span>
+
+              <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3.5 space-y-2">
+                {detailView!.losses.map((l: any, idx: number) => {
+                  const isAbnormal = (l.loss_type ?? l.lossType) === "ABNORMAL";
+                  const qty = Number(l.quantity || 0);
+                  const cost = Number(l.charged_cost ?? l.chargedCost ?? 0);
+
+                  return (
+                    <div
+                      key={l.id || idx}
+                      className="flex items-center justify-between text-xs pb-2 border-b border-border/40 last:border-0 last:pb-0"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "text-[10px] font-bold px-1.5 py-0.5 rounded",
+                              isAbnormal
+                                ? "bg-destructive/20 text-destructive"
+                                : "bg-muted text-muted-foreground",
+                            )}
+                          >
+                            {isAbnormal ? (isRtl ? "فاقد غير طبيعي" : "Abnormal") : isRtl ? "فاقد طبيعي" : "Normal"}
+                          </span>
+                          <span className="font-semibold text-foreground">{l.reason || "—"}</span>
+                        </div>
+                        <span className="text-[11px] font-mono text-muted-foreground block">
+                          {toSystemDigits(formatSystemNumber(qty))} {l.uom || ""}
+                        </span>
+                      </div>
+                      <div className="text-end font-mono font-bold text-destructive">
+                        {toSystemDigits(formatSystemNumber(cost))} {currencySymbol}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 6. Linked Accounting Journals (Only if present) */}
+          {(detailView?.journals ?? []).length > 0 && (
+            <div className="space-y-2.5">
+              <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <FileText className="size-4 text-primary" />
+                {isRtl ? "القيود المحاسبية المرتبطة" : "Linked Journal Entries"}
+              </span>
+
+              <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-2">
+                {detailView!.journals.map((j: any, idx: number) => {
+                  const entryNum = j.entry_number ?? j.entryNumber ?? "—";
+                  const entryDate = j.entry_date ?? j.entryDate;
+                  const memo = j.memo || "—";
+
+                  return (
+                    <div
+                      key={j.id || idx}
+                      className="flex items-center justify-between gap-3 text-xs p-2 rounded-xl bg-muted/20 border border-border/50"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-foreground">{entryNum}</span>
+                          {entryDate && (
+                            <span className="text-[10px] text-muted-foreground">
+                              {formatFormalDate(entryDate)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-muted-foreground truncate mt-0.5">{memo}</p>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-primary/10 text-primary shrink-0">
+                        {isRtl ? "مرحل" : "Posted"}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
-      )}
-    </VortexDrawerDialog>
-  );
-}
 
-function SummaryCard({
-  label,
-  value,
-  strong,
-  tone,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-  tone?: "warn";
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-xl border border-border/70 bg-surface-1/80 p-3",
-        tone === "warn" && "border-amber-500/30 bg-amber-500/5",
-      )}
-    >
-      <p className="text-[11px] font-semibold text-muted-foreground">{label}</p>
-      <p className={cn("mt-1 text-sm tabular-nums", strong && "text-base font-black")}>{value}</p>
-    </div>
-  );
-}
+        {/* ─── Sticky Action Footer ─── */}
+        <div className="shrink-0 p-4 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handlePrint}
+              className="rounded-xl h-9 gap-1.5 text-xs font-bold"
+            >
+              <Printer className="size-3.5 shrink-0" />
+              <span>{isRtl ? "طباعة" : "Print"}</span>
+            </Button>
 
-function Section({
-  title,
-  icon,
-  note,
-  children,
-}: {
-  title: string;
-  icon: React.ReactNode;
-  note?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="overflow-hidden rounded-2xl border border-border/70 bg-surface-1/60">
-      <header className="flex items-start gap-2 border-b border-border/60 px-4 py-3">
-        <span className="mt-0.5 text-muted-foreground">{icon}</span>
-        <div>
-          <h3 className="text-sm font-bold">{title}</h3>
-          {note ? (
-            <p className="mt-0.5 text-[11px] leading-5 text-muted-foreground">{note}</p>
-          ) : null}
+            {canReverse && currentStatus === "POSTED" && onReverse && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => onReverse(order)}
+                className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
+              >
+                <RotateCcw className="size-3.5 shrink-0 text-amber-600" />
+                <span>{isRtl ? "عكس التشغيلة" : "Reverse Run"}</span>
+              </Button>
+            )}
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            className="rounded-xl h-9 text-xs"
+          >
+            {isRtl ? "إغلاق" : "Close"}
+          </Button>
         </div>
-      </header>
-      {children}
-    </section>
+      </SheetContent>
+    </Sheet>
   );
-}
-
-function Table({
-  head,
-  rows,
-  footer,
-}: {
-  head: string[];
-  rows: (string | number)[][];
-  footer?: (string | number)[];
-}) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[640px] text-start text-xs">
-        <thead>
-          <tr className="bg-muted/40 text-muted-foreground">
-            {head.map((h) => (
-              <th key={h} className="whitespace-nowrap p-2.5 text-start font-semibold">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={index} className="border-t border-border/50">
-              {row.map((cell, cellIndex) => (
-                <td
-                  key={cellIndex}
-                  className={cn("p-2.5", cellIndex === 0 ? "font-semibold" : "tabular-nums")}
-                >
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-        {footer ? (
-          <tfoot>
-            <tr className="border-t border-border bg-muted/30 font-bold">
-              {footer.map((cell, index) => (
-                <td key={index} className="p-2.5 tabular-nums">
-                  {cell}
-                </td>
-              ))}
-            </tr>
-          </tfoot>
-        ) : null}
-      </table>
-    </div>
-  );
-}
-
-function EmptyRow({ text }: { text: string }) {
-  return <p className="p-4 text-xs text-muted-foreground">{text}</p>;
 }
