@@ -1,3 +1,4 @@
+import { ledgerKindLabel } from "@/lib/payments/payment-methods";
 /**
  * شاشة «قيد الصندوق والبنوك والمحافظ» — /opening-balances/treasury
  *
@@ -110,7 +111,7 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
     } else {
       const account = props.accounts.find((a) => a.code === effectiveBankCode);
       const bank = props.bankAccounts.find((b) => b.id === bankAccountId);
-      const kindLabel = effectiveBankCode.startsWith("113") ? "محفظة إلكترونية" : "بنك";
+      const kindLabel = ledgerKindLabel(effectiveBankCode.startsWith("113") ? "WALLET" : "BANK", "ar");
       props.onAddLine({
         section: "BANK",
         side: "DEBIT",
