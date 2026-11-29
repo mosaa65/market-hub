@@ -1,3 +1,4 @@
+import { normalizeForSearch } from "@/design/fuzzy";
 /**
  * PaymentMethodPicker — المكوّن الموحّد لاختيار طريقة الدفع في النماذج والجداول.
  *
@@ -60,6 +61,23 @@ export interface PaymentMethodPickerProps {
   ariaLabel?: string;
   placeholder?: string;
   "data-form-nav"?: boolean;
+}
+
+
+function paymentCommandFilter(value: string, search: string): number {
+  if (!search) return 1;
+  const normVal = normalizeForSearch(value);
+  const normSearch = normalizeForSearch(search);
+  if (!normSearch) return 1;
+  if (normVal.includes(normSearch)) return 1;
+
+  const searchTokens = normSearch.split(" ").filter(Boolean);
+  const valTokens = normVal.split(" ").filter(Boolean);
+  const allMatch = searchTokens.every((st) =>
+    valTokens.some((vt) => vt.includes(st) || vt.startsWith(st)),
+  );
+  if (allMatch) return 0.85;
+  return 0;
 }
 
 export function PaymentMethodPicker({
@@ -239,7 +257,7 @@ export function PaymentMethodPicker({
             </span>
           </div>
 
-          <Command dir={isRtl ? "rtl" : "ltr"} className="rounded-none bg-transparent">
+          <Command dir={isRtl ? "rtl" : "ltr"} filter={paymentCommandFilter} className="rounded-none bg-transparent">
             <CommandInput
               ref={searchInputRef}
               autoFocus
