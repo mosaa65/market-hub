@@ -1,3 +1,4 @@
+import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { useModules } from "@/lib/modules";
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -594,19 +595,28 @@ function CustomersPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t, lang, ledgerIndex, isModuleEnabled]);
 
-  const filtered = useMemo(() => {
-    let list = rows.filter((r) => {
-      // Search match
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        const matches =
-          r.name.toLowerCase().includes(q) ||
-          (r.phone ?? "").includes(q) ||
-          (r.email ?? "").toLowerCase().includes(q) ||
-          (r.address ?? "").toLowerCase().includes(q);
-        if (!matches) return false;
-      }
+  const searchIndex = useMemo(
+    () =>
+      buildSearchIndex(rows, (r) => [
+        r.name,
+        r.phone,
+        r.email,
+        r.address,
+        r.notes,
+        r.commercial_reg,
+        r.tax_number,
+      ]),
+    [rows],
+  );
 
+  const searched = useMemo(() => {
+    const q = search.trim();
+    if (!q) return rows;
+    return fuzzySearch(searchIndex, q, { threshold: 0.5, requireAll: true }).map((m) => m.item);
+  }, [rows, search, searchIndex]);
+
+  const filtered = useMemo(() => {
+    let list = searched.filter((r) => {
       // Quick filter tabs
       const bal = Number(r.balance);
       if (filterType === "debt" && bal <= 0) return false;
@@ -695,7 +705,7 @@ function CustomersPage() {
     });
 
     return list;
-  }, [rows, search, filterType, filters, sortKey, sort]);
+  }, [searched, filterType, filters, sortKey, sort]);
 
   // Balance summaries
   const { totalOwed, totalCredit, activeCount, debtCount } = useMemo(() => {

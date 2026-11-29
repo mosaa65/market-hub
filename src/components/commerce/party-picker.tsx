@@ -1,3 +1,4 @@
+import { normalizeForSearch } from "@/design/fuzzy";
 import { useMemo, useState, useRef, useEffect } from "react";
 import { Check, ChevronDown, ShoppingBag, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -101,6 +102,23 @@ function BalanceChip({ balance, lang }: { balance: number; lang: string }) {
       {money(balance)}
     </span>
   );
+}
+
+
+function partyCommandFilter(value: string, search: string): number {
+  if (!search) return 1;
+  const normVal = normalizeForSearch(value);
+  const normSearch = normalizeForSearch(search);
+  if (!normSearch) return 1;
+  if (normVal.includes(normSearch)) return 1;
+
+  const searchTokens = normSearch.split(" ").filter(Boolean);
+  const valTokens = normVal.split(" ").filter(Boolean);
+  const allMatch = searchTokens.every((st) =>
+    valTokens.some((vt) => vt.includes(st) || vt.startsWith(st)),
+  );
+  if (allMatch) return 0.85;
+  return 0;
 }
 
 export function PartyPicker({
@@ -291,7 +309,7 @@ export function PartyPicker({
             {options.length}
           </span>
         </div>
-        <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
+        <Command dir={isArabic ? "rtl" : "ltr"} filter={partyCommandFilter} className="rounded-none bg-transparent">
           <CommandInput
             ref={searchInputRef}
             autoFocus

@@ -30,7 +30,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { FieldInput, type FieldInputProps } from "./input";
 import { parseNumber, sanitizeNumericString } from "@/design/number";
-import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
+import { moveFieldFocus, FORM_NAVIGATION_SKIP_ATTRIBUTE } from "@/lib/keyboard/form-navigation";
 
 export interface QuantityInputProps extends Omit<
   FieldInputProps,
@@ -248,7 +248,13 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
         onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
           if (e.key === "Enter") {
             commitValue((e.target as HTMLInputElement).value);
+          }
+          props.onKeyDown?.(e);
+          if (e.key === "Enter" && !e.defaultPrevented) {
             const input = e.target as HTMLInputElement;
+            if (input.closest(`[${FORM_NAVIGATION_SKIP_ATTRIBUTE}]`)) {
+              return;
+            }
             if (!input.hasAttribute("data-form-nav")) {
               input.blur();
             } else {
@@ -259,7 +265,6 @@ export const QuantityInput = React.forwardRef<HTMLInputElement, QuantityInputPro
               }
             }
           }
-          props.onKeyDown?.(e);
         }}
         onValueChange={(next) => {
           const shown = groupThousands ? groupTyped(next, decimals) : sanitizeNumericString(next);

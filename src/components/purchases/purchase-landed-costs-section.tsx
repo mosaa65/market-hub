@@ -1,3 +1,4 @@
+import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import * as React from "react";
 import {
   Truck,
@@ -488,7 +489,7 @@ export function PurchaseLandedCostsSection({
                             : "text-muted-foreground hover:text-foreground",
                         )}
                       >
-                        {isRtl ? "تحويل بنكي" : "Bank"}
+                        {paymentMethodLabel("bank_transfer", isRtl ? "ar" : "en")}
                       </button>
                     </div>
                   </div>

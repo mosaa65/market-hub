@@ -1,3 +1,4 @@
+import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Outlet, useRouterState } from "@tanstack/react-router";
@@ -197,18 +198,27 @@ function SuppliersPage() {
     }
   }
 
-  const filtered = useMemo(() => {
-    let list = rows.filter((r) => {
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
-        const matches =
-          (r.name ?? "").toLowerCase().includes(q) ||
-          (r.phone ?? "").includes(q) ||
-          (r.email ?? "").toLowerCase().includes(q) ||
-          (r.address ?? "").toLowerCase().includes(q);
-        if (!matches) return false;
-      }
+  const searchIndex = useMemo(
+    () =>
+      buildSearchIndex(rows, (r) => [
+        r.name,
+        r.phone,
+        r.email,
+        r.address,
+        r.notes,
+        r.tax_number,
+      ]),
+    [rows],
+  );
 
+  const searched = useMemo(() => {
+    const q = search.trim();
+    if (!q) return rows;
+    return fuzzySearch(searchIndex, q, { threshold: 0.5, requireAll: true }).map((m) => m.item);
+  }, [rows, search, searchIndex]);
+
+  const filtered = useMemo(() => {
+    let list = searched.filter((r) => {
       const bal = Number(r.balance);
       if (filterType === "payable" && bal <= 0) return false;
       if (filterType === "advance" && bal >= 0) return false;
@@ -278,7 +288,7 @@ function SuppliersPage() {
     });
 
     return list;
-  }, [rows, search, filterType, filters, sortKey, sort]);
+  }, [searched, filterType, filters, sortKey, sort]);
 
   // Balance summaries — payable (we owe) vs advance (prepaid) vs settled.
   const { totalPayable, totalAdvance, activeCount, payableCount } = useMemo(() => {

@@ -1052,8 +1052,8 @@ export function SalesInvoiceComposer() {
             </div>
 
             {/* ───────────────────────────── لوحة القرار */}
-            <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:sticky lg:top-0 bg-background/95">
-              <div data-summary-panel>
+            <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-hidden lg:sticky lg:top-0 bg-background/95">
+              <div data-summary-panel className="h-full min-h-0 flex flex-col">
                 <InvoiceSummaryPanel
                   isRtl={isRtl}
                   customers={customers}

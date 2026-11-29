@@ -212,18 +212,18 @@ export function InvoiceLinesGrid({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
+    <div data-form-nav-skip className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
       <div className="overflow-x-auto">
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
-          <thead>
-            <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
+          <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+            <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">#</th>
               <th className="px-3 py-2.5 text-start">
                 {isRtl ? "الصنف والبيان" : "Item & Details"}
               </th>
               <th className="w-24 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
               <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Quantity"}</th>
-              <th className="w-32 px-2 py-2.5 text-end">{isRtl ? "سعر البيع" : "Sale Price"}</th>
+              <th className="w-32 px-2 py-2.5 text-center">{isRtl ? "سعر البيع" : "Sale Price"}</th>
               <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
@@ -269,12 +269,14 @@ export function InvoiceLinesGrid({
                       </span>
                     )}
                     {line.product.cost_price != null && (
-                      <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                        {isRtl ? "التكلفة المرجعية" : "Reference cost"}:{" "}
-                        {money(
-                          line.product.sale_uoms.find((uom) => uom.unit_id === line.uomId)
-                            ?.cost_price ?? line.product.cost_price * (line.uomFactor ?? 1),
-                        )}{" "}
+                      <span className="mt-1 block text-center rounded bg-muted/40 py-0.5 px-1.5 text-[10px] text-muted-foreground">
+                        {isRtl ? "سعر الشراء" : "Purchase price"}:{" "}
+                        <span className="font-mono font-semibold text-foreground/80">
+                          {money(
+                            line.product.sale_uoms.find((uom) => uom.unit_id === line.uomId)
+                              ?.cost_price ?? line.product.cost_price * (line.uomFactor ?? 1),
+                          )}
+                        </span>
                       </span>
                     )}
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
@@ -373,8 +375,8 @@ export function InvoiceLinesGrid({
                           e.currentTarget.select();
                         }}
                         onKeyDown={(e) => handleKeyDown(e, index, "price")}
-                        className="h-8 rounded-lg border-border/70 bg-surface text-end"
-                        containerClassName="[&_input]:h-8"
+                        className="h-8 rounded-lg border-border/70 bg-surface text-center [text-align:center]"
+                        containerClassName="[&_input]:h-8 [&_input]:text-center"
                         aria-label={isRtl ? `سعر البند ${index + 1}` : `Price of line ${index + 1}`}
                       />
                     </div>
@@ -409,8 +411,8 @@ export function InvoiceLinesGrid({
               );
             })}
           </tbody>
-          <tfoot>
-            <tr className="border-t border-border/70 bg-muted/30 text-xs">
+          <tfoot className="sticky bottom-0 z-10 bg-muted/95 backdrop-blur-xs">
+            <tr className="border-t border-border/70 text-xs">
               <td />
               <td className="px-3 py-2 font-semibold text-muted-foreground">
                 {isRtl
