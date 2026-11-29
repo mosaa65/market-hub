@@ -297,7 +297,7 @@ export class StockRepository {
 
   async nextStockAdjustmentNumber(tx: PoolClient): Promise<string> {
     const { rows } = await tx.query<{ n: string }>(
-      "SELECT public.next_stock_adjustment_number() AS n",
+      "SELECT public.fn_next_document_number('stock_adjustment') AS n",
     );
     return rows[0].n;
   }

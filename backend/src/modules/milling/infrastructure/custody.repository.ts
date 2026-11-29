@@ -164,7 +164,7 @@ export class CustodyDocumentRepository {
   ): Promise<{ documentId: string; documentNumber: string }> {
     const documentNumber = await tx
       .query<{ n: string }>(
-        "SELECT public.fn_next_document_number('milling_service_document') AS n",
+        "SELECT public.fn_next_document_number('milling_service') AS n",
       )
       .then((r) => r.rows[0].n);
     const { rows } = await tx.query<{ id: string }>(
