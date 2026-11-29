@@ -66,12 +66,16 @@ export class CustodyRepository {
     // B6: قفل الرصيد بالوزن والأكياس معًا — سابقًا كان يجمع kg فقط،
     // فعملية بأكياس بلا وزن تمر بلا حاجب كافٍ.
     const { rows } = await tx.query<{ balance_kg: string | null; balance_bags: string | null }>(
-      `SELECT
+      `WITH locked_rows AS (
+          SELECT kg_in, kg_out, bags_in, bags_out
+            FROM public.custody_ledger
+           WHERE customer_id = $1::uuid AND item_id = $2::uuid
+             FOR UPDATE
+       )
+       SELECT
             coalesce(sum(kg_in - kg_out), 0)::text AS balance_kg,
             coalesce(sum(bags_in - bags_out), 0)::text AS balance_bags
-          FROM public.custody_ledger
-          WHERE customer_id = $1::uuid AND item_id = $2::uuid
-          FOR UPDATE OF custody_ledger`,
+         FROM locked_rows`,
       [customerId, itemId],
     );
     return {

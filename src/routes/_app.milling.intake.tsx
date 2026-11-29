@@ -1497,7 +1497,7 @@ function MillingIntakePage() {
           invoice={
             createdDocument?.invoice_number
               ? {
-                  id: createdDocument.invoice_id,
+                  id: createdDocument.invoice_id || createdDocument.document_id,
                   invoiceNumber: createdDocument.invoice_number,
                   date: new Date().toISOString(),
                   subtotal: Number(activeDetails?.sales_invoices?.subtotal ?? currentSubtotal),
@@ -1557,7 +1557,7 @@ function MillingIntakePage() {
           invoice={
             createdDocument?.invoice_number
               ? {
-                  id: createdDocument.invoice_id,
+                  id: createdDocument.invoice_id || createdDocument.document_id,
                   invoiceNumber: createdDocument.invoice_number,
                   date: new Date().toISOString(),
                   subtotal:

@@ -418,28 +418,27 @@ export function PaymentMethodSelect({
     ],
   );
 
+  const wasOpenRef = React.useRef(false);
+
   // عند الفتح: تركيز البحث إن وُجد، وإلا فهرس الطريقة الحالية
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     const index = filtered.findIndex((m) => m.id === selected?.id);
-    const nextIndex = Math.min(activeIndex, Math.max(0, optionCount - 1));
+    const initialIndex = index >= 0 ? index : 0;
     if (skipOpenFocus) {
       setSkipOpenFocus(false);
       return;
     }
-    setActiveIndex(index >= 0 ? index : nextIndex);
+    setActiveIndex(initialIndex);
     if (showSearch) requestAnimationFrame(() => searchRef.current?.focus());
-    else focusOption(index >= 0 ? index : nextIndex);
-  }, [
-    open,
-    filtered,
-    selected?.id,
-    showSearch,
-    focusOption,
-    activeIndex,
-    optionCount,
-    skipOpenFocus,
-  ]);
+    else focusOption(initialIndex);
+  }, [open, filtered, selected?.id, showSearch, focusOption, skipOpenFocus]);
 
   React.useEffect(() => {
     if (activeIndex > optionCount - 1) setActiveIndex(Math.max(0, optionCount - 1));
@@ -456,6 +455,7 @@ export function PaymentMethodSelect({
     if (disabled) return;
     if (event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       if (!open) {
         // Enter opens the picker; selection with Enter happens on the focused
         // option. Advancing here skipped the payment methods entirely.
@@ -466,11 +466,13 @@ export function PaymentMethodSelect({
     // افتح القائمة بالأسهم العمودية فقط؛ التنقل بين الخيارات يكون ↑ / ↓.
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(true);
       return;
     }
     if ([" ", "Home", "End"].includes(event.key)) {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(true);
     }
   }
@@ -480,6 +482,7 @@ export function PaymentMethodSelect({
     const isSearchInput = event.target instanceof HTMLInputElement;
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       setQuery("");
       requestAnimationFrame(() => triggerRef.current?.focus());
@@ -487,6 +490,7 @@ export function PaymentMethodSelect({
     }
     if (isSearchInput && event.key === "ArrowDown" && optionCount > 0) {
       event.preventDefault();
+      event.stopPropagation();
       const next = Math.min(activeIndex, optionCount - 1);
       setActiveIndex(next);
       focusOption(next);
@@ -494,11 +498,13 @@ export function PaymentMethodSelect({
     }
     if (isSearchInput && event.key === "ArrowUp" && activeIndex === 0) {
       event.preventDefault();
+      event.stopPropagation();
       triggerRef.current?.focus();
       return;
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      event.stopPropagation();
       const next = Math.min(activeIndex + 1, Math.max(0, optionCount - 1));
       setActiveIndex(next);
       focusOption(next);
@@ -506,8 +512,9 @@ export function PaymentMethodSelect({
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
+      event.stopPropagation();
       if (activeIndex <= 0) {
-        if (isSearchInput) searchRef.current?.focus();
+        if (showSearch) searchRef.current?.focus();
         else triggerRef.current?.focus();
         return;
       }
@@ -518,6 +525,7 @@ export function PaymentMethodSelect({
     }
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
+      event.stopPropagation();
       const next = event.key === "Home" ? 0 : Math.max(0, optionCount - 1);
       setActiveIndex(next);
       focusOption(next);
@@ -525,6 +533,7 @@ export function PaymentMethodSelect({
     }
     if (event.key === "Tab") {
       event.preventDefault();
+      event.stopPropagation();
       setOpen(false);
       setQuery("");
       const trigger = rootRef.current?.querySelector<HTMLElement>("[data-pm-trigger]");
@@ -537,6 +546,7 @@ export function PaymentMethodSelect({
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       const target = filtered[activeIndex];
       if (target) {
         choose(target);
@@ -551,6 +561,7 @@ export function PaymentMethodSelect({
     }
     if (event.key === " " && !isSearchInput) {
       event.preventDefault();
+      event.stopPropagation();
       const target = filtered[activeIndex];
       if (target) choose(target);
       else if (onChooseSplit && activeIndex === splitOptionIndex) chooseSplit();

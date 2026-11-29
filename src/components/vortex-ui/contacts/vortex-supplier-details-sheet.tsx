@@ -292,7 +292,7 @@ export function VortexSupplierDetailsSheet({
       ? customMessage
       : supplierMessage({
           supplierName: supplier.name,
-          balance: Number(balance || 0),
+          balance: String(Number(balance || 0)),
           lang: isAr ? "ar" : "en",
         });
     openWhatsApp(phone, msg);
