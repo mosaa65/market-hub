@@ -852,8 +852,35 @@ export const nestApi = {
         product_id: string;
         quantity: number;
         uom_id?: string | null;
+        allocation_value_per_base?: number | null;
         batch_number?: string | null;
         expiry_date?: string | null;
+      }>;
+      expenses?: Array<{
+        expense_line_id: string;
+        amount: number;
+        basis: string;
+        note?: string | null;
+      }>;
+      directCosts?: Array<{
+        category_id: string;
+        amount: number;
+        description?: string | null;
+        basis?: string | null;
+        payment_method?: string | null;
+        payment_method_id?: string | null;
+        cashbox_id?: string | null;
+        bank_account_id?: string | null;
+        account_id?: string | null;
+        note?: string | null;
+      }>;
+      losses?: Array<{
+        loss_type: "NORMAL" | "ABNORMAL";
+        quantity: number;
+        uom_id?: string | null;
+        reason: string;
+        product_id?: string | null;
+        mass_kg?: number | null;
       }>;
     }) =>
       request<{ ok: true; orderId: string; orderNumber: string; totalCost: number }>(
@@ -863,6 +890,26 @@ export const nestApi = {
           body: JSON.stringify(dto),
         },
       ),
+
+    getCostSources: () =>
+      request<
+        Array<{
+          expense_line_id: string;
+          expense_entry_id: string;
+          reference: string;
+          expense_date: string;
+          description: string;
+          category_name: string;
+          cost_center_id: string | null;
+          account_code: string;
+          net_amount: number;
+          allocated_amount: number;
+          available_amount: number;
+        }>
+      >("production/cost-sources"),
+
+    getOrderCostDetail: (orderId: string) =>
+      request<Record<string, unknown>>(`production/orders/${orderId}/cost-detail`),
 
     /* B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture */
     smartManufacture: (dto: {

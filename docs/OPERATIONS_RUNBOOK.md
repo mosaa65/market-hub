@@ -16,6 +16,7 @@
 7. [إعادة بناء قاعدة البيانات نظيفة من الصفر (Clean Rebuild)](#7-إعادة-بناء-قاعدة-البيانات-نظيفة-من-الصفر-clean-rebuild)
 8. [الربط مع سحابة Supabase Cloud](#8-الربط-مع-سحابة-supabase-cloud)
 9. [حل المشاكل الشائعة (Troubleshooting)](#9-حل-المشاكل-الشائعة-troubleshooting)
+10. [قرار إزالة Offline ERP والإبقاء على PWA](#10-قرار-إزالة-offline-erp-والإبقاء-على-pwa)
 
 ---
 
@@ -83,7 +84,13 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 
 ---
 
-## 4. إدارة وتحديث بناء الصور (Docker Build)
+## 4. إدارة وتحديث بناء الصور (Docker Build) وقواعد الكاش (Offline Policy)
+
+> ⚠️ **تنبيه صارم للحفاظ على الإنترنت والسرعة:**
+> - **ممنوع نهائياً** تمرير علم `--no-cache` لأي أمر بناء.
+> - **ممنوع نهائياً** تشغيل `docker builder prune -a` أو `docker system prune -a`؛ ذلك يمسح أرشيف npm بالكامل ويجبر Docker على سحب مئات الميجابايت من الإنترنت.
+> - **ممنوع نهائياً** حذف فاليومات `nexora_*` أو فاليومات قاعدة بيانات Supabase.
+> - طالما لم يتم تعديل `package.json` أو `package-lock.json`، فإن عملية البناء تتم محلياً في ثوانٍ معدودة وبدون استهلاك أي إنترنت.
 
 عند تعديل أي كود في الفرونت إند أو الباكند وتريد تطبيقه على بيئة الإنتاج في Docker:
 
@@ -108,7 +115,7 @@ docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.local-production.override.yaml build app backend
 ```
 
-### د. تشغيل التطبيق والباكند بعد البناء:
+### د. تشغيل التطبيق والباكند بعد البناء فوراً (بدون لمس Supabase):
 ```powershell
 docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.production.yaml `
@@ -223,6 +230,20 @@ npm run db:cloud:push
 Start-Service com.docker.service
 Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
 ```
+
+---
+
+## 10. قرار إزالة Offline ERP والإبقاء على PWA
+
+تم اعتماد قرار توثيقي منفصل لحذف ميزة Offline ERP وعدم الخلط بينها وبين PWA والتثبيت أو كاش Docker.
+
+- الخطة المعتمدة والتفصيلية: [خطة حذف Offline وإبقاء PWA](plans/OFFLINE_PWA_REMOVAL_PLAN.md)
+- النظام يعمل داخليًا على Docker وSupabase وNestJS عند توفر الشبكة المحلية، ولا يعتمد على نت خارجي لتشغيل الخوادم المحلية.
+- لا تبدأ عملية حذف Offline دون نسخ احتياطي ومراجعة استعمالات `sync_apply_operation` وحقول الطابور.
+- لا تمسح PWA أو manifest أو Docker cache policy في مرحلة حذف Offline؛ هذه آليات منفصلة.
+- عند انقطاع الشبكة المحلية، يعرض النظام خطأ اتصال ويمنع الحفظ؛ لا يُستخدم localStorage كطابور أعمال أو كبديل قاعدة البيانات.
+
+هذه الخطة توثيق فقط في الوقت الحالي؛ لا تنفذها إلا بأمر تنفيذ مستقل وموافقة دقيقة لكل مرحلة.
 
 ---
 *آخر تحديث: نوفمبر 2026 — الدليل الشامل المعتمد لمشروع Market Hub*

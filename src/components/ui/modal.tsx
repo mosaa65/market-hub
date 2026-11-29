@@ -274,6 +274,7 @@ export function Modal({
             {hideClose ? null : (
               <button
                 type="button"
+                data-modal-close="true"
                 onClick={onClose}
                 aria-label="Close"
                 className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-surface-3 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-4"

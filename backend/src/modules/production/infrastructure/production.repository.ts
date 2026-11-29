@@ -1,11 +1,15 @@
 import { Injectable } from "@nestjs/common";
 import type { PoolClient } from "pg";
+import { roundN } from "../../stock/infrastructure/stock.repository";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
 
 export interface ProductionOrderRow {
   id: string;
   order_number: string;
   status: string;
   warehouse_id: string;
+  cost_center_id: string | null;
+  production_date: string;
   total_cost: string;
 }
 
@@ -17,6 +21,25 @@ export interface ProductionMaterialRow {
 export interface ProductionOutputRow {
   product_id: string;
   quantity: string;
+}
+
+export interface ProductDetails {
+  id: string;
+  sku: string | null;
+  name: string | null;
+  name_ar: string | null;
+  item_class: string | null;
+  item_nature: string | null;
+  inventory_policy: string | null;
+  tracking: string | null;
+  track_expiry: boolean;
+  is_sellable: boolean;
+  is_custody_item: boolean;
+  package_weight_kg: number | null;
+  unit_id: string | null;
+  base_uom_id: string | null;
+  batch_dispatch_strategy: string | null;
+  inventory_account_code: string;
 }
 
 @Injectable()
@@ -49,38 +72,139 @@ export class ProductionRepository {
     return rows[0].id;
   }
 
+  async getProduct(tx: PoolClient, productId: string): Promise<ProductDetails | null> {
+    const { rows } = await tx.query(
+      `SELECT p.id::text, p.sku, p.name, p.name_ar, p.item_class, p.item_nature,
+              p.inventory_policy, p.tracking, coalesce(p.track_expiry, false) AS track_expiry,
+              coalesce(p.is_sellable, true) AS is_sellable, coalesce(p.is_custody_item, false) AS is_custody_item,
+              p.package_weight_kg::numeric, p.unit_id::text, p.base_uom_id::text, p.batch_dispatch_strategy,
+              public.production_inventory_account_code(COALESCE(p.item_class, 'FINISHED_GOOD')::public.item_class) AS inventory_account_code
+         FROM public.products p
+        WHERE p.id = $1::uuid`,
+      [productId],
+    );
+    if (!rows[0]) return null;
+    const r = rows[0];
+    return {
+      id: r.id,
+      sku: r.sku,
+      name: r.name,
+      name_ar: r.name_ar,
+      item_class: r.item_class,
+      item_nature: r.item_nature,
+      inventory_policy: r.inventory_policy,
+      tracking: r.tracking,
+      track_expiry: Boolean(r.track_expiry),
+      is_sellable: Boolean(r.is_sellable),
+      is_custody_item: Boolean(r.is_custody_item),
+      package_weight_kg: r.package_weight_kg ? Number(r.package_weight_kg) : null,
+      unit_id: r.unit_id,
+      base_uom_id: r.base_uom_id,
+      batch_dispatch_strategy: r.batch_dispatch_strategy,
+      inventory_account_code: r.inventory_account_code || "1313",
+    };
+  }
+
+  async toBaseUnits(
+    tx: PoolClient,
+    productId: string,
+    qty: number,
+    uomId?: string | null,
+  ): Promise<number> {
+    if (!uomId) return roundN(qty, 3);
+    const { rows } = await tx.query<{ factor: string | null }>(
+      `SELECT factor_to_base::text AS factor
+         FROM public.product_uoms
+        WHERE product_id = $1::uuid AND unit_id = $2::uuid`,
+      [productId, uomId],
+    );
+    const factor = rows[0]?.factor ? Number(rows[0].factor) : 1;
+    if (!factor || factor <= 0) {
+      throw new BusinessRuleError(
+        "وحدة القياس غير معرفة لهذا الصنف — أضف معامل التحويل أو استخدم وحدة الأساس",
+      );
+    }
+    return roundN(qty * factor, 3);
+  }
+
+  async calculateMassKg(
+    tx: PoolClient,
+    productId: string,
+    baseQty: number,
+  ): Promise<number | null> {
+    const { rows } = await tx.query<{ package_weight_kg: string | null; unit_id: string | null }>(
+      `SELECT package_weight_kg::text, unit_id::text FROM public.products WHERE id = $1::uuid`,
+      [productId],
+    );
+    const pkgWeight = rows[0]?.package_weight_kg ? Number(rows[0].package_weight_kg) : null;
+    if (pkgWeight && pkgWeight > 0) {
+      return roundN(baseQty * pkgWeight, 6);
+    }
+    if (rows[0]?.unit_id) {
+      const { rows: unitRows } = await tx.query<{ dimension_code: string; factor_to_reference: string | null }>(
+        `SELECT dimension_code, factor_to_reference::text FROM public.units WHERE id = $1::uuid`,
+        [rows[0].unit_id],
+      );
+      if (unitRows[0]?.dimension_code === "MASS" && unitRows[0].factor_to_reference) {
+        return roundN(baseQty * Number(unitRows[0].factor_to_reference), 6);
+      }
+    }
+    return null;
+  }
+
   async insertProductionMaterial(
     tx: PoolClient,
     m: {
       orderId: string;
       productId: string;
-      quantity: number;
+      enteredQuantity: number;
+      uomId: string | null;
+      baseUomId: string | null;
+      uomConversionFactor: number;
+      baseQuantity: number;
+      massKg: number | null;
       unitCost: number;
       totalCost: number;
+      inventoryAccountCode: string;
     },
-  ): Promise<void> {
-    // جلب inventory_account_code من دالة قاعدة البيانات بناءً على item_class للمنتج
-    const { rows: productRows } = await tx.query<{ item_class: string }>(
-      `SELECT COALESCE(item_class, 'FINISHED_GOOD') AS item_class
-         FROM public.products WHERE id = $1::uuid`,
-      [m.productId],
-    );
-    const itemClass = productRows[0]?.item_class ?? "FINISHED_GOOD";
-
-    const { rows: codeRows } = await tx.query<{ code: string }>(
-      `SELECT public.production_inventory_account_code($1::public.item_class) AS code`,
-      [itemClass],
-    );
-    const inventoryAccountCode = codeRows[0]?.code ?? "1313";
-
-    await tx.query(
-      // عقد القاعدة: base_quantity > 0 و uom_conversion_factor > 0 إلزاميان.
-      // المواد تُدخل بالوحدة الأساس في هذا المسار (factor = 1)؛ مسارات الوحدات البديلة تُمرر factor صريحاً لاحقاً.
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.production_order_materials
-         (production_order_id, product_id, entered_quantity, base_quantity,
-          uom_conversion_factor, unit_cost, total_cost, inventory_account_code)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric, $6)`,
-      [m.orderId, m.productId, String(m.quantity), String(m.unitCost), String(m.totalCost), inventoryAccountCode],
+         (production_order_id, product_id, entered_quantity, uom_id, base_uom_id,
+          uom_conversion_factor, base_quantity, mass_kg, unit_cost, total_cost, inventory_account_code)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::uuid, $5::uuid, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $11)
+       RETURNING id::text AS id`,
+      [
+        m.orderId,
+        m.productId,
+        String(m.enteredQuantity),
+        m.uomId,
+        m.baseUomId,
+        String(m.uomConversionFactor),
+        String(m.baseQuantity),
+        m.massKg !== null ? String(m.massKg) : null,
+        String(m.unitCost),
+        String(m.totalCost),
+        m.inventoryAccountCode,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async updateMaterialCostAndMovement(
+    tx: PoolClient,
+    materialId: string,
+    stockMovementId: string,
+    unitCost: number,
+    totalCost: number,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.production_order_materials
+          SET stock_movement_id = $2::uuid,
+              unit_cost = $3::numeric,
+              total_cost = $4::numeric
+        WHERE id = $1::uuid`,
+      [materialId, stockMovementId, String(unitCost), String(totalCost)],
     );
   }
 
@@ -89,47 +213,308 @@ export class ProductionRepository {
     out: {
       orderId: string;
       productId: string;
-      quantity: number;
+      enteredQuantity: number;
+      uomId: string | null;
+      baseUomId: string | null;
+      uomConversionFactor: number;
+      baseQuantity: number;
+      massKg: number | null;
+      allocationValuePerBase: number;
+      allocatedCost: number;
       unitCost: number;
-      totalCost: number;
+      inventoryAccountCode: string;
       batchNumber: string | null;
+      expiryDate: string | null;
     },
-  ): Promise<void> {
-    // جلب inventory_account_code من دالة قاعدة البيانات بناءً على item_class للمنتج
-    const { rows: productRows } = await tx.query<{ item_class: string }>(
-      `SELECT COALESCE(item_class, 'FINISHED_GOOD') AS item_class
-         FROM public.products WHERE id = $1::uuid`,
-      [out.productId],
-    );
-    const itemClass = productRows[0]?.item_class ?? "FINISHED_GOOD";
-
-    const { rows: codeRows } = await tx.query<{ code: string }>(
-      `SELECT public.production_inventory_account_code($1::public.item_class) AS code`,
-      [itemClass],
-    );
-    const inventoryAccountCode = codeRows[0]?.code ?? "1313";
-
-    await tx.query(
-      // عقد القاعدة: base_quantity > 0 و uom_conversion_factor > 0 إلزاميان (factor = 1 للوحدة الأساس).
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.production_order_outputs
-         (production_order_id, product_id, entered_quantity, base_quantity,
-          uom_conversion_factor, unit_cost, allocated_cost, batch_number, inventory_account_code)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $3::numeric, 1, $4::numeric, $5::numeric, $6, $7)`,
+         (production_order_id, product_id, entered_quantity, uom_id, base_uom_id,
+          uom_conversion_factor, base_quantity, mass_kg, allocation_value_per_base,
+          allocated_cost, actual_stock_cost, unit_cost, inventory_account_code, batch_number, expiry_date)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::uuid, $5::uuid, $6::numeric, $7::numeric, $8::numeric, $9::numeric, $10::numeric, $10::numeric, $11::numeric, $12, $13, $14::date)
+       RETURNING id::text AS id`,
       [
         out.orderId,
         out.productId,
-        String(out.quantity),
+        String(out.enteredQuantity),
+        out.uomId,
+        out.baseUomId,
+        String(out.uomConversionFactor),
+        String(out.baseQuantity),
+        out.massKg !== null ? String(out.massKg) : null,
+        String(out.allocationValuePerBase),
+        String(out.allocatedCost),
         String(out.unitCost),
-        String(out.totalCost),
+        out.inventoryAccountCode,
         out.batchNumber,
-        inventoryAccountCode,
+        out.expiryDate,
       ],
     );
+    return rows[0].id;
+  }
+
+  async updateOutputCostAndMovement(
+    tx: PoolClient,
+    outputId: string,
+    stockMovementId: string,
+    batchId: string | null,
+    actualCost: number,
+    unitCost: number,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.production_order_outputs
+          SET stock_movement_id = $2::uuid,
+              batch_id = $3::uuid,
+              actual_stock_cost = $4::numeric,
+              unit_cost = $5::numeric
+        WHERE id = $1::uuid`,
+      [outputId, stockMovementId, batchId, String(actualCost), String(unitCost)],
+    );
+  }
+
+  async insertCostAllocation(
+    tx: PoolClient,
+    a: {
+      orderId: string;
+      expenseLineId: string;
+      expenseEntryId: string;
+      costCenterId: string | null;
+      expenseAccountCode: string;
+      amount: number;
+      allocationBasis: string;
+      note: string | null;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.production_order_cost_allocations
+         (production_order_id, expense_line_id, expense_entry_id, cost_center_id,
+          expense_account_code, amount, allocation_basis, note, created_by)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6::numeric, $7, $8, $9::uuid)
+       RETURNING id::text AS id`,
+      [
+        a.orderId,
+        a.expenseLineId,
+        a.expenseEntryId,
+        a.costCenterId,
+        a.expenseAccountCode,
+        String(a.amount),
+        a.allocationBasis,
+        a.note,
+        a.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async updateAllocationJournal(
+    tx: PoolClient,
+    allocationId: string,
+    journalEntryId: string,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.production_order_cost_allocations
+          SET journal_entry_id = $2::uuid
+        WHERE id = $1::uuid`,
+      [allocationId, journalEntryId],
+    );
+  }
+
+  async insertProductionLoss(
+    tx: PoolClient,
+    l: {
+      orderId: string;
+      lossType: string;
+      quantity: number;
+      uomId: string | null;
+      massKg: number;
+      reason: string;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.production_order_losses
+         (production_order_id, loss_type, quantity, uom_id, mass_kg, reason)
+       VALUES ($1::uuid, $2, $3::numeric, $4::uuid, $5::numeric, $6)`,
+      [l.orderId, l.lossType, String(l.quantity), l.uomId, String(l.massKg), l.reason],
+    );
+  }
+
+  async findExpenseLineForAllocation(
+    tx: PoolClient,
+    expenseLineId: string,
+  ): Promise<{
+    lineId: string;
+    entryId: string;
+    entryReference: string;
+    expenseDate: string;
+    costCenterId: string | null;
+    status: string;
+    accountCode: string;
+    netAmount: number;
+    availableAmount: number;
+  } | null> {
+    const { rows } = await tx.query(
+      `SELECT l.id::text AS line_id,
+              e.id::text AS entry_id,
+              e.reference AS entry_reference,
+              e.expense_date::text AS expense_date,
+              coalesce(l.cost_center_id, e.cost_center_id)::text AS cost_center_id,
+              e.status::text AS status,
+              a.code::text AS account_code,
+              l.net_amount::numeric AS net_amount,
+              greatest(
+                round(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END, 2)
+                - coalesce((
+                    SELECT sum(pa.amount)
+                      FROM public.production_order_cost_allocations pa
+                      JOIN public.production_orders po ON po.id = pa.production_order_id
+                     WHERE pa.expense_line_id = l.id AND po.status <> 'REVERSED'
+                  ), 0), 0
+              )::numeric AS available_amount
+         FROM public.expense_lines l
+         JOIN public.expense_entries e ON e.id = l.entry_id
+         JOIN public.expense_categories c ON c.id = l.category_id
+         JOIN public.accounts a ON a.id = c.account_id
+        WHERE l.id = $1::uuid
+          AND c.is_active = true
+          AND a.account_type::text = 'EXPENSE'
+          AND a.is_active = true
+          AND a.is_postable = true`,
+      [expenseLineId],
+    );
+    if (!rows[0]) return null;
+    const r = rows[0];
+    return {
+      lineId: r.line_id,
+      entryId: r.entry_id,
+      entryReference: r.entry_reference,
+      expenseDate: r.expense_date,
+      costCenterId: r.cost_center_id,
+      status: r.status,
+      accountCode: r.account_code,
+      netAmount: Number(r.net_amount),
+      availableAmount: Number(r.available_amount),
+    };
+  }
+
+  async loadBatchSettings(tx: PoolClient): Promise<{
+    strategy: string;
+    preventExpired: boolean;
+  }> {
+    const { rows } = await tx.query<{ s: string | null; p: boolean | null }>(
+      `SELECT coalesce(cs.batch_settings, '{}'::jsonb) ->> 'dispatch_strategy' AS s,
+              (coalesce(cs.batch_settings, '{}'::jsonb) ->> 'prevent_selling_expired')::boolean AS p
+         FROM public.company_settings cs LIMIT 1`,
+    );
+    let strategy = rows[0]?.s ?? "FEFO";
+    if (!["FEFO", "FIFO", "MANUAL"].includes(strategy)) strategy = "FEFO";
+    return { strategy, preventExpired: rows[0]?.p ?? true };
+  }
+
+  async findBatchForProduct(
+    tx: PoolClient,
+    args: { batchId: string; productId: string; warehouseId: string },
+  ): Promise<{ id: string; batchNumber: string; expiryDate: string | null; quantity: number } | null> {
+    const { rows } = await tx.query(
+      `SELECT id::text, batch_number, expiry_date::text, quantity::numeric
+         FROM public.product_batches
+        WHERE id = $1::uuid AND product_id = $2::uuid AND warehouse_id = $3::uuid
+        FOR UPDATE`,
+      [args.batchId, args.productId, args.warehouseId],
+    );
+    if (!rows[0]) return null;
+    return {
+      id: rows[0].id,
+      batchNumber: rows[0].batch_number,
+      expiryDate: rows[0].expiry_date,
+      quantity: Number(rows[0].quantity),
+    };
+  }
+
+  async listCandidateBatches(
+    tx: PoolClient,
+    args: { productId: string; warehouseId: string; strategy: string; preventExpired: boolean },
+  ): Promise<Array<{ id: string; batchNumber: string; expiryDate: string | null; quantity: number }>> {
+    const orderClause =
+      args.strategy === "FIFO"
+        ? "pb.created_at ASC, pb.id ASC"
+        : "pb.expiry_date ASC NULLS LAST, pb.created_at ASC, pb.id ASC";
+    const { rows } = await tx.query(
+      `SELECT pb.id::text, pb.batch_number, pb.expiry_date::text, pb.quantity::numeric
+         FROM public.product_batches pb
+        WHERE pb.product_id = $1::uuid
+          AND pb.warehouse_id = $2::uuid
+          AND pb.quantity > 0
+          AND (NOT $3::boolean OR pb.expiry_date IS NULL OR pb.expiry_date > CURRENT_DATE)
+        ORDER BY ${orderClause}
+        FOR UPDATE`,
+      [args.productId, args.warehouseId, args.preventExpired],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      batchNumber: r.batch_number,
+      expiryDate: r.expiry_date,
+      quantity: Number(r.quantity),
+    }));
+  }
+
+  async decrementBatch(tx: PoolClient, batchId: string, qty: number): Promise<void> {
+    await tx.query(
+      `UPDATE public.product_batches
+          SET quantity = round(quantity - $2::numeric, 3), updated_at = now()
+        WHERE id = $1::uuid`,
+      [batchId, String(qty)],
+    );
+  }
+
+  async insertBatchAllocation(
+    tx: PoolClient,
+    args: { materialId: string; batchId: string; baseQuantity: number },
+  ): Promise<void> {
+    await tx.query(
+      `INSERT INTO public.production_order_batch_allocations (material_id, batch_id, base_quantity)
+       VALUES ($1::uuid, $2::uuid, $3::numeric)`,
+      [args.materialId, args.batchId, String(args.baseQuantity)],
+    );
+  }
+
+  async insertOutputBatch(
+    tx: PoolClient,
+    args: {
+      productId: string;
+      warehouseId: string;
+      batchNumber: string;
+      expiryDate: string | null;
+      quantity: number;
+      unitCost: number;
+      note: string;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.product_batches
+         (product_id, warehouse_id, batch_number, expiry_date, quantity, unit_cost, note, created_by)
+       VALUES ($1::uuid, $2::uuid, $3, $4::date, $5::numeric, $6::numeric, $7, $8::uuid)
+       RETURNING id::text AS id`,
+      [
+        args.productId,
+        args.warehouseId,
+        args.batchNumber,
+        args.expiryDate,
+        String(args.quantity),
+        String(args.unitCost),
+        args.note,
+        args.createdBy,
+      ],
+    );
+    return rows[0].id;
   }
 
   async lockProductionOrder(tx: PoolClient, orderId: string): Promise<ProductionOrderRow | null> {
     const { rows } = await tx.query<ProductionOrderRow>(
-      `SELECT id::text, order_number, status, warehouse_id::text, coalesce(total_cost, 0)::text AS total_cost
+      `SELECT id::text, order_number, status, warehouse_id::text,
+              cost_center_id::text, production_date::text, coalesce(total_cost, 0)::text AS total_cost
          FROM public.production_orders WHERE id = $1::uuid FOR UPDATE`,
       [orderId],
     );
@@ -138,9 +523,9 @@ export class ProductionRepository {
 
   async loadOrderMaterials(tx: PoolClient, orderId: string): Promise<ProductionMaterialRow[]> {
     const { rows } = await tx.query<ProductionMaterialRow>(
-      `SELECT product_id::text, entered_quantity::text AS quantity
+      `SELECT product_id::text, base_quantity::text AS quantity
          FROM public.production_order_materials
-        WHERE production_order_id = $1::uuid AND entered_quantity > 0
+        WHERE production_order_id = $1::uuid AND base_quantity > 0
         ORDER BY id`,
       [orderId],
     );
@@ -149,25 +534,26 @@ export class ProductionRepository {
 
   async loadOrderOutputs(tx: PoolClient, orderId: string): Promise<ProductionOutputRow[]> {
     const { rows } = await tx.query<ProductionOutputRow>(
-      `SELECT product_id::text, entered_quantity::text AS quantity
+      `SELECT product_id::text, base_quantity::text AS quantity
          FROM public.production_order_outputs
-        WHERE production_order_id = $1::uuid AND entered_quantity > 0
+        WHERE production_order_id = $1::uuid AND base_quantity > 0
         ORDER BY id`,
       [orderId],
     );
     return rows;
   }
 
-  /** القيد المحاسبي المرحل المرتبط بأمر الإنتاج (إن وجد) */
-  async findOrderJournalEntry(tx: PoolClient, orderId: string): Promise<string | null> {
+  /** القيد المحاسبي المرحل المرتبط بأمر الإنتاج وكافة قيود التشغيلة */
+  async findOrderJournalEntries(tx: PoolClient, orderId: string): Promise<string[]> {
     const { rows } = await tx.query<{ id: string }>(
       `SELECT id::text FROM public.journal_entries
-        WHERE source_type = 'production_order' AND source_id = $1::uuid
+        WHERE source_id = $1::uuid
+          AND source_type IN ('production_order', 'production_material_issue', 'production_expense_allocation', 'production_completion')
           AND status = 'POSTED' AND reverses_id IS NULL
-        ORDER BY created_at DESC LIMIT 1`,
+        ORDER BY created_at DESC`,
       [orderId],
     );
-    return rows[0]?.id ?? null;
+    return rows.map((r) => r.id);
   }
 
   /** تحديث الحالة مع أعمدة التدقيق الإلزامية (عقد القاعدة) */
@@ -189,11 +575,147 @@ export class ProductionRepository {
     );
   }
 
-  async updateOrderPosted(tx: PoolClient, orderId: string, totalCost: number): Promise<void> {
+  async updateOrderPosted(
+    tx: PoolClient,
+    args: {
+      orderId: string;
+      materialCost: number;
+      conversionCost: number;
+      totalCost: number;
+      outputCost: number;
+      abnormalLossCost: number;
+      completedBy: string;
+    },
+  ): Promise<void> {
     await tx.query(
-      // عقد القاعدة: POSTED يتطلب completed_at (production_orders_posted_has_completion)
-      "UPDATE public.production_orders SET status = 'POSTED', completed_at = now(), total_cost = $2::numeric, updated_at = now() WHERE id = $1::uuid",
-      [orderId, String(totalCost)],
+      `UPDATE public.production_orders
+          SET status = 'POSTED',
+              completed_at = now(),
+              completed_by = $2::uuid,
+              material_cost = $3::numeric,
+              conversion_cost = $4::numeric,
+              total_cost = $5::numeric,
+              output_cost = $6::numeric,
+              abnormal_loss_cost = $7::numeric,
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [
+        args.orderId,
+        args.completedBy,
+        String(args.materialCost),
+        String(args.conversionCost),
+        String(args.totalCost),
+        String(args.outputCost),
+        String(args.abnormalLossCost),
+      ],
     );
+  }
+
+  async getCostSources(tx: PoolClient): Promise<any[]> {
+    const { rows } = await tx.query(
+      `SELECT l.id::text AS expense_line_id,
+              e.id::text AS expense_entry_id,
+              e.reference,
+              e.expense_date::text AS expense_date,
+              coalesce(l.description, e.description, 'مصروف') AS description,
+              coalesce(c.name_ar, c.name, 'مصروف') AS category_name,
+              coalesce(l.cost_center_id, e.cost_center_id)::text AS cost_center_id,
+              a.code::text AS account_code,
+              round(l.net_amount, 2)::numeric AS net_amount,
+              coalesce(sum(pa.amount), 0)::numeric AS allocated_amount,
+              greatest(
+                round(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END, 2)
+                - coalesce(sum(pa.amount), 0), 0
+              )::numeric AS available_amount
+         FROM public.expense_lines l
+         JOIN public.expense_entries e ON e.id = l.entry_id
+         JOIN public.expense_categories c
+           ON c.id = l.category_id AND c.production_cost_eligible AND c.is_active
+         JOIN public.accounts a ON a.id = c.account_id AND a.account_type::text = 'EXPENSE'
+           AND a.is_active AND a.is_postable
+         LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
+        WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
+          AND l.net_amount > 0
+        GROUP BY l.id, e.id, e.reference, e.expense_date, l.description, e.description, c.name_ar, c.name,
+                 l.cost_center_id, e.cost_center_id, a.code, l.net_amount, l.tax_amount, e.tax_recoverable
+       HAVING greatest(
+                round(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END, 2)
+                - coalesce(sum(pa.amount), 0), 0
+              ) > 0
+        ORDER BY e.expense_date DESC, e.reference, l.line_no`,
+    );
+    return rows;
+  }
+
+  async getOrderCostDetail(tx: PoolClient, orderId: string): Promise<Record<string, unknown>> {
+    try {
+      const { rows } = await tx.query(
+        `SELECT public.production_order_cost_detail($1::uuid) AS detail`,
+        [orderId],
+      );
+      if (rows[0]?.detail) return rows[0].detail;
+    } catch {
+      // Fallback manual construct if DB function not found
+    }
+
+    const { rows: orderRows } = await tx.query(
+      `SELECT o.*, w.name_ar AS warehouse_name
+         FROM public.production_orders o
+         LEFT JOIN public.warehouses w ON w.id = o.warehouse_id
+        WHERE o.id = $1::uuid`,
+      [orderId],
+    );
+    const order = orderRows[0];
+    if (!order) return {};
+
+    const { rows: materials } = await tx.query(
+      `SELECT m.*, p.name_ar AS product_name
+         FROM public.production_order_materials m
+         JOIN public.products p ON p.id = m.product_id
+        WHERE m.production_order_id = $1::uuid`,
+      [orderId],
+    );
+
+    const { rows: outputs } = await tx.query(
+      `SELECT o.*, p.name_ar AS product_name
+         FROM public.production_order_outputs o
+         JOIN public.products p ON p.id = o.product_id
+        WHERE o.production_order_id = $1::uuid`,
+      [orderId],
+    );
+
+    const { rows: costSources } = await tx.query(
+      `SELECT ca.*, ee.reference, ee.expense_date
+         FROM public.production_order_cost_allocations ca
+         LEFT JOIN public.expense_entries ee ON ee.id = ca.expense_entry_id
+        WHERE ca.production_order_id = $1::uuid`,
+      [orderId],
+    );
+
+    const { rows: losses } = await tx.query(
+      `SELECT * FROM public.production_order_losses WHERE production_order_id = $1::uuid`,
+      [orderId],
+    );
+
+    const { rows: journals } = await tx.query(
+      `SELECT * FROM public.journal_entries
+        WHERE source_id = $1::uuid
+           OR id IN (SELECT journal_entry_id FROM public.production_order_cost_allocations WHERE production_order_id = $1::uuid AND journal_entry_id IS NOT NULL)`,
+      [orderId],
+    );
+
+    return {
+      order,
+      materials,
+      outputs,
+      cost_sources: costSources,
+      losses,
+      journals,
+      summary: {
+        material_subtotal: Number(order.material_cost ?? 0),
+        conversion_subtotal: Number(order.conversion_cost ?? 0),
+        wip_total_from_parts: Number(order.total_cost ?? 0),
+      },
+    };
   }
 }

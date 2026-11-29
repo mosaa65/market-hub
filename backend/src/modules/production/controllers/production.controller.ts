@@ -1,4 +1,4 @@
-import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from "@nestjs/common";
+import { Controller, Get, Post, Body, Param, UseGuards, HttpCode, HttpStatus } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
 import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
@@ -16,6 +16,21 @@ import {
 @Controller("production")
 export class ProductionController {
   constructor(private readonly productionService: ProductionService) {}
+
+  @Get("cost-sources")
+  @ApiOperation({ summary: "جلب بنود المصروفات المتاحة للرسملة والتحميل على أوامر الإنتاج" })
+  async getCostSources(@CurrentUser() session: ServerSession) {
+    return this.productionService.getCostSources(session);
+  }
+
+  @Get("orders/:orderId/cost-detail")
+  @ApiOperation({ summary: "جلب تفاصيل تكلفة أمر الإنتاج ومصادرها ومخرجاتها" })
+  async getOrderCostDetail(
+    @CurrentUser() session: ServerSession,
+    @Param("orderId") orderId: string,
+  ) {
+    return this.productionService.getOrderCostDetail(session, orderId);
+  }
 
   @Post("orders")
   @HttpCode(HttpStatus.CREATED)

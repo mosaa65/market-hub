@@ -71,8 +71,50 @@ export function OperationSuccessModal({
   const { lang } = useI18n();
   const isAr = lang === "ar";
   const soundPlayedRef = React.useRef<string | null>(null);
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const [copied, setCopied] = React.useState(false);
   const { settings } = useCommunicationSettings();
+
+  // Focus the header X close button reliably (even if a parent drawer/input steals focus)
+  // and allow pressing Enter to close the modal quickly unless another action is focused.
+  React.useEffect(() => {
+    if (!open) return;
+
+    const focusCloseButton = () => {
+      const dialog = contentRef.current?.closest('[role="dialog"]');
+      if (!dialog) return;
+      const closeBtn = dialog.querySelector<HTMLElement>('[data-modal-close="true"]');
+      closeBtn?.focus();
+    };
+
+    const raf = requestAnimationFrame(focusCloseButton);
+    const timer = setTimeout(focusCloseButton, 60);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const dialog = contentRef.current?.closest('[role="dialog"]');
+      const active = document.activeElement as HTMLElement | null;
+      if (
+        dialog &&
+        active &&
+        dialog.contains(active) &&
+        !active.hasAttribute("data-modal-close") &&
+        active.matches("button, a, input, select, textarea, [role='button']")
+      ) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open, onClose]);
 
   // Play chime once per operation
   React.useEffect(() => {
@@ -168,7 +210,7 @@ export function OperationSuccessModal({
       hideClose={false}
       className="overflow-hidden border-border/80 bg-background/95 backdrop-blur-xl shadow-2xl"
     >
-      <div className="flex flex-col p-6 space-y-4">
+      <div ref={contentRef} className="flex flex-col p-6 space-y-4">
         {/* Header Bar matching Vortex styling */}
         <div className="flex items-center justify-between pb-1 border-b border-border/60">
           <div className="flex items-center gap-2.5">

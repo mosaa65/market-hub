@@ -12,12 +12,42 @@ export const outputLineSchema = z.object({
   product_id: z.string().uuid({ message: "معرف المنتج النهائي مطلوب" }),
   quantity: z.number().positive({ message: "الكمية يجب أن تكون موجبة" }),
   uom_id: z.string().uuid().nullable().optional(),
+  allocation_value_per_base: z.number().min(0).nullable().optional(),
   batch_number: z.string().nullable().optional(),
   expiry_date: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable()
     .optional(),
+});
+
+export const expenseLineSchema = z.object({
+  expense_line_id: z.string().uuid({ message: "معرف بند المصروف مطلوب" }),
+  amount: z.number().positive({ message: "مبلغ المصروف يجب أن يكون موجباً" }),
+  basis: z.string().min(1, { message: "أساس التوزيع مطلوب" }),
+  note: z.string().nullable().optional(),
+});
+
+export const directCostSchema = z.object({
+  category_id: z.string().uuid({ message: "معرف تصنيف التكلفة مطلوب" }),
+  amount: z.number().positive({ message: "مبلغ التكلفة يجب أن يكون موجباً" }),
+  description: z.string().nullable().optional(),
+  basis: z.string().nullable().optional(),
+  payment_method: z.string().nullable().optional(),
+  payment_method_id: z.string().nullable().optional(),
+  cashbox_id: z.string().uuid().nullable().optional(),
+  bank_account_id: z.string().uuid().nullable().optional(),
+  account_id: z.string().uuid().nullable().optional(),
+  note: z.string().nullable().optional(),
+});
+
+export const lossLineSchema = z.object({
+  loss_type: z.enum(["NORMAL", "ABNORMAL"]),
+  quantity: z.number().positive({ message: "كمية الفاقد يجب أن تكون موجبة" }),
+  uom_id: z.string().uuid().nullable().optional(),
+  reason: z.string().min(1, { message: "سبب الفاقد مطلوب" }),
+  product_id: z.string().uuid().nullable().optional(),
+  mass_kg: z.number().positive().nullable().optional(),
 });
 
 export const createProductionOrderSchema = z.object({
@@ -31,6 +61,9 @@ export const createProductionOrderSchema = z.object({
   notes: z.string().nullable().optional(),
   materials: z.array(materialLineSchema).min(1, { message: "يجب اختيار مادة خام واحدة على الأقل" }),
   outputs: z.array(outputLineSchema).min(1, { message: "يجب تحديد مخرج إنتاجي واحد على الأقل" }),
+  expenses: z.array(expenseLineSchema).optional().default([]),
+  directCosts: z.array(directCostSchema).optional().default([]),
+  losses: z.array(lossLineSchema).optional().default([]),
 });
 
 export class CreateProductionOrderDto extends createZodDto(createProductionOrderSchema) {}

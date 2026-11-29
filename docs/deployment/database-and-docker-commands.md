@@ -222,16 +222,46 @@ Invoke-WebRequest http://localhost:3001
 
 `npm run db:cloud:push` هو المساعد المخصص للسحابة. يتحقق من المشروع والرابط وسجل الترحيلات؛ لا تخلطه مع أوامر Docker المحلية. `npm run db:backup` لا ينسخ السحابة؛ وفّر لها نسخة مناسبة من Supabase قبل أي تغيير. لا تستخدم `supabase db reset --linked` على قاعدة قائمة أو إنتاجية.
 
+## 9. سياسة كاش Docker والبناء بدون استهلاك إنترنت (Offline Build Policy)
+
+للحفاظ على باقة الإنترنت ومنع إعادة تنزيل حزم npm أو طبقات النظام مع كل عملية بناء وتطوير:
+
+1. **الاعتماد على الكاش المحلي (Strict Cache Retention):**
+   - **ممنوع قطعيًا** استخدام الراية `--no-cache` في أوامر `docker build` أو `docker compose build`.
+   - **ممنوع نهائياً** تشغيل أوامر تنظيف الكاش العامة مثل: `docker builder prune -a` أو `docker system prune -a`. كاش BuildKit يحتوي على أرشيف npm وحزم Node.js، ومسحه يجبر Docker على إعادة تحميل مئات الميجابايت من الإنترنت.
+2. **الحفاظ على الفاليومز وعدم حذف فاليومات nexora:**
+   - فاليومات `nexora_meili-data`، `nexora_postgres-data`، `nexora_redis-data` محمية وممنوع حذفها مطلقاً.
+   - فاليومات `supabase_db-config` و `supabase_deno-cache` ومجلدات `volumes/db/data` تحتوي على بيانات النظام ولا يجوز المساس بها.
+3. **أوامر البناء والتحديث المعتمدة محلياً:**
+   - **تحديث وبناء الواجهة (Frontend):**
+     ```powershell
+     docker compose --env-file deploy/.env.local-production -f deploy/compose.production.yaml -f deploy/compose.local-production.override.yaml build app
+     ```
+   - **تحديث وبناء الباكند (Backend):**
+     ```powershell
+     docker compose --env-file deploy/.env.local-production -f deploy/compose.production.yaml -f deploy/compose.local-production.override.yaml build backend
+     ```
+   - **تطبيق التحديث وإعادة تشغيل الخدمتين بسرعة وبدون لمس قاعدة البيانات:**
+     ```powershell
+     docker compose --env-file deploy/.env.local-production -f deploy/compose.production.yaml -f deploy/compose.local-production.override.yaml up -d --no-deps app backend
+     ```
+4. **التنظيف الآمن عند الحاجة للمساحة:**
+   - لا تحذف الكاش، بل احذف الحاويات المتوقفة غير المسماة بالمعرّف المباشر فقط: `docker rm <CONTAINER_ID>`.
+   - احذف الصور المهملة بالاسم والتاج صراحة: `docker rmi <IMAGE_NAME>:<TAG>`.
+
 ## أوامر قديمة أو خطرة
 
 - `npm run db:local:start/status/migrate/rebuild` غير معرفة في `package.json`.
 - `scripts/apply-local-migrations.ps1` قديم ولا يستخدم على قاعدة الإنتاج الحالية.
 - `backup.bat` و`scripts/docker-db-snapshot.ps1` قديمان؛ استخدم `npm run db:backup`.
 - `docker compose down -v`، حذف `deploy/supabase-stack/volumes/db/data`، و`supabase db reset` قد تحذف بيانات. لا تستخدمها لصيانة أو تحديث عادي.
+- `docker builder prune -a`، `docker system prune -a`، أو البناء بـ `--no-cache` محظورة لأنها تمسح كاش الحزم وتستنزف باقة الإنترنت.
+- حذف فاليومات `nexora_*` ممنوع نهائياً.
 
 ## مراجع متخصصة
 
 - [سياق بنية الإنتاج المحلي](2026-11-04-local-production-docker-runbook.md).
+- [قواعد كاش Docker والبناء بدون إنترنت](DOCKER_CACHE_POLICY.md).
 - [تجهيز جهاز عميل جديد](windows-customer-installation.md).
 - [ملفات Compose المحلية](../../deploy/README.md).
 - [قائمة أوامر npm](../../package.json).

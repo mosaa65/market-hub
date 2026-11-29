@@ -7,3 +7,8 @@
 للتثبيت على جهاز عميل جديد، راجع [دليل تثبيت العميل على Windows](../docs/deployment/windows-customer-installation.md). لفهم بنية الإنتاج المحلي وحدود الوصول، راجع [مرجع بيئة الإنتاج المحلية](../docs/deployment/2026-11-04-local-production-docker-runbook.md).
 
 لا تشغّل `docker compose down -v`، ولا تحذف `deploy/supabase-stack/volumes/`، ولا تستخدم `supabase db reset` على قاعدة تحتوي بيانات مطلوبة.
+
+**تنبيه سياسة الكاش والفاليومات:**
+- راجع [قواعد كاش Docker والبناء بدون إنترنت](../docs/deployment/DOCKER_CACHE_POLICY.md).
+- ممنوع نهائياً تشغيل `docker builder prune -a` أو البناء بـ `--no-cache` لمنع استهلاك الإنترنت.
+- ممنوع حذف فاليومات `nexora_*` أو فاليومات قاعدة البيانات.
