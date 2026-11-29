@@ -63,6 +63,7 @@ export interface PurchaseSummaryPanelProps {
   date: string;
   onDateChange: (value: string) => void;
   warehouseLabel: string;
+  className?: string;
   remainingError?: string | null;
   landedCostsTotal?: number;
   landedCostsCount?: number;
@@ -77,6 +78,7 @@ function Divider() {
 }
 
 export function PurchaseSummaryPanel({
+  className,
   isRtl,
   suppliers,
   supplierId,
@@ -135,9 +137,12 @@ export function PurchaseSummaryPanel({
   return (
     <div
       ref={rootRef}
-      className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full"
+      className={cn(
+        "flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm lg:h-full lg:max-h-full",
+        className,
+      )}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar">
         {/* ═══ ترويسة: التاريخ • المستودع • عدد البنود ═══ */}
         <div className="flex items-center gap-2 border-b border-border/70 bg-gradient-to-b from-muted/45 to-transparent px-3 py-2">
           <div className="shrink-0">

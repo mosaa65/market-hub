@@ -1215,8 +1215,9 @@ export function PurchaseInvoiceComposer() {
           </div>
 
           {/* Right Column: POS-Style Purchase Summary Panel */}
-          <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:sticky lg:top-0 bg-background/95">
-            <PurchaseSummaryPanel
+          <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-hidden lg:sticky lg:top-0 bg-background/95">
+            <div data-summary-panel className="h-full min-h-0 flex flex-col">
+              <PurchaseSummaryPanel
               isRtl={isRtl}
               suppliers={suppliers}
               supplierId={supplierId}
@@ -1256,6 +1257,7 @@ export function PurchaseInvoiceComposer() {
               landedCostsCount={landedCosts.length}
               onOpenLandedCosts={() => setActiveSection("costs")}
             />
+            </div>
           </div>
         </div>
 

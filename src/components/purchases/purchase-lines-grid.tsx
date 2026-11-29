@@ -202,13 +202,13 @@ export function PurchaseLinesGrid({
       <div className="overflow-x-auto">
         {deleteShortcutHint && <span className="sr-only">{deleteShortcutHint}</span>}
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
-          <thead>
-            <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
+          <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+            <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">#</th>
               <th className="px-3 py-2.5">{isRtl ? "الصنف والبيان" : "Item & Details"}</th>
               <th className="w-24 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
               <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Quantity"}</th>
-              <th className="w-32 px-2 py-2.5 text-end">{isRtl ? "سعر الشراء" : "Cost Price"}</th>
+              <th className="w-32 px-2 py-2.5 text-center">{isRtl ? "سعر الشراء" : "Cost Price"}</th>
               <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>
@@ -352,8 +352,8 @@ export function PurchaseLinesGrid({
                           e.currentTarget.select();
                         }}
                         onKeyDown={(e) => handleKeyDown(e, index, "price")}
-                        className="h-8 rounded-lg border-border/70 bg-surface text-end"
-                        containerClassName="[&_input]:h-8"
+                        className="h-8 rounded-lg border-border/70 bg-surface text-center [text-align:center]"
+                        containerClassName="[&_input]:h-8 [&_input]:text-center"
                         aria-label={
                           isRtl ? `سعر شراء البند ${index + 1}` : `Cost of line ${index + 1}`
                         }
@@ -363,7 +363,7 @@ export function PurchaseLinesGrid({
                         if (!alloc || alloc.allocatedPerUnit <= 0) return null;
                         return (
                           <div
-                            className="mt-1 flex items-center justify-end gap-1 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400"
+                            className="mt-1 flex items-center justify-center gap-1 text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400"
                             title={
                               isRtl
                                 ? `التكلفة المحملة بعد الشحن: ${money(alloc.effectiveUnitCost)} (+${money(alloc.allocatedPerUnit)} للوحدة)`
@@ -418,8 +418,8 @@ export function PurchaseLinesGrid({
               );
             })}
           </tbody>
-          <tfoot>
-            <tr className="border-t border-border/70 bg-muted/30 text-xs">
+          <tfoot className="sticky bottom-0 z-10 bg-muted/95 backdrop-blur-xs">
+            <tr className="border-t border-border/70 text-xs">
               <td />
               <td className="px-3 py-2 font-semibold text-muted-foreground">
                 {isRtl
