@@ -28,6 +28,8 @@ const MAX_SQL_BY_TYPE: Record<string, string> = {
     "SELECT COALESCE(MAX(NULLIF(regexp_replace(voucher_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.treasury_vouchers WHERE voucher_type = 'RECEIPT'",
   treasury_payment_voucher:
     "SELECT COALESCE(MAX(NULLIF(regexp_replace(voucher_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.treasury_vouchers WHERE voucher_type = 'PAYMENT'",
+  opening_balance:
+    "SELECT COALESCE(MAX(NULLIF(regexp_replace(document_number, '\\D', '', 'g'), '')::bigint), 0) AS m FROM public.opening_balance_documents",
 };
 
 @Injectable()

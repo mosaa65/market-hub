@@ -395,7 +395,7 @@ export class PurchasingService {
   async createLandedCostVoucher(session: ServerSession, input: any) {
     return this.txRunner.withTransaction(async (tx) => {
       const { rows: seq } = await tx.query(
-        "SELECT 'LCV-' || to_char(now() AT TIME ZONE public.business_timezone(), 'YYYYMMDD') || '-' || lpad(coalesce(count(*)+1, 1)::text, 4, '0') AS num FROM public.landed_cost_vouchers WHERE (created_at AT TIME ZONE public.business_timezone())::date = public.business_today()",
+        "SELECT public.fn_next_document_number('landed_cost_voucher', NULL::uuid, NULL::uuid, NULL::uuid, public.business_timestamp(NULL, NULL)) AS num",
       );
       const voucherNumber = seq[0].num;
       const { rows } = await tx.query(

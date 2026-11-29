@@ -360,8 +360,8 @@ export class StockService {
       }
 
       const { rows: seqRows } = await tx.query<{ n: string }>(
-        "SELECT 'OB-' || to_char($1::date, 'YYYYMMDD') || '-' || lpad(nextval('public.opening_balance_seq')::text, 3, '0') AS n",
-        [input.effectiveDate],
+        "SELECT public.fn_next_document_number('opening_balance', NULL::uuid, NULL::uuid, NULL::uuid, $1::timestamp) AS n",
+        [`${input.effectiveDate} 00:00:00`],
       );
       const number = seqRows[0].n;
 

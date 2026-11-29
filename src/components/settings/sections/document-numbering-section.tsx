@@ -235,6 +235,23 @@ const DEFAULT_ROWS: DocumentNumberingRow[] = [
     current_value: 0,
     is_active: true,
   },
+  {
+    id: "opening_balance",
+    document_type: "opening_balance",
+    scope: "global",
+    scope_id: null,
+    section: "opening",
+    label_ar: "رصيد افتتاحي",
+    label_en: "Opening Balance",
+    prefix: "OB",
+    separator: "-",
+    format_tokens: "{PREFIX}-{YYYY}{MM}{DD}-{SEQ}",
+    padding: 3,
+    date_part: "full",
+    reset_policy: "never",
+    current_value: 0,
+    is_active: true,
+  },
 ];
 
 /* -------------------------------------------------------------------------- */
