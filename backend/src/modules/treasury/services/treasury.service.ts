@@ -208,8 +208,12 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // إنشاء القيد المحاسبي المتوازن (Dr النقدية أو أوراق القبض / Cr ذمم العملاء 1211)
-      const debitAccount =
-        input.method === "cheque" ? "1221" : input.bankAccountId ? "1111" : "1101";
+      const debitAccount = await this.resolveVesselAccount(tx, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        paymentMethodId: input.paymentMethodId,
+        method: input.method,
+      });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند قبض ${receiptNumber} من عميل`,
         entryDate: paymentDate,
@@ -288,7 +292,12 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي: Dr ذمة العميل 1211 / Cr الصندوق أو البنك
-      const creditAccount = input.bankAccountId ? "1111" : "1101";
+      const creditAccount = await this.resolveVesselAccount(tx, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        paymentMethodId: input.paymentMethodId,
+        method: input.paymentMethod,
+      });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند استرداد رصيد عميل ${voucherNumber}`,
         entryDate: paymentDate,
@@ -382,7 +391,12 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي للدفعة المقدمة: Dr النقدية/الوعاء المحلول / Cr ذمم العملاء 1211
-      const debitAccount = input.bankAccountId ? "1111" : "1101";
+      const debitAccount = await this.resolveVesselAccount(tx, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        paymentMethodId: methodId,
+        method: input.method,
+      });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `دفعة مقدمة من عميل`,
         entryDate: paymentDate,
@@ -516,11 +530,22 @@ export class TreasuryService {
       this.cacheService.delete("catalog:customers");
 
       // القيد المحاسبي المتوازن: Dr الوعاء لكل قسط / Cr ذمم العملاء 1211 بالمجموع
-      const lines = input.splits.map((s) => ({
-        account_code: s.bankAccountId ? "1111" : "1101",
-        debit: s.amount,
-        memo: `تحصيل مجزأ ${receiptNumber}`,
-      }));
+      const lines = await Promise.all(
+        input.splits.map(async (s) => {
+          const splitMethod = s.paymentMethodId ?? s.methodId ?? s.method;
+          const accountCode = await this.resolveVesselAccount(tx, {
+            cashboxId: s.cashboxId,
+            bankAccountId: s.bankAccountId,
+            paymentMethodId: s.paymentMethodId,
+            method: splitMethod,
+          });
+          return {
+            account_code: accountCode,
+            debit: s.amount,
+            memo: `تحصيل مجزأ ${receiptNumber}`,
+          };
+        }),
+      );
       lines.push({
         account_code: "1211",
         credit: total,
@@ -650,7 +675,11 @@ export class TreasuryService {
       this.cacheService.delete("catalog:suppliers");
 
       // القيد المحاسبي: Dr ذمم الموردين 2111 / Cr الصندوق أو البنك
-      const creditAccount = input.bankAccountId ? "1111" : "1101";
+      const creditAccount = await this.resolveVesselAccount(tx, {
+        cashboxId: input.cashboxId,
+        bankAccountId: input.bankAccountId,
+        method: input.paymentMethod,
+      });
       const { entryId } = await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `سند صرف مورد ${voucherNumber}`,
         entryDate: paymentDate,
@@ -755,6 +784,31 @@ export class TreasuryService {
         await this.treasuryRepo.recalculateCustomerBalance(tx, cheque.customer_id);
       }
 
+      // قيد ارتداد الشيك: Dr ذمم العملاء 1211 / Cr شيكات برسم التحصيل 1221
+      const amount = Number(cheque.amount);
+      const todayStr = businessTodayKey();
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `ارتداد شيك رقم ${cheque.cheque_number} — ${input.reason ?? "ارتداد"}`,
+        entryDate: todayStr,
+        sourceType: "cheque_bounce",
+        sourceId: input.chequeId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: "1211",
+            debit: amount,
+            partner_type: "customer",
+            partner_id: cheque.customer_id ?? null,
+            memo: `إعادة قيد شيك مرتد ${cheque.cheque_number} على ذمة العميل`,
+          },
+          {
+            account_code: "1221",
+            credit: amount,
+            memo: `إلغاء ورقة قبض شيك مرتد ${cheque.cheque_number}`,
+          },
+        ],
+      });
+
       return { ok: true };
     });
   }
@@ -821,6 +875,37 @@ export class TreasuryService {
       [id],
     );
     return rows[0]?.code ?? null;
+  }
+
+  private async resolveVesselAccount(
+    tx: any,
+    opts: {
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentMethodId?: string | null;
+      method?: string | null;
+    },
+  ): Promise<string> {
+    if (opts.method === "cheque") {
+      return "1221";
+    }
+    if (opts.paymentMethodId) {
+      const code = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
+      if (code) return code;
+    }
+    if (opts.bankAccountId) {
+      const code = await this.bankAccountCode(tx, opts.bankAccountId);
+      if (code) return code;
+    }
+    if (opts.cashboxId) {
+      const code = await this.cashboxAccountCode(tx, opts.cashboxId);
+      if (code) return code;
+    }
+    if (opts.method && opts.method !== "cash") {
+      const code = await this.paymentMethodLedgerAccount(tx, opts.method);
+      if (code) return code;
+    }
+    return opts.bankAccountId ? "1111" : "1101";
   }
 
   private validateVoucherInput(input: TreasuryVoucherInput) {

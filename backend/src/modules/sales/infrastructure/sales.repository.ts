@@ -416,4 +416,41 @@ export class SalesRepository {
     );
     return rows[0]?.code ?? null;
   }
+
+  async resolveVesselAccountCode(
+    tx: PoolClient,
+    opts: {
+      paymentMethodId?: string | null;
+      bankAccountId?: string | null;
+      cashboxId?: string | null;
+    },
+  ): Promise<string> {
+    if (opts.paymentMethodId) {
+      const pmCode = await this.paymentMethodLedgerAccount(tx, opts.paymentMethodId);
+      if (pmCode) return pmCode;
+    }
+    if (opts.bankAccountId) {
+      const { rows } = await tx.query<{ code: string }>(
+        `SELECT a.code
+           FROM public.company_bank_accounts b
+           JOIN public.accounts a ON a.id = b.account_id
+          WHERE b.id = $1::uuid AND a.is_active AND a.is_postable
+          LIMIT 1`,
+        [opts.bankAccountId],
+      );
+      return rows[0]?.code ?? "1111";
+    }
+    if (opts.cashboxId) {
+      const { rows } = await tx.query<{ code: string }>(
+        `SELECT a.code
+           FROM public.cashboxes cb
+           JOIN public.accounts a ON a.id = cb.account_id
+          WHERE cb.id = $1::uuid AND a.is_active AND a.is_postable
+          LIMIT 1`,
+        [opts.cashboxId],
+      );
+      return rows[0]?.code ?? "1101";
+    }
+    return "1101";
+  }
 }

@@ -215,12 +215,31 @@ export class PurchasingService {
         });
       }
       if (paid > 0) {
-        const cashAccount = input.bankAccountId ? "1111" : "1101";
-        journalLines.push({
-          account_code: cashAccount,
-          credit: paid,
-          memo: `سداد فاتورة مشتريات ${invoiceNumber}`,
-        });
+        if (input.paymentMethod === "split" && input.paymentSplits && input.paymentSplits.length > 0) {
+          for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
+            const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
+              paymentMethodId: s.paymentMethodId ?? s.method,
+              bankAccountId: s.bankAccountId,
+              cashboxId: s.cashboxId,
+            });
+            journalLines.push({
+              account_code: splitAccount,
+              credit: Number(s.amount),
+              memo: `سداد مجزأ — فاتورة مشتريات ${invoiceNumber}`,
+            });
+          }
+        } else {
+          const cashAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+            bankAccountId: input.bankAccountId,
+            cashboxId: input.cashboxId,
+          });
+          journalLines.push({
+            account_code: cashAccount,
+            credit: paid,
+            memo: `سداد فاتورة مشتريات ${invoiceNumber}`,
+          });
+        }
       }
       if (remaining > 0) {
         journalLines.push({

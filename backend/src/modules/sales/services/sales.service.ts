@@ -255,11 +255,31 @@ export class SalesService {
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
-        journalLines.push({
-          account_code: "1101",
-          debit: cashPaid,
-          memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
-        });
+        if (input.paymentMethod === "split" && input.paymentSplits && input.paymentSplits.length > 0) {
+          for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
+            const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
+              paymentMethodId: s.paymentMethodId ?? s.method,
+              bankAccountId: s.bankAccountId,
+              cashboxId: s.cashboxId,
+            });
+            journalLines.push({
+              account_code: splitAccount,
+              debit: Number(s.amount),
+              memo: `تحصيل مجزأ — فاتورة مبيعات ${invoiceNumber}`,
+            });
+          }
+        } else {
+          const cashAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+            bankAccountId: input.bankAccountId,
+            cashboxId: input.cashboxId,
+          });
+          journalLines.push({
+            account_code: cashAccount,
+            debit: cashPaid,
+            memo: `تحصيل فاتورة مبيعات ${invoiceNumber}`,
+          });
+        }
       }
       if (remainingBeforeCredit > 0) {
         journalLines.push({
@@ -269,8 +289,8 @@ export class SalesService {
         });
       }
       // 2. الطرف الدائن: إيراد المبيعات الصافي (بعد الخصم) وضريبة القيمة المضافة.
-      // M6: لا يوجد حساب خصومات في دليل الحسابات — الخصم يُضم للإيراد كي يبقى
-      // القيد متوازنًا (بطرف المدين = total) مع توثيقه في المذكرة.
+      // لا يوجد حساب خصم مسموح به منفصل في دليل الحسابات — الخصم يُخصم مباشرة من الإيراد (net revenue)
+      // ليبقى القيد متوازناً تماماً (المدين = الدائن = total) ومطابقاً للمعايير.
       if (subtotal > 0) {
         const netRevenue = round2(subtotal - discount);
         if (netRevenue > 0) {
@@ -289,15 +309,6 @@ export class SalesService {
           account_code: "2311",
           credit: totalTax,
           memo: `ضريبة القيمة المضافة لمبيعات ${invoiceNumber}`,
-        });
-      }
-      // M6: الخصم طرف مدين (حساب الخصومات المسموح بها — مقابل الإيراد) —
-      // بدونه القيد غير متوازن كلما وُجد خصم (الإيراد أكبر من الأطراف).
-      if (discount > 0) {
-        journalLines.push({
-          account_code: "4119",
-          debit: discount,
-          memo: `خصم فاتورة ${invoiceNumber}`,
         });
       }
 

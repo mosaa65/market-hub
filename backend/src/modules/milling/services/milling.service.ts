@@ -554,11 +554,11 @@ export class MillingService {
         memo?: string | null;
       }> = [];
       if (paid > 0) {
+        const cashAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
+          paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+        });
         lines.push({
-          account_code:
-            input.paymentMethodId
-              ? ((await this.salesRepo.paymentMethodLedgerAccount?.(tx, input.paymentMethodId)) ?? "1101")
-              : "1101",
+          account_code: cashAccount,
           debit: paid,
           memo: `تحصيل أجور طحن ${documentNumber}`,
         });
@@ -570,18 +570,15 @@ export class MillingService {
           memo: `ذمم عميل — أجور طحن ${documentNumber}`,
         });
       }
-      if (discount > 0) {
+      const netRevenue = round2(Math.max(0, gross - discount));
+      if (netRevenue > 0) {
         lines.push({
-          account_code: "4119",
-          debit: discount,
-          memo: `خصم خدمة طحن ${documentNumber}`,
-        });
-      }
-      if (gross > 0) {
-        lines.push({
-          account_code: "4111",
-          credit: gross,
-          memo: `إيراد خدمة طحن ${documentNumber}`,
+          account_code: "4311",
+          credit: netRevenue,
+          memo:
+            discount > 0
+              ? `إيراد خدمة طحن صافي (بعد خصم ${discount.toFixed(2)}) — ${documentNumber}`
+              : `إيراد خدمة طحن ${documentNumber}`,
         });
       }
       if (lines.length >= 2) {
