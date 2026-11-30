@@ -10,7 +10,7 @@ DECLARE
     'customers',
     'inventory',
     'journal_entries',
-    'journal_entry_lines',
+    'journal_lines',
     'opening_balance_documents',
     'opening_balance_lines',
     'product_batches',

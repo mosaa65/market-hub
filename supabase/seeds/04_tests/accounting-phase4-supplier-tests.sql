@@ -74,8 +74,8 @@ BEGIN
   -- 5. التحقق من القيد المحاسبي المزدوج وتوازنه
   SELECT sum(debit), sum(credit)
   INTO v_dr, v_cr
-  FROM public.journal_entry_lines
-  WHERE journal_entry_id = v_journal_id;
+  FROM public.journal_lines
+  WHERE entry_id = v_journal_id;
 
   IF v_dr <> v_cr OR v_dr <> v_pay_amount THEN
     RAISE EXCEPTION 'خطأ في توازن القيد المحاسبي: مدين % دائن % المتوقع %', v_dr, v_cr, v_pay_amount;
@@ -110,7 +110,7 @@ BEGIN
   -- 8. تنظيف سجلات الاختبار
   DELETE FROM public.supplier_ledger WHERE supplier_id = v_supplier_id;
   DELETE FROM public.supplier_payments WHERE id = v_payment_id;
-  DELETE FROM public.journal_entry_lines WHERE journal_entry_id = v_journal_id;
+  DELETE FROM public.journal_lines WHERE entry_id = v_journal_id;
   DELETE FROM public.journal_entries WHERE id = v_journal_id;
   DELETE FROM public.suppliers WHERE id = v_supplier_id;
 

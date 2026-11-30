@@ -44,17 +44,53 @@ function docker(...args) {
   return r.stdout;
 }
 
+// ملاحظة حرجة: صورة supabase/postgres تشغّل خادمًا مؤقتًا أثناء التهيئة (initdb + migrate.sh)
+// ثم توقفه وتشغّل الخادم النهائي. أي اتصال يقع داخل تلك النافذة يُطبّق SQL على القاعدة أثناء
+// تهيئتها فيُفشل migrate.sh ويترك قاعدة نصف مهيأة. لذلك نتحقق من انتهاء التهيئة أولًا.
+function containerLogs() {
+  const r = spawnSync("docker", ["logs", DB_CONTAINER], { encoding: "utf8" });
+  return (r.stdout || "") + (r.stderr || "");
+}
+
+function waitForInitComplete() {
+  const deadline = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const logs = containerLogs();
+    if (/\berror\b/i.test(logs) && /migrate\.sh|initdb|init-scripts/i.test(logs)) {
+      const detail = logs.split(/\r?\n/).filter((l) => /error|FATAL/i.test(l)).slice(-8).join("\n");
+      throw new Error(
+        "PostgreSQL image bootstrap failed; the data volume is half-initialized.\n" +
+        "Delete deploy/supabase-stack/volumes/db/data and re-run.\n" + detail
+      );
+    }
+    if (/init process complete; ready for start up/i.test(logs)) return;
+    // حاوية أُعيد تشغيلها على مجلد بيانات مهيأ مسبقًا (لا تهيئة هذه المرة)
+    if (/Skipping initialization/i.test(logs)) return;
+    spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 2"], { encoding: "utf8" });
+  }
+  throw new Error("PostgreSQL image bootstrap did not finish within 10 minutes.");
+}
+
 function psql(sql, user = "supabase_admin") {
-  return docker("exec", DB_CONTAINER, "psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atqc", sql);
+  return docker("exec", "-e", "PGHOST=127.0.0.1", DB_CONTAINER, "psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atqc", sql);
+}
+
+// أوامر psql لأي ملف: نثبّت PGhost على TCP حتى لا يعتمد الاتصال على مقبس
+// /var/run/postgresql الذي يستخدمه الخادم المؤقت أثناء تهيئة الصورة.
+function psqlArgs(user = "supabase_admin") {
+  return ["exec", "-e", "PGHOST=127.0.0.1", DB_CONTAINER, "psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1"];
 }
 
 function psqlFile(localPath) {
   const remote = "/tmp/rebuild-" + Math.random().toString(36).slice(2) + ".sql";
   docker("cp", localPath, `${DB_CONTAINER}:${remote}`);
-  const r = spawnSync("docker", ["exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--quiet", "-f", remote], { encoding: "utf8" });
+  const r = spawnSync("docker", [...psqlArgs(), "--quiet", "-f", remote], { encoding: "utf8" });
   docker("exec", DB_CONTAINER, "rm", "-f", remote);
-  const errors = (r.stdout + r.stderr).split("\n").filter((l) => /\bERROR\b/i.test(l) && !/NOTICE/i.test(l));
-  if (errors.length) throw new Error(`psql ${localPath} failed:\n${errors.join("\n") || r.stdout.slice(-1500)}`);
+  const output = (r.stdout || "") + (r.stderr || "");
+  const errors = output.split("\n").filter((l) => /\berror\b|\bFATAL\b/i.test(l) && !/NOTICE/i.test(l));
+  if (r.status !== 0 || errors.length) {
+    throw new Error(`psql ${localPath} failed:\n${errors.join("\n") || output.slice(-1500)}`);
+  }
   return r.stdout;
 }
 
@@ -78,8 +114,7 @@ if (process.env.SKIP_BACKUP !== "1") {
   const r = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(REPO, "scripts/backup-local-production.ps1")], { stdio: "inherit", shell: false });
   if (r.status !== 0) throw new Error("Backup failed; rebuild aborted.");
 } else {
-  console.log("[1/6] Backup skipped (SKIP_BACKUP=1).");
-}
+  console.log("[1/6] Backup skipped (SKIP_BACKUP=1).");}
 
 // ─── 2) إعادة إنشاء قاعدة فارغة ───────────────────────────────────────────────
 console.log("[2/6] Stopping stack and recreating an empty database volume...");
@@ -89,13 +124,26 @@ rmSync(DB_VOLUME, { recursive: true, force: true });
 mkdirSync(DB_VOLUME, { recursive: true });
 docker("compose", ...COMPOSE_ARGS, "up", "-d", "db");
 
-// انتظر جاهزية PostgreSQL — قد يستغرق الإعداد الأولي دقائق
+// 1) انتظر انتهاء تهيئة الصورة نفسها (initdb + migrate.sh). لا تتصل قبل ذلك أبدًا.
+console.log("      waiting for the PostgreSQL image bootstrap to finish...");
+waitForInitComplete();
+
+// 2) ثم انتظر جاهزية PostgreSQL الفعلي عبر TCP (يتجاوز الخادم المؤقت ويتحقق من المصادقة)
 let ready = false;
-for (let i = 0; i < 120; i++) {
+for (let i = 0; i < 60; i++) {
   try { psql("SELECT 1"); ready = true; break; }
   catch { spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 2"], { encoding: "utf8" }); }
 }
 if (!ready) throw new Error("PostgreSQL did not become ready after volume recreation.");
+
+// 3) تأكد أن الأدوار النظامية تستطيع الاتصال بكلمات المرور الخاصة بها
+const socketUserCheck = docker(
+  "exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-Atqc",
+  "SELECT count(*) FROM pg_authid WHERE rolname IN ('authenticator','supabase_auth_admin','supabase_storage_admin') AND rolpassword IS NOT NULL"
+).trim();
+if (socketUserCheck !== "3") {
+  throw new Error("PostgreSQL bootstrap did not set service role passwords; the volume is half-initialized. Delete deploy/supabase-stack/volumes/db/data and re-run.");
+}
 
 // ─── 3) مخططات Supabase الأساسية + ترقيع ما لا توفره الصورة ────────────────
 console.log("[3/5] Completing extended auth/storage objects the image does not provide...");
@@ -113,9 +161,13 @@ for (const f of migFiles) {
   const ver = f.match(/^(\d+)_/)[1];
   const remote = "/tmp/mig-" + f;
   docker("cp", join(MIGRATIONS, f), `${DB_CONTAINER}:${remote}`);
-  const r = spawnSync("docker", ["exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--quiet", "-f", remote], { encoding: "utf8" });
+  const r = spawnSync("docker", [...psqlArgs(), "--quiet", "-f", remote], { encoding: "utf8" });
   docker("exec", DB_CONTAINER, "rm", "-f", remote);
-  if (r.status !== 0) throw new Error(`Migration ${f} failed:\n${r.stdout.split("\n").filter((l) => /ERROR/i.test(l)).join("\n") || r.stdout.slice(-2000)}\n${r.stderr.slice(-1000)}`);
+  if (r.status !== 0) {
+    const output = (r.stdout || "") + (r.stderr || "");
+    const errors = output.split("\n").filter((l) => /\berror\b|\bFATAL\b/i.test(l)).join("\n");
+    throw new Error(`Migration ${f} failed:\n${errors || output.slice(-2000)}`);
+  }
   psql(`INSERT INTO supabase_migrations.schema_migrations(version, statements, name) VALUES ('${ver}', '{}', '${f.replace(/'/g, "''")}') ON CONFLICT DO NOTHING`);
   console.log(`   applied ${f}`);
 }
