@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
+  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
@@ -335,49 +336,55 @@ export function PartyPicker({
           />
           <CommandList className="max-h-[min(22rem,48dvh)] p-1.5">
             {pinned.length > 0 && (
-              <div className="mb-1 space-y-1">
-                <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
-                  <Sparkles className="size-3" />
-                  {isArabic ? "الجهة الافتراضية" : "Default party"}
-                </div>
-                {pinned.map((option) => {
-                  const active = value === option.id;
-                  return (
-                    <CommandItem
-                      key={option.id}
-                      value={`${option.name} __default__`}
-                      onSelect={() => select(option.id)}
-                      className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${
-                        active
-                          ? "border-primary/40 bg-primary/10"
-                          : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
-                      }`}
-                    >
-                      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
-                        <ShoppingBag className="size-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-bold text-foreground">
-                          {option.name}
+              <>
+                <CommandGroup
+                  heading={
+                    <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
+                      <Sparkles className="size-3" />
+                      {isArabic ? "الجهة الافتراضية" : "Default party"}
+                    </span>
+                  }
+                  className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+                >
+                  {pinned.map((option) => {
+                    const active = value === option.id;
+                    return (
+                      <CommandItem
+                        key={option.id}
+                        value={`${option.name} __default__`}
+                        onSelect={() => select(option.id)}
+                        className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${
+                          active
+                            ? "border-primary/40 bg-primary/10"
+                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
+                        }`}
+                      >
+                        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
+                          <ShoppingBag className="size-4" />
                         </span>
-                        <span className="block truncate text-[10px] text-muted-foreground">
-                          {kind === "supplier"
-                            ? isArabic
-                              ? "شراء فوري نقدي — بدون رصيد آجل"
-                              : "Walk-in cash purchase — no credit"
-                            : isArabic
-                              ? "بيع فوري نقدي — لا يُسجَّل عليه دين"
-                              : "Walk-in cash sale — cannot carry debt"}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-foreground">
+                            {option.name}
+                          </span>
+                          <span className="block truncate text-[10px] text-muted-foreground">
+                            {kind === "supplier"
+                              ? isArabic
+                                ? "شراء فوري نقدي — بدون رصيد آجل"
+                                : "Walk-in cash purchase — no credit"
+                              : isArabic
+                                ? "بيع فوري نقدي — لا يُسجَّل عليه دين"
+                                : "Walk-in cash sale — cannot carry debt"}
+                          </span>
                         </span>
-                      </span>
-                      <Check
-                        className={`size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
-                      />
-                    </CommandItem>
-                  );
-                })}
+                        <Check
+                          className={`size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
+                        />
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
                 <CommandSeparator className="my-1 bg-border/50" />
-              </div>
+              </>
             )}
             <CommandEmpty className="py-8 text-xs text-muted-foreground">
               {isArabic ? "لا توجد نتائج مطابقة" : "No matching results"}
@@ -398,46 +405,59 @@ export function PartyPicker({
                 <CommandSeparator className="bg-border/50" />
               </>
             )}
-            {regular.map((option) => {
-              const active = value === option.id;
-              const balance = option.balance != null ? Number(option.balance) : null;
-              return (
-                <CommandItem
-                  key={option.id}
-                  value={`${option.name} ${option.phone ?? ""} ${option.balance ?? ""}`}
-                  onSelect={() => select(option.id)}
-                  className={`min-h-14 items-start gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors ${active ? "bg-primary/[0.09] text-foreground ring-primary/25 shadow-[0_1px_4px_oklch(0_0_0/0.05)]" : "ring-transparent hover:bg-primary/[0.04]"}`}
-                >
-                  {/* أفاتار دائري معبّر بلون مشتق من اسم العميل */}
-                  <PartyAvatar name={option.name} className="mt-0.5 size-8" />
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className={`block truncate text-xs font-semibold ${active ? "text-primary" : ""}`}
+            {regular.length > 0 && (
+              <CommandGroup
+                heading={
+                  pinned.length > 0 ? (
+                    <span className="text-[10px] font-semibold text-muted-foreground">
+                      {isArabic ? "بقية العملاء" : "Other parties"}
+                    </span>
+                  ) : undefined
+                }
+                className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+              >
+                {regular.map((option) => {
+                  const active = value === option.id;
+                  const balance = option.balance != null ? Number(option.balance) : null;
+                  return (
+                    <CommandItem
+                      key={option.id}
+                      value={`${option.name} ${option.phone ?? ""} ${option.balance ?? ""}`}
+                      onSelect={() => select(option.id)}
+                      className={`min-h-14 items-start gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors ${active ? "bg-primary/[0.09] text-foreground ring-primary/25 shadow-[0_1px_4px_oklch(0_0_0/0.05)]" : "ring-transparent hover:bg-primary/[0.04]"}`}
                     >
-                      {option.name}
-                    </span>
-                    <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
-                      <span className="min-w-0 flex-1 truncate">
-                        {option.phone || (isArabic ? "بدون هاتف" : "No phone")}
+                      {/* أفاتار دائري معبّر بلون مشتق من اسم العميل */}
+                      <PartyAvatar name={option.name} className="mt-0.5 size-8" />
+                      <span className="min-w-0 flex-1">
+                        <span
+                          className={`block truncate text-xs font-semibold ${active ? "text-primary" : ""}`}
+                        >
+                          {option.name}
+                        </span>
+                        <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+                          <span className="min-w-0 flex-1 truncate">
+                            {option.phone || (isArabic ? "بدون هاتف" : "No phone")}
+                          </span>
+                          {balance != null && balance !== 0 && (
+                            <>
+                              {/* فاصل عمودي أنيق بين الهاتف والرصيد */}
+                              <span
+                                className="h-2.5 w-px shrink-0 rounded bg-border/80"
+                                aria-hidden="true"
+                              />
+                              <BalanceChip balance={balance} lang={lang} />
+                            </>
+                          )}
+                        </span>
                       </span>
-                      {balance != null && balance !== 0 && (
-                        <>
-                          {/* فاصل عمودي أنيق بين الهاتف والرصيد */}
-                          <span
-                            className="h-2.5 w-px shrink-0 rounded bg-border/80"
-                            aria-hidden="true"
-                          />
-                          <BalanceChip balance={balance} lang={lang} />
-                        </>
-                      )}
-                    </span>
-                  </span>
-                  <Check
-                    className={`mt-1 size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
-                  />
-                </CommandItem>
-              );
-            })}
+                      <Check
+                        className={`mt-1 size-4 shrink-0 text-primary ${active ? "opacity-100" : "opacity-0"}`}
+                      />
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>

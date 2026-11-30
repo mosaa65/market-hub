@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
+  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
@@ -263,23 +264,34 @@ export function AccountPicker({
             <CommandSeparator className="my-1.5 bg-border/60" />
 
             {frequent.length > 0 ? (
-              <div className="mb-1 space-y-1">
-                <div className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold text-primary/85">
-                  <Sparkles className="size-3" />
-                  {lang === "ar" ? "الأكثر حركة" : "Most active"}
-                </div>
+              <CommandGroup
+                heading={
+                  <span className="flex items-center gap-1.5 text-[10px] font-semibold text-primary/85">
+                    <Sparkles className="size-3" />
+                    {lang === "ar" ? "الأكثر حركة" : "Most active"}
+                  </span>
+                }
+                className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+              >
                 {frequent.map(renderAccountItem)}
-                {regular.length > 0 ? <CommandSeparator className="my-1.5 bg-border/60" /> : null}
-              </div>
+              </CommandGroup>
+            ) : null}
+
+            {frequent.length > 0 && regular.length > 0 ? (
+              <CommandSeparator className="my-1.5 bg-border/60" />
             ) : null}
 
             {regular.length > 0 ? (
-              <div className="space-y-1">
-                <div className="px-2 py-1 text-[10px] font-semibold text-muted-foreground">
-                  {lang === "ar" ? "بقية الحسابات" : "Other accounts"}
-                </div>
+              <CommandGroup
+                heading={
+                  <span className="text-[10px] font-semibold text-muted-foreground">
+                    {lang === "ar" ? "بقية الحسابات" : "Other accounts"}
+                  </span>
+                }
+                className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+              >
                 {regular.map(renderAccountItem)}
-              </div>
+              </CommandGroup>
             ) : null}
           </CommandList>
         </Command>

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import {
   CommandDialog,
   CommandEmpty,
@@ -70,7 +71,7 @@ export function CommandPalette({
           const group = entries.filter((entry) => entry.category === category);
           if (group.length === 0) return null;
           return (
-            <div key={category}>
+            <Fragment key={category}>
               {index > 0 && <CommandSeparator />}
               <CommandGroup heading={routeCategoryLabel(category, isAr)}>
                 {group.map((entry) => {
@@ -87,7 +88,7 @@ export function CommandPalette({
                   );
                 })}
               </CommandGroup>
-            </div>
+            </Fragment>
           );
         })}
       </CommandList>

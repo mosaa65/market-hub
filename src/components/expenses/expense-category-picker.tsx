@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
+  CommandGroup,
   CommandInput,
   CommandItem,
   CommandList,
@@ -417,17 +418,37 @@ export function ExpenseCategoryPicker({
                 ) : null}
 
                 {frequent.length > 0 ? (
-                  <div className="mb-1 space-y-1">
-                    <div className="flex items-center gap-1 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
-                      <Sparkles className="size-3" />
-                      {isArabic ? "الأكثر استخداماً" : "Most used"}
-                    </div>
+                  <CommandGroup
+                    heading={
+                      <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-primary/80">
+                        <Sparkles className="size-3" />
+                        {isArabic ? "الأكثر استخداماً" : "Most used"}
+                      </span>
+                    }
+                    className="mb-1 p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+                  >
                     {frequent.map(renderCategoryItem)}
-                    {regular.length > 0 ? <CommandSeparator className="my-1 bg-border/50" /> : null}
-                  </div>
+                  </CommandGroup>
                 ) : null}
 
-                {regular.map(renderCategoryItem)}
+                {frequent.length > 0 && regular.length > 0 ? (
+                  <CommandSeparator className="my-1 bg-border/50" />
+                ) : null}
+
+                {regular.length > 0 ? (
+                  <CommandGroup
+                    heading={
+                      frequent.length > 0 ? (
+                        <span className="text-[10px] font-semibold text-muted-foreground">
+                          {isArabic ? "بقية التصنيفات" : "Other categories"}
+                        </span>
+                      ) : undefined
+                    }
+                    className="p-0 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1 [&_[cmdk-group-items]]:space-y-1"
+                  >
+                    {regular.map(renderCategoryItem)}
+                  </CommandGroup>
+                ) : null}
               </>
             )}
           </CommandList>
