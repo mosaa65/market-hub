@@ -104,7 +104,6 @@ function BalanceChip({ balance, lang }: { balance: number; lang: string }) {
   );
 }
 
-
 function partyCommandFilter(value: string, search: string): number {
   if (!search) return 1;
   const normVal = normalizeForSearch(value);
@@ -136,6 +135,7 @@ export function PartyPicker({
   id,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pointerFocusRef = useRef(false);
@@ -144,14 +144,24 @@ export function PartyPicker({
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
   const PartyIcon = kind === "customer" ? UserRound : Truck;
 
-  useEffect(() => {
-    if (autoFocus && triggerRef.current) {
-      const timer = setTimeout(() => {
-        triggerRef.current?.focus();
-      }, 100);
-      return () => clearTimeout(timer);
+  const setPickerOpen = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      setSearch("");
+    } else {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
     }
-  }, [autoFocus]);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== searchInputRef.current) {
+        searchInputRef.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, options]);
 
   // A system cash party is the explicit counterpart for the blank/walk-in
   // choice. Showing both creates two entries that perform the same role.
@@ -175,7 +185,7 @@ export function PartyPicker({
 
   const select = (nextValue: string) => {
     onChange(nextValue);
-    setOpen(false);
+    setPickerOpen(false);
     if (onSelectForward) {
       setTimeout(() => {
         onSelectForward();
@@ -196,7 +206,7 @@ export function PartyPicker({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={setPickerOpen}>
       <PopoverTrigger asChild>
         <Button
           ref={triggerRef}
@@ -217,7 +227,7 @@ export function PartyPicker({
           onFocus={() => {
             // Keyboard navigation opens the chooser. Pointer clicks keep the
             // normal click-to-toggle behavior.
-            if (openOnFocus && !pointerFocusRef.current) setOpen(true);
+            if (openOnFocus && !pointerFocusRef.current) setPickerOpen(true);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -229,13 +239,13 @@ export function PartyPicker({
               if (selected) {
                 moveFieldFocus(e.currentTarget, "next");
               } else {
-                setOpen(true);
+                setPickerOpen(true);
               }
               return;
             }
             if ([" ", "ArrowDown", "ArrowUp"].includes(e.key)) {
               e.preventDefault();
-              setOpen(true);
+              setPickerOpen(true);
             }
           }}
           className={cn(
@@ -309,9 +319,16 @@ export function PartyPicker({
             {options.length}
           </span>
         </div>
-        <Command dir={isArabic ? "rtl" : "ltr"} filter={partyCommandFilter} className="rounded-none bg-transparent">
+        <Command
+          dir={isArabic ? "rtl" : "ltr"}
+          filter={partyCommandFilter}
+          shouldFilter={true}
+          className="rounded-none bg-transparent"
+        >
           <CommandInput
             ref={searchInputRef}
+            value={search}
+            onValueChange={setSearch}
             autoFocus
             placeholder={isArabic ? "ابحث بالاسم أو الهاتف..." : "Search name or phone..."}
             className="h-11 text-xs"

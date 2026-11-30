@@ -9,6 +9,7 @@ import { StockEngine } from "../../stock/domain/stock-engine";
 import { StockRepository, roundN } from "../../stock/infrastructure/stock.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { ProductionRepository } from "../infrastructure/production.repository";
+import { ExpensesRepository } from "../../expenses/infrastructure/expenses.repository";
 import {
   CreateProductionOrderDto,
   ReverseProductionOrderDto,
@@ -20,6 +21,7 @@ export class ProductionService {
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly productionRepo: ProductionRepository,
+    private readonly expensesRepo: ExpensesRepository,
     private readonly stockRepo: StockRepository,
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
@@ -316,11 +318,13 @@ export class ProductionService {
           );
         }
 
-        const entryNumber = await this.productionRepo.nextProductionOrderNumber(tx);
+        // ملاحظة: جدول expense_entries يحمل المرجع في عمود reference (لا entry_number)،
+        // ولا يحتوي عمود tax_amount على مستوى الرأس — الضريبة ملك للسطور فقط.
+        const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
         const { rows: entryRows } = await tx.query<{ id: string }>(
           `INSERT INTO public.expense_entries
-             (entry_number, expense_date, status, cost_center_id, warehouse_id, description, note, total_amount, tax_amount, created_by)
-           VALUES ('EXP-DIR-' || $1, $2::date, 'POSTED', $3::uuid, $4::uuid, $5, $6, $7::numeric, 0, $8::uuid)
+             (reference, entry_type, status, source_kind, expense_date, posting_date, cost_center_id, warehouse_id, description, note, total_amount, created_by)
+           VALUES ($1, 'DIRECT', 'POSTED', 'MANUAL', $2::date, $2::date, $3::uuid, $4::uuid, $5, $6, $7::numeric, $8::uuid)
            RETURNING id::text AS id`,
           [
             entryNumber,
@@ -335,9 +339,10 @@ export class ProductionService {
         );
         const entryId = entryRows[0].id;
 
+        // ملاحظة: جدول expense_lines يحمل الإجمالي في gross_amount (لا total_amount).
         const { rows: lineRows } = await tx.query<{ id: string }>(
           `INSERT INTO public.expense_lines
-             (entry_id, line_no, category_id, description, quantity, unit_price, tax_rate, tax_amount, total_amount, net_amount, cost_center_id)
+             (entry_id, line_no, category_id, description, quantity, unit_price, tax_rate, tax_amount, net_amount, gross_amount, cost_center_id)
            VALUES ($1::uuid, 1, $2::uuid, $3, 1, $4::numeric, 0, 0, $4::numeric, $4::numeric, $5::uuid)
            RETURNING id::text AS id`,
           [
