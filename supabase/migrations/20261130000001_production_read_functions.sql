@@ -1,19 +1,17 @@
 -- ==============================================================================
 -- 20261130000001_production_read_functions.sql
 --
--- يعيد تعريف دالتي قراءة الإنتاج المطلوبتين لواجهة السجل والتفاصيل، بعد أن
--- ثبت أن نسختهما لم تكن موجودة على قاعدة الإنتاج الحالية (فكانت تفاصيل
--- التشغيلة ترجع بيانات ناقصة والواجهة تعرض إجماليات فقط).
+-- يعيد تعريف دالتي قراءة الإنتاج المطلوبتين لواجهة السجل والتفاصيل. نسختهما
+-- لم تكن موجودة على قاعدة الإنتاج الحالية، فكانت تفاصيل التشغيلة ترجع إجماليات
+-- فقط بلا مواد ولا نواتج، والسجل لا يحمل وقت التشغيلة.
 --
---   1. production_order_cost_detail(uuid)  — تفاصيل التكلفة (مواد/مصادر/نواتج/
---      فاقد/قيود/مستبعدات/ملخص) بشكل JSONB مطابق لعقد الواجهة.
---   2. production_order_history(integer)   — سجل السجل الخفيف + created_at
---      ليظهر وقت التشغيلة بجانب تاريخها.
+--   1. production_order_cost_detail(uuid)  — تفاصيل التكلفة JSONB (مواد/مصادر/
+--      نواتج/فاقد/قيود/مستبعدات/ملخص) مطابقة لعقد الواجهة.
+--   2. production_order_history(integer)   — سجل خفيف + created_at للوقت.
 --
--- لا يغيّر أي منطق تكلفة: القراءة فقط، SECURITY DEFINER، وللموظفين فقط.
--- ملاحظة عمود: expense_entries يستخدم reference (لا entry_number) — وهذا مصدر
--- خطأ العمود المرصود عند إدراج/قراءة المصروف من مسار الإنتاج (رجوع قديم إلى
--- journal_entries.entry_number على جدول لا يملك هذا العمود).
+-- قراءة فقط، SECURITY DEFINER، ولموظف الشركة.
+-- ملاحظة: expense_entries يستخدم العمود reference (لا entry_number)؛ أي مرجع
+-- يظهر للمستخدم في هذه الدالة هو reference.
 -- ==============================================================================
 
 BEGIN;
@@ -29,6 +27,7 @@ AS $function$
 DECLARE
   v_user uuid := auth.uid();
   v_order public.production_orders%ROWTYPE;
+  v_result jsonb;
   v_subtotal_material numeric;
   v_subtotal_conversion numeric;
   v_total_wip numeric;
@@ -40,7 +39,6 @@ BEGIN
   IF p_order_id IS NULL THEN
     RAISE EXCEPTION 'معرّف أمر الإنتاج مطلوب' USING ERRCODE = '22023';
   END IF;
-
   SELECT * INTO v_order FROM public.production_orders WHERE id = p_order_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'أمر الإنتاج غير موجود' USING ERRCODE = 'P0002';
@@ -53,20 +51,16 @@ BEGIN
     FROM public.production_order_cost_allocations
    WHERE production_order_id = v_order.id;
   v_total_wip := round(v_subtotal_material + v_subtotal_conversion, 2);
-  v_variance := round(v_total_wip - coalesce(v_order.output_cost, 0) - coalesce(v_order.abnormal_loss_cost, 0), 2);
+  v_variance := round(v_total_wip - v_order.output_cost - v_order.abnormal_loss_cost, 2);
 
-  RETURN
-  jsonb_build_object(
+  SELECT jsonb_build_object(
     'order', jsonb_build_object(
       'id', v_order.id,
       'order_number', v_order.order_number,
       'production_date', v_order.production_date,
-      'created_at', v_order.created_at,
       'status', v_order.status,
       'warehouse_id', v_order.warehouse_id,
-      'warehouse_name', (SELECT coalesce(w.name_ar, w.name) FROM public.warehouses w WHERE w.id = v_order.warehouse_id),
       'cost_center_id', v_order.cost_center_id,
-      'cost_center_name', (SELECT coalesce(c.name_ar, c.name) FROM public.expense_cost_centers c WHERE c.id = v_order.cost_center_id),
       'material_cost', v_order.material_cost,
       'conversion_cost', v_order.conversion_cost,
       'total_cost', v_order.total_cost,
@@ -98,7 +92,8 @@ BEGIN
             'base_quantity', a.base_quantity))
             FROM public.production_order_batch_allocations a
             JOIN public.product_batches pb ON pb.id = a.batch_id
-           WHERE a.material_id = m.id), '[]'::jsonb))
+           WHERE a.material_id = m.id), '[]'::jsonb)
+        )
         ORDER BY m.created_at, m.id)
         FROM public.production_order_materials m
         JOIN public.products p ON p.id = m.product_id
@@ -160,7 +155,7 @@ BEGIN
         'mass_kg', l.mass_kg,
         'reason', l.reason,
         'charged_cost', CASE
-          WHEN l.loss_type = 'ABNORMAL' AND coalesce(v_order.abnormal_loss_cost, 0) > 0
+          WHEN l.loss_type = 'ABNORMAL' AND v_order.abnormal_loss_cost > 0
           THEN round(v_order.abnormal_loss_cost * l.mass_kg / nullif((
             SELECT sum(x.mass_kg) FROM public.production_order_losses x
              WHERE x.production_order_id = v_order.id AND x.loss_type = 'ABNORMAL'), 0), 2)
@@ -179,12 +174,11 @@ BEGIN
         'status', je.status)
         ORDER BY je.created_at, je.id)
         FROM public.journal_entries je
-       WHERE ((je.source_type IN ('production_material_issue', 'production_completion',
-                                  'production_direct_cost_payment')
-               AND je.source_id = v_order.id)
-           OR je.id IN (
-             SELECT a.journal_entry_id FROM public.production_order_cost_allocations a
-              WHERE a.production_order_id = v_order.id AND a.journal_entry_id IS NOT NULL))), '[]'::jsonb),
+       WHERE (je.source_type IN ('production_material_issue', 'production_completion', 'production_direct_cost_payment')
+              AND je.source_id = v_order.id)
+          OR je.id IN (
+            SELECT a.journal_entry_id FROM public.production_order_cost_allocations a
+             WHERE a.production_order_id = v_order.id AND a.journal_entry_id IS NOT NULL)), '[]'::jsonb),
     'excluded_expenses', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'expense_line_id', l.id,
@@ -195,16 +189,24 @@ BEGIN
         'net_amount', l.net_amount,
         'tax_amount', l.tax_amount,
         'tax_recoverable', coalesce(e.tax_recoverable, false),
-        'cost_center_matches', (coalesce(l.cost_center_id, e.cost_center_id) IS NOT DISTINCT FROM v_order.cost_center_id),
+        'cost_center_matches', coalesce(l.cost_center_id, e.cost_center_id) = v_order.cost_center_id,
         'category_eligible', coalesce(c.production_cost_eligible, false),
         'reason',
           CASE
             WHEN coalesce(c.production_cost_eligible, false) IS NOT TRUE THEN 'تصنيف غير مؤهل للرسملة'
-            WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحل'
+            WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحّل'
             WHEN e.expense_date > v_order.production_date THEN 'تاريخ المصروف بعد تاريخ التشغيلة'
             WHEN coalesce(l.cost_center_id, e.cost_center_id) IS DISTINCT FROM v_order.cost_center_id
               THEN 'مركز تكلفة مختلف'
             WHEN l.net_amount <= 0 THEN 'صافي السطر غير موجب'
+            WHEN NOT EXISTS (
+              SELECT 1 FROM public.production_order_cost_allocations x
+               WHERE x.expense_line_id = l.id)
+             AND coalesce(public.expense_line_production_base_amount(
+                     l.net_amount, l.tax_amount, e.tax_recoverable), 0)
+                 - coalesce((SELECT sum(x.amount) FROM public.production_order_cost_allocations x
+                              WHERE x.expense_line_id = l.id), 0) <= 0
+              THEN 'المتاح صفر بعد التحميل السابق'
             ELSE NULL
           END
         ORDER BY e.expense_date DESC, e.reference)
@@ -213,7 +215,7 @@ BEGIN
         LEFT JOIN public.expense_categories c ON c.id = l.category_id
        WHERE e.expense_date <= v_order.production_date
          AND (coalesce(c.production_cost_eligible, false) IS FALSE
-              OR coalesce(l.cost_center_id, e.cost_center_id) IS DISTINCT FROM v_order.cost_center_id)
+              OR coalesce(l.cost_center_id, e.cost_center_id) = v_order.cost_center_id)
       ), '[]'::jsonb),
     'summary', jsonb_build_object(
       'wip_debit', round(coalesce((
@@ -228,24 +230,29 @@ BEGIN
         WHERE je.source_type IN ('production_material_issue', 'production_completion')
           AND je.source_id = v_order.id
           AND jl.account_id = (SELECT id FROM public.accounts WHERE code = '1312')), 0), 2),
-      'conversion_from_expenses', round(v_subtotal_conversion, 2),
-      'unallocated_conversion', round(coalesce(v_order.conversion_cost, 0) - v_subtotal_conversion, 2),
+      'conversion_from_expenses', round(coalesce((
+        SELECT sum(a.amount) FROM public.production_order_cost_allocations a
+         WHERE a.production_order_id = v_order.id), 0), 2),
+      'unallocated_conversion', round(coalesce(v_order.conversion_cost, 0) - coalesce((
+        SELECT sum(a.amount) FROM public.production_order_cost_allocations a
+         WHERE a.production_order_id = v_order.id), 0), 2), 2),
       'material_subtotal', round(v_subtotal_material, 2),
       'conversion_subtotal', round(v_subtotal_conversion, 2),
       'wip_total_from_parts', v_total_wip,
       'rounding_variance', v_variance,
       'wip_balanced',
-        ((v_total_wip = coalesce(v_order.total_cost, 0)) AND abs(v_variance) < 0.01),
+        (round(v_subtotal_material + v_subtotal_conversion, 2) = v_order.total_cost)
+        AND abs(v_variance) < 0.01,
       'allocation_basis', 'RELATIVE_SALES_VALUE'
     )
-  );
+  ) INTO v_result;
+
+  RETURN v_result;
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.production_order_cost_detail(uuid)
-  FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.production_order_cost_detail(uuid)
-  TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.production_order_cost_detail(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.production_order_cost_detail(uuid) TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.production_order_cost_detail(uuid) IS
   'تفاصيل تكلفة أمر إنتاج: المواد والمصادر المحملة والنواتج والفاقد والقيود. مرجع المصروف هو expense_entries.reference.';
@@ -295,10 +302,8 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.production_order_history(integer)
-  FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.production_order_history(integer)
-  TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.production_order_history(integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.production_order_history(integer) TO authenticated, service_role;
 
 COMMENT ON FUNCTION public.production_order_history(integer) IS
   'سجل أوامر الإنتاج للعرض: الأعمدة الأساسية + created_at (وقت الترحيل) بحد أقصى 500 سطر.';

@@ -9,6 +9,7 @@ export interface SplitPaymentMethodOption {
   nameEn?: string | null;
   legacyValue: string;
   requiresReference?: boolean;
+  ledgerKind?: "CASH" | "BANK" | "WALLET" | "CARD" | "CREDIT" | "OTHER";
 }
 
 export interface SplitPaymentEditorLine {
@@ -17,12 +18,21 @@ export interface SplitPaymentEditorLine {
   amount: string;
   reference?: string;
   autoAmount?: boolean;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+}
+
+export interface SplitPaymentAccountOptions {
+  cashboxes?: Array<{ id: string; label: string }>;
+  banks?: Array<{ id: string; label: string }>;
+  wallets?: Array<{ id: string; label: string }>;
 }
 
 interface SplitPaymentEditorProps {
   total: number;
   lines: SplitPaymentEditorLine[];
   methods: SplitPaymentMethodOption[];
+  accountOptions?: SplitPaymentAccountOptions;
   onChange: (lines: SplitPaymentEditorLine[]) => void;
   lang?: "ar" | "en";
   disabled?: boolean;
@@ -33,6 +43,7 @@ export function SplitPaymentEditor({
   total,
   lines,
   methods,
+  accountOptions,
   onChange,
   lang = "ar",
   disabled,
@@ -91,6 +102,16 @@ export function SplitPaymentEditor({
           const choices = methods.filter(
             (method) => method.id === row.methodId || !used.has(method.legacyValue),
           );
+          const accounts =
+            row.method?.ledgerKind === "CASH"
+              ? accountOptions?.cashboxes
+              : row.method?.ledgerKind === "WALLET"
+                ? accountOptions?.wallets
+                : row.method?.ledgerKind === "BANK" || row.method?.ledgerKind === "CARD"
+                  ? accountOptions?.banks
+                  : undefined;
+          const accountValue =
+            row.method?.ledgerKind === "CASH" ? row.cashboxId : row.bankAccountId;
           return (
             <div
               key={row.key}
@@ -99,9 +120,23 @@ export function SplitPaymentEditor({
               <select
                 value={row.methodId}
                 disabled={disabled}
-                onChange={(event) =>
-                  update(row.key, { methodId: event.target.value, reference: "" })
-                }
+                onChange={(event) => {
+                  const method = methods.find((candidate) => candidate.id === event.target.value);
+                  update(row.key, {
+                    methodId: event.target.value,
+                    reference: "",
+                    cashboxId:
+                      method?.ledgerKind === "CASH"
+                        ? (accountOptions?.cashboxes?.[0]?.id ?? null)
+                        : null,
+                    bankAccountId:
+                      method?.ledgerKind === "WALLET"
+                        ? (accountOptions?.wallets?.[0]?.id ?? null)
+                        : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
+                          ? (accountOptions?.banks?.[0]?.id ?? null)
+                          : null,
+                  });
+                }}
                 aria-label={isAr ? "طريقة الدفع" : "Payment method"}
                 className="h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-xs font-semibold outline-none focus:border-primary"
               >
@@ -133,6 +168,40 @@ export function SplitPaymentEditor({
               >
                 <Trash2 className="size-4" />
               </button>
+              {accounts && accounts.length > 1 && (
+                <select
+                  value={accountValue ?? accounts[0]?.id ?? ""}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    update(
+                      row.key,
+                      row.method?.ledgerKind === "CASH"
+                        ? { cashboxId: event.target.value }
+                        : { bankAccountId: event.target.value },
+                    )
+                  }
+                  aria-label={
+                    isAr
+                      ? row.method?.ledgerKind === "CASH"
+                        ? "صندوق الدفع"
+                        : row.method?.ledgerKind === "WALLET"
+                          ? "المحفظة"
+                          : "الحساب البنكي"
+                      : row.method?.ledgerKind === "CASH"
+                        ? "Cashbox"
+                        : row.method?.ledgerKind === "WALLET"
+                          ? "Wallet"
+                          : "Bank account"
+                  }
+                  className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
+                >
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.label}
+                    </option>
+                  ))}
+                </select>
+              )}
               {row.method?.requiresReference && (
                 <input
                   value={row.reference ?? ""}

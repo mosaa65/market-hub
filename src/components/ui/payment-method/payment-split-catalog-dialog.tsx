@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   SplitPaymentEditor,
+  type SplitPaymentAccountOptions,
   type SplitPaymentEditorLine,
 } from "@/components/payments/split-payment-editor";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
@@ -21,6 +22,9 @@ export interface PaymentSplitTender {
   amount: number;
   payment_method_id: string;
   reference?: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  autoAmount?: boolean;
 }
 
 interface PaymentSplitCatalogDialogProps {
@@ -29,6 +33,10 @@ interface PaymentSplitCatalogDialogProps {
   total: number;
   context: PaymentContext;
   initialLines?: SplitPaymentEditorLine[];
+  accountOptions?: SplitPaymentAccountOptions;
+  defaultCashboxId?: string | null;
+  defaultBankAccountId?: string | null;
+  defaultWalletAccountId?: string | null;
   onConfirm: (lines: PaymentSplitTender[]) => void;
 }
 
@@ -39,6 +47,10 @@ export function PaymentSplitCatalogDialog({
   total,
   context,
   initialLines,
+  accountOptions,
+  defaultCashboxId,
+  defaultBankAccountId,
+  defaultWalletAccountId,
   onConfirm,
 }: PaymentSplitCatalogDialogProps) {
   const { lang } = useI18n();
@@ -59,6 +71,7 @@ export function PaymentSplitCatalogDialog({
         nameEn: method.nameEn,
         legacyValue: method.legacyValue,
         requiresReference: method.requiresReference,
+        ledgerKind: method.ledgerKind,
       })),
     [tenderMethods],
   );
@@ -73,12 +86,49 @@ export function PaymentSplitCatalogDialog({
       tenderMethods.find((method) => method.legacyValue === "cash") ?? tenderMethods[0];
     setLines(
       validInitial.length
-        ? validInitial
+        ? validInitial.map((line) => {
+            const method = tenderMethods.find((candidate) => candidate.id === line.methodId);
+            return {
+              ...line,
+              amount: line.autoAmount ? String(total) : line.amount,
+              cashboxId:
+                line.cashboxId ?? (method?.ledgerKind === "CASH" ? defaultCashboxId : undefined),
+              bankAccountId:
+                line.bankAccountId ??
+                (method?.ledgerKind === "WALLET"
+                  ? defaultWalletAccountId
+                  : method?.ledgerKind === "BANK" || method?.ledgerKind === "CARD"
+                    ? defaultBankAccountId
+                    : undefined),
+            };
+          })
         : firstMethod
-          ? [{ key: crypto.randomUUID(), methodId: firstMethod.id, amount: String(total) }]
+          ? [
+              {
+                key: crypto.randomUUID(),
+                methodId: firstMethod.id,
+                amount: String(total),
+                autoAmount: true,
+                cashboxId: firstMethod.ledgerKind === "CASH" ? defaultCashboxId : undefined,
+                bankAccountId:
+                  firstMethod.ledgerKind === "WALLET"
+                    ? defaultWalletAccountId
+                    : firstMethod.ledgerKind === "BANK" || firstMethod.ledgerKind === "CARD"
+                      ? defaultBankAccountId
+                      : undefined,
+              },
+            ]
           : [],
     );
-  }, [open, initialLines, tenderMethods, total]);
+  }, [
+    open,
+    initialLines,
+    tenderMethods,
+    total,
+    defaultCashboxId,
+    defaultBankAccountId,
+    defaultWalletAccountId,
+  ]);
 
   const paid = lines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
   const invalid =
@@ -119,6 +169,7 @@ export function PaymentSplitCatalogDialog({
           total={total}
           lines={lines}
           methods={editorMethods}
+          accountOptions={accountOptions}
           onChange={setLines}
           lang={isAr ? "ar" : "en"}
         />
@@ -152,6 +203,17 @@ export function PaymentSplitCatalogDialog({
                     amount: Math.round(Number(line.amount) * 100) / 100,
                     payment_method_id: method.id,
                     reference: line.reference?.trim() || undefined,
+                    cashboxId:
+                      line.cashboxId ??
+                      (method.ledgerKind === "CASH" ? accountOptions?.cashboxes?.[0]?.id : null),
+                    bankAccountId:
+                      line.bankAccountId ??
+                      (method.ledgerKind === "WALLET"
+                        ? accountOptions?.wallets?.[0]?.id
+                        : method.ledgerKind === "BANK" || method.ledgerKind === "CARD"
+                          ? accountOptions?.banks?.[0]?.id
+                          : null),
+                    autoAmount: line.autoAmount,
                   };
                 }),
               );

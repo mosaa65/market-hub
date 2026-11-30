@@ -85,13 +85,8 @@ import {
   paymentUiText,
   type LegacyPaymentValue,
 } from "@/lib/payments/payment-methods";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
 import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { AmountInput } from "@/components/commerce/amount-input";
 import {
@@ -193,20 +188,6 @@ interface Compatibility {
   product_id: string;
   vehicle_model_id: string;
 }
-
-interface SplitPaymentLine {
-  key: string;
-  methodId: string;
-  amount: string;
-  autoAmount?: boolean;
-  reference?: string;
-  cashboxId?: string | null;
-  bankAccountId?: string | null;
-}
-
-// Migration 64 records split tenders before posting and resolves each tender's
-// ledger account, so the POS split flow can submit a real accounting breakdown.
-const POS_SPLIT_LEDGER_POSTING_READY = true;
 
 const posGuideConfig: PageGuideConfig = {
   title: "دليل نقطة البيع والكاشير المتقدم (POS)",
@@ -437,7 +418,8 @@ function POSPage() {
 
   const [isSplitPayment, setIsSplitPayment] = useState(false);
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
-  const [splitPayments, setSplitPayments] = useState<SplitPaymentLine[]>([]);
+  const [splitPayments, setSplitPayments] = useState<SplitPaymentEditorLine[]>([]);
+  const splitConfirmedRef = useRef(false);
 
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
 
@@ -1829,73 +1811,10 @@ function POSPage() {
   });
 
   function startSplitPayment() {
-    const defaultMethod =
-      supportedSplitMethods.find((method) => method.legacyValue === "cash") ??
-      supportedSplitMethods[0];
-    const defaultTender = defaultMethod
-      ? defaultMethod.ledgerKind === "CASH"
-        ? { cashboxId: defaultCashbox?.id ?? null }
-        : defaultMethod.ledgerKind === "WALLET"
-          ? { bankAccountId: defaultWallet?.id ?? null }
-          : defaultMethod.ledgerKind === "BANK" || defaultMethod.ledgerKind === "CARD"
-            ? { bankAccountId: defaultBank?.id ?? null }
-            : {}
-      : {};
+    splitConfirmedRef.current = false;
     setIsSplitPayment(true);
     setSplitEditorOpen(true);
     setPaid("");
-    setSplitPayments(
-      defaultMethod
-        ? [
-            {
-              key: crypto.randomUUID(),
-              methodId: defaultMethod.id,
-              amount: String(total),
-              autoAmount: true,
-              ...defaultTender,
-            },
-          ]
-        : [],
-    );
-  }
-
-  function addSplitPaymentLine() {
-    const usedLegacyValues = new Set(
-      splitPayments
-        .map(
-          (line) =>
-            supportedSplitMethods.find((method) => method.id === line.methodId)?.legacyValue,
-        )
-        .filter(Boolean),
-    );
-    const nextMethod = supportedSplitMethods.find(
-      (method) => !usedLegacyValues.has(method.legacyValue),
-    );
-    if (!nextMethod) return;
-    const defaultTender =
-      nextMethod.ledgerKind === "CASH"
-        ? { cashboxId: defaultCashbox?.id ?? null }
-        : nextMethod.ledgerKind === "WALLET"
-          ? { bankAccountId: defaultWallet?.id ?? null }
-          : nextMethod.ledgerKind === "BANK" || nextMethod.ledgerKind === "CARD"
-            ? { bankAccountId: defaultBank?.id ?? null }
-            : {};
-    setSplitPayments((current) => [
-      ...current,
-      {
-        key: crypto.randomUUID(),
-        methodId: nextMethod.id,
-        amount: "",
-        autoAmount: false,
-        ...defaultTender,
-      },
-    ]);
-  }
-
-  function updateSplitPayment(key: string, patch: Partial<SplitPaymentLine>) {
-    setSplitPayments((current) =>
-      current.map((line) => (line.key === key ? { ...line, ...patch } : line)),
-    );
   }
 
   useEffect(() => {
@@ -1904,20 +1823,14 @@ function POSPage() {
     );
   }, [total]);
 
-  function removeSplitPayment(key: string) {
-    setSplitPayments((current) => current.filter((line) => line.key !== key));
-  }
-
   // Auto-Paid & Smart Payment Logic
   // إذا كانت وسيلة الدفع "آجل" وترك حقل المدفوع فارغاً، فالافتراضي هو 0 (دين بالكامل)
   // أما في الوسائل الأخرى (نقدي/بطاقة/تحويل/محفظة)، فالفارغ يعني سداد كامل المبلغ تلقائياً
   const singlePaidNum = resolvePaidAmount(total, paymentMethod, paid, paidManuallyEdited);
   const cashTender = isSplitPayment ? splitPaidTotal : singlePaidNum;
 
-  // P1-4: the shared engine's verdict on the NON-split payment. The till keeps
-  // its own split allocation (two tenders by design), but a single tender now
-  // obeys exactly the same rules as the sales invoice and the milling counter:
-  // debt needs a real customer, and the system cash customer cannot hold debt.
+  // Split allocations use the shared editor; the shared payment engine still
+  // validates the single-tender path and customer debt rules.
   const singlePayment = usePaymentPanel({
     total,
     state: { method: paymentMethod, paidRaw: paid, customerId },
@@ -3374,28 +3287,14 @@ function POSPage() {
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!POS_SPLIT_LEDGER_POSTING_READY) {
-                      toast.info(
-                        lang === "ar"
-                          ? "الدفع بأكثر من طريقة سيتاح بعد اكتمال ترحيله المحاسبي"
-                          : "Split payments will be enabled after ledger posting support is complete",
-                      );
-                      return;
-                    }
-                    startSplitPayment();
-                  }}
+                  onClick={startSplitPayment}
                   disabled={cart.length === 0 || supportedSplitMethods.length === 0}
                   aria-pressed={isSplitPayment}
                   aria-label={lang === "ar" ? "الدفع بأكثر من طريقة" : "Split payment"}
                   title={
-                    POS_SPLIT_LEDGER_POSTING_READY
-                      ? lang === "ar"
-                        ? "توزيع قيمة الفاتورة على أكثر من طريقة دفع"
-                        : "Split the invoice across multiple payment methods"
-                      : lang === "ar"
-                        ? "يتطلب دعم الترحيل المحاسبي متعدد الطرق"
-                        : "Requires multi-tender ledger posting support"
+                    lang === "ar"
+                      ? "توزيع قيمة الفاتورة على أكثر من طريقة دفع"
+                      : "Split the invoice across multiple payment methods"
                   }
                   className={`grid size-8 place-items-center rounded-full border transition disabled:opacity-40 ${isSplitPayment ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-primary/10 hover:text-primary"}`}
                 >
@@ -3570,7 +3469,7 @@ function POSPage() {
                           في وضع التوزيع تُبقى القائمة متاحة («رجوع»)، فلا حاجة لزر
                           ثالث لإلغاء التوزيع.
                         */
-                    onChooseSplit={() => setSplitEditorOpen(true)}
+                    onChooseSplit={startSplitPayment}
                     isSplitMode={isSplitPayment}
                     splitSummary={
                       isSplitPayment
@@ -3789,213 +3688,44 @@ function POSPage() {
         </div>
       </div>
 
-      <Dialog
+      <PaymentSplitCatalogDialog
         open={splitEditorOpen}
         onOpenChange={(open) => {
           setSplitEditorOpen(open);
-          if (!open && splitPayments.length === 0) setIsSplitPayment(false);
+          if (!open) {
+            if (!splitConfirmedRef.current && splitPayments.length === 0) {
+              setIsSplitPayment(false);
+            }
+            splitConfirmedRef.current = false;
+          }
         }}
-      >
-        <DialogContent className="max-h-[88dvh] w-[calc(100vw-1rem)] max-w-lg overflow-y-auto rounded-2xl p-3 sm:p-5">
-          <DialogHeader>
-            <DialogTitle className="text-sm sm:text-base">
-              {lang === "ar" ? "توزيع الدفع على أكثر من طريقة" : "Split payment methods"}
-            </DialogTitle>
-            <p className="text-[11px] text-muted-foreground">
-              {lang === "ar"
-                ? "أضف كل وسيلة والمبلغ المدفوع بها. المتبقي يسجل على العميل."
-                : "Add each tender and its amount. The remaining amount is recorded against the customer."}
-            </p>
-          </DialogHeader>
-
-          <div className="space-y-2">
-            {splitPayments.map((line) => {
-              const chosen = supportedSplitMethods.find((method) => method.id === line.methodId);
-              const choices = supportedSplitMethods.filter(
-                (method) =>
-                  method.id === line.methodId ||
-                  !splitPayments.some(
-                    (other) =>
-                      other.key !== line.key &&
-                      supportedSplitMethods.find((candidate) => candidate.id === other.methodId)
-                        ?.legacyValue === method.legacyValue,
-                  ),
-              );
-              return (
-                <div
-                  key={line.key}
-                  className="grid grid-cols-[minmax(0,1fr)_minmax(6rem,0.8fr)_2.25rem] items-center gap-1.5 rounded-lg border border-border/60 p-1.5 sm:gap-2 sm:p-2"
-                >
-                  <select
-                    value={line.methodId}
-                    onChange={(event) =>
-                      updateSplitPayment(line.key, {
-                        methodId: event.target.value,
-                        reference: "",
-                        cashboxId: null,
-                        bankAccountId: null,
-                      })
-                    }
-                    aria-label={lang === "ar" ? "طريقة الدفع" : "Payment method"}
-                    className="h-9 min-w-0 rounded-full border border-border bg-background px-2 text-[11px] font-medium outline-none focus:border-primary"
-                  >
-                    {choices.map((method) => (
-                      <option key={method.id} value={method.id}>
-                        {lang === "ar" ? method.nameAr : method.nameEn || method.nameAr}
-                      </option>
-                    ))}
-                  </select>
-                  <AmountInput
-                    label={
-                      lang === "ar"
-                        ? `مبلغ ${chosen?.nameAr ?? "الدفع"}`
-                        : `${chosen?.nameEn ?? chosen?.nameAr ?? "Payment"} amount`
-                    }
-                    value={line.amount}
-                    onValueChange={(amount) =>
-                      updateSplitPayment(line.key, { amount, autoAmount: false })
-                    }
-                    invalid={isOverpaid}
-                    placeholder="0"
-                    className="h-9 rounded-full border border-border bg-background px-2 text-xs font-semibold outline-none focus:border-primary"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeSplitPayment(line.key)}
-                    aria-label={lang === "ar" ? "حذف طريقة الدفع" : "Remove payment method"}
-                    title={lang === "ar" ? "حذف" : "Remove"}
-                    className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                  {chosen?.ledgerKind === "CASH" && activeCashboxes.length > 1 && (
-                    <select
-                      value={line.cashboxId ?? defaultCashbox?.id ?? ""}
-                      onChange={(event) =>
-                        updateSplitPayment(line.key, { cashboxId: event.target.value })
-                      }
-                      aria-label={lang === "ar" ? "صندوق الدفع" : "Cashbox"}
-                      className="col-span-3 h-8 min-w-0 rounded-md border-border bg-background px-2 text-[11px]"
-                    >
-                      {activeCashboxes.map((box) => (
-                        <option key={box.id} value={box.id}>
-                          {box.name_ar}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {(chosen?.ledgerKind === "BANK" || chosen?.ledgerKind === "CARD") &&
-                    companyBanks.length > 1 && (
-                      <select
-                        value={line.bankAccountId ?? defaultBank?.id ?? ""}
-                        onChange={(event) =>
-                          updateSplitPayment(line.key, { bankAccountId: event.target.value })
-                        }
-                        aria-label={lang === "ar" ? "الحساب البنكي" : "Bank account"}
-                        className="col-span-3 h-8 min-w-0 rounded-md border-border bg-background px-2 text-[11px]"
-                      >
-                        {companyBanks.map((account) => (
-                          <option key={account.id} value={account.id}>
-                            {account.name_ar}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-                  {chosen?.ledgerKind === "WALLET" && companyWallets.length > 1 && (
-                    <select
-                      value={line.bankAccountId ?? defaultWallet?.id ?? ""}
-                      onChange={(event) =>
-                        updateSplitPayment(line.key, { bankAccountId: event.target.value })
-                      }
-                      aria-label={lang === "ar" ? "المحفظة" : "Wallet"}
-                      className="col-span-3 h-8 min-w-0 rounded-md border-border bg-background px-2 text-[11px]"
-                    >
-                      {companyWallets.map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.name_ar}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  {chosen?.requiresReference && (
-                    <input
-                      type="text"
-                      value={line.reference ?? ""}
-                      onChange={(event) =>
-                        updateSplitPayment(line.key, { reference: event.target.value })
-                      }
-                      aria-label={
-                        lang === "ar"
-                          ? `مرجع ${chosen.nameAr}`
-                          : `${chosen.nameEn || chosen.nameAr} reference`
-                      }
-                      placeholder={lang === "ar" ? "رقم المرجع" : "Reference"}
-                      className="col-span-3 h-8 min-w-0 rounded-full border border-border bg-background px-3 text-[11px] outline-none focus:border-primary"
-                    />
-                  )}
-                </div>
-              );
-            })}
-            <button
-              type="button"
-              onClick={addSplitPaymentLine}
-              disabled={splitPayments.length >= supportedSplitMethods.length}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-3 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-40"
-            >
-              <Plus className="size-4" />
-              {lang === "ar" ? "إضافة طريقة دفع" : "Add payment method"}
-            </button>
-          </div>
-
-          <div className="space-y-1 rounded-xl border border-primary/20 bg-primary/[0.04] p-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">
-                {lang === "ar" ? "إجمالي الفاتورة" : "Invoice total"}
-              </span>
-              <span className="font-mono font-semibold">{money(total)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">{lang === "ar" ? "المدفوع" : "Paid"}</span>
-              <span className="font-mono font-semibold">{money(splitPaidTotal)}</span>
-            </div>
-            <div className="flex items-center justify-between border-t border-border/50 pt-1">
-              <span className="text-muted-foreground">
-                {lang === "ar" ? "المتبقي على العميل" : "Customer balance"}
-              </span>
-              <span className="font-mono font-bold text-amber-600">{money(remainingDebt)}</span>
-            </div>
-            {isOverpaid && (
-              <p role="alert" className="pt-1 text-[11px] font-semibold text-destructive">
-                {lang === "ar"
-                  ? "مجموع الدفعات يتجاوز إجمالي الفاتورة"
-                  : "Payment total exceeds invoice total"}
-              </p>
-            )}
-            {splitDebtBlockReason && (
-              <p role="alert" className="pt-1 text-[11px] font-semibold text-destructive">
-                {splitDebtBlockReason}
-              </p>
-            )}
-          </div>
-
-          <DialogFooter>
-            <button
-              type="button"
-              onClick={() => setSplitEditorOpen(false)}
-              disabled={
-                splitMethodCount === 0 ||
-                isOverpaid ||
-                hasInvalidSplitLine ||
-                missingSplitReference ||
-                Boolean(splitDebtBlockReason)
-              }
-              className="h-9 rounded-full bg-primary px-5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
-            >
-              {lang === "ar" ? "تم" : "Done"}
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        total={total}
+        context="pos"
+        initialLines={splitPayments}
+        accountOptions={{
+          cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+          banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+          wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
+        }}
+        defaultCashboxId={defaultCashbox?.id}
+        defaultBankAccountId={defaultBank?.id}
+        defaultWalletAccountId={defaultWallet?.id}
+        onConfirm={(tenders) => {
+          const lines = tenders.map((tender, index) => ({
+            key: `${tender.payment_method_id}-${index}`,
+            methodId: tender.payment_method_id,
+            amount: String(tender.amount),
+            reference: tender.reference,
+            cashboxId: tender.cashboxId,
+            bankAccountId: tender.bankAccountId,
+            autoAmount: tender.autoAmount,
+          }));
+          setSplitPayments(lines);
+          setIsSplitPayment(true);
+          setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+          splitConfirmedRef.current = true;
+        }}
+      />
 
       {/* Barcode Scanner Dialog */}
       <BarcodeScanner
