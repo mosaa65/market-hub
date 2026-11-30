@@ -100,6 +100,8 @@ export interface ProductionOrderSummary {
   id: string;
   order_number: string;
   production_date: string;
+  /** لحظة إنشاء التشغيلة — يُعرض وقتها بجانب تاريخ الإنتاج في السجل. */
+  created_at: string | null;
   status: string;
   warehouse_id: string;
   cost_center_id: string | null;

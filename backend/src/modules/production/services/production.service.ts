@@ -322,10 +322,20 @@ export class ProductionService {
         // ولا يحتوي عمود tax_amount على مستوى الرأس — الضريبة ملك للسطور فقط.
         const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
         const entryDate = businessTodayKey(); // تاريخ الترحيل الفعلي (date) بخلاف expense_date
+        /*
+         * الحالة POSTED تتطلب posting_date وposted_by وposted_at (قيد الجدول)، وكان
+         * إغفالها يجعل الترحيل يفشل بخطأ عمود. status/source_kind/entry_type أنواع
+         * تعداد، والقيمة النصية تُحوَّل صريحاً لتفادي خطأ التعيين النصي.
+         */
         const { rows: entryRows } = await tx.query<{ id: string }>(
           `INSERT INTO public.expense_entries
-             (reference, entry_type, status, source_kind, expense_date, posting_date, cost_center_id, warehouse_id, description, note, total_amount, line_count, currency, created_by)
-           VALUES ($1, 'DIRECT', 'POSTED', 'MANUAL', $2::date, $3::date, $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER', $9::uuid)
+             (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,
+              cost_center_id, warehouse_id, description, note, total_amount, line_count, currency,
+              created_by, posted_by, posted_at)
+           VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
+                   'MANUAL'::public.expense_source_kind, 'NONE'::public.payee_type, $2::date, $3::date,
+                   $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER',
+                   $9::uuid, $9::uuid, now())
            RETURNING id::text AS id`,
           [
             entryNumber,
@@ -352,9 +362,43 @@ export class ProductionService {
             dc.category_id,
             dc.description ?? `تكلفة تصنيع مباشرة لأمر ${orderNumber}`,
             String(amount),
-            input.costCenterId ?? null,
+            input.costCenterId ?? (dc as { cost_center_id?: string | null }).cost_center_id ?? null,
           ],
         );
+
+        /*
+         * صرف التكلفة المباشرة من الخزينة/البنك لحظة تسجيلها: بدون ذلك يبقى سطر
+         * 2221 «مصروفات مستحقة» دائماً بلا سداد، ولا يظهر أثر نقدي في الصندوق أو
+         * البنك كما في شاشة المصروفات. المصدر يُحل من وسيلة الدفع الحقيقية.
+         */
+        const vesselAccountCode = await this.expensesRepo.resolveVesselAccountCode(tx, {
+          paymentMethodId: dc.payment_method_id ?? null,
+          bankAccountId: dc.bank_account_id ?? null,
+          cashboxId: dc.cashbox_id ?? null,
+        });
+        await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `صرف تكلفة إنتاج مباشرة لأمر ${orderNumber}`,
+          entryDate: entryDate,
+          sourceType: "production_direct_cost_payment",
+          sourceId: entryId,
+          isSystem: true,
+          lines: [
+            {
+              account_code: "2221", // إقفال المصروف المستحق
+              debit: amount,
+              memo: `سداد تكلفة ${catRows[0].label} لأمر ${orderNumber}`,
+            },
+            {
+              account_code: vesselAccountCode, // صندوق / بنك / محفظة / بطاقة
+              credit: amount,
+              memo: `صرف من ${vesselAccountCode}`,
+            },
+          ],
+        });
+        await tx.query("UPDATE public.expense_entries SET paid_amount = $2::numeric WHERE id = $1::uuid", [
+          entryId,
+          String(amount),
+        ]);
 
         mergedExpenses.push({
           expense_line_id: lineRows[0].id,
@@ -378,7 +422,7 @@ export class ProductionService {
         }
         const lineCost = roundN(e.amount, 2);
         if (lineCost <= 0) throw new BusinessRuleError("قيمة تحميل المصروف يجب أن تكون موجبة");
-        if (lineCost > line.availableAmount + 0.005) {
+        if (lineCost > roundN(line.availableAmount, 2) + 0.005) {
           throw new BusinessRuleError(
             `قيمة تحميل المصروف ${lineCost} تتجاوز المتاح ${line.availableAmount}`,
           );
@@ -401,7 +445,7 @@ export class ProductionService {
           tx,
           session,
           {
-            memo: `رسملة تكلفة إنتاج من المصروف ${line.entryReference}`,
+            memo: `رسملة تكلفة إنتاج من المصروف ${line.entryReference ?? ""}`,
             entryDate: productionDate,
             sourceType: "production_expense_allocation",
             sourceId: allocationId,

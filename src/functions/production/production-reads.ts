@@ -10,7 +10,8 @@ export const productionOrderHistoryFn = async () => {
   const { data, error } = await db
     .from("production_orders")
     .select(
-      "id,order_number,production_date,status,warehouse_id,cost_center_id,material_cost,conversion_cost,total_cost,output_cost,abnormal_loss_cost,notes,completed_at,reversed_at,reversal_reason",
+      /* created_at ضروري لعرض وقت التشغيلة في السجل (العمود كان التاريخ فقط فظهر بلا وقت) */
+      "id,order_number,production_date,created_at,status,warehouse_id,cost_center_id,material_cost,conversion_cost,total_cost,output_cost,abnormal_loss_cost,notes,completed_at,reversed_at,reversal_reason",
     )
     .order("created_at", { ascending: false })
     .limit(250);
@@ -33,14 +34,21 @@ export const productionCostSourcesFn = async () => {
 };
 
 export const productionOrderCostDetailFn = async (args: { data: { orderId: string } }) => {
+  let res: unknown = null;
   try {
-    const res = await nestApi.production.getOrderCostDetail(args.data.orderId);
-    if (res && typeof res === "object") return res as { [key: string]: JsonValue };
+    res = await nestApi.production.getOrderCostDetail(args.data.orderId);
   } catch {
-    // Fallback to direct RPC
+    res = null;
   }
-  const { data } = await supabase.rpc("production_order_cost_detail", { p_order_id: args.data.orderId });
-  return (data ?? {}) as { [key: string]: JsonValue };
+  if (res && typeof res === "object" && Object.keys(res as object).length > 0) {
+    return res as { [key: string]: JsonValue };
+  }
+  // مسار احتياطي: الدالة المباشرة إن كان الخادم متأخراً عن الإصدار
+  const { data } = await supabase.rpc("production_order_cost_detail" as any, {
+    p_order_id: args.data.orderId,
+  });
+  if (data && typeof data === "object") return data as { [key: string]: JsonValue };
+  throw new Error("production cost detail unavailable");
 };
 
 export const productionOrderCostCheckFn = async (args: { data: { orderId: string } }) => {

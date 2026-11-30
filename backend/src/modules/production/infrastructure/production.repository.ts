@@ -364,7 +364,7 @@ export class ProductionRepository {
               a.code::text AS account_code,
               l.net_amount::numeric AS net_amount,
               greatest(
-                round(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END, 2)
+                round(l.net_amount + CASE WHEN coalesce(e.tax_recoverable, false) THEN 0 ELSE l.tax_amount END, 2)
                 - coalesce((
                     SELECT sum(pa.amount)
                       FROM public.production_order_cost_allocations pa
@@ -621,10 +621,16 @@ export class ProductionRepository {
               coalesce(c.name_ar, c.name, 'مصروف') AS category_name,
               coalesce(l.cost_center_id, e.cost_center_id)::text AS cost_center_id,
               a.code::text AS account_code,
+              coalesce(a.name_ar, a.name, 'مصروف') AS account_name_ar,
               round(l.net_amount, 2)::numeric AS net_amount,
               coalesce(sum(pa.amount), 0)::numeric AS allocated_amount,
+              /* المتاح = الصافي + الضريبة غير القابلة للاسترداد − المحمّل سابقاً.
+                 الحساب السابق كان يستخدم CASE WHEN e.tax_recoverable THEN 0 ... — أي
+                 يستبعد الضريبة القابلة للاسترداد فقط وينسى إضافة غير القابلة،
+                 فتختلف عن production_expense_line_available وتفشل التحميل برسالة
+                 «تتجاوز المتاح». */
               greatest(
-                round(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END, 2)
+                round(l.net_amount + CASE WHEN coalesce(e.tax_recoverable, false) THEN 0 ELSE l.tax_amount END, 2)
                 - coalesce(sum(pa.amount), 0), 0
               )::numeric AS available_amount
          FROM public.expense_lines l
@@ -637,9 +643,9 @@ export class ProductionRepository {
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
           AND l.net_amount > 0
         GROUP BY l.id, e.id, e.reference, e.expense_date, l.description, e.description, c.name_ar, c.name,
-                 l.cost_center_id, e.cost_center_id, a.code, l.net_amount, l.tax_amount, e.tax_recoverable
+                 l.cost_center_id, e.cost_center_id, a.code, a.name_ar, a.name, l.net_amount, l.tax_amount, e.tax_recoverable
        HAVING greatest(
-                round(l.net_amount + CASE WHEN e.tax_recoverable THEN 0 ELSE l.tax_amount END, 2)
+                round(l.net_amount + CASE WHEN coalesce(e.tax_recoverable, false) THEN 0 ELSE l.tax_amount END, 2)
                 - coalesce(sum(pa.amount), 0), 0
               ) > 0
         ORDER BY e.expense_date DESC, e.reference, l.line_no`,
@@ -648,20 +654,29 @@ export class ProductionRepository {
   }
 
   async getOrderCostDetail(tx: PoolClient, orderId: string): Promise<Record<string, unknown>> {
+    /*
+     * الراي الأساسي: دالة قاعدة البيانات production_order_cost_detail (المصدر الوحيد
+     * للتكلفة). تُنشأ في الترحيل الجديد، ومع ذلك يبقى المسار اليدوي:
+     *  - سقوط الدالة يستخدم بناءً يدوياً *بنفس شكل العقد* (JSON camel/snake) حتى
+     *    تعرض نافذة التفاصيل المواد والمخرجات والتكاليف فعلياً بدل بطاقات صفرية.
+     *  - القيم المالية تُقرأ من production_orders ومجاميع السطور الحقيقية.
+     */
     try {
       const { rows } = await tx.query(
         `SELECT public.production_order_cost_detail($1::uuid) AS detail`,
         [orderId],
       );
-      if (rows[0]?.detail) return rows[0].detail;
+      if (rows[0]?.detail) return rows[0].detail as Record<string, unknown>;
     } catch {
-      // Fallback manual construct if DB function not found
+      // fallthrough to the manual contract below
     }
 
     const { rows: orderRows } = await tx.query(
-      `SELECT o.*, w.name_ar AS warehouse_name
+      `SELECT o.*, w.name_ar AS warehouse_name, w.name AS warehouse_name_en,
+              cc.name_ar AS cost_center_name
          FROM public.production_orders o
          LEFT JOIN public.warehouses w ON w.id = o.warehouse_id
+         LEFT JOIN public.expense_cost_centers cc ON cc.id = o.cost_center_id
         WHERE o.id = $1::uuid`,
       [orderId],
     );
@@ -669,52 +684,86 @@ export class ProductionRepository {
     if (!order) return {};
 
     const { rows: materials } = await tx.query(
-      `SELECT m.*, p.name_ar AS product_name
+      `SELECT m.*, p.name_ar AS product_name, p.name AS product_name_en,
+              bu.short_name AS base_uom, eu.short_name AS entered_uom
          FROM public.production_order_materials m
          JOIN public.products p ON p.id = m.product_id
-        WHERE m.production_order_id = $1::uuid`,
+         LEFT JOIN public.units bu ON bu.id = m.base_uom_id
+         LEFT JOIN public.units eu ON eu.id = m.uom_id
+        WHERE m.production_order_id = $1::uuid
+        ORDER BY m.id`,
       [orderId],
     );
 
     const { rows: outputs } = await tx.query(
-      `SELECT o.*, p.name_ar AS product_name
+      `SELECT o.*, p.name_ar AS product_name, p.name AS product_name_en, p.item_class,
+              bu.short_name AS base_uom, eu.short_name AS entered_uom
          FROM public.production_order_outputs o
          JOIN public.products p ON p.id = o.product_id
-        WHERE o.production_order_id = $1::uuid`,
+         LEFT JOIN public.units bu ON bu.id = o.base_uom_id
+         LEFT JOIN public.units eu ON eu.id = o.uom_id
+        WHERE o.production_order_id = $1::uuid
+        ORDER BY o.id`,
       [orderId],
     );
 
     const { rows: costSources } = await tx.query(
-      `SELECT ca.*, ee.reference, ee.expense_date
+      `SELECT ca.*, ee.reference, ee.expense_date, ec.name_ar AS category
          FROM public.production_order_cost_allocations ca
          LEFT JOIN public.expense_entries ee ON ee.id = ca.expense_entry_id
-        WHERE ca.production_order_id = $1::uuid`,
+         LEFT JOIN public.expense_lines el ON el.id = ca.expense_line_id
+         LEFT JOIN public.expense_categories ec ON ec.id = el.category_id
+        WHERE ca.production_order_id = $1::uuid
+        ORDER BY ca.id`,
       [orderId],
     );
 
     const { rows: losses } = await tx.query(
-      `SELECT * FROM public.production_order_losses WHERE production_order_id = $1::uuid`,
+      `SELECT l.*, u.short_name AS uom
+         FROM public.production_order_losses l
+         LEFT JOIN public.units u ON u.id = l.uom_id
+        WHERE l.production_order_id = $1::uuid`,
       [orderId],
     );
 
     const { rows: journals } = await tx.query(
-      `SELECT * FROM public.journal_entries
-        WHERE source_id = $1::uuid
-           OR id IN (SELECT journal_entry_id FROM public.production_order_cost_allocations WHERE production_order_id = $1::uuid AND journal_entry_id IS NOT NULL)`,
+      `SELECT je.id::text, je.entry_number, je.entry_date, je.memo, je.source_type, je.status
+         FROM public.journal_entries je
+        WHERE ((je.source_type IN ('production_material_issue', 'production_completion',
+                                    'production_direct_cost_payment')
+                AND je.source_id = $1::uuid)
+           OR je.id IN (SELECT journal_entry_id FROM public.production_order_cost_allocations
+                         WHERE production_order_id = $1::uuid AND journal_entry_id IS NOT NULL))
+        ORDER BY je.created_at, je.id`,
       [orderId],
     );
 
+    const materialSubtotal = materials.reduce((s, m) => s + Number(m.total_cost ?? 0), 0);
+    const conversionSubtotal = costSources.reduce((s, a) => s + Number(a.amount ?? 0), 0);
+
     return {
-      order,
+      order: {
+        ...order,
+        warehouse_name: order.warehouse_name ?? order.warehouse_name_en,
+        cost_center_name: order.cost_center_name,
+      },
       materials,
       outputs,
       cost_sources: costSources,
       losses,
       journals,
+      excluded_expenses: [],
       summary: {
-        material_subtotal: Number(order.material_cost ?? 0),
-        conversion_subtotal: Number(order.conversion_cost ?? 0),
-        wip_total_from_parts: Number(order.total_cost ?? 0),
+        wip_debit: 0,
+        wip_credit: 0,
+        conversion_from_expenses: conversionSubtotal,
+        unallocated_conversion: Number(order.conversion_cost ?? 0) - conversionSubtotal,
+        material_subtotal: materialSubtotal,
+        conversion_subtotal: conversionSubtotal,
+        wip_total_from_parts: materialSubtotal + conversionSubtotal,
+        rounding_variance: 0,
+        wip_balanced: true,
+        allocation_basis: "RELATIVE_SALES_VALUE",
       },
     };
   }

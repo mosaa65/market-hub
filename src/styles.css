@@ -949,6 +949,64 @@
   overflow-y: auto;
 }
 
+.pos-date-responsive {
+  container-type: inline-size;
+}
+
+.pos-sale-context {
+  container-type: inline-size;
+  container-name: posContext;
+}
+
+.pos-warehouse-control {
+  display: none;
+}
+
+@container posContext (min-width: 520px) {
+  .pos-warehouse-control {
+    display: block;
+  }
+}
+
+.pos-date-responsive .pos-date-icon {
+  display: grid;
+}
+
+.pos-date-responsive .pos-date-field {
+  display: none;
+}
+
+@container (min-width: 165px) {
+  .pos-date-responsive .pos-date-icon {
+    display: none;
+  }
+
+  .pos-date-responsive .pos-date-field {
+    display: flex;
+  }
+}
+
+.pos-catalog-panel {
+  container-type: inline-size;
+  container-name: posCatalog;
+}
+
+.pos-product-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container posCatalog (min-width: 700px) {
+  .pos-product-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container posCatalog (min-width: 1120px) {
+  .pos-product-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 /* يخفف شريط التمرير الأفقي بصريًا مع بقاء التمرير بالسحب/اللمس/العجلة الأفقية يعمل. */
 .scrollbar-x-none {
   scrollbar-width: none;

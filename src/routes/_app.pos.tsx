@@ -53,7 +53,7 @@ import { BarcodeScanner } from "@/components/barcode-scanner";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { useMillingMode } from "@/lib/milling-mode";
-import { useIsDesktop, useMediaQuery } from "@/hooks/use-media-query";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { formatUnitLabel } from "@/lib/unit-label";
 import { CartLine as CartLineRow } from "@/components/commerce/cart-line";
@@ -412,7 +412,7 @@ function POSPage() {
   const [saleDate, setSaleDate] = useState(todayKey);
 
   // Mobile workspace: catalogue is never mounted behind the cart on phones.
-  const isDesktop = useIsDesktop();
+  const isDesktop = useMediaQuery("(min-width: 900px)");
   // Keyboard-only operation: the checkout column is one navigation scope, so
   // arrows/Enter walk method → reference → paid → discount → note → pay without
   // ever touching the pointer. The product catalogue is deliberately outside it.
@@ -2481,10 +2481,10 @@ function POSPage() {
       <SectionSideNav section="sales" className="pos-side-nav" />
       {/* ─── Compact Executive POS Workspace Shell ─── */}
       {/* الحشو والفجوات مصغّرة — لا تسرق مساحة من الهيدر والفوتر واللوحتين */}
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 lg:grid-cols-[minmax(0,1fr)_clamp(360px,26vw,440px)] lg:grid-rows-[auto_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 min-[900px]:grid-cols-[minmax(0,1fr)_clamp(320px,25vw,400px)] min-[900px]:grid-rows-[auto_minmax(0,1fr)]">
         <div className="hidden min-w-0 items-center justify-end gap-2 px-1 py-0.5 sm:flex lg:col-span-2 lg:row-start-1 lg:shrink-0" />
         {/* ─── Top Executive Command Deck ─── */}
-        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 min-[900px]:hidden">
           {/* Quick Command Controls: Customer, Balance, Date, Warehouse, Service */}
           <div className="flex w-full min-w-0 flex-1 items-center gap-1 sm:gap-1.5 md:gap-2">
             {/* Customer Selector with VIP Badge */}
@@ -2497,7 +2497,7 @@ function POSPage() {
                 label={lang === "ar" ? "العميل" : "Customer"}
                 emptyLabel={t("pos.walkin")}
                 kind="customer"
-                className="h-10 min-w-0 w-[clamp(9rem,24vw,15rem)] max-w-[15rem] rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07] md:w-[clamp(11rem,28vw,18rem)]"
+                className="h-10 w-full min-w-0 max-w-none flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
               />
               <button
                 type="button"
@@ -2604,14 +2604,14 @@ function POSPage() {
         </header>
 
         {/* ─── Main Content Split: Products Catalog (Desktop) & Cart (All) ─── */}
-        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 lg:contents">
+        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 min-[900px]:contents">
           {/* ─── Products Panel (Desktop & Tablet) ─── */}
           {isDesktop && (
-            <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 lg:col-start-1 lg:row-start-2">
+            <div className="pos-catalog-panel flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 min-[900px]:col-start-1 min-[900px]:row-start-2">
               <div className="mb-1.5 rounded-xl border border-border/70 bg-surface/90 p-1.5 shadow-sm sm:rounded-2xl sm:p-2">
-                <div className="flex flex-col gap-2 xl:flex-row xl:items-center">
-                  <div className="min-w-0 flex-1">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                <div className="pos-sale-context flex min-w-0 items-center gap-1.5">
+                  <div className="min-w-[170px] flex-1">
+                    <div className="mb-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground min-[1200px]:block">
                       {lang === "ar" ? "البيانات الأساسية" : "Sale context"}
                     </div>
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -2623,7 +2623,7 @@ function POSPage() {
                         label={lang === "ar" ? "العميل" : "Customer"}
                         emptyLabel={t("pos.walkin")}
                         kind="customer"
-                        className="h-10 min-w-0 w-[clamp(9rem,24vw,15rem)] max-w-[15rem] rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07] md:w-[clamp(11rem,28vw,18rem)]"
+                        className="h-10 w-full min-w-0 max-w-none flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
                       />
                       <button
                         type="button"
@@ -2638,16 +2638,13 @@ function POSPage() {
                   </div>
 
                   {isModuleEnabled("multi_warehouse") && warehouses.length > 1 && (
-                    <div className="relative min-w-[150px] xl:w-[170px]">
-                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-                        {lang === "ar" ? "المستودع" : "Warehouse"}
-                      </label>
+                    <div className="pos-warehouse-control relative w-[min(22vw,140px)] min-w-[88px] shrink-0">
                       <select
                         dir={lang === "ar" ? "rtl" : "ltr"}
                         aria-label={lang === "ar" ? "المستودع" : "Warehouse"}
                         value={warehouseId}
                         onChange={(e) => setWarehouseId(e.target.value)}
-                        className="h-10 w-full appearance-none rounded-2xl border border-border/80 bg-surface/90 px-3 text-xs font-medium text-foreground outline-none transition hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        className="h-10 w-full appearance-none rounded-2xl border border-border/80 bg-surface/90 px-2 text-[11px] font-medium text-foreground outline-none transition hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/20"
                       >
                         {warehouses.map((w) => (
                           <option key={w.id} value={w.id}>
@@ -2658,8 +2655,8 @@ function POSPage() {
                     </div>
                   )}
 
-                  <div className="min-w-[170px] xl:w-[190px]">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  <div className="pos-sale-date min-w-0 shrink">
+                    <div className="mb-1 hidden text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground min-[1200px]:block">
                       {lang === "ar" ? "تاريخ البيع" : "Invoice date"}
                     </div>
                     <PosDatePicker
@@ -2667,10 +2664,13 @@ function POSPage() {
                       onChange={setSaleDate}
                       lang={lang}
                       label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
+                      responsive
+                      className="pos-date-responsive w-full min-w-[36px]"
+                      controlClassName="!min-w-0"
                     />
                   </div>
 
-                  <div className="flex items-center gap-1.5 self-end pb-1 xl:pb-0">
+                  <div className="pos-context-actions flex items-center gap-1.5 self-end pb-1 xl:pb-0">
                     {catalogConfig.enableBarcode &&
                       (isDesktop && !isTouchDevice ? (
                         <button
@@ -2866,7 +2866,7 @@ function POSPage() {
                   </div>
                 ) : viewMode === "cards" ? (
                   /* ─── Mode 1: Luxury Grid Cards ─── */
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                  <div className="pos-product-grid grid gap-2.5">
                     {visibleFiltered.map((p) => {
                       const stock = stockMap[p.id] ?? 0;
                       const saleUom = getDefaultSaleUom(p);
@@ -3353,7 +3353,7 @@ function POSPage() {
           )}
 
           {/* ─── Cart Panel (Primary Workspace on All Devices) ─── */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 lg:col-start-2 lg:row-start-2">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 min-[900px]:col-start-2 min-[900px]:row-start-2">
             {/* Cart Header */}
             <div className="mb-1 flex shrink-0 items-center justify-between border-b border-border/60 px-1 pb-1.5">
               <div className="flex items-center gap-2">

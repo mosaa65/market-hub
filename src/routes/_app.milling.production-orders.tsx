@@ -63,6 +63,22 @@ export const Route = createFileRoute("/_app/milling/production-orders")({
   },
 });
 
+/**
+ * badge التاريخ والوقت للتشغيلة: التاريخ وحده هو تاريخ الإنتاج (يوم بلا وقت)،
+ * فالوقت يُقرأ من created_at (لحظة الترحيل الفعلي). تمرير التاريخ وحده إلى
+ * VortexDateBadge كان ينتج «١٢:٠٠ ص» زائفاً (منتصف ليل اليوم الذي يسبق المنطقة
+ * الزمنية) ويخفي الوقت الحقيقي — لذلك يُدمج الاثنان صراحةً هنا.
+ */
+function orderDateTime(order: ProductionOrderSummary): string {
+  const created = order.created_at;
+  const day = String(order.production_date ?? "").slice(0, 10);
+  if (!created) return order.production_date;
+  const parsed = new Date(created);
+  if (Number.isNaN(parsed.getTime())) return created;
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return `${day || created.slice(0, 10)}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:00`;
+}
+
 type StatusFilterTab = "all" | "posted" | "reversed" | "other";
 
 export function ProductionOrderHistoryPage() {
@@ -144,35 +160,54 @@ export function ProductionOrderHistoryPage() {
       setPreparingOrderId(order.id);
       try {
         const detail: ProductionOrderCostDetail = await loadProductionOrderCostDetail(order.id);
+        /*
+         * السند يحتاج أن يفرّق بين المدخلات والمخرجات. كان البند يُوسم برقم الحساب
+         * (حساب 1311) بدل نوعه، فيختلط المخزون المصروف بالمنتج التام على الورق.
+         * هنا يُوسم كل سطر بما هو: مادة مصروفة / ناتج تام / ناتج جانبي.
+         */
         const materials = (detail.materials ?? []).map((raw: any) => ({
           product: raw.product_name ?? raw.product_id ?? "—",
           qty: Number(raw.entered_quantity ?? raw.base_quantity ?? 0),
           unit: raw.entered_uom ?? raw.base_uom ?? "",
           price: Number(raw.unit_cost ?? 0),
           total: Number(raw.total_cost ?? 0),
+          note: isRtl ? "مادة مصروفة" : "Material issued",
         }));
         const outputs = (detail.outputs ?? []).map((raw: any) => ({
           product: `${raw.product_name ?? raw.product_id ?? "—"}${
-            raw.item_class === "BY_PRODUCT" ? " (ناتج جانبي)" : ""
+            raw.item_class === "BY_PRODUCT" ? (isRtl ? " (ناتج جانبي)" : " (by-product)") : ""
           }`,
           qty: Number(raw.base_quantity ?? 0),
           unit: raw.base_uom ?? "",
           price: Number(raw.unit_cost ?? 0),
           total: Number(raw.allocated_cost ?? raw.actual_stock_cost ?? 0),
-          note: raw.batch_number ? `دفعة ${raw.batch_number}` : undefined,
+          note: [
+            isRtl
+              ? raw.item_class === "BY_PRODUCT"
+                ? "ناتج جانبي"
+                : "منتج تام"
+              : raw.item_class === "BY_PRODUCT"
+                ? "By-product"
+                : "Finished good",
+            raw.batch_number ? `${isRtl ? "دفعة" : "Batch"} ${raw.batch_number}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
         }));
         setPrintDoc({
           docType: "production_order",
           title: isRtl ? "سند تشغيلة إنتاج" : "Production Run Voucher",
           number: order.order_number,
-          date: order.production_date,
+          date: orderDateTime(order),
           partyLabel: isRtl ? "المستودع:" : "Warehouse:",
           partyName: warehousesById.get(order.warehouse_id) ?? undefined,
           warehouse: warehousesById.get(order.warehouse_id) ?? undefined,
           movementType: isRtl ? "تشغيلة إنتاج" : "Production run",
           status: statusLabel(order.status),
           lines: [...materials, ...outputs],
+          // المنبع من الإجماليات الفعلية: المواد + التحويل = تكلفة التشغيلة
           subtotal: Number(order.material_cost) || 0,
+          tax: Number(order.conversion_cost) || 0,
           total: Number(order.total_cost) || 0,
           notes: order.notes ?? undefined,
           options: { showFinancialDetails: true, showMovementInfo: true, showSignatures: true },
@@ -324,7 +359,12 @@ export function ProductionOrderHistoryPage() {
       name: string;
       name_ar: string | null;
     }[];
-    if (hasMultiWarehouse && warehouses.length > 0) {
+    /*
+     * فلتر المستودع كان يُخفي عندما تكون وحدة المستودعات المتعددة معطّلة، فبقيت
+     * الفلترة على مستوى المستودع غير موجودة رغم وجود مستودعات فعلية في الشركة.
+     * عرض الفلتر يتبع وجود مستودعات مسجلة، لا تفعيل وحدة إضافية.
+     */
+    if (warehouses.length > 1) {
       defs.push({
         key: "warehouse",
         label: isRtl ? "المستودع" : "Warehouse",
@@ -340,7 +380,7 @@ export function ProductionOrderHistoryPage() {
     }
 
     return defs;
-  }, [isRtl, query.data, hasMultiWarehouse]);
+  }, [isRtl, query.data]);
 
   // تصفية وترتيب السجلات
   const filteredRows = useMemo(() => {
@@ -384,9 +424,7 @@ export function ProductionOrderHistoryPage() {
 
       // 2د. فلتر الفترة الزمنية (تاريخ الإنتاج)
       const dateFilter = filters.date as unknown as
-        | { from?: string; to?: string }
-        | string
-        | undefined;
+        { from?: string; to?: string } | string | undefined;
       if (dateFilter) {
         const from = typeof dateFilter === "string" ? dateFilter : dateFilter.from;
         const to = typeof dateFilter === "string" ? undefined : dateFilter.to;
@@ -488,18 +526,13 @@ export function ProductionOrderHistoryPage() {
                 )}
               </button>
             </div>
-            <VortexDateBadge
-              date={order.production_date}
-              variant="formal"
-              size="sm"
-              showTime
-            />
+            <VortexDateBadge date={orderDateTime(order)} variant="formal" size="sm" showTime />
           </div>
         ),
       },
     ];
 
-    if (hasMultiWarehouse) {
+    if (warehousesById.size > 1) {
       cols.push({
         key: "warehouse",
         header: isRtl ? "المستودع" : "Warehouse",
@@ -632,10 +665,9 @@ export function ProductionOrderHistoryPage() {
     return cols;
   }, [
     isRtl,
-    hasMultiWarehouse,
+    warehousesById,
     copiedOrderId,
     copyOrderNumber,
-    warehousesById,
     statusLabel,
     openPrintPreview,
     preparingOrderId,
@@ -649,8 +681,8 @@ export function ProductionOrderHistoryPage() {
           title={isRtl ? "سجلات تشغيلات الإنتاج" : "Production Run Register"}
           subtitle={
             isRtl
-              ? "متابعة تشغيلات الإنتاج، تكاليف المواد الخام ومصاريف التحويل، ومخرجات المخزون وعكس العمليات."
-              : "Track production runs, raw materials, conversion costs, output stock valuation, and reversal audits."
+              ? "متابعة تشغيلات الإنتاج، تكاليف المواد الخام ومصاريف التحويل، ومخرجات المخزون وأثرها المحاسبي."
+              : "Track production runs, raw materials, conversion costs, output stock valuation, and ledger impact."
           }
           actions={
             <div className="flex items-center gap-2">
@@ -679,8 +711,8 @@ export function ProductionOrderHistoryPage() {
           }
         />
 
-        {/* ─── Metric Cards Strip (Exact Sales/Vortex Design) ─── */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+        {/* ─── Metric Cards Strip — نفس شبكة بطاقات المبيعات المتجاوبة (٢ ← ٣ ← ٥) ─── */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
           <VortexMetricCard
             title={isRtl ? "إجمالي التشغيلات" : "Total Runs"}
             value={toSystemDigits(String(metrics.totalCount))}
@@ -784,7 +816,7 @@ export function ProductionOrderHistoryPage() {
           sort={sort}
           onSortChange={setSort}
           cardsGridClassName="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4"
-          minWidth={hasMultiWarehouse ? 1080 : 960}
+          minWidth={warehousesById.size > 1 ? 1080 : 960}
           horizontalScroll={tableUsesHorizontalScroll}
           onRowClick={(order) => setCostOrder(order)}
           empty={{
@@ -844,7 +876,7 @@ export function ProductionOrderHistoryPage() {
                       </div>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <VortexDateBadge
-                          date={order.production_date}
+                          date={orderDateTime(order)}
                           variant="formal"
                           size="sm"
                           showTime
@@ -869,7 +901,7 @@ export function ProductionOrderHistoryPage() {
 
                   {/* بيانات المستودع */}
                   <div className="mt-3 space-y-1.5 border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-                    {hasMultiWarehouse && warehouseName && (
+                    {warehouseName && (
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground/70" />
                         <span className="truncate">{warehouseName ?? ""}</span>
@@ -990,7 +1022,7 @@ export function ProductionOrderHistoryPage() {
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                       <VortexDateBadge
-                        date={order.production_date}
+                        date={orderDateTime(order)}
                         variant="formal"
                         size="sm"
                         showTime

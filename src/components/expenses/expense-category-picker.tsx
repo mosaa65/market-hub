@@ -170,6 +170,13 @@ export function ExpenseCategoryPicker({
     onChange(nextValue);
     setOpen(false);
     if (triggerRef.current) {
+      /*
+       * الاختيار ينقل التركيز للحقل التالي في *نطاق النموذج* (نموذج التنقل العام).
+       * شاشة الإنتاج تريد سلسلة Enter الخاصة بها (بند ← مبلغ ← … ← زر الترحيل)،
+       * ولذلك تُعلّم حاويتها بـ data-cost-focus-next فنتجاوز التنقل العام.
+       */
+      const scope = triggerRef.current.closest<HTMLElement>("[data-cost-focus-next]");
+      if (scope) return;
       requestAnimationFrame(() => {
         moveFieldFocus(triggerRef.current!, "next");
       });
@@ -350,7 +357,20 @@ export function ExpenseCategoryPicker({
           </span>
         </div>
 
-        <Command dir={isArabic ? "rtl" : "ltr"} className="rounded-none bg-transparent">
+        <Command
+          dir={isArabic ? "rtl" : "ltr"}
+          className="rounded-none bg-transparent"
+          /*
+           * Enter بعد اختيار بند (يُغلق قائمة cmdk) ينقل التركيز لخطوة السلسلة:
+           * المبلغ ← طريقة السداد ← البيان ← بند الإنتاج التالي ← زر الترحيل.
+           * النتقال العام لهذا المكوّن معطّل في سياق data-cost-focus-next.
+           */
+          onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+            if (e.key !== "Enter" || open) return;
+            e.preventDefault();
+            if (value) moveFieldFocus(triggerRef.current ?? (e.target as HTMLElement), "next");
+          }}
+        >
           <CommandInput
             ref={searchInputRef}
             autoFocus

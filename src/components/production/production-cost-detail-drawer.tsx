@@ -13,29 +13,18 @@ import {
   Printer,
   Copy,
   Check,
-  Eye,
-  RotateCcw,
   Warehouse as WarehouseIcon,
   AlertCircle,
   CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  Sheet,
-  SheetContent,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { VortexDateBadge } from "@/components/vortex-ui";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import {
-  toSystemDigits,
-  formatSystemNumber,
-  formatFormalDate,
-} from "@/lib/format-preferences";
+import { toSystemDigits, formatSystemNumber, formatFormalDate } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { UnifiedDocumentData } from "@/lib/templates";
@@ -56,6 +45,19 @@ export interface ProductionCostDetailDrawerProps {
 }
 
 const pick = (source: any, key: string) => source?.[key];
+
+/**
+ * الوقت الحقيقي للتشغيلة يأتي من created_at؛ تاريخ الإنتاج يوم بلا وقت. تمرير
+ * التاريخ وحده لشعار التاريخ ينتج «١٢:٠٠ ص» زائفة.
+ */
+function orderDateTime(productionDate?: string | null, createdAt?: string | null): string {
+  const day = String(productionDate ?? "").slice(0, 10);
+  if (!createdAt) return productionDate || "";
+  const parsed = new Date(createdAt);
+  if (Number.isNaN(parsed.getTime())) return createdAt;
+  const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return `${day || createdAt.slice(0, 10)}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}:00`;
+}
 
 export function ProductionCostDetailDrawer({
   order,
@@ -84,17 +86,35 @@ export function ProductionCostDetailDrawer({
     const header: any = detail.order ?? order;
     return {
       header: {
-        order_number: pick(header, "order_number") ?? pick(header, "orderNumber") ?? order?.order_number ?? "",
-        material_cost: pick(header, "material_cost") ?? pick(header, "materialCost") ?? order?.material_cost,
-        conversion_cost: pick(header, "conversion_cost") ?? pick(header, "conversionCost") ?? order?.conversion_cost,
+        order_number:
+          pick(header, "order_number") ?? pick(header, "orderNumber") ?? order?.order_number ?? "",
+        material_cost:
+          pick(header, "material_cost") ?? pick(header, "materialCost") ?? order?.material_cost,
+        conversion_cost:
+          pick(header, "conversion_cost") ??
+          pick(header, "conversionCost") ??
+          order?.conversion_cost,
         total_cost: pick(header, "total_cost") ?? pick(header, "totalCost") ?? order?.total_cost,
-        output_cost: pick(header, "output_cost") ?? pick(header, "outputCost") ?? order?.output_cost,
+        output_cost:
+          pick(header, "output_cost") ?? pick(header, "outputCost") ?? order?.output_cost,
         abnormal_loss_cost: pick(header, "abnormal_loss_cost") ?? pick(header, "abnormalLossCost"),
         status: pick(header, "status") ?? order?.status ?? "POSTED",
-        production_date: pick(header, "production_date") ?? pick(header, "productionDate") ?? order?.production_date ?? "",
+        production_date:
+          pick(header, "production_date") ??
+          pick(header, "productionDate") ??
+          order?.production_date ??
+          "",
+        created_at:
+          pick(header, "created_at") ?? pick(header, "createdAt") ?? order?.created_at ?? null,
         notes: pick(header, "notes") ?? order?.notes ?? null,
-        reversal_reason: pick(header, "reversal_reason") ?? pick(header, "reversalReason") ?? order?.reversal_reason ?? null,
+        reversal_reason:
+          pick(header, "reversal_reason") ??
+          pick(header, "reversalReason") ??
+          order?.reversal_reason ??
+          null,
       },
+      // مسار الباك اند الاحتياطي يُرجع snake_case بينما الدالة تُرجع JSON بنفس التسمية؛
+      // التسمية camelCase تُغطَّى في القراءة أدناه عند العرض.
       materials: detail.materials ?? [],
       cost_sources: detail.cost_sources ?? [],
       outputs: detail.outputs ?? [],
@@ -150,6 +170,12 @@ export function ProductionCostDetailDrawer({
   const currentReversalReason = detailView?.header.reversal_reason || order.reversal_reason;
   const currentOrderNumber = detailView?.header.order_number || order.order_number;
   const currentProductionDate = detailView?.header.production_date || order.production_date;
+  const currentCreatedAt = detailView?.header.created_at || order.created_at;
+  const currentWarehouse =
+    warehouseName ||
+    (detail as any)?.order?.warehouse_name ||
+    (detail as any)?.order?.warehouse_name_ar ||
+    null;
 
   /**
    * سند تشغيلة الإنتاج للطباعة/المعاينة — يُبنى من بيانات الخادم نفسها التي
@@ -164,27 +190,42 @@ export function ProductionCostDetailDrawer({
       unit: raw.entered_uom ?? raw.base_uom ?? "",
       price: Number(raw.unit_cost ?? 0),
       total: Number(raw.total_cost ?? 0),
-      note: raw.inventory_account_code ? `حساب ${raw.inventory_account_code}` : undefined,
+      note: isRtl ? "مادة مصروفة" : "Material issued",
     }));
     const outputLines = (detailView?.outputs ?? []).map((raw: any) => ({
       product: `${raw.product_name ?? raw.product_id ?? "—"}${
-        (raw.item_class ?? raw.itemClass) === "BY_PRODUCT" ? " (ناتج جانبي)" : ""
+        (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+          ? isRtl
+            ? " (ناتج جانبي)"
+            : " (by-product)"
+          : ""
       }`,
       qty: Number(raw.base_quantity ?? raw.entered_quantity ?? 0),
       unit: raw.base_uom ?? raw.entered_uom ?? "",
       price: Number(raw.unit_cost ?? 0),
       total: Number(raw.allocated_cost ?? raw.actual_stock_cost ?? 0),
-      note: raw.batch_number ? `دفعة ${raw.batch_number}` : undefined,
+      note: [
+        isRtl
+          ? (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+            ? "ناتج جانبي"
+            : "منتج تام"
+          : (raw.item_class ?? raw.itemClass) === "BY_PRODUCT"
+            ? "By-product"
+            : "Finished good",
+        raw.batch_number ? `${isRtl ? "دفعة" : "Batch"} ${raw.batch_number}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     }));
 
     return {
       docType: "production_order",
       title: isRtl ? "سند تشغيلة إنتاج" : "Production Run Voucher",
       number: currentOrderNumber,
-      date: currentProductionDate,
+      date: orderDateTime(currentProductionDate, currentCreatedAt),
       partyLabel: isRtl ? "المستودع:" : "Warehouse:",
-      partyName: warehouseName ?? undefined,
-      warehouse: warehouseName ?? undefined,
+      partyName: currentWarehouse ?? undefined,
+      warehouse: currentWarehouse ?? undefined,
       movementType: isRtl ? "تشغيلة إنتاج" : "Production run",
       status:
         currentStatus === "POSTED"
@@ -200,6 +241,8 @@ export function ProductionCostDetailDrawer({
               : "Draft",
       lines: [...materialLines, ...outputLines],
       subtotal: totals.materials,
+      // التكاليف المحملة (مباشرة/مصروفات) سطر مستقل في السند بدل إسقاطها من الورق
+      tax: totals.conversion,
       total: totals.wip,
       notes: currentNotes ?? undefined,
       options: {
@@ -263,7 +306,11 @@ export function ProductionCostDetailDrawer({
                     {isRtl ? "سند تشغيلة إنتاج" : "Production Run Order"}
                   </span>
                   <span>•</span>
-                  <VortexDateBadge date={currentProductionDate} variant="formal" showTime />
+                  <VortexDateBadge
+                    date={orderDateTime(currentProductionDate, detailView?.header.created_at)}
+                    variant="formal"
+                    showTime
+                  />
                   {warehouseName && (
                     <>
                       <span>•</span>
@@ -327,45 +374,54 @@ export function ProductionCostDetailDrawer({
             </div>
           )}
 
-          {/* 1. Financial Overview Cards (MiniStats style matching invoices) */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-primary block">
+          {/* 1. Financial Overview Cards — شبكة متجاوبة (٢ على الهاتف، ٤ على الشاشات الكبيرة)
+              كما في بطاقات الإجماليات بالمبيعات؛ كانت ٤ أعمدة ثابتة فتتكدس على الهاتف */}
+          <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4">
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+              <span className="text-[11px] font-bold text-primary block truncate">
                 {isRtl ? "إجمالي التكلفة (WIP)" : "Total WIP Cost"}
               </span>
-              <p className="font-mono text-base sm:text-lg font-black text-primary">
+              <p className="font-mono text-sm sm:text-lg font-black text-primary tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.wip))}
-                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
+                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                  {currencySymbol}
+                </span>
               </p>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
+            <div className="rounded-2xl border border-border/70 bg-card p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+              <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "تكلفة المواد الخام" : "Material Cost"}
               </span>
-              <p className="font-mono text-base sm:text-lg font-black text-foreground">
+              <p className="font-mono text-sm sm:text-lg font-black text-foreground tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.materials))}
-                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
+                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                  {currencySymbol}
+                </span>
               </p>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
+            <div className="rounded-2xl border border-border/70 bg-card p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+              <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "تكاليف التحويل والتشغيل" : "Conversion Costs"}
               </span>
-              <p className="font-mono text-base sm:text-lg font-black text-foreground">
+              <p className="font-mono text-sm sm:text-lg font-black text-foreground tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.conversion))}
-                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
+                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                  {currencySymbol}
+                </span>
               </p>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
-              <span className="text-[11px] font-bold text-muted-foreground block">
+            <div className="rounded-2xl border border-border/70 bg-card p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+              <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "قيمة النواتج المضافة" : "Finished Outputs"}
               </span>
-              <p className="font-mono text-base sm:text-lg font-black text-emerald-600 dark:text-emerald-400">
+              <p className="font-mono text-sm sm:text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.outputs))}
-                <span className="text-xs font-normal ms-1 text-muted-foreground">{currencySymbol}</span>
+                <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                  {currencySymbol}
+                </span>
               </p>
             </div>
           </div>
@@ -387,7 +443,29 @@ export function ProductionCostDetailDrawer({
           {query.isLoading && (
             <div className="py-12 text-center text-xs text-muted-foreground">
               <div className="mx-auto size-6 rounded-full border-2 border-primary border-t-transparent animate-spin mb-2" />
-              <span>{isRtl ? "جارٍ جلب تفاصيل التكلفة والمواد والمخرجات..." : "Loading cost details..."}</span>
+              <span>
+                {isRtl ? "جارٍ جلب تفاصيل التكلفة والمواد والمخرجات..." : "Loading cost details..."}
+              </span>
+            </div>
+          )}
+
+          {/* فشل قراءة التفاصيل: بدونه تظهر البطاقات أصفاراً وكأن التشغيلة بلا مواد ولا نواتج */}
+          {!query.isLoading && query.isError && (
+            <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-3.5 text-xs text-destructive flex items-start justify-between gap-3">
+              <span className="flex items-start gap-1.5 leading-relaxed">
+                <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                {isRtl
+                  ? "تعذر تحميل تفاصيل المواد والمخرجات لهذه التشغيلة. الإجماليات أعلاه من سجل التشغيل، لكن البنود غير متاحة الآن."
+                  : "Could not load this run's material/output details. Totals above come from the run record; line items are unavailable."}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void query.refetch()}
+                className="h-7 shrink-0 rounded-lg text-[11px] font-bold"
+              >
+                {isRtl ? "إعادة المحاولة" : "Retry"}
+              </Button>
             </div>
           )}
 
@@ -429,8 +507,12 @@ export function ProductionCostDetailDrawer({
                       <tr>
                         <td colSpan={5} className="py-6 text-center text-muted-foreground text-xs">
                           {query.isLoading
-                            ? isRtl ? "جارٍ التحميل…" : "Loading…"
-                            : isRtl ? "لا توجد مواد مسجلة" : "No materials recorded"}
+                            ? isRtl
+                              ? "جارٍ التحميل…"
+                              : "Loading…"
+                            : isRtl
+                              ? "لا توجد مواد مسجلة"
+                              : "No materials recorded"}
                         </td>
                       </tr>
                     ) : (
@@ -440,7 +522,11 @@ export function ProductionCostDetailDrawer({
                         const unitCost = Number(raw.unit_cost ?? raw.unitCost ?? 0);
                         const lineTotal = Number(raw.total_cost ?? raw.totalCost ?? 0);
                         const prodName =
-                          raw.product_name ?? raw.productName ?? raw.product_id ?? raw.productId ?? "—";
+                          raw.product_name ??
+                          raw.productName ??
+                          raw.product_id ??
+                          raw.productId ??
+                          "—";
 
                         return (
                           <tr key={raw.id || idx} className="hover:bg-muted/20 transition-colors">
@@ -478,11 +564,15 @@ export function ProductionCostDetailDrawer({
                   {(detailView?.materials ?? []).length > 0 && (
                     <tfoot className="border-t border-border/80 bg-muted/30">
                       <tr>
-                        <td colSpan={4} className="px-3.5 py-2 text-start font-bold text-xs text-foreground">
+                        <td
+                          colSpan={4}
+                          className="px-3.5 py-2 text-start font-bold text-xs text-foreground"
+                        >
                           {isRtl ? "مجموع تكلفة المواد الخام" : "Total Raw Material Cost"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-foreground">
-                          {toSystemDigits(formatSystemNumber(totals.materialLines))} {currencySymbol}
+                          {toSystemDigits(formatSystemNumber(totals.materialLines))}{" "}
+                          {currencySymbol}
                         </td>
                       </tr>
                     </tfoot>
@@ -500,8 +590,7 @@ export function ProductionCostDetailDrawer({
                 {isRtl ? "المنتجات والمخرجات التامة" : "Finished Outputs & Products"}
               </span>
               <span className="text-[11px] font-mono font-bold text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md border border-border/50">
-                {toSystemDigits((detailView?.outputs ?? []).length)}{" "}
-                {isRtl ? "منتجات" : "outputs"}
+                {toSystemDigits((detailView?.outputs ?? []).length)} {isRtl ? "منتجات" : "outputs"}
               </span>
             </div>
 
@@ -530,8 +619,12 @@ export function ProductionCostDetailDrawer({
                       <tr>
                         <td colSpan={5} className="py-6 text-center text-muted-foreground text-xs">
                           {query.isLoading
-                            ? isRtl ? "جارٍ التحميل…" : "Loading…"
-                            : isRtl ? "لا توجد مخرجات مسجلة" : "No outputs recorded"}
+                            ? isRtl
+                              ? "جارٍ التحميل…"
+                              : "Loading…"
+                            : isRtl
+                              ? "لا توجد مخرجات مسجلة"
+                              : "No outputs recorded"}
                         </td>
                       </tr>
                     ) : (
@@ -545,7 +638,11 @@ export function ProductionCostDetailDrawer({
                         const itemClass = raw.item_class ?? raw.itemClass;
                         const isByProduct = itemClass === "BY_PRODUCT";
                         const prodName =
-                          raw.product_name ?? raw.productName ?? raw.product_id ?? raw.productId ?? "—";
+                          raw.product_name ??
+                          raw.productName ??
+                          raw.product_id ??
+                          raw.productId ??
+                          "—";
                         const batchNum = raw.batch_number ?? raw.batchNumber;
 
                         return (
@@ -595,8 +692,13 @@ export function ProductionCostDetailDrawer({
                   {(detailView?.outputs ?? []).length > 0 && (
                     <tfoot className="border-t border-border/80 bg-muted/30">
                       <tr>
-                        <td colSpan={4} className="px-3.5 py-2 text-start font-bold text-xs text-foreground">
-                          {isRtl ? "مجموع قيمة النواتج المضافة للمخزون" : "Total Output Inventory Value"}
+                        <td
+                          colSpan={4}
+                          className="px-3.5 py-2 text-start font-bold text-xs text-foreground"
+                        >
+                          {isRtl
+                            ? "مجموع قيمة النواتج المضافة للمخزون"
+                            : "Total Output Inventory Value"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-emerald-600 dark:text-emerald-400">
                           {toSystemDigits(formatSystemNumber(totals.outputs))} {currencySymbol}
@@ -672,7 +774,10 @@ export function ProductionCostDetailDrawer({
                     </tbody>
                     <tfoot className="border-t border-border/80 bg-muted/30">
                       <tr>
-                        <td colSpan={3} className="px-3.5 py-2 text-start font-bold text-xs text-foreground">
+                        <td
+                          colSpan={3}
+                          className="px-3.5 py-2 text-start font-bold text-xs text-foreground"
+                        >
                           {isRtl ? "مجموع تكاليف التحويل" : "Total Conversion Expenses"}
                         </td>
                         <td className="px-3.5 py-2 text-end font-mono font-black text-xs text-foreground">
@@ -715,7 +820,13 @@ export function ProductionCostDetailDrawer({
                                 : "bg-muted text-muted-foreground",
                             )}
                           >
-                            {isAbnormal ? (isRtl ? "فاقد غير طبيعي" : "Abnormal") : isRtl ? "فاقد طبيعي" : "Normal"}
+                            {isAbnormal
+                              ? isRtl
+                                ? "فاقد غير طبيعي"
+                                : "Abnormal"
+                              : isRtl
+                                ? "فاقد طبيعي"
+                                : "Normal"}
                           </span>
                           <span className="font-semibold text-foreground">{l.reason || "—"}</span>
                         </div>
@@ -777,24 +888,17 @@ export function ProductionCostDetailDrawer({
         {/* ─── Sticky Action Footer ─── */}
         <div className="shrink-0 p-4 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
+            {/* زر واحد للمعاينة والطباعة: الزر الثاني كان يفتح نفس نافذة
+                المعاينة بالضبط، فظهر زرّان مكرران لا وظيفة ثانية لهما */}
             <Button
               size="sm"
-              variant="outline"
+              variant="default"
               onClick={handlePrint}
+              disabled={query.isLoading}
               className="rounded-xl h-9 gap-1.5 text-xs font-bold"
             >
               <Printer className="size-3.5 shrink-0" />
-              <span>{isRtl ? "طباعة" : "Print"}</span>
-            </Button>
-
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handlePrint}
-              className="rounded-xl h-9 gap-1.5 text-xs font-bold"
-            >
-              <Eye className="size-3.5 shrink-0" />
-              <span>{isRtl ? "معاينة" : "Preview"}</span>
+              <span>{isRtl ? "معاينة وطباعة السند" : "Preview & Print"}</span>
             </Button>
           </div>
 

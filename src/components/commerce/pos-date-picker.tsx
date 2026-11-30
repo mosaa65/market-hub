@@ -28,6 +28,7 @@ export interface PosDatePickerProps {
   className?: string;
   controlClassName?: string;
   disabled?: boolean;
+  responsive?: boolean;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -91,6 +92,7 @@ export function PosDatePicker({
   className,
   controlClassName,
   disabled = false,
+  responsive = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
   const resolvedLang = (lang ?? "ar").toLowerCase();
@@ -341,7 +343,9 @@ export function PosDatePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverAnchor asChild>
-        <div className={cn("inline-flex items-center", className)}>
+        <div
+          className={cn("inline-flex items-center", responsive && "pos-date-responsive", className)}
+        >
           {/* ─── 1. شاشة الجوال (Mobile: sm:hidden) ───
               يظهر كزر أيقونة تقويم أنيق ومدمج لا يشوه الواجهة إطلاقاً */}
           <button
@@ -352,6 +356,7 @@ export function PosDatePicker({
             aria-expanded={open}
             title={`${resolvedLabel}: ${formatDate(value, resolvedLang)}`}
             className={cn(
+              "pos-date-icon",
               "grid size-9 shrink-0 place-items-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs lg:hidden",
               "transition hover:border-primary/40 hover:bg-primary/5 active:scale-95",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
@@ -366,6 +371,7 @@ export function PosDatePicker({
           <div
             dir={isArabic ? "rtl" : "ltr"}
             className={cn(
+              "pos-date-field",
               "group relative hidden lg:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150",
               "hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
               disabled && "cursor-not-allowed opacity-60",
