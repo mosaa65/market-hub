@@ -5,11 +5,11 @@
  * Micro-button component placed inside or beside input fields to activate voice typing.
  */
 
-import React, { useState } from "react";
-import { Mic } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, AudioLines, Check, LoaderCircle, Mic } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { VoiceRecordingDialog } from "./voice-recording-dialog";
 import type { FieldSize } from "@/design/styles";
+import { useSpeechToText } from "@/hooks/use-speech-to-text";
 
 export interface VoiceInputButtonProps {
   /** Called when the user confirms their spoken text */
@@ -31,7 +31,6 @@ export interface VoiceInputButtonProps {
 
 export function VoiceInputButton({
   onTranscript,
-  fieldLabel,
   currentValue = "",
   size = "md",
   disabled = false,
@@ -39,7 +38,22 @@ export function VoiceInputButton({
   lang = "ar-SA",
   title = "إدخال صوتي (تحويل الكلام إلى نص)",
 }: VoiceInputButtonProps) {
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [sessionActive, setSessionActive] = useState(false);
+  const initialValueRef = useRef("");
+  const transcriptRef = useRef("");
+
+  const { status, fullTranscript, error, startListening, stopListening, reset } = useSpeechToText({
+    lang,
+    continuous: true,
+    interimResults: true,
+    normalizeArabic: true,
+    normalizeDigits: true,
+    onTranscriptChange: (transcript) => {
+      transcriptRef.current = transcript;
+      const base = initialValueRef.current.trim();
+      onTranscript(base && transcript ? `${base} ${transcript}` : base || transcript);
+    },
+  });
 
   const sizeClasses: Record<FieldSize, string> = {
     sm: "h-6 w-6 p-1",
@@ -53,45 +67,101 @@ export function VoiceInputButton({
     lg: "h-4.5 w-4.5",
   };
 
-  return (
-    <>
-      <button
-        type="button"
-        tabIndex={-1}
-        disabled={disabled}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          if (!disabled) {
-            setIsDialogOpen(true);
-          }
-        }}
-        title={title}
-        aria-label={title}
-        className={cn(
-          "pointer-events-auto inline-flex items-center justify-center rounded-full text-muted-foreground",
-          "transition-all duration-150 ease-out",
-          "hover:bg-primary/15 hover:text-primary active:scale-90",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
-          "disabled:pointer-events-none disabled:opacity-40",
-          sizeClasses[size],
-          className,
-        )}
-      >
-        <Mic className={cn(iconSizes[size], "transition-transform group-hover:scale-110")} />
-      </button>
+  const finish = () => {
+    stopListening();
+    const transcript = transcriptRef.current || fullTranscript;
+    const base = initialValueRef.current.trim();
+    if (transcript.trim()) {
+      onTranscript(base ? `${base} ${transcript.trim()}` : transcript.trim());
+    }
+    setSessionActive(false);
+    reset();
+  };
 
-      <VoiceRecordingDialog
-        isOpen={isDialogOpen}
-        onClose={() => setIsDialogOpen(false)}
-        onConfirm={(text) => {
-          onTranscript(text);
-          setIsDialogOpen(false);
-        }}
-        fieldLabel={fieldLabel}
-        initialValue={currentValue}
-        lang={lang}
-      />
-    </>
+  const cancel = () => {
+    stopListening();
+    onTranscript(initialValueRef.current);
+    transcriptRef.current = "";
+    setSessionActive(false);
+    reset();
+  };
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
+
+  useEffect(() => {
+    if (!sessionActive) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sessionActive]);
+
+  const begin = () => {
+    initialValueRef.current = currentValue;
+    transcriptRef.current = "";
+    reset();
+    setSessionActive(true);
+    startListening();
+  };
+
+  const isPending = status === "requesting_permission";
+  const hasTranscript = Boolean(transcriptRef.current || fullTranscript);
+  const label =
+    error?.message ??
+    (sessionActive
+      ? hasTranscript
+        ? "إنهاء الإدخال الصوتي"
+        : "جارٍ الاستماع؛ اضغط لإيقاف التسجيل"
+      : title);
+
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      disabled={disabled}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (disabled) return;
+        if (sessionActive) finish();
+        else begin();
+      }}
+      title={label}
+      aria-label={label}
+      aria-pressed={sessionActive}
+      className={cn(
+        "pointer-events-auto inline-flex items-center justify-center rounded-full text-muted-foreground",
+        "transition-all duration-150 ease-out",
+        "hover:bg-primary/15 hover:text-primary active:scale-90",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "disabled:pointer-events-none disabled:opacity-40",
+        sessionActive && "bg-primary/15 text-primary ring-1 ring-primary/30",
+        error && "text-destructive",
+        sizeClasses[size],
+        className,
+      )}
+    >
+      {error ? (
+        <AlertCircle className={iconSizes[size]} />
+      ) : isPending ? (
+        <LoaderCircle className={cn(iconSizes[size], "animate-spin")} />
+      ) : sessionActive ? (
+        hasTranscript ? (
+          <Check className={iconSizes[size]} />
+        ) : (
+          <AudioLines className={cn(iconSizes[size], "animate-pulse")} />
+        )
+      ) : (
+        <Mic className={cn(iconSizes[size], "transition-transform group-hover:scale-110")} />
+      )}
+    </button>
   );
 }
