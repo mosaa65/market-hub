@@ -272,7 +272,7 @@ export function renderThermalMillingTemplate(
         ? `
       <div style="padding-top: 3px;">
         ${
-          doc.subtotal !== undefined
+          doc.subtotal !== undefined && doc.subtotal !== 0
             ? `
           <div class="flex-between" style="color: #475569;">
             <span>${esc(L.subtotal)}:</span>

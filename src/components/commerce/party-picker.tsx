@@ -155,6 +155,17 @@ export function PartyPicker({
   };
 
   useEffect(() => {
+    if (!autoFocus) return;
+    const timer = window.setTimeout(() => {
+      triggerRef.current?.focus();
+      if (openOnFocus) {
+        setPickerOpen(true);
+      }
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [autoFocus, openOnFocus]);
+
+  useEffect(() => {
     if (!open) return;
     const frame = requestAnimationFrame(() => {
       if (document.activeElement !== searchInputRef.current) {
@@ -213,6 +224,7 @@ export function PartyPicker({
           ref={triggerRef}
           id={id}
           type="button"
+          autoFocus={autoFocus}
           variant="outline"
           role="combobox"
           aria-label={label}

@@ -84,6 +84,25 @@ export const nestApi = {
 
   // Identity Domain
   identity: {
+    createUser: (dto: {
+      email: string;
+      full_name: string;
+      phone?: string | null;
+      role: "owner" | "manager" | "accountant" | "cashier" | "warehouse";
+      language: "ar" | "en";
+      password?: string;
+    }) =>
+      request<{
+        ok: true;
+        user_id: string;
+        email: string;
+        full_name: string;
+        role: string;
+        password?: string;
+      }>("identity/users", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
     setProfileActive: (dto: { userId: string; isActive: boolean }) =>
       request<{ ok: true; message: string }>("identity/set-profile-active", {
         method: "POST",

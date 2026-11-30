@@ -6,8 +6,8 @@ import {
   Check,
   ClipboardList,
   Copy,
-  Eye,
   Factory,
+  FileText,
   Plus,
   Printer,
   RefreshCw,
@@ -204,10 +204,25 @@ export function ProductionOrderHistoryPage() {
           warehouse: warehousesById.get(order.warehouse_id) ?? undefined,
           movementType: isRtl ? "تشغيلة إنتاج" : "Production run",
           status: statusLabel(order.status),
-          lines: [...materials, ...outputs],
-          // المنبع من الإجماليات الفعلية: المواد + التحويل = تكلفة التشغيلة
+          lines: [
+            ...materials,
+            ...outputs,
+            /* تكاليف التحويل سطر صريح — قالب الطباعة يوسم حقل tax بـ«الضريبة» */
+            ...(Number(order.conversion_cost) > 0
+              ? [
+                  {
+                    product: isRtl ? "تكاليف تحويل محمّلة" : "Allocated conversion costs",
+                    qty: 1,
+                    unit: "",
+                    price: Number(order.conversion_cost),
+                    total: Number(order.conversion_cost),
+                    note: "",
+                  },
+                ]
+              : []),
+          ],
+          // تكلفة المواد كبند أول، ثم سطر التحويل المحمّل، ثم الإجمالي النهائي
           subtotal: Number(order.material_cost) || 0,
-          tax: Number(order.conversion_cost) || 0,
           total: Number(order.total_cost) || 0,
           notes: order.notes ?? undefined,
           options: { showFinancialDetails: true, showMovementInfo: true, showSignatures: true },
@@ -630,15 +645,17 @@ export function ProductionOrderHistoryPage() {
         key: "actions",
         header: isRtl ? "الإجراءات" : "Actions",
         align: "end",
-        width: "w-[110px]",
+        width: "w-[132px]",
         cell: (order) => (
           <div className="inline-flex items-center gap-1 pe-2" onClick={(e) => e.stopPropagation()}>
+            {/* إجراء التفاصيل بأيقونة واضحة ونص صريح — الأيقونة السابقة (Eye) كانت
+                تُفهم كـ«إظهار/إخفاء» لا كـ«تفاصيل التشغيلة». */}
             <IconButton
               size="sm"
               variant="ghost"
               tooltip
-              ariaLabel={isRtl ? "معاينة التشغيلة" : "Preview run"}
-              icon={<Eye className="size-4 text-primary" />}
+              ariaLabel={isRtl ? "تفاصيل التشغيلة" : "Run details"}
+              icon={<FileText className="size-4 text-primary" />}
               round
               onClick={() => setCostOrder(order)}
             />
@@ -969,8 +986,8 @@ export function ProductionOrderHistoryPage() {
                     onClick={() => setCostOrder(order)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2.5 py-1 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
                   >
-                    <Eye className="size-3.5 text-primary" />
-                    <span>{isRtl ? "معاينة التفاصيل" : "Preview Details"}</span>
+                    <FileText className="size-3.5 text-primary" />
+                    <span>{isRtl ? "تفاصيل التشغيلة" : "Run details"}</span>
                   </button>
 
                   <button
@@ -1046,8 +1063,8 @@ export function ProductionOrderHistoryPage() {
                       size="sm"
                       variant="ghost"
                       tooltip
-                      ariaLabel={isRtl ? "معاينة التشغيلة" : "Preview run"}
-                      icon={<Eye className="size-4 text-primary" />}
+                      ariaLabel={isRtl ? "تفاصيل التشغيلة" : "Run details"}
+                      icon={<FileText className="size-4 text-primary" />}
                       round
                       onClick={() => setCostOrder(order)}
                     />
@@ -1089,6 +1106,14 @@ export function ProductionOrderHistoryPage() {
           onClose={() => setPrintDoc(null)}
           doc={printDoc}
           documentType="production_order"
+          /* سند تشغيلة A4 هو الافتراضي (كان يفتح على ورق حراري 80mm) */
+          defaultFormat="a4"
+          /* تسميات المستند الإنتاجي بدل تسميات الفاتورة (مجموع فرعي/ضريبة) */
+          labels={
+            isRtl
+              ? { subtotal: "تكلفة المواد الخام", grandTotal: "إجمالي تكلفة التشغيلة" }
+              : { subtotal: "Raw material cost", grandTotal: "Run total cost" }
+          }
           title={isRtl ? "معاينة وطباعة سند تشغيلة الإنتاج" : "Production run voucher"}
           rtl={isRtl}
         />

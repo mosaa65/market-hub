@@ -30,6 +30,7 @@ import {
   type PrintTheme,
   type PrintingDocumentType,
 } from "@/lib/printing";
+import type { InvoiceLabels } from "@/lib/templates/types";
 import type { UnifiedDocumentData, InvoiceTemplateId } from "@/lib/templates";
 // import html2pdf from "html2pdf.js"; // Prevent SSR evaluation
 
@@ -58,6 +59,8 @@ export interface LuxuryPrintPreviewModalProps {
   title?: string;
   defaultFormat?: string;
   rtl?: boolean;
+  /** تسميات بديلة للمستند (بند/إجمالي…) — مثل سند تشغيلة الإنتاج */
+  labels?: Partial<InvoiceLabels>;
   onPrintSuccess?: () => void;
   customerPhone?: string | null;
   customerName?: string | null;
@@ -133,6 +136,7 @@ export function LuxuryPrintPreviewModal({
   title,
   defaultFormat,
   rtl = true,
+  labels,
   onPrintSuccess,
   customerPhone,
   customerName,
@@ -401,10 +405,9 @@ export function LuxuryPrintPreviewModal({
       method: printMethod === "thermal" ? "thermal" : request?.method === "pdf" ? "pdf" : "browser",
       accentColor: customColor,
       settings: unifiedSettings,
+      labels,
       showBarcode,
       showQrCode,
-      showSignatures,
-      labels: request?.labels,
     };
   }, [
     unifiedDoc,
@@ -417,6 +420,7 @@ export function LuxuryPrintPreviewModal({
     showBarcode,
     showQrCode,
     showSignatures,
+    labels,
     request,
   ]);
 

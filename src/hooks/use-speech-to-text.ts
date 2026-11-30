@@ -83,14 +83,19 @@ export function useSpeechToText(options: UseSpeechToTextOptions = {}) {
         onResult: ({ interim, final, full }) => {
           const normalize = optionsRef.current.normalizeArabic !== false;
           const asciiDigits = optionsRef.current.normalizeDigits ?? true;
+          const convertPunctuation = optionsRef.current.convertPunctuation ?? true;
           const cleanInterim = normalize
-            ? normalizeArabicSpeechTranscript(interim, { trim: false, asciiDigits })
+            ? normalizeArabicSpeechTranscript(interim, {
+                trim: false,
+                asciiDigits,
+                convertPunctuation,
+              })
             : interim;
           const cleanFinal = normalize
-            ? normalizeArabicSpeechTranscript(final, { asciiDigits })
+            ? normalizeArabicSpeechTranscript(final, { asciiDigits, convertPunctuation })
             : final;
           const cleanFull = normalize
-            ? normalizeArabicSpeechTranscript(full, { asciiDigits })
+            ? normalizeArabicSpeechTranscript(full, { asciiDigits, convertPunctuation })
             : full;
 
           setInterimTranscript(cleanInterim);

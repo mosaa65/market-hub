@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import * as React from "react";
 import { useMemo, useState, useCallback } from "react";
@@ -239,10 +239,28 @@ export function ProductionCostDetailDrawer({
             : isRtl
               ? "مسودة"
               : "Draft",
-      lines: [...materialLines, ...outputLines],
+      lines: [
+        ...materialLines,
+        ...outputLines,
+        /*
+         * تكاليف التحويل تُعرض سطرين صريحين بدل استخدام حقل «الضريبة» — قالب
+         * الطباعة يوسم حقل tax بـ«الضريبة»، وهي تسمية خاطئة لمستند تشغيلة تولید.
+         */
+        ...(totals.conversion > 0
+          ? [
+              {
+                product: isRtl ? "تكاليف تحويل محمّلة" : "Allocated conversion costs",
+                qty: 1,
+                unit: "",
+                price: totals.conversion,
+                total: totals.conversion,
+                note: "",
+              },
+            ]
+          : []),
+      ],
+      // تكلفة المواد أولاً، ثم سطر التحويل المحمّل، ثم إجمالي تكلفة التشغيلة
       subtotal: totals.materials,
-      // التكاليف المحملة (مباشرة/مصروفات) سطر مستقل في السند بدل إسقاطها من الورق
-      tax: totals.conversion,
       total: totals.wip,
       notes: currentNotes ?? undefined,
       options: {
@@ -258,7 +276,7 @@ export function ProductionCostDetailDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        side="left"
+        side={isRtl ? "right" : "left"}
         className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
         dir={isRtl ? "rtl" : "ltr"}
       >
@@ -377,11 +395,11 @@ export function ProductionCostDetailDrawer({
           {/* 1. Financial Overview Cards — شبكة متجاوبة (٢ على الهاتف، ٤ على الشاشات الكبيرة)
               كما في بطاقات الإجماليات بالمبيعات؛ كانت ٤ أعمدة ثابتة فتتكدس على الهاتف */}
           <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4">
-            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-primary block truncate">
                 {isRtl ? "إجمالي التكلفة (WIP)" : "Total WIP Cost"}
               </span>
-              <p className="font-mono text-sm sm:text-lg font-black text-primary tabular-nums truncate">
+              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-primary tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.wip))}
                 <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
                   {currencySymbol}
@@ -389,11 +407,11 @@ export function ProductionCostDetailDrawer({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+            <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "تكلفة المواد الخام" : "Material Cost"}
               </span>
-              <p className="font-mono text-sm sm:text-lg font-black text-foreground tabular-nums truncate">
+              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-foreground tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.materials))}
                 <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
                   {currencySymbol}
@@ -401,11 +419,11 @@ export function ProductionCostDetailDrawer({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+            <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "تكاليف التحويل والتشغيل" : "Conversion Costs"}
               </span>
-              <p className="font-mono text-sm sm:text-lg font-black text-foreground tabular-nums truncate">
+              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-foreground tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.conversion))}
                 <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
                   {currencySymbol}
@@ -413,11 +431,11 @@ export function ProductionCostDetailDrawer({
               </p>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-card p-2.5 sm:p-3.5 space-y-0.5 min-w-0">
+            <div className="rounded-2xl border border-border/70 bg-card p-2 sm:p-3 space-y-0.5 min-w-0">
               <span className="text-[11px] font-bold text-muted-foreground block truncate">
                 {isRtl ? "قيمة النواتج المضافة" : "Finished Outputs"}
               </span>
-              <p className="font-mono text-sm sm:text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
+              <p className="font-mono text-[13px] sm:text-base leading-tight font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
                 {toSystemDigits(formatSystemNumber(totals.outputs))}
                 <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
                   {currencySymbol}
@@ -919,6 +937,12 @@ export function ProductionCostDetailDrawer({
             onClose={() => setPreviewDoc(null)}
             doc={previewDoc}
             documentType="production_order"
+            defaultFormat="a4"
+            labels={
+              isRtl
+                ? { subtotal: "تكلفة المواد الخام", grandTotal: "إجمالي تكلفة التشغيلة" }
+                : { subtotal: "Raw material cost", grandTotal: "Run total cost" }
+            }
             title={isRtl ? "معاينة وطباعة سند تشغيلة الإنتاج" : "Production run voucher preview"}
             rtl={isRtl}
           />

@@ -220,15 +220,11 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           {enableVoice && (
             <VoiceInputButton
               size={size}
-              fieldLabel="بحث بالصوت"
+              searchMode
               currentValue={local}
               onTranscript={(text) => {
                 setLocal(text);
                 onValueChange(text);
-                if (innerRef.current) {
-                  innerRef.current.value = text;
-                  innerRef.current.dispatchEvent(new Event("input", { bubbles: true }));
-                }
               }}
               title="بحث صوتي مباشر"
             />

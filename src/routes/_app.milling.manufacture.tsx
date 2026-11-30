@@ -727,8 +727,36 @@ export function CompanyProductionPage() {
   const quantityField = (el: HTMLElement | null) =>
     el?.querySelector<HTMLInputElement>("input") ?? null;
 
+  /** وحدة الصرف/الناتج في الصف نفسه — الهدف التالي بعد الكمية داخل الصف. */
+  const rowUomSelect = (selector: string, index: number) =>
+    document.querySelectorAll<HTMLSelectElement>(selector)[index] ?? null;
+
   /** نهاية قسم التكاليف: زر الإنتاج. */
   const goToSubmit = () => focusElement(submitButtonRef.current);
+
+  /**
+   * سلوك Enter داخل صف واحد:
+   *   الكمية ← وحدة الصرف ← دفعة الصرف (إن وجدت) ← نهاية الصف.
+   * كان Enter في الكمية يقفز مباشرة إلى قسم النواتج فيتخطى الوحدة والدفعة.
+   */
+  const advanceWithinRow = (
+    kind: "material" | "output",
+    index: number,
+    field: "qty" | "uom" | "extra",
+  ) => {
+    if (field === "qty") {
+      const uom = rowUomSelect(
+        kind === "material" ? "select[data-mat-uom]" : "select[data-out-uom]",
+        index,
+      );
+      return focusElement(uom) || advanceFromRow(kind, index);
+    }
+    if (field === "uom" && kind === "material") {
+      const batch = rowUomSelect("select[data-mat-batch]", index);
+      if (batch) return focusElement(batch);
+    }
+    return advanceFromRow(kind, index);
+  };
 
   /** نهاية صف مواد/ناتج: الصف التالي، وإلا أول تكلفة، وإلا زر الإنتاج. */
   const advanceFromRow = (kind: "material" | "output", index: number) => {
@@ -741,6 +769,29 @@ export function CompanyProductionPage() {
     if (next) return focusElement(next);
     return focusElement(firstCostField()) || goToSubmit();
   };
+  /** حلقة Enter على قسم التكاليف: بند ← مبلغ ← طريقة السداد ← بيان ← بند تالٍ ← زر الإنتاج. */
+  const advanceInCostRow = (index: number) => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-production-cost-row]"));
+    const fields = rows[index]
+      ? Array.from(
+          rows[index].querySelectorAll<HTMLElement>(
+            'button, input, select, [role="combobox"], [data-form-nav]',
+          ),
+        )
+      : [];
+    const active = document.activeElement as HTMLElement | null;
+    const at = active ? fields.findIndex((f) => f === active || f.contains(active)) : -1;
+    const next = at >= 0 ? fields[at + 1] : undefined;
+    if (next) return focusElement(next);
+    if (rows[index + 1]) {
+      const first = rows[index + 1].querySelector<HTMLElement>(
+        'button, input, select, [role="combobox"], [data-form-nav]',
+      );
+      if (first) return focusElement(first);
+    }
+    return goToSubmit();
+  };
+
   const productOption = (product: ProductionProduct | undefined) =>
     product ? `${product.name_ar}${product.sku ? ` · ${product.sku}` : ""}` : "—";
 
@@ -1088,21 +1139,22 @@ export function CompanyProductionPage() {
                                 onKeyDown={(event) => {
                                   if (event.key !== "Enter") return;
                                   event.preventDefault();
-                                  advanceFromRow("material", index);
+                                  advanceWithinRow("material", index, "qty");
                                 }}
                               />
                             </MillingField>
                             <MillingField label="وحدة الصرف">
                               <MillingSelect
+                                data-mat-uom
                                 value={line.uomId || uom?.id || ""}
                                 onChange={(event) =>
                                   updateMaterial(index, { uomId: event.target.value })
                                 }
                                 onKeyDown={(e) => {
-                                  // مادة ← المادة التالية ← النواتج ← التكاليف ← زر الإنتاج
+                                  // كمية ← وحدة ← دفعة ← الصف التالي ← النواتج ← التكاليف ← الإنتاج
                                   if (e.key === "Enter") {
                                     e.preventDefault();
-                                    advanceFromRow("material", index);
+                                    advanceWithinRow("material", index, "uom");
                                   }
                                 }}
                                 className={rowSelectClass}
@@ -1118,6 +1170,7 @@ export function CompanyProductionPage() {
                             {product?.tracking === "BATCH" && (
                               <MillingField label="دفعة الصرف">
                                 <MillingSelect
+                                  data-mat-batch
                                   value={line.batchId}
                                   onChange={(event) =>
                                     updateMaterial(index, { batchId: event.target.value })
@@ -1125,7 +1178,7 @@ export function CompanyProductionPage() {
                                   onKeyDown={(e) => {
                                     if (e.key !== "Enter") return;
                                     e.preventDefault();
-                                    advanceFromRow("material", index);
+                                    advanceWithinRow("material", index, "extra");
                                   }}
                                   className={rowSelectClass}
                                 >
@@ -1410,21 +1463,22 @@ export function CompanyProductionPage() {
                                 onKeyDown={(event) => {
                                   if (event.key !== "Enter") return;
                                   event.preventDefault();
-                                  advanceFromRow("output", index);
+                                  advanceWithinRow("output", index, "qty");
                                 }}
                               />
                             </MillingField>
                             <MillingField label="وحدة الناتج">
                               <MillingSelect
+                                data-out-uom
                                 value={line.uomId || uom?.id || ""}
                                 onChange={(event) =>
                                   updateOutput(index, { uomId: event.target.value })
                                 }
                                 onKeyDown={(e) => {
-                                  // سلسلة Enter: منتج ← تكلفة ← زر الإنتاج
+                                  // كمية ← وحدة ← دفعة/انتهاء ← التكاليف ← زر الإنتاج
                                   if (e.key === "Enter") {
                                     e.preventDefault();
-                                    advanceFromRow("output", index);
+                                    advanceWithinRow("output", index, "uom");
                                   }
                                 }}
                                 className={rowSelectClass}
@@ -1636,16 +1690,7 @@ export function CompanyProductionPage() {
                                 onKeyDown={(event) => {
                                   if (event.key !== "Enter") return;
                                   event.preventDefault();
-                                  // آخر بند تكلفة ← زر ترحيل التشغيلة
-                                  if (index === directCosts.length - 1) {
-                                    goToSubmit();
-                                  } else {
-                                    focusElement(
-                                      document.querySelectorAll<HTMLElement>(
-                                        "[data-production-cost-row]",
-                                      )[index + 1],
-                                    );
-                                  }
+                                  advanceInCostRow(index);
                                 }}
                                 placeholder="اختياري (مثلاً: أجر وردية)"
                                 className="h-11"

@@ -416,20 +416,29 @@ export function renderMillingMasterTemplate(
 
       <div class="totals-box">
         <div class="totals-row">
-          <span>المجموع الفرعي:</span>
+          <span>${esc(L.subtotal)}:</span>
           <span>${money(doc.subtotal || doc.total)}</span>
         </div>
         ${
           (doc.discount || 0) > 0
             ? `
         <div class="totals-row" style="color: #16a34a; font-weight: 600;">
-          <span>الخصم الممنوح:</span>
+          <span>${esc(L.discount)}:</span>
           <span>-${money(doc.discount)}</span>
         </div>`
             : ""
         }
+        ${
+          (doc.tax || 0) > 0
+            ? `
+        <div class="totals-row">
+          <span>${esc(L.tax)}:</span>
+          <span>${money(doc.tax)}</span>
+        </div>`
+            : ""
+        }
         <div class="totals-row grand">
-          <span>الإجمالي النهائي:</span>
+          <span>${esc(L.grandTotal)}:</span>
           <span>${money(doc.total)}</span>
         </div>
         ${

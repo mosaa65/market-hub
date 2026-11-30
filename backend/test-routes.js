@@ -80,6 +80,26 @@ async function runTests() {
     passedCount++;
   }
 
+  const createUserUnauth = await fastify.inject({
+    method: "POST",
+    url: "/api/identity/users",
+    payload: {},
+  });
+  if (createUserUnauth.statusCode === 401) {
+    console.log("    ✓ حظر إنشاء مستخدم بدون مصادقة: 401 Unauthorized");
+    passedCount++;
+  }
+  const createUserInvalid = await fastify.inject({
+    method: "POST",
+    url: "/api/identity/users",
+    headers: { authorization: authHeader },
+    payload: { email: "invalid", full_name: "", role: "admin", language: "ar" },
+  });
+  if (createUserInvalid.statusCode === 400) {
+    console.log("    ✓ رفض بيانات إنشاء مستخدم غير صالحة عبر Zod: 400 Bad Request");
+    passedCount++;
+  }
+
   // 3. Catalog
   console.log("\n[3] فحص مسار الكتالوج والترقيم (CatalogModule)...");
   const catUnauth = await fastify.inject({

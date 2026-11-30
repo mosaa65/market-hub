@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -459,77 +460,19 @@ function UsersPage() {
     setAddSaving(true);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) {
+      if (!sessionData.session?.access_token) {
         toast.error(isAr ? "انتهت جلسة الدخول. يرجى إعادة تسجيل الدخول." : "Session expired.");
         return;
       }
 
-      console.log("[CreateUser] Invoking admin-create-user...", {
+      const data = await nestApi.identity.createUser({
         email: authEmail,
         full_name: name,
         phone: finalPhone || phoneInput || null,
         role: addRole,
+        language: lang === "en" ? "en" : "ar",
+        ...(useGeneratedPassword ? {} : { password }),
       });
-
-      const { data, error } = await supabase.functions.invoke("admin-create-user", {
-        body: {
-          email: authEmail,
-          full_name: name,
-          phone: finalPhone || phoneInput || null,
-          role: addRole,
-          language: lang,
-          ...(useGeneratedPassword ? {} : { password }),
-        },
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-
-      console.log("[CreateUser] Result:", { data, error });
-
-      if (error) {
-        let errorMsg = error.message;
-        try {
-          const ctx = (error as any).context;
-          if (ctx && typeof ctx.json === "function") {
-            const body = await ctx.json();
-            if (body?.message) {
-              errorMsg = body.message;
-            } else if (body?.error && typeof body.error === "string") {
-              errorMsg = body.error;
-            }
-          }
-        } catch {
-          // fallback to error.message
-        }
-        console.error("[CreateUser] invoke error detail:", error, errorMsg);
-        // Newer supabase-js wraps network-level failures (DNS, 502/503 from the
-        // gateway, a stopped edge runtime) in a generic "Failed to send a
-        // request to the Edge Function" + FunctionsFetchError, while the real
-        // cause is the raw message on the grabbed cause:
-        // "TypeError: Failed to fetch" or "name resolution failed". Those read
-        // as a system crash to the operator, so translate them into a sentence
-        // that names the actual remedy.
-        const raw = String((error as any)?.cause?.message ?? error?.message ?? "");
-        const isTransport =
-          (error as any)?.name === "FunctionsFetchError" ||
-          /failed to fetch|networkerror|name resolution|ENOTFOUND|ECONNREFUSED|503|502|504/i.test(
-            `${raw} ${error?.message ?? ""}`,
-          );
-        // Only replace the platform's opaque wording; a message the function
-        // itself returned (real validation error) is always kept.
-        const looksOpaque =
-          !errorMsg?.trim() ||
-          /failed to send a request|failed to fetch|name resolution|non-2xx/i.test(errorMsg);
-        if (isTransport && looksOpaque) {
-          errorMsg = isAr
-            ? "تعذر الوصول إلى خدمة إنشاء الحسابات على الخادم (الدالة admin-create-user). تأكد من تشغيل الخادم المحلي: npm run db:local:start ثم npm run db:functions:start، أو تأكد من نشر الدالة في السحابة."
-            : "Cannot reach the account-provisioning function (admin-create-user). Start it locally with `npm run db:local:start` then `npm run db:functions:start`, or deploy it to the cloud.";
-        }
-        throw new Error(
-          errorMsg ||
-            (isAr ? "تعذر إنشاء المستخدم. يرجى المحاولة مرة أخرى." : "Failed to create user."),
-        );
-      }
 
       if (!data?.ok) {
         throw new Error(
@@ -554,7 +497,17 @@ function UsersPage() {
       }
       void load();
     } catch (err: any) {
-      toast.error(err?.message ?? (isAr ? "تعذر إنشاء المستخدم" : "Failed to create user"));
+      const rawMessage = String(err?.cause?.message ?? err?.message ?? "");
+      const isTransport =
+        err?.name === "TypeError" ||
+        /failed to fetch|networkerror|name resolution|ECONNREFUSED|timed out/i.test(rawMessage);
+      toast.error(
+        isTransport
+          ? isAr
+            ? "تعذر الاتصال بخادم إدارة الحسابات. تأكد من تشغيل خدمة NestJS وإعداد VITE_BACKEND_API_URL بشكل صحيح."
+            : "Cannot reach the account service. Ensure the NestJS backend is running and VITE_BACKEND_API_URL is configured."
+          : (err?.message ?? (isAr ? "تعذر إنشاء المستخدم" : "Failed to create user")),
+      );
     } finally {
       setAddSaving(false);
     }

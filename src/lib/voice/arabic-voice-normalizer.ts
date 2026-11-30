@@ -39,6 +39,11 @@ export function normalizeDigitsToAscii(text: string): string {
   return text.replace(/[٠-٩]/g, (digit) => EASTERN_TO_ASCII_DIGITS[digit] ?? digit);
 }
 
+/** Remove terminal punctuation commonly injected by speech recognition in search queries. */
+export function normalizeVoiceSearchQuery(text: string): string {
+  return text.replace(/[\s.,،؛:!?؟]+$/u, "").trim();
+}
+
 /**
  * Normalizes speech-to-text transcript:
  * - Replaces spoken punctuation commands

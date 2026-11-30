@@ -10,6 +10,7 @@ import { AlertCircle, AudioLines, Check, LoaderCircle, Mic } from "lucide-react"
 import { cn } from "@/lib/utils";
 import type { FieldSize } from "@/design/styles";
 import { useSpeechToText } from "@/hooks/use-speech-to-text";
+import { normalizeVoiceSearchQuery } from "@/lib/voice/arabic-voice-normalizer";
 
 export interface VoiceInputButtonProps {
   /** Called when the user confirms their spoken text */
@@ -27,6 +28,8 @@ export interface VoiceInputButtonProps {
   lang?: string;
   /** Custom title/tooltip */
   title?: string;
+  /** Replaces the field value and strips speech-engine punctuation at the end. */
+  searchMode?: boolean;
 }
 
 export function VoiceInputButton({
@@ -37,6 +40,7 @@ export function VoiceInputButton({
   className,
   lang = "ar-SA",
   title = "إدخال صوتي (تحويل الكلام إلى نص)",
+  searchMode = false,
 }: VoiceInputButtonProps) {
   const [sessionActive, setSessionActive] = useState(false);
   const initialValueRef = useRef("");
@@ -48,10 +52,14 @@ export function VoiceInputButton({
     interimResults: true,
     normalizeArabic: true,
     normalizeDigits: true,
+    convertPunctuation: !searchMode,
     onTranscriptChange: (transcript) => {
       transcriptRef.current = transcript;
-      const base = initialValueRef.current.trim();
-      onTranscript(base && transcript ? `${base} ${transcript}` : base || transcript);
+      const cleanTranscript = searchMode ? normalizeVoiceSearchQuery(transcript) : transcript;
+      const base = searchMode ? "" : initialValueRef.current.trim();
+      onTranscript(
+        base && cleanTranscript ? `${base} ${cleanTranscript}` : base || cleanTranscript,
+      );
     },
   });
 
@@ -70,9 +78,10 @@ export function VoiceInputButton({
   const finish = () => {
     stopListening();
     const transcript = transcriptRef.current || fullTranscript;
-    const base = initialValueRef.current.trim();
-    if (transcript.trim()) {
-      onTranscript(base ? `${base} ${transcript.trim()}` : transcript.trim());
+    const cleanTranscript = searchMode ? normalizeVoiceSearchQuery(transcript) : transcript.trim();
+    const base = searchMode ? "" : initialValueRef.current.trim();
+    if (cleanTranscript) {
+      onTranscript(base ? `${base} ${cleanTranscript}` : cleanTranscript);
     }
     setSessionActive(false);
     reset();
@@ -114,8 +123,8 @@ export function VoiceInputButton({
     error?.message ??
     (sessionActive
       ? hasTranscript
-        ? "إنهاء الإدخال الصوتي"
-        : "جارٍ الاستماع؛ اضغط لإيقاف التسجيل"
+        ? "إنهاء البحث الصوتي واعتماد النص"
+        : "جارٍ الاستماع؛ اضغط لإنهاء البحث الصوتي"
       : title);
 
   return (

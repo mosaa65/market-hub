@@ -1,16 +1,249 @@
-import { Injectable } from "@nestjs/common";
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { randomInt } from "node:crypto";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, ValidationError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  ConflictError,
+  ValidationError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../infrastructure/identity.repository";
 import { SetProfileActiveDto } from "../dto/set-profile-active.dto";
+import { CreateUserDto, STORE_ROLES } from "../dto/create-user.dto";
+
+const PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%*?";
+
+interface SupabaseAdminConfig {
+  url: string;
+  secretKey: string;
+}
+
+interface CreatedAuthUser {
+  id: string;
+  email?: string;
+}
 
 @Injectable()
 export class IdentityService {
+  private readonly logger = new Logger(IdentityService.name);
+
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly identityRepo: IdentityRepository,
   ) {}
+
+  async createUser(
+    session: ServerSession,
+    accessToken: string,
+    input: CreateUserDto,
+  ): Promise<{
+    ok: true;
+    user_id: string;
+    email: string;
+    full_name: string;
+    role: (typeof STORE_ROLES)[number];
+    password?: string;
+  }> {
+    const config = this.getSupabaseAdminConfig();
+    await this.verifyAccessToken(config, accessToken, session.userId);
+
+    const email = input.email.trim().toLowerCase();
+    const fullName = input.full_name.trim();
+    const phone = input.phone?.trim() || null;
+    const language = input.language === "en" ? "en" : "ar";
+    const role = input.role;
+    if (!STORE_ROLES.includes(role)) throw new ValidationError("الدور المحدد غير مسموح.");
+
+    await this.assertMayCreateUser(session.userId);
+
+    const isManualPassword = Boolean(input.password);
+    const password = input.password || this.generatePassword();
+    const createdUser = await this.createAuthUser(config, {
+      email,
+      password,
+      fullName,
+      language,
+    });
+
+    if (phone) await this.tryLinkPhone(config, createdUser.id, phone);
+
+    try {
+      await this.txRunner.withTransaction(async (tx) => {
+        await this.identityRepo.createStoreUserProfile(tx, {
+          userId: createdUser.id,
+          fullName,
+          phone,
+          language,
+        });
+        await this.identityRepo.assignStoreRole(tx, createdUser.id, role);
+      });
+    } catch (error) {
+      await this.rollbackAuthUser(config, createdUser.id);
+      throw error;
+    }
+
+    return {
+      ok: true,
+      user_id: createdUser.id,
+      email,
+      full_name: fullName,
+      role,
+      ...(isManualPassword ? {} : { password }),
+    };
+  }
+
+  private async assertMayCreateUser(userId: string): Promise<void> {
+    await this.txRunner.withTransaction(async (tx) => {
+      const [isOwner, isActive, isSuperadmin, userCount, maxUsers] = await Promise.all([
+        this.identityRepo.hasRole(tx, userId, "owner"),
+        this.identityRepo.isProfileActive(tx, userId),
+        this.identityRepo.isPlatformSuperadmin(tx, userId),
+        this.identityRepo.countStoreUsers(tx),
+        this.identityRepo.getUserLimit(tx),
+      ]);
+
+      if ((!isOwner || !isActive) && !isSuperadmin) {
+        throw new AuthorizationError("لا تملك صلاحية إضافة مستخدمين إلى هذا المتجر.");
+      }
+      if (userCount === 0) {
+        throw new AuthorizationError("يجب تعيين مالك المتجر قبل إنشاء حسابات الموظفين.");
+      }
+      if (maxUsers !== null && userCount >= maxUsers) {
+        throw new AuthorizationError(
+          `تم الوصول إلى الحد الأقصى لعدد المستخدمين في باقتك الحالية (${maxUsers}). يرجى ترقية الباقة للمتابعة.`,
+        );
+      }
+    });
+  }
+
+  private getSupabaseAdminConfig(): SupabaseAdminConfig {
+    const url = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
+    const secretKey =
+      process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!url || !secretKey) {
+      this.logger.error("User provisioning requires SUPABASE_URL and a server-only secret key.");
+      throw new ServiceUnavailableException("خدمة إنشاء الحسابات غير مهيأة في الخادم.");
+    }
+    return { url, secretKey };
+  }
+
+  private async verifyAccessToken(
+    config: SupabaseAdminConfig,
+    accessToken: string,
+    expectedUserId: string,
+  ): Promise<void> {
+    if (!accessToken) throw new UnauthorizedException("انتهت جلسة الدخول. يرجى تسجيل الدخول مجددًا.");
+    let response: Response;
+    try {
+      response = await fetch(`${config.url}/auth/v1/user`, {
+        headers: {
+          apikey: config.secretKey,
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+    } catch {
+      throw new ServiceUnavailableException("تعذر الاتصال بخدمة المصادقة.");
+    }
+    if (!response.ok) throw new UnauthorizedException("جلسة الدخول غير صالحة أو منتهية.");
+    const user = (await response.json().catch(() => null)) as { id?: string } | null;
+    if (!user?.id || user.id !== expectedUserId) {
+      throw new UnauthorizedException("جلسة الدخول غير صالحة.");
+    }
+  }
+
+  private async createAuthUser(
+    config: SupabaseAdminConfig,
+    input: { email: string; password: string; fullName: string; language: "ar" | "en" },
+  ): Promise<CreatedAuthUser> {
+    let response: Response;
+    try {
+      response = await fetch(`${config.url}/auth/v1/admin/users`, {
+        method: "POST",
+        headers: this.adminHeaders(config),
+        body: JSON.stringify({
+          email: input.email,
+          password: input.password,
+          email_confirm: true,
+          user_metadata: { full_name: input.fullName, language: input.language },
+        }),
+      });
+    } catch {
+      throw new ServiceUnavailableException("تعذر الاتصال بخدمة إنشاء الحسابات.");
+    }
+
+    const body = (await response.json().catch(() => ({}))) as {
+      id?: string;
+      user?: { id?: string };
+      msg?: string;
+      message?: string;
+      code?: string;
+    };
+    const id = body.user?.id ?? body.id;
+    if (!response.ok || !id) {
+      const details = `${body.message ?? ""} ${body.msg ?? ""} ${body.code ?? ""}`.toLowerCase();
+      if (/already|registered|exists|duplicate|email_exists/.test(details)) {
+        throw new ConflictError("هذا البريد الإلكتروني مسجّل مسبقًا.");
+      }
+      this.logger.error(`Supabase Auth user creation failed with status ${response.status}.`);
+      throw new ServiceUnavailableException("تعذر إنشاء حساب المستخدم. تحقق من إعدادات المصادقة.");
+    }
+    return { id, email: input.email };
+  }
+
+  private async tryLinkPhone(
+    config: SupabaseAdminConfig,
+    userId: string,
+    phone: string,
+  ): Promise<void> {
+    const digits = phone.replace(/[^0-9]/g, "");
+    const phoneE164 = phone.startsWith("+") ? phone : `+${digits}`;
+    try {
+      const response = await fetch(
+        `${config.url}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+        {
+          method: "PUT",
+          headers: this.adminHeaders(config),
+          body: JSON.stringify({ phone: phoneE164, phone_confirm: true }),
+        },
+      );
+      if (!response.ok) {
+        this.logger.warn(`Phone linking failed for newly created user ${userId}.`);
+      }
+    } catch {
+      this.logger.warn(`Phone linking could not reach Supabase Auth for user ${userId}.`);
+    }
+  }
+
+  private async rollbackAuthUser(config: SupabaseAdminConfig, userId: string): Promise<void> {
+    try {
+      const response = await fetch(
+        `${config.url}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+        { method: "DELETE", headers: this.adminHeaders(config) },
+      );
+      if (!response.ok) this.logger.error(`Could not rollback orphan Auth user ${userId}.`);
+    } catch {
+      this.logger.error(`Could not reach Supabase Auth to rollback user ${userId}.`);
+    }
+  }
+
+  private adminHeaders(config: SupabaseAdminConfig): HeadersInit {
+    return {
+      apikey: config.secretKey,
+      Authorization: `Bearer ${config.secretKey}`,
+      "Content-Type": "application/json",
+    };
+  }
+
+  private generatePassword(length = 16): string {
+    return Array.from({ length }, () => PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)]).join(
+      "",
+    );
+  }
 
   async setProfileActive(session: ServerSession, input: SetProfileActiveDto): Promise<void> {
     if (!input.userId || input.isActive === undefined || input.isActive === null) {

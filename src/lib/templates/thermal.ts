@@ -96,8 +96,16 @@ export function renderThermalTemplate(
     opts.showFinancialDetails
       ? `
   <div class="tot"><span>${L.subtotal}</span><span>${money(doc.subtotal)}</span></div>
-  <div class="tot"><span>${L.tax}</span><span>${money(doc.tax)}</span></div>
-  <div class="tot"><span>${L.discount}</span><span>${money(doc.discount)}</span></div>
+  ${
+    (doc.tax || 0) > 0
+      ? `<div class="tot"><span>${L.tax}</span><span>${money(doc.tax)}</span></div>`
+      : ""
+  }
+  ${
+    (doc.discount || 0) > 0
+      ? `<div class="tot"><span>${L.discount}</span><span>${money(doc.discount)}</span></div>`
+      : ""
+  }
   <div class="hr"></div>
   <div class="tot grand"><span>${L.grandTotal}</span><span>${money(doc.total)}</span></div>
   ${

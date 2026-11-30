@@ -30,6 +30,8 @@ export interface SpeechRecognitionOptions {
   continuous?: boolean;
   /** Automatically normalize Arabic numbers, remove stuttering/fillers */
   normalizeArabic?: boolean;
+  /** Convert spoken punctuation words such as "فاصلة" into symbols. */
+  convertPunctuation?: boolean;
   /** Automatically transliterate Eastern Arabic numerals (٠-٩) to Western (0-9) */
   normalizeDigits?: boolean;
   /** Max silence timeout in milliseconds before auto-stopping (default 8000ms) */
