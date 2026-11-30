@@ -333,7 +333,7 @@ export class ProductionService {
               cost_center_id, warehouse_id, description, note, total_amount, line_count, currency,
               created_by, posted_by, posted_at)
            VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
-                   'MANUAL'::public.expense_source_kind, 'NONE'::public.payee_type, $2::date, $3::date,
+                   'MANUAL'::public.expense_source_kind, 'NONE'::public.expense_payee_type, $2::date, $3::date,
                    $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER',
                    $9::uuid, $9::uuid, now())
            RETURNING id::text AS id`,
@@ -395,10 +395,13 @@ export class ProductionService {
             },
           ],
         });
-        await tx.query("UPDATE public.expense_entries SET paid_amount = $2::numeric WHERE id = $1::uuid", [
-          entryId,
-          String(amount),
-        ]);
+        await tx.query(
+          `UPDATE public.expense_entries
+              SET paid_amount = $2::numeric,
+                  status = public.expense_settlement_status(status, $2::numeric, total_amount)
+            WHERE id = $1::uuid`,
+          [entryId, String(amount)],
+        );
 
         mergedExpenses.push({
           expense_line_id: lineRows[0].id,

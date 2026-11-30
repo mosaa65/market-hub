@@ -107,12 +107,14 @@ export class PurchasingRepository {
       batchNumber?: string | null;
       expiryDate?: string | null;
       uomId?: string | null;
+      allocatedAdditionalCost?: number;
+      effectiveUnitCost?: number;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_invoice_items
-         (invoice_id, product_id, quantity, unit_cost, tax, total, batch_number, expiry_date, uom_id)
-       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::date, $9::uuid)
+         (invoice_id, product_id, quantity, unit_cost, tax, total, batch_number, expiry_date, uom_id, allocated_additional_cost, effective_unit_cost)
+       VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7, $8::date, $9::uuid, coalesce($10::numeric, 0), coalesce($11::numeric, $4::numeric))
        RETURNING id::text AS id`,
       [
         item.invoiceId,
@@ -124,6 +126,8 @@ export class PurchasingRepository {
         item.batchNumber ?? null,
         item.expiryDate ?? null,
         item.uomId ?? null,
+        item.allocatedAdditionalCost != null ? String(item.allocatedAdditionalCost) : "0",
+        item.effectiveUnitCost != null ? String(item.effectiveUnitCost) : String(item.unitCost),
       ],
     );
     return rows[0].id;

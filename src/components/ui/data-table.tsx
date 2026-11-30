@@ -583,7 +583,7 @@ export function DataTable<T>({
             onScroll={detachedHeader ? syncHorizontalScroll("body") : undefined}
             className={cn(
               /* الحاوية متزامنة بسلاسة ومطاطية طبيعية مع الرأس */
-              "w-full overflow-x-auto touch-pan-x [-webkit-overflow-scrolling:touch] overscroll-x-contain",
+              "w-full overflow-x-auto touch-auto [-webkit-overflow-scrolling:touch] overscroll-x-contain",
               horizontalScroll || minWidth ? "scrollbar-x-none" : "",
               refreshing && "opacity-70 transition-opacity",
               scrollClassName,

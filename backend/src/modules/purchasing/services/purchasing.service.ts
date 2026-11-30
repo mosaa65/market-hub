@@ -117,9 +117,52 @@ export class PurchasingService {
         await this.purchasingRepo.applyAdvanceToPurchaseInvoice(tx, invoiceId, advanceApplied);
       }
 
+      // حساب تكاليف المشتريات الإضافية وتوزيعها على السطور (Landed Costs)
+      const inlineLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
+      const totalLandedCost = round2(
+        inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
+      );
+      const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
+
+      let totalSplitWeight = 0;
+      const lineWeights = processedLines.map((line) => {
+        const q = Math.max(0, Number(line.quantity) || 0);
+        const uCost = Math.max(0, Number(line.unitCost) || 0);
+        let w = q * uCost;
+        if (splitMethod === "BY_QUANTITY") {
+          w = q;
+        }
+        totalSplitWeight += w;
+        return w;
+      });
+
+      const effectiveTotalWeight = totalSplitWeight > 0 ? totalSplitWeight : processedLines.length;
+      let runningAllocated = 0;
+      const allocatedPerLine = processedLines.map((line, idx) => {
+        if (totalLandedCost <= 0) return { allocatedCost: 0, effectiveUnitCost: line.unitCost };
+        const q = Math.max(0, Number(line.quantity) || 0);
+        const isLast = idx === processedLines.length - 1;
+        let lineAlloc = 0;
+        if (isLast) {
+          lineAlloc = round2(totalLandedCost - runningAllocated);
+        } else {
+          const w = totalSplitWeight > 0 ? lineWeights[idx] : 1;
+          lineAlloc = round2((totalLandedCost * w) / effectiveTotalWeight);
+          runningAllocated = round2(runningAllocated + lineAlloc);
+        }
+        const costPerUnit = q > 0 ? round2(lineAlloc / q) : 0;
+        return {
+          allocatedCost: lineAlloc,
+          effectiveUnitCost: round2(line.unitCost + costPerUnit),
+        };
+      });
+
       // إدراج السطور وإضافة الكميات والتكلفة للمخزون
-      for (const line of processedLines) {
-        await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
+      const insertedItemIds: string[] = [];
+      for (let i = 0; i < processedLines.length; i++) {
+        const line = processedLines[i];
+        const alloc = allocatedPerLine[i];
+        const itemId = await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
           invoiceId,
           productId: line.productId ?? null,
           quantity: line.quantity,
@@ -130,9 +173,12 @@ export class PurchasingService {
           batchNumber: line.batchNumber ?? null,
           expiryDate: line.expiryDate ?? null,
           uomId: line.uomId ?? null,
+          allocatedAdditionalCost: alloc.allocatedCost,
+          effectiveUnitCost: alloc.effectiveUnitCost,
         });
+        insertedItemIds.push(itemId);
 
-        // توريد المخزون للأصناف المخزنية مع احتساب التكلفة
+        // توريد المخزون للأصناف المخزنية مع احتساب التكلفة الفعلية المحملة (Landed Unit Cost)
         if (line.productId && !line.isService) {
           await this.stockEngine.postStockDelta(tx, {
             productId: line.productId,
@@ -140,7 +186,7 @@ export class PurchasingService {
             ownerType: "COMPANY",
             ownerId: null,
             signedQty: line.quantity,
-            unitCost: line.unitCost,
+            unitCost: alloc.effectiveUnitCost,
             movementKind: "RECEIPT",
             sourceType: "purchase_invoice",
             sourceId: invoiceId,
@@ -196,15 +242,17 @@ export class PurchasingService {
       }> = [];
       // M7: لا يوجد حساب خصم مكتسب في دليل الحسابات — الخصم يُضم للمخزون كي
       // يبقى القيد متوازنًا (طرف الدائن = total) مع توثيقه في المذكرة.
-      if (subtotal > 0) {
-        const netCost = round2(Math.max(0, subtotal - discount));
+      if (subtotal > 0 || totalLandedCost > 0) {
+        const netCost = round2(Math.max(0, subtotal - discount) + totalLandedCost);
         journalLines.push({
           account_code: "1311",
           debit: netCost,
           memo:
-            discount > 0
-              ? `مخزون بضاعة مشتريات صافي (بعد خصم ${discount.toFixed(2)}) — ${invoiceNumber}`
-              : `مخزون بضاعة مشتريات ${invoiceNumber}`,
+            totalLandedCost > 0
+              ? `مخزون بضاعة مشتريات (شامل تكاليف الشحن والمصاريف: ${totalLandedCost.toFixed(2)}) — ${invoiceNumber}`
+              : discount > 0
+                ? `مخزون بضاعة مشتريات صافي (بعد خصم ${discount.toFixed(2)}) — ${invoiceNumber}`
+                : `مخزون بضاعة مشتريات ${invoiceNumber}`,
         });
       }
       if (totalTax > 0) {
@@ -249,6 +297,42 @@ export class PurchasingService {
         });
       }
 
+      // إضافة أطراف الدائن لتكاليف المشتريات الإضافية (سداد نقدي/بنكي أو آجل على المورد)
+      for (const cost of inlineLandedCostItems) {
+        const cAmount = round2(Number(cost.amount) || 0);
+        if (cAmount <= 0) continue;
+        const pMethod = cost.paymentMethod || "cash";
+        if (pMethod === "credit" && cost.supplierId) {
+          journalLines.push({
+            account_code: "2111",
+            credit: cAmount,
+            memo: `ذمم موردين تكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
+          });
+          // تسجيل حركة في دفتر المورد لهذا الطرف
+          await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
+            supplierId: cost.supplierId,
+            entryType: "INVOICE",
+            amount: cAmount,
+            referenceId: invoiceId,
+            notes: `تكاليف مشتريات (${cost.description}) — فاتورة: ${invoiceNumber}`,
+            createdAt: input.invoiceDate ?? null,
+          });
+          await this.purchasingRepo.addSupplierBalance(tx, cost.supplierId, cAmount);
+        } else if (pMethod === "bank") {
+          journalLines.push({
+            account_code: "1103",
+            credit: cAmount,
+            memo: `سداد بنكي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
+          });
+        } else {
+          journalLines.push({
+            account_code: "1101",
+            credit: cAmount,
+            memo: `سداد نقدي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
+          });
+        }
+      }
+
       if (journalLines.length >= 2) {
         await this.accountingService.createJournalEntryInner(tx, session, {
           memo: `فاتورة شراء ${invoiceNumber}`,
@@ -262,15 +346,107 @@ export class PurchasingService {
       }
 
       // في حال كانت الفاتورة تتضمن تكاليف إضافية مدمجة (Inline Landed Costs)
-      if (input.inlineLandedCosts?.costItems?.length) {
-        await this.createLandedCostVoucher(session, {
-          warehouseId: input.warehouseId,
-          splitMethod: input.inlineLandedCosts.splitMethod,
-          costItems: input.inlineLandedCosts.costItems,
-          note: `تكاليف إضافية مدمجة لفاتورة الشراء: ${invoiceNumber}`,
-          targetInvoiceIds: [invoiceId],
-          postImmediately: true,
-        });
+      if (totalLandedCost > 0) {
+        await tx.query(
+          `UPDATE public.purchase_invoices
+              SET additional_costs_total = $2::numeric,
+                  landed_cost_status = 'ALLOCATED',
+                  updated_at = now()
+            WHERE id = $1::uuid`,
+          [invoiceId, String(totalLandedCost)],
+        );
+
+        const { rows: seq } = await tx.query(
+          "SELECT public.fn_next_document_number('landed_cost_voucher', NULL::uuid, NULL::uuid, NULL::uuid, public.business_timestamp(NULL, NULL)) AS num",
+        );
+        const voucherNumber = seq[0].num;
+        const { rows: voucherRows } = await tx.query(
+          `INSERT INTO public.landed_cost_vouchers (
+             voucher_number, voucher_date, warehouse_id, split_method,
+             total_cost_amount, status, note, created_by, posted_at, posted_by
+           ) VALUES (
+             $1, coalesce($2::date, public.business_today()), $3::uuid, $4,
+             $5, 'POSTED', $6, $7::uuid, now(), $7::uuid
+           ) RETURNING id::text AS id`,
+          [
+            voucherNumber,
+            input.invoiceDate ?? null,
+            input.warehouseId,
+            splitMethod,
+            totalLandedCost,
+            `تكاليف إضافية مدمجة لفاتورة الشراء: ${invoiceNumber}`,
+            session.userId,
+          ],
+        );
+        const voucherId = voucherRows[0].id;
+
+        await tx.query(
+          `INSERT INTO public.landed_cost_target_invoices (voucher_id, purchase_invoice_id)
+           VALUES ($1::uuid, $2::uuid) ON CONFLICT DO NOTHING`,
+          [voucherId, invoiceId],
+        );
+
+        for (const cost of inlineLandedCostItems) {
+          const cAmount = round2(Number(cost.amount) || 0);
+          if (cAmount <= 0) continue;
+          const cTaxRate = Number(cost.taxRate) || 0;
+          const cTax = round2(cAmount * (cTaxRate / 100));
+          const cTotal = round2(cAmount + cTax);
+          await tx.query(
+            `INSERT INTO public.landed_cost_items (
+               voucher_id, cost_type_id, description, supplier_id, amount,
+               tax_rate, tax_amount, total_amount, payment_method,
+               cashbox_id, bank_account_id, payment_reference
+             ) VALUES (
+               $1::uuid, $2::uuid, $3, $4::uuid, $5::numeric,
+               $6::numeric, $7::numeric, $8::numeric, $9,
+               $10::uuid, $11::uuid, $12
+             )`,
+            [
+              voucherId,
+              cost.costTypeId || null,
+              cost.description || "تكلفة شراء",
+              cost.supplierId || null,
+              String(cAmount),
+              String(cTaxRate),
+              String(cTax),
+              String(cTotal),
+              cost.paymentMethod || "cash",
+              cost.cashboxId || null,
+              cost.bankAccountId || null,
+              cost.paymentReference || null,
+            ],
+          );
+        }
+
+        for (let i = 0; i < processedLines.length; i++) {
+          const line = processedLines[i];
+          const alloc = allocatedPerLine[i];
+          const itemId = insertedItemIds[i];
+          if (!line.productId) continue;
+          await tx.query(
+            `INSERT INTO public.landed_cost_allocations (
+               voucher_id, purchase_invoice_item_id, product_id, warehouse_id,
+               original_qty, remaining_qty, original_unit_cost, allocated_cost,
+               cost_per_unit, inventory_absorbed, cogs_absorbed, new_unit_cost
+             ) VALUES (
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+               $5::numeric, $5::numeric, $6::numeric, $7::numeric,
+               $8::numeric, $7::numeric, 0, $9::numeric
+             )`,
+            [
+              voucherId,
+              itemId,
+              line.productId,
+              input.warehouseId,
+              String(line.quantity),
+              String(line.unitCost),
+              String(alloc.allocatedCost),
+              String(round2(alloc.allocatedCost / (line.quantity || 1))),
+              String(alloc.effectiveUnitCost),
+            ],
+          );
+        }
       }
 
       return {

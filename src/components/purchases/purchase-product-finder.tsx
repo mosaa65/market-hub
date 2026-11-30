@@ -1,10 +1,11 @@
 import * as React from "react";
-import { CornerDownLeft, Package, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, CornerDownLeft, Package, Search } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
+import { ItemRoleBadge } from "@/components/item-role-badge";
 
 export interface PurchasableUom {
   unit_id: string;
@@ -26,6 +27,8 @@ export interface PurchasableProduct {
   tax_rate: number;
   unit_id: string | null;
   item_class: string | null;
+  item_nature?: string | null;
+  inventory_policy?: string | null;
   package_weight_kg?: number | null;
   on_hand: number;
   base_unit_label: string | null;
@@ -255,7 +258,7 @@ export function PurchaseProductFinder({
                   setVisibleLimit((v) => Math.min(allMatches.length, v + limit));
                 }
               }}
-              className="max-h-[min(18rem,40dvh)] overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
+              className="max-h-[min(22rem,50dvh)] overflow-y-auto overscroll-contain p-1.5 custom-scrollbar"
             >
               {results.map((product, index) => {
                 const active = index === activeIndex;
@@ -302,6 +305,12 @@ export function PurchaseProductFinder({
                             {product.sku}
                           </span>
                         )}
+                        <ItemRoleBadge
+                          itemClass={product.item_class}
+                          itemNature={product.item_nature}
+                          inventoryPolicy={product.inventory_policy}
+                          isRtl={isRtl}
+                        />
                         {product.tracking === "BATCH" && (
                           <span className="shrink-0 rounded bg-amber-500/10 px-1 text-[9px] font-medium text-amber-700 dark:text-amber-400">
                             {isRtl ? "دفعات" : "Batch"}
@@ -317,8 +326,16 @@ export function PurchaseProductFinder({
                         </span>
                         <span>
                           {isRtl ? "المتوفر:" : "Stock:"}{" "}
-                          <span className="font-mono text-foreground/80">
-                            {toSystemDigits(product.on_hand)}
+                          <span className="font-mono font-medium text-foreground/80">
+                            {toSystemDigits(
+                              String(
+                                Math.round(
+                                  (product.on_hand /
+                                    Math.max(product.default_purchase_factor || 1, 0.000000001)) *
+                                    100,
+                                ) / 100,
+                              ),
+                            )}
                           </span>
                         </span>
                       </div>
@@ -331,11 +348,30 @@ export function PurchaseProductFinder({
                         {isRtl ? "تكلفة الشراء" : "Cost price"}
                       </span>
                     </div>
+                    {active && (
+                      <CornerDownLeft className="size-3.5 shrink-0 text-primary" aria-hidden />
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
+
+          <div className="flex items-center justify-between gap-2 border-t border-border/60 bg-muted/30 px-3 py-1.5 text-[10px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <ArrowUp className="size-2.5" />
+              <ArrowDown className="size-2.5" />
+              {isRtl ? "تنقّل" : "move"}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <CornerDownLeft className="size-2.5" />
+              {isRtl ? "إضافة البند" : "add line"}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <kbd className="rounded border border-border/70 bg-surface px-1">Esc</kbd>
+              {isRtl ? "إغلاق" : "close"}
+            </span>
+          </div>
         </div>
       )}
     </div>

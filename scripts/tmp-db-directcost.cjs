@@ -27,7 +27,7 @@ const url = /SUPABASE_DB_URL=(.+)/.exec(fs.readFileSync(".env", "utf8"))[1].trim
           cost_center_id, warehouse_id, description, note, total_amount, line_count, currency,
           created_by, posted_by, posted_at)
        VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
-               'MANUAL'::public.expense_source_kind, 'NONE'::public.payee_type, $2::date, $3::date,
+               'MANUAL'::public.expense_source_kind, 'NONE'::public.expense_payee_type, $2::date, $3::date,
                $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER',
                $9::uuid, $9::uuid, now())
        RETURNING id::text AS id, status::text, paid_amount`,

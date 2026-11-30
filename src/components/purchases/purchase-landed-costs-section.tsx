@@ -391,22 +391,29 @@ export function PurchaseLandedCostsSection({
                     />
                   </div>
 
-                  {/* مورد الخدمة / المستحق */}
+                  {/* مورد الخدمة / المستحق (اختياري) */}
                   <div className="sm:col-span-3">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
-                      {isRtl ? "مورد الخدمة / المستحق" : "Payable Supplier"}
+                      {isRtl ? "مورد الخدمة (اختياري)" : "Service Supplier (optional)"}
                     </label>
                     <Select
-                      value={cost.supplierId || invoiceSupplierId || ""}
-                      onValueChange={(val) => onUpdateCost(index, { supplierId: val })}
+                      value={cost.supplierId ? cost.supplierId : "__none__"}
+                      onValueChange={(val) =>
+                        onUpdateCost(index, { supplierId: val === "__none__" ? "" : val })
+                      }
                     >
                       <SelectTrigger className="h-9 text-xs">
                         <div className="flex items-center gap-1.5 truncate">
                           <Building2 className="size-3.5 text-muted-foreground shrink-0" />
-                          <SelectValue placeholder={isRtl ? "مورد الفاتورة" : "Invoice Supplier"} />
+                          <SelectValue placeholder={isRtl ? "بدون مورد" : "No supplier"} />
                         </div>
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="__none__" className="text-xs text-muted-foreground">
+                          {isRtl
+                            ? "بدون مورد (نقل / جمرك / مصروف عام)"
+                            : "No supplier (freight / customs / general)"}
+                        </SelectItem>
                         {invoiceSupplierId && (
                           <SelectItem value={invoiceSupplierId} className="text-xs font-bold">
                             {isRtl ? "مورد الفاتورة:" : "Invoice Supplier:"}{" "}

@@ -576,14 +576,14 @@ export function PurchaseInvoiceComposer() {
           initial?.description ||
           (isRtl ? defaultType?.name_ar : defaultType?.name) ||
           (isRtl ? "شحن ونقل" : "Freight"),
-        supplierId: initial?.supplierId || supplierId || "",
+        supplierId: initial?.supplierId ?? "",
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
         paymentMethod: initial?.paymentMethod || "credit",
       };
       setLandedCosts((prev) => [...prev, newCost]);
     },
-    [costTypes, isRtl, supplierId],
+    [costTypes, isRtl],
   );
 
   const handleUpdateLandedCost = useCallback(
@@ -713,6 +713,7 @@ export function PurchaseInvoiceComposer() {
 
     setSubmitting(true);
     try {
+      const validLandedCosts = landedCosts.filter((c) => Number(c.amount) > 0);
       // المرحلة 13.2: نفس الذرّية عبر server function بدل RPC (create_purchase سابقًا).
       let purchaseId: string;
       try {
@@ -726,10 +727,10 @@ export function PurchaseInvoiceComposer() {
             discount: discountNum,
             note: note || null,
             inlineLandedCosts:
-              landedCosts.length > 0
+              validLandedCosts.length > 0
                 ? {
                     splitMethod: landedSplitMethod,
-                    costItems: landedCosts.map((cost) => ({
+                    costItems: validLandedCosts.map((cost) => ({
                       costTypeId:
                         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
                           cost.costTypeId,
@@ -737,7 +738,7 @@ export function PurchaseInvoiceComposer() {
                           ? cost.costTypeId
                           : null,
                       description: cost.description.trim() || cost.costTypeCode || "Landed cost",
-                      supplierId: cost.supplierId,
+                      supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
                       amount: Math.round(Number(cost.amount) * 100) / 100,
                       taxRate: Number(cost.taxRate) || 0,
                       paymentMethod: cost.paymentMethod,

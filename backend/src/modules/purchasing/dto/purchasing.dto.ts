@@ -28,7 +28,7 @@ export const purchaseSplitSchema = z.object({
 export const inlineLandedCostItemSchema = z.object({
   costTypeId: z.string().uuid().nullable().optional(),
   description: z.string().min(1, { message: "وصف التكلفة مطلوب" }),
-  supplierId: z.string().uuid({ message: "معرف مورد التكلفة مطلوب" }),
+  supplierId: z.string().uuid().nullable().optional(),
   amount: z.number().positive({ message: "مبلغ التكلفة يجب أن يكون أكبر من صفر" }),
   taxRate: z.number().min(0).max(100).optional(),
   paymentMethod: z.string().optional(),

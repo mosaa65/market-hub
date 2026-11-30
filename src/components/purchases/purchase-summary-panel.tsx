@@ -114,6 +114,8 @@ export function PurchaseSummaryPanel({
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
   const isBalanced = remaining === 0;
+  const discountN = Math.max(0, Number(discount) || 0);
+  const grandTotal = Math.max(0, Math.round((total + landedCostsTotal) * 100) / 100);
   const [showAdditional, setShowAdditional] = React.useState(Boolean(note || discount));
 
   // Alt+1 = سداد كامل، Alt+2 = آجل بالكامل
@@ -336,9 +338,11 @@ export function PurchaseSummaryPanel({
             </div>
           )}
         </div>
+      </div>
 
-        {/* ═══ تفصيل الحساب المالي بنمط سلة المبيعات (POS) ═══ */}
-        <div className="border-t border-border/60 px-3 py-2">
+      {/* ═══ بطاقة الإجمالي + التفصيل المالي + الإصدار — مثبّتة أسفل العمود ═══ */}
+      <div className="shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2">
+        <div className="mb-2">
           <PosTotalsCard
             countLabel={isRtl ? "عدد البنود" : "Line items"}
             count={lineCount}
@@ -351,12 +355,20 @@ export function PurchaseSummaryPanel({
                 label: isRtl ? "المجموع الفرعي للأصناف" : "Items Subtotal",
                 value: money(subtotal),
               },
+              ...(discountN > 0
+                ? [{ label: isRtl ? "الخصم المكتسب" : "Discount", value: `−${money(discountN)}` }]
+                : []),
               ...(landedCostsTotal > 0
                 ? [
                     {
                       label: isRtl ? "تكاليف ومصاريف الشراء" : "Landed Costs",
                       value: `+ ${toSystemDigits(money(landedCostsTotal))}`,
                       className: "font-semibold text-amber-600 dark:text-amber-400",
+                    },
+                    {
+                      label: isRtl ? "إجمالي التكلفة المحملة" : "Total Cost w/ Landed",
+                      value: toSystemDigits(money(grandTotal)),
+                      className: "font-bold text-foreground",
                     },
                   ]
                 : []),
@@ -374,10 +386,6 @@ export function PurchaseSummaryPanel({
             showTotal={false}
           />
         </div>
-
-        {/* ═══ بطاقة الصافي والإصدار ═══ */}
-      </div>
-      <div className="shrink-0 border-t border-border/70 bg-card px-3 pb-2.5 pt-2">
         <div className="relative overflow-hidden rounded-xl border border-amber-500/25 bg-gradient-to-br from-amber-500/[0.07] via-card to-card px-3 py-2.5 shadow-sm">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
@@ -387,6 +395,12 @@ export function PurchaseSummaryPanel({
               <span className="block font-mono text-2xl font-black leading-tight tabular-nums text-foreground">
                 {toSystemDigits(money(total))}
               </span>
+              {landedCostsTotal > 0 && (
+                <span className="mt-0.5 block text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                  {isRtl ? "شامل التكاليف الإضافية:" : "Incl. landed costs:"}{" "}
+                  <strong className="font-mono">{toSystemDigits(money(grandTotal))}</strong>
+                </span>
+              )}
             </div>
             <span
               className={cn(
