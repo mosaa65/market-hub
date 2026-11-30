@@ -412,7 +412,7 @@ function POSPage() {
   const [saleDate, setSaleDate] = useState(todayKey);
 
   // Mobile workspace: catalogue is never mounted behind the cart on phones.
-  const isDesktop = useMediaQuery("(min-width: 900px)");
+  const isDesktop = useMediaQuery("(min-width: 800px)");
   // Keyboard-only operation: the checkout column is one navigation scope, so
   // arrows/Enter walk method → reference → paid → discount → note → pay without
   // ever touching the pointer. The product catalogue is deliberately outside it.
@@ -2481,10 +2481,10 @@ function POSPage() {
       <SectionSideNav section="sales" className="pos-side-nav" />
       {/* ─── Compact Executive POS Workspace Shell ─── */}
       {/* الحشو والفجوات مصغّرة — لا تسرق مساحة من الهيدر والفوتر واللوحتين */}
-      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 min-[900px]:grid-cols-[minmax(0,1fr)_clamp(320px,25vw,400px)] min-[900px]:grid-rows-[auto_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 min-[800px]:grid-cols-[minmax(0,1fr)_clamp(300px,28vw,400px)] min-[800px]:grid-rows-[auto_minmax(0,1fr)]">
         <div className="hidden min-w-0 items-center justify-end gap-2 px-1 py-0.5 sm:flex lg:col-span-2 lg:row-start-1 lg:shrink-0" />
         {/* ─── Top Executive Command Deck ─── */}
-        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 min-[900px]:hidden">
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 min-[800px]:hidden">
           {/* Quick Command Controls: Customer, Balance, Date, Warehouse, Service */}
           <div className="flex w-full min-w-0 flex-1 items-center gap-1 sm:gap-1.5 md:gap-2">
             {/* Customer Selector with VIP Badge */}
@@ -2540,6 +2540,9 @@ function POSPage() {
                 onChange={setSaleDate}
                 lang={lang}
                 label={lang === "ar" ? "تاريخ الفاتورة" : "Invoice date"}
+                responsive
+                className="pos-date-responsive w-9 min-[780px]:w-[180px]"
+                controlClassName="!min-w-0"
               />
 
               {catalogConfig.enableBarcode &&
@@ -2604,10 +2607,10 @@ function POSPage() {
         </header>
 
         {/* ─── Main Content Split: Products Catalog (Desktop) & Cart (All) ─── */}
-        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 min-[900px]:contents">
+        <div className="grid min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] items-stretch gap-0 sm:gap-2 min-[800px]:contents">
           {/* ─── Products Panel (Desktop & Tablet) ─── */}
           {isDesktop && (
-            <div className="pos-catalog-panel flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 min-[900px]:col-start-1 min-[900px]:row-start-2">
+            <div className="pos-catalog-panel flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface/95 p-1.5 shadow-sm ring-1 ring-background/40 sm:rounded-3xl sm:p-2 min-[800px]:col-start-1 min-[800px]:row-start-2">
               <div className="mb-1.5 rounded-xl border border-border/70 bg-surface/90 p-1.5 shadow-sm sm:rounded-2xl sm:p-2">
                 <div className="pos-sale-context flex min-w-0 items-center gap-1.5">
                   <div className="min-w-[170px] flex-1">
@@ -3353,7 +3356,7 @@ function POSPage() {
           )}
 
           {/* ─── Cart Panel (Primary Workspace on All Devices) ─── */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 min-[900px]:col-start-2 min-[900px]:row-start-2">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 min-[800px]:col-start-2 min-[800px]:row-start-2">
             {/* Cart Header */}
             <div className="mb-1 flex shrink-0 items-center justify-between border-b border-border/60 px-1 pb-1.5">
               <div className="flex items-center gap-2">

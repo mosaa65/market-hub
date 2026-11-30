@@ -968,6 +968,13 @@
   }
 }
 
+@container posContext (min-width: 620px) {
+  .pos-sale-date {
+    width: 180px;
+    flex: none;
+  }
+}
+
 .pos-date-responsive .pos-date-icon {
   display: grid;
 }
@@ -995,13 +1002,13 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-@container posCatalog (min-width: 700px) {
+@container posCatalog (min-width: 520px) {
   .pos-product-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@container posCatalog (min-width: 1120px) {
+@container posCatalog (min-width: 850px) {
   .pos-product-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

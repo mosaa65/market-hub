@@ -95,10 +95,10 @@ BEGIN
           SELECT jsonb_agg(jsonb_build_object(
             'batch_id', a.batch_id,
             'batch_number', pb.batch_number,
-            'base_quantity', a.base_quantity)
+            'base_quantity', a.base_quantity))
             FROM public.production_order_batch_allocations a
             JOIN public.product_batches pb ON pb.id = a.batch_id
-           WHERE a.material_id = m.id)), '[]'::jsonb)
+           WHERE a.material_id = m.id), '[]'::jsonb))
         ORDER BY m.created_at, m.id)
         FROM public.production_order_materials m
         JOIN public.products p ON p.id = m.product_id
@@ -123,7 +123,7 @@ BEGIN
         LEFT JOIN public.expense_entries e ON e.id = a.expense_entry_id
         LEFT JOIN public.expense_lines el ON el.id = a.expense_line_id
         LEFT JOIN public.expense_categories c ON c.id = el.category_id
-       WHERE a.production_order_id = v_order.id)), '[]'::jsonb),
+       WHERE a.production_order_id = v_order.id), '[]'::jsonb),
     'outputs', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'id', o.id,
@@ -150,7 +150,7 @@ BEGIN
         JOIN public.products p ON p.id = o.product_id
         LEFT JOIN public.units eu ON eu.id = o.uom_id
         LEFT JOIN public.units bu ON bu.id = o.base_uom_id
-       WHERE o.production_order_id = v_order.id)), '[]'::jsonb),
+       WHERE o.production_order_id = v_order.id), '[]'::jsonb),
     'losses', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'id', l.id,
@@ -179,13 +179,12 @@ BEGIN
         'status', je.status)
         ORDER BY je.created_at, je.id)
         FROM public.journal_entries je
-       WHERE (je.source_type IN ('production_material_issue', 'production_completion',
-                                 'production_direct_cost_payment')
-              AND je.source_id = v_order.id)
-          OR je.id IN (
-            SELECT a.journal_entry_id FROM public.production_order_cost_allocations a
-             WHERE a.production_order_id = v_order.id AND a.journal_entry_id IS NOT NULL)
-        ), '[]'::jsonb),
+       WHERE ((je.source_type IN ('production_material_issue', 'production_completion',
+                                  'production_direct_cost_payment')
+               AND je.source_id = v_order.id)
+           OR je.id IN (
+             SELECT a.journal_entry_id FROM public.production_order_cost_allocations a
+              WHERE a.production_order_id = v_order.id AND a.journal_entry_id IS NOT NULL))), '[]'::jsonb),
     'excluded_expenses', coalesce((
       SELECT jsonb_agg(jsonb_build_object(
         'expense_line_id', l.id,
@@ -196,12 +195,12 @@ BEGIN
         'net_amount', l.net_amount,
         'tax_amount', l.tax_amount,
         'tax_recoverable', coalesce(e.tax_recoverable, false),
-        'cost_center_matches', coalesce(l.cost_center_id, e.cost_center_id) IS NOT DISTINCT FROM v_order.cost_center_id,
+        'cost_center_matches', (coalesce(l.cost_center_id, e.cost_center_id) IS NOT DISTINCT FROM v_order.cost_center_id),
         'category_eligible', coalesce(c.production_cost_eligible, false),
         'reason',
           CASE
             WHEN coalesce(c.production_cost_eligible, false) IS NOT TRUE THEN 'تصنيف غير مؤهل للرسملة'
-            WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحّل'
+            WHEN e.status::text NOT IN ('POSTED','PARTIALLY_PAID','PAID','CLOSED') THEN 'المصروف غير مرحل'
             WHEN e.expense_date > v_order.production_date THEN 'تاريخ المصروف بعد تاريخ التشغيلة'
             WHEN coalesce(l.cost_center_id, e.cost_center_id) IS DISTINCT FROM v_order.cost_center_id
               THEN 'مركز تكلفة مختلف'
@@ -236,7 +235,7 @@ BEGIN
       'wip_total_from_parts', v_total_wip,
       'rounding_variance', v_variance,
       'wip_balanced',
-        (v_total_wip = coalesce(v_order.total_cost, 0)) AND abs(v_variance) < 0.01,
+        ((v_total_wip = coalesce(v_order.total_cost, 0)) AND abs(v_variance) < 0.01),
       'allocation_basis', 'RELATIVE_SALES_VALUE'
     )
   );
