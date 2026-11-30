@@ -90,6 +90,8 @@ export const Route = createFileRoute("/_app/milling/records")({
 
 type StatusTab = "all" | "intake" | "delivery" | "unpaid" | "paid";
 
+const MILLING_RECORDS_QUERY_KEY = ["milling-records-list"] as const;
+
 export function MillingRecordsPage() {
   const { customerId: searchCustomerId, type: searchType } = useSearch({
     from: "/_app/milling/records",
@@ -150,7 +152,7 @@ export function MillingRecordsPage() {
     isRefetching,
     refetch,
   } = useQuery({
-    queryKey: ["milling-records-list"],
+    queryKey: MILLING_RECORDS_QUERY_KEY,
     queryFn: async (): Promise<UnifiedMillingRecord[]> => {
       // 1. Fetch milling service documents (Intake operations & full cycles)
       const { data: serviceDocs, error: sErr } = await (supabase as any)

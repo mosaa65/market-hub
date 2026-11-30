@@ -2486,7 +2486,7 @@ function POSPage() {
         {/* ─── Top Executive Command Deck ─── */}
         <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
           {/* Quick Command Controls: Customer, Balance, Date, Warehouse, Service */}
-          <div className="flex w-full min-w-0 flex-1 items-center justify-between gap-1 sm:gap-1.5">
+          <div className="flex w-full min-w-0 flex-1 items-center gap-1 sm:gap-1.5 md:gap-2">
             {/* Customer Selector with VIP Badge */}
             <div className="flex min-w-0 flex-1 items-center gap-1 2xl:flex-none">
               <PartyPicker
@@ -2497,7 +2497,7 @@ function POSPage() {
                 label={lang === "ar" ? "العميل" : "Customer"}
                 emptyLabel={t("pos.walkin")}
                 kind="customer"
-                className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+                className="h-10 min-w-0 w-[clamp(9rem,24vw,15rem)] max-w-[15rem] rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07] md:w-[clamp(11rem,28vw,18rem)]"
               />
               <button
                 type="button"
@@ -2623,7 +2623,7 @@ function POSPage() {
                         label={lang === "ar" ? "العميل" : "Customer"}
                         emptyLabel={t("pos.walkin")}
                         kind="customer"
-                        className="h-10 min-w-0 flex-1 rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07]"
+                        className="h-10 min-w-0 w-[clamp(9rem,24vw,15rem)] max-w-[15rem] rounded-2xl border-primary/20 bg-primary/[0.035] text-xs hover:border-primary/50 hover:bg-primary/[0.07] md:w-[clamp(11rem,28vw,18rem)]"
                       />
                       <button
                         type="button"
@@ -2866,7 +2866,7 @@ function POSPage() {
                   </div>
                 ) : viewMode === "cards" ? (
                   /* ─── Mode 1: Luxury Grid Cards ─── */
-                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                     {visibleFiltered.map((p) => {
                       const stock = stockMap[p.id] ?? 0;
                       const saleUom = getDefaultSaleUom(p);

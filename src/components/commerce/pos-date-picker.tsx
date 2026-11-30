@@ -352,7 +352,7 @@ export function PosDatePicker({
             aria-expanded={open}
             title={`${resolvedLabel}: ${formatDate(value, resolvedLang)}`}
             className={cn(
-              "grid size-9 shrink-0 place-items-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs sm:hidden",
+              "grid size-9 shrink-0 place-items-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs lg:hidden",
               "transition hover:border-primary/40 hover:bg-primary/5 active:scale-95",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
               "disabled:cursor-not-allowed disabled:opacity-60",
@@ -366,7 +366,7 @@ export function PosDatePicker({
           <div
             dir={isArabic ? "rtl" : "ltr"}
             className={cn(
-              "group relative hidden sm:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150",
+              "group relative hidden lg:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150",
               "hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
               disabled && "cursor-not-allowed opacity-60",
               controlClassName,
