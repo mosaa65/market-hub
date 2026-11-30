@@ -77,7 +77,7 @@ import type { CustomerContext, InvoiceContext } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { usePaymentPanel } from "@/components/payments/payment-panel";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
-import { projectCustomerBalance, resolvePaidAmount } from "@/lib/payments/payment-rules";
+import { resolvePaidAmount } from "@/lib/payments/payment-rules";
 import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import {
@@ -1836,39 +1836,21 @@ function POSPage() {
     state: { method: paymentMethod, paidRaw: paid, customerId },
     customers,
   });
+  const splitPayment = usePaymentPanel({
+    total,
+    state: { method: "split", paidRaw: String(cashTender), customerId },
+    customers,
+  });
   const advanceApplied = isSplitPayment
-    ? Math.min(
-        Math.max(0, -Number(selectedCustomer?.balance ?? 0)),
-        Math.max(0, total - cashTender),
-      )
+    ? splitPayment.advanceApplied
     : singlePayment.advanceApplied;
-  const effectivePaid = isSplitPayment
-    ? Math.min(total, Math.round((cashTender + advanceApplied) * 100) / 100)
-    : singlePayment.paid;
-  const isOverpaid = isSplitPayment ? cashTender > total : singlePayment.isOverpaid;
-  const remainingDebt = Math.max(0, Math.round((total - effectivePaid) * 100) / 100);
+  const effectivePaid = isSplitPayment ? splitPayment.paid : singlePayment.paid;
+  const isOverpaid = isSplitPayment ? splitPayment.isOverpaid : singlePayment.isOverpaid;
+  const remainingDebt = isSplitPayment
+    ? splitPayment.remaining
+    : Math.max(0, Math.round((total - effectivePaid) * 100) / 100);
   const selectedSingleMethod = posPaymentMethods.find((method) => method.id === paymentMethod);
-  const splitDebtBlockReason =
-    isSplitPayment && remainingDebt > 0
-      ? !customerId
-        ? lang === "ar"
-          ? "اختر عميلاً لتسجيل المبلغ المتبقي كدين"
-          : "Select a customer for the remaining balance"
-        : selectedCustomer?.is_system
-          ? lang === "ar"
-            ? "لا يمكن تسجيل دين على العميل النقدي"
-            : "The cash customer cannot carry a balance"
-          : selectedCustomer?.credit_limit != null &&
-              projectCustomerBalance(
-                Number(selectedCustomer.balance ?? 0),
-                advanceApplied,
-                remainingDebt,
-              ) > Number(selectedCustomer.credit_limit)
-            ? lang === "ar"
-              ? "المبلغ المتبقي يتجاوز حد ائتمان العميل"
-              : "The remaining balance exceeds the customer's credit limit"
-            : null
-      : null;
+  const splitDebtBlockReason = isSplitPayment ? splitPayment.blockingReason : null;
 
   function handlePaidChange(val: string) {
     setPaid(val);

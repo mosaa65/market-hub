@@ -412,8 +412,285 @@ export class StockService {
   }
 
   async postOpeningBalance(session: ServerSession, documentId: string) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
-      await tx.query("SELECT public.post_opening_balance($1::uuid)", [documentId]);
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAnyRole(
+        session,
+        ["owner", "manager", "accountant"],
+        "Only an owner, manager or accountant may post opening balances",
+        tx,
+      );
+
+      const { rows: docs } = await tx.query<{
+        id: string;
+        document_number: string;
+        effective_date: string;
+        status: string;
+      }>(
+        "SELECT id::text AS id, document_number, effective_date::text AS effective_date, status FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
+        [documentId],
+      );
+      const doc = docs[0];
+      if (!doc) throw new BusinessRuleError("Opening document not found");
+      if (doc.status !== "DRAFT") {
+        throw new BusinessRuleError(`Document ${doc.document_number} is already ${doc.status}`);
+      }
+
+      const { rows: lines } = await tx.query<{
+        id: string;
+        section: string;
+        side: string;
+        description: string;
+        amount: string;
+        product_id: string | null;
+        warehouse_id: string | null;
+        quantity: string | null;
+        unit_cost: string | null;
+        customer_id: string | null;
+        supplier_id: string | null;
+        ledger_account_code: string | null;
+      }>("SELECT * FROM public.opening_balance_lines WHERE document_id = $1::uuid ORDER BY id", [
+        documentId,
+      ]);
+
+      let totalDebit = 0;
+      let totalCredit = 0;
+      let totalCapital = 0;
+      for (const l of lines) {
+        const amt = Number(l.amount) || 0;
+        if (l.side === "DEBIT") totalDebit += amt;
+        else totalCredit += amt;
+        if (l.section === "CAPITAL" && l.side === "CREDIT") totalCapital += amt;
+      }
+      totalDebit = roundN(totalDebit, 2);
+      totalCredit = roundN(totalCredit, 2);
+      totalCapital = roundN(totalCapital, 2);
+
+      if (totalDebit <= 0 || totalDebit !== totalCredit) {
+        throw new BusinessRuleError(
+          `Opening entry must be non-zero and balanced: debits ${totalDebit} vs credits ${totalCredit}`,
+        );
+      }
+
+      const journalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string | null;
+      }> = [];
+
+      for (const l of lines) {
+        const amt = roundN(Number(l.amount) || 0, 2);
+        if (l.section === "STOCK") {
+          const qty = Number(l.quantity) || 0;
+          if (l.side !== "DEBIT" || qty <= 0 || !l.product_id || !l.warehouse_id) {
+            throw new BusinessRuleError("Stock opening lines require a positive debit quantity");
+          }
+          await this.stockEngine.postStockDelta(tx, {
+            productId: l.product_id,
+            warehouseId: l.warehouse_id,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: qty,
+            unitCost: Number(l.unit_cost) || 0,
+            movementKind: "OPENING",
+            sourceType: "opening_balance",
+            sourceId: documentId,
+            note: `رصيد افتتاحي ${doc.document_number}`,
+            actorId: session.userId,
+            movementTypeLegacy: "opening",
+          });
+          let accountCode = l.ledger_account_code;
+          if (!accountCode) {
+            const { rows: prodRows } = await tx.query<{ item_class: string | null }>(
+              "SELECT item_class FROM public.products WHERE id = $1::uuid",
+              [l.product_id],
+            );
+            const itemClass = prodRows[0]?.item_class;
+            accountCode =
+              itemClass === "RAW_MATERIAL"
+                ? "1311"
+                : itemClass === "BY_PRODUCT"
+                  ? "1314"
+                  : "1313";
+          }
+          journalLines.push({
+            account_code: accountCode,
+            debit: amt,
+            memo: `رصيد افتتاحي — ${l.description}`,
+          });
+        } else if (l.section === "RECEIVABLE") {
+          if (!l.customer_id) {
+            throw new BusinessRuleError("Customer receivable line requires a customer");
+          }
+          if (l.side === "DEBIT") {
+            await tx.query(
+              `INSERT INTO public.customer_ledger
+                 (customer_id, entry_type, debit, credit, reference_id, reference_type,
+                  occurred_at, created_by, note)
+               VALUES ($1::uuid, 'adjustment', $2::numeric, 0, $3::uuid, 'opening_balance',
+                       $4::timestamptz, $5::uuid, $6)`,
+              [
+                l.customer_id,
+                String(amt),
+                documentId,
+                doc.effective_date,
+                session.userId,
+                `رصيد افتتاحي ${doc.document_number}`,
+              ],
+            );
+            journalLines.push({
+              account_code: l.ledger_account_code || "1211",
+              debit: amt,
+              memo: `رصيد مدين افتتاحي للعميل — ${l.description}`,
+            });
+          } else {
+            await tx.query(
+              `INSERT INTO public.customer_ledger
+                 (customer_id, entry_type, debit, credit, reference_id, reference_type,
+                  occurred_at, created_by, note)
+               VALUES ($1::uuid, 'adjustment', 0, $2::numeric, $3::uuid, 'opening_balance',
+                       $4::timestamptz, $5::uuid, $6)`,
+              [
+                l.customer_id,
+                String(amt),
+                documentId,
+                doc.effective_date,
+                session.userId,
+                `دفعة مقدمة افتتاحية ${doc.document_number}`,
+              ],
+            );
+            journalLines.push({
+              account_code: "2121",
+              credit: amt,
+              memo: `دفعة مقدمة افتتاحية من العميل — ${l.description}`,
+            });
+          }
+        } else if (l.section === "PAYABLE") {
+          if (!l.supplier_id) {
+            throw new BusinessRuleError("Supplier payable line requires a supplier");
+          }
+          const { rows: balRows } = await tx.query<{ bal: string }>(
+            "SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS bal FROM public.supplier_ledger WHERE supplier_id = $1::uuid",
+            [l.supplier_id],
+          );
+          const vBalance = Number(balRows[0]?.bal ?? 0);
+          const sourceKey = `OB-${documentId}-${l.id}`;
+
+          if (l.side === "CREDIT") {
+            await tx.query(
+              `INSERT INTO public.supplier_ledger
+                 (supplier_id, entry_type, debit, credit, balance_after, reference_type,
+                  reference_id, occurred_at, source_key, note, created_by)
+               VALUES ($1::uuid, 'OPENING_BALANCE', 0, $2::numeric, $3::numeric,
+                       'opening_balance', $4::uuid, $5::timestamptz, $6, $7, $8::uuid)
+               ON CONFLICT (source_key) DO NOTHING`,
+              [
+                l.supplier_id,
+                String(amt),
+                String(roundN(vBalance + amt, 2)),
+                documentId,
+                doc.effective_date,
+                sourceKey,
+                `رصيد افتتاحي ${doc.document_number}`,
+                session.userId,
+              ],
+            );
+            journalLines.push({
+              account_code: l.ledger_account_code || "2111",
+              credit: amt,
+              memo: `رصيد دائن افتتاحي للمورد — ${l.description}`,
+            });
+          } else {
+            await tx.query(
+              `INSERT INTO public.supplier_ledger
+                 (supplier_id, entry_type, debit, credit, balance_after, reference_type,
+                  reference_id, occurred_at, source_key, note, created_by)
+               VALUES ($1::uuid, 'OPENING_BALANCE', $2::numeric, 0, $3::numeric,
+                       'opening_balance', $4::uuid, $5::timestamptz, $6, $7, $8::uuid)
+               ON CONFLICT (source_key) DO NOTHING`,
+              [
+                l.supplier_id,
+                String(amt),
+                String(roundN(vBalance - amt, 2)),
+                documentId,
+                doc.effective_date,
+                sourceKey,
+                `دفعة مقدمة افتتاحية للمورد ${doc.document_number}`,
+                session.userId,
+              ],
+            );
+            journalLines.push({
+              account_code: "1132",
+              debit: amt,
+              memo: `دفعة مقدمة افتتاحية للمورد — ${l.description}`,
+            });
+          }
+        } else {
+          const fallbackMap: Record<string, string> = {
+            CASH: "1101",
+            BANK: "1111",
+            ASSET: "1411",
+            LIABILITY: "2111",
+            CAPITAL: "3111",
+          };
+          const accountCode = l.ledger_account_code || fallbackMap[l.section] || null;
+          if (!accountCode) {
+            throw new BusinessRuleError(`No ledger account mapping for section ${l.section}`);
+          }
+          journalLines.push(
+            l.side === "DEBIT"
+              ? { account_code: accountCode, debit: amt, memo: `رصيد افتتاحي — ${l.description}` }
+              : { account_code: accountCode, credit: amt, memo: `رصيد افتتاحي — ${l.description}` },
+          );
+        }
+      }
+
+      const { entryId: journalId } = await this.accountingService.createJournalEntryInner(
+        tx,
+        session,
+        {
+          memo: `رصيد افتتاحي ${doc.document_number}`,
+          entryDate: doc.effective_date,
+          sourceType: "opening_balance",
+          sourceId: documentId,
+          isSystem: true,
+          lines: journalLines,
+        },
+      );
+
+      await tx.query(
+        `UPDATE public.opening_balance_documents
+            SET total_assets = $2::numeric,
+                total_liabilities = $3::numeric,
+                capital_required = $4::numeric,
+                status = 'POSTED',
+                posted_by = $5::uuid,
+                posted_at = now()
+          WHERE id = $1::uuid`,
+        [
+          documentId,
+          String(totalDebit),
+          String(roundN(totalCredit - totalCapital, 2)),
+          String(roundN(totalDebit - totalCredit + totalCapital, 2)),
+          session.userId,
+        ],
+      );
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'opening_balance.posted', 'opening_balance', $2::uuid, $3::jsonb)`,
+        [
+          session.userId,
+          documentId,
+          JSON.stringify({
+            document_number: doc.document_number,
+            debits: totalDebit,
+            credits: totalCredit,
+            journal_entry_id: journalId,
+          }),
+        ],
+      );
+
       return { documentId };
     });
   }
@@ -422,12 +699,185 @@ export class StockService {
     session: ServerSession,
     input: { documentId: string; reason: string },
   ) {
-    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
-      const { rows } = await tx.query<{ reversal_id: string }>(
-        "SELECT public.reverse_opening_balance($1::uuid, $2) AS reversal_id",
-        [input.documentId, input.reason],
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertAnyRole(
+        session,
+        ["owner", "manager", "accountant"],
+        "Only an owner, manager or accountant may reverse opening balances",
+        tx,
       );
-      return { reversalDocumentId: rows[0].reversal_id };
+      const reason = (input.reason ?? "").trim();
+      if (!reason) {
+        throw new BusinessRuleError("Reversing an opening entry requires a reason");
+      }
+
+      const { rows: docs } = await tx.query<{
+        id: string;
+        document_number: string;
+        effective_date: string;
+        fiscal_year: number;
+        status: string;
+      }>(
+        "SELECT id::text AS id, document_number, effective_date::text AS effective_date, fiscal_year, status FROM public.opening_balance_documents WHERE id = $1::uuid FOR UPDATE",
+        [input.documentId],
+      );
+      const doc = docs[0];
+      if (!doc || doc.status !== "POSTED") {
+        throw new BusinessRuleError("Only a posted opening document can be reversed");
+      }
+
+      const { rows: allocRows } = await tx.query<{ exists: boolean }>(
+        "SELECT EXISTS(SELECT 1 FROM public.customer_opening_credit_allocations WHERE opening_balance_id = $1::uuid) AS exists",
+        [input.documentId],
+      );
+      if (allocRows[0]?.exists) {
+        throw new BusinessRuleError(
+          "Opening customer credit has been applied to invoices and cannot be reversed",
+        );
+      }
+
+      const { rows: revDocs } = await tx.query<{ id: string }>(
+        `INSERT INTO public.opening_balance_documents
+           (document_number, effective_date, status, fiscal_year, reverses_document_id,
+            notes, created_by, posted_at, posted_by)
+         VALUES ($1, $2::date, 'POSTED', $3, $4::uuid, $5, $6::uuid, now(), $6::uuid)
+         RETURNING id::text AS id`,
+        [
+          `OBR-${doc.document_number}`,
+          doc.effective_date,
+          doc.fiscal_year,
+          input.documentId,
+          `عكس القيد الافتتاحي ${doc.document_number}: ${reason}`,
+          session.userId,
+        ],
+      );
+      const reversalId = revDocs[0].id;
+
+      await tx.query(
+        `INSERT INTO public.opening_balance_lines
+           (document_id, section, side, ref_type, ref_id, product_id, warehouse_id,
+            customer_id, supplier_id, cashbox_id, bank_account_id, description,
+            quantity, unit_cost, amount, ledger_account_code)
+         SELECT $1::uuid, section, CASE WHEN side = 'DEBIT' THEN 'CREDIT' ELSE 'DEBIT' END,
+                ref_type, ref_id, product_id, warehouse_id, customer_id, supplier_id,
+                cashbox_id, bank_account_id, 'عكس: ' || description,
+                quantity, unit_cost, amount, ledger_account_code
+           FROM public.opening_balance_lines
+          WHERE document_id = $2::uuid`,
+        [reversalId, input.documentId],
+      );
+
+      const { rows: lines } = await tx.query<{
+        id: string;
+        section: string;
+        side: string;
+        amount: string;
+        product_id: string | null;
+        warehouse_id: string | null;
+        quantity: string | null;
+        unit_cost: string | null;
+        customer_id: string | null;
+        supplier_id: string | null;
+      }>("SELECT * FROM public.opening_balance_lines WHERE document_id = $1::uuid ORDER BY id", [
+        input.documentId,
+      ]);
+
+      for (const l of lines) {
+        const amt = roundN(Number(l.amount) || 0, 2);
+        if (l.section === "STOCK" && l.product_id && l.warehouse_id) {
+          await this.stockEngine.postStockDelta(tx, {
+            productId: l.product_id,
+            warehouseId: l.warehouse_id,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: -(Number(l.quantity) || 0),
+            unitCost: Number(l.unit_cost) || 0,
+            movementKind: "ADJUSTMENT",
+            sourceType: "opening_balance_reversal",
+            sourceId: reversalId,
+            note: `عكس رصيد افتتاحي ${doc.document_number}`,
+            actorId: session.userId,
+            movementTypeLegacy: "opening",
+          });
+        } else if (l.section === "RECEIVABLE" && l.customer_id) {
+          await tx.query(
+            `INSERT INTO public.customer_ledger
+               (customer_id, entry_type, debit, credit, reference_id, reference_type,
+                occurred_at, created_by, note)
+             VALUES ($1::uuid, 'adjustment', $2::numeric, $3::numeric, $4::uuid,
+                     'opening_balance_reversal', now(), $5::uuid, $6)`,
+            [
+              l.customer_id,
+              l.side === "CREDIT" ? String(amt) : "0",
+              l.side === "DEBIT" ? String(amt) : "0",
+              reversalId,
+              session.userId,
+              `عكس رصيد افتتاحي ${doc.document_number}: ${reason}`,
+            ],
+          );
+        } else if (l.section === "PAYABLE" && l.supplier_id) {
+          const { rows: balRows } = await tx.query<{ bal: string }>(
+            "SELECT coalesce(round(sum(credit - debit), 2), 0)::text AS bal FROM public.supplier_ledger WHERE supplier_id = $1::uuid",
+            [l.supplier_id],
+          );
+          const vBalance = Number(balRows[0]?.bal ?? 0);
+          const delta = l.side === "DEBIT" ? -amt : amt;
+          await tx.query(
+            `INSERT INTO public.supplier_ledger
+               (supplier_id, entry_type, debit, credit, balance_after, reference_type,
+                reference_id, occurred_at, source_key, note, created_by)
+             VALUES ($1::uuid, 'OPENING_BALANCE', $2::numeric, $3::numeric, $4::numeric,
+                     'opening_balance_reversal', $5::uuid, now(), $6, $7, $8::uuid)
+             ON CONFLICT (source_key) DO NOTHING`,
+            [
+              l.supplier_id,
+              l.side === "CREDIT" ? String(amt) : "0",
+              l.side === "DEBIT" ? String(amt) : "0",
+              String(roundN(vBalance + delta, 2)),
+              reversalId,
+              `OBR-${input.documentId}-${l.id}`,
+              `عكس رصيد افتتاحي ${doc.document_number}: ${reason}`,
+              session.userId,
+            ],
+          );
+        }
+      }
+
+      const { rows: jeRows } = await tx.query<{ id: string }>(
+        `SELECT id::text AS id FROM public.journal_entries
+          WHERE source_type = 'opening_balance' AND source_id = $1::uuid AND status = 'POSTED'
+          FOR UPDATE`,
+        [input.documentId],
+      );
+      const journalId = jeRows[0]?.id;
+      if (!journalId) {
+        throw new BusinessRuleError("Posted opening balance has no posted journal entry");
+      }
+      await this.accountingService.reverseJournalEntryInner(tx, session, {
+        entryId: journalId,
+        reason,
+      });
+
+      await tx.query(
+        "UPDATE public.opening_balance_documents SET status = 'REVERSED' WHERE id = $1::uuid",
+        [input.documentId],
+      );
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'opening_balance.reversed', 'opening_balance', $2::uuid, $3::jsonb)`,
+        [
+          session.userId,
+          input.documentId,
+          JSON.stringify({
+            reversal_document_id: reversalId,
+            journal_entry_id: journalId,
+            reason,
+          }),
+        ],
+      );
+
+      return { reversalDocumentId: reversalId };
     });
   }
 }

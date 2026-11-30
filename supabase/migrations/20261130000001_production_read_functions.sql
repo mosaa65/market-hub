@@ -89,11 +89,10 @@ BEGIN
           SELECT jsonb_agg(jsonb_build_object(
             'batch_id', a.batch_id,
             'batch_number', pb.batch_number,
-            'base_quantity', a.base_quantity))
+            'base_quantity', a.base_quantity)
             FROM public.production_order_batch_allocations a
             JOIN public.product_batches pb ON pb.id = a.batch_id
            WHERE a.material_id = m.id), '[]'::jsonb)
-        )
         ORDER BY m.created_at, m.id)
         FROM public.production_order_materials m
         JOIN public.products p ON p.id = m.product_id

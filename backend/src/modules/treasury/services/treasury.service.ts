@@ -250,6 +250,21 @@ export class TreasuryService {
 
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
 
+      const { rows: custRows } = await tx.query<{ current_balance: string }>(
+        "SELECT coalesce(current_balance, 0)::text AS current_balance FROM public.customers WHERE id = $1::uuid FOR UPDATE",
+        [input.customerId],
+      );
+      const currentBalance = Number(custRows[0]?.current_balance ?? 0);
+      const availableCredit = Math.max(0, Math.round(-currentBalance * 100) / 100);
+      if (availableCredit <= 0) {
+        throw new BusinessRuleError("لا يوجد رصيد دائن متاح لهذا العميل للتسوية أو الاسترداد");
+      }
+      if (input.amount > availableCredit + 0.001) {
+        throw new BusinessRuleError(
+          `المبلغ المطلوب (${input.amount}) يتجاوز الرصيد الدائن المتاح للعميل (${availableCredit})`,
+        );
+      }
+
       const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);

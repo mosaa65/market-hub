@@ -136,6 +136,23 @@ export class SalesRepository {
     return rows[0].id;
   }
 
+  /**
+   * تطبيق الرصيد الدائن المسبق للعميل على الفاتورة بعد الإدراج
+   * حتى لا يرفض مُشغّل sales_invoices_reject_paid_credit_insert الفاتورة الآجلة عند الإدراج.
+   */
+  async applyAdvanceToSalesInvoice(
+    tx: PoolClient,
+    invoiceId: string,
+    advanceApplied: number,
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.sales_invoices
+          SET paid = round(coalesce(paid, 0) + $2::numeric, 2)
+        WHERE id = $1::uuid`,
+      [invoiceId, String(advanceApplied)],
+    );
+  }
+
   async insertSalesInvoiceItem(
     tx: PoolClient,
     item: {

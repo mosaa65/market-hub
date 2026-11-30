@@ -154,6 +154,45 @@ function resolve(input: {
   assert.equal(partlyCovered.payable, true);
 }
 
+/* ── 6c. Split tenders use the same projected credit-limit rules ── */
+{
+  const unlimitedCustomer = {
+    id: "unlimited-customer",
+    name: "عميل بلا حد ائتماني محدد",
+    balance: 300,
+    credit_limit: 0,
+  };
+  const unlimitedSplit = resolvePayment({
+    total: 500,
+    method: "split",
+    paidRaw: "200",
+    customerId: unlimitedCustomer.id,
+    customers: [unlimitedCustomer],
+  });
+  assert.equal(unlimitedSplit.remaining, 300);
+  assert.equal(unlimitedSplit.projectedBalance, 600);
+  assert.equal(unlimitedSplit.creditLimit, null);
+  assert.equal(unlimitedSplit.payable, true);
+
+  const limitedCustomer = {
+    id: "limited-customer",
+    name: "عميل بحد ائتماني",
+    balance: 950,
+    credit_limit: 1000,
+  };
+  const overLimitSplit = resolvePayment({
+    total: 100,
+    method: "split",
+    paidRaw: "25",
+    customerId: limitedCustomer.id,
+    customers: [limitedCustomer],
+  });
+  assert.equal(overLimitSplit.remaining, 75);
+  assert.equal(overLimitSplit.projectedBalance, 1025);
+  assert.equal(overLimitSplit.blockingReason, "credit_limit");
+  assert.equal(overLimitSplit.payable, false);
+}
+
 /* ── 7. Cash tender above the total is CHANGE, not an error ── */
 {
   const r = resolve({ total: 1000, method: "cash", paid: "1500" });

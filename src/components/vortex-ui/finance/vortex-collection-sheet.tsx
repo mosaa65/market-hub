@@ -30,6 +30,8 @@ import { AmountInput } from "@/components/ui/amount-input";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { useI18n } from "@/lib/i18n";
 import { todayKey } from "@/lib/time/business-date";
+import { useQueryClient } from "@tanstack/react-query";
+import { refundCustomerCreditFn } from "@/functions/treasury/refund-customer-credit";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import {
@@ -42,7 +44,7 @@ import {
 
 /** Catalogue id from the business's configured payment-method list. */
 export type PaymentMethod = string;
-type CollectionMode = "receivable" | "advance";
+type CollectionMode = "receivable" | "advance" | "refund";
 
 export interface CollectionCustomer {
   id: string;
@@ -101,6 +103,7 @@ export function VortexCollectionSheet({
 }: VortexCollectionSheetProps) {
   const { postPayment, isPosting } = useFinancialPosting();
   const { lang } = useI18n();
+  const qc = useQueryClient();
   const [amount, setAmount] = useState<string>("");
   const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
     method: "cash",
@@ -121,17 +124,20 @@ export function VortexCollectionSheet({
   React.useEffect(() => {
     setAmount("");
     setSettlement({ method: "cash", paymentMethodId: "cash" });
-    setCollectionMode("receivable");
+    setCollectionMode((customer?.balance || 0) < 0 && !initialInvoiceId ? "refund" : "receivable");
     setPaymentDate(todayKey());
     setNotes("");
     setReceipt(null);
     setIsEditingMessage(false);
     setSelectedTemplate("official");
-  }, [customer, open]);
+  }, [customer, open, initialInvoiceId]);
 
   const currentBalance = customer?.balance || 0;
+  const availableCredit = currentBalance < 0 ? Math.abs(currentBalance) : 0;
   const payAmount = parseFloat(amount) || 0;
-  const balanceAfterPayment = currentBalance - payAmount;
+  const balanceAfterPayment =
+    collectionMode === "refund" ? currentBalance + payAmount : currentBalance - payAmount;
+  const isOverRefunding = collectionMode === "refund" && payAmount > availableCredit + 0.001;
 
   // الحماية المحاسبية الصارمة من تجاوز متبقي الفاتورة المحددة
   const isInvoiceSpecific = Boolean(initialInvoiceId);
@@ -280,6 +286,15 @@ export function VortexCollectionSheet({
       return;
     }
 
+    if (isOverRefunding) {
+      toast.error(
+        lang === "ar"
+          ? `المبلغ يتجاوز الرصيد الدائن المتاح (${money(availableCredit)}).`
+          : `Amount exceeds available credit (${money(availableCredit)}).`,
+      );
+      return;
+    }
+
     const trimmedReference = effectiveReference;
     const trimmedNotes = notes.trim();
     const receiptNotes = [
@@ -291,37 +306,63 @@ export function VortexCollectionSheet({
 
     try {
       setIsSubmitting(true);
-      const res = onSavePayment
-        ? await onSavePayment({
+      let res: { receiptNumber?: string } | undefined;
+      if (collectionMode === "refund") {
+        const refundRes = await refundCustomerCreditFn({
+          data: {
             customerId: customer.id,
             amount: payAmount,
-            method: paymentMethodId,
-            collectionMode,
-            paymentDate,
-            reference: trimmedReference || undefined,
-            cashboxId: settlement.cashboxId || null,
-            bankAccountId: settlement.bankAccountId || null,
-            notes: receiptNotes || undefined,
-          })
-        : await postPayment({
-            partyId: customer.id,
-            partyType: "customer",
-            type: "customer_collection",
-            amount: payAmount,
-            method: paymentMethodId,
+            paymentMethod: resolvedMethod?.legacyValue ?? paymentMethodId,
             paymentMethodId,
             cashboxId: settlement.cashboxId || null,
             bankAccountId: settlement.bankAccountId || null,
-            chequeNumber: settlement.chequeNumber || settlement.cheque?.chequeNumber || null,
-            chequeBank: settlement.chequeBank || settlement.cheque?.bankName || null,
-            chequeDueDate: settlement.chequeDueDate || settlement.cheque?.dueDate || null,
-            chequeDrawer: settlement.chequeDrawer || settlement.cheque?.drawerName || null,
-            invoiceId: collectionMode === "advance" ? null : (initialInvoiceId ?? null),
             paymentDate,
-            reference: trimmedReference || null,
-            note: trimmedNotes || null,
-            collectionMode,
-          });
+            notes: receiptNotes || null,
+          },
+        });
+        res = { receiptNumber: refundRes.voucherNumber };
+        void qc.invalidateQueries({ queryKey: ["customers"] });
+        void qc.invalidateQueries({ queryKey: ["customer"] });
+        void qc.invalidateQueries({ queryKey: ["customer-ledger"] });
+        void qc.invalidateQueries({ queryKey: ["treasury"] });
+        toast.success(
+          lang === "ar"
+            ? `تمت تسوية/رد ${money(payAmount)} من الرصيد الدائن بنجاح`
+            : `Settled ${money(payAmount)} from customer credit`,
+        );
+      } else {
+        res = onSavePayment
+          ? await onSavePayment({
+              customerId: customer.id,
+              amount: payAmount,
+              method: paymentMethodId,
+              collectionMode,
+              paymentDate,
+              reference: trimmedReference || undefined,
+              cashboxId: settlement.cashboxId || null,
+              bankAccountId: settlement.bankAccountId || null,
+              notes: receiptNotes || undefined,
+            })
+          : await postPayment({
+              partyId: customer.id,
+              partyType: "customer",
+              type: "customer_collection",
+              amount: payAmount,
+              method: paymentMethodId,
+              paymentMethodId,
+              cashboxId: settlement.cashboxId || null,
+              bankAccountId: settlement.bankAccountId || null,
+              chequeNumber: settlement.chequeNumber || settlement.cheque?.chequeNumber || null,
+              chequeBank: settlement.chequeBank || settlement.cheque?.bankName || null,
+              chequeDueDate: settlement.chequeDueDate || settlement.cheque?.dueDate || null,
+              chequeDrawer: settlement.chequeDrawer || settlement.cheque?.drawerName || null,
+              invoiceId: collectionMode === "advance" ? null : (initialInvoiceId ?? null),
+              paymentDate,
+              reference: trimmedReference || null,
+              note: trimmedNotes || null,
+              collectionMode,
+            });
+      }
 
       const displayDate = formatFormalDate(paymentDate);
 
@@ -331,9 +372,11 @@ export function VortexCollectionSheet({
         customerPhone: customer.phone || undefined,
         amount: payAmount,
         remainingBalance:
-          collectionMode === "advance"
+          collectionMode === "refund"
             ? balanceAfterPayment
-            : Math.max(0, currentBalance - payAmount),
+            : collectionMode === "advance"
+              ? balanceAfterPayment
+              : Math.max(0, currentBalance - payAmount),
         method: paymentMethodId,
         collectionMode,
         date: toSystemDigits(displayDate),
@@ -602,40 +645,84 @@ export function VortexCollectionSheet({
           </div>
 
           <div className="rounded-2xl border border-border/70 bg-card p-2">
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setCollectionMode("receivable")}
-                className={cn(
-                  "rounded-xl px-3 py-2 text-xs font-bold transition",
-                  collectionMode === "receivable"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-muted",
-                )}
-              >
-                تحصيل مستحق
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCollectionMode("advance");
-                  setAmount("");
-                }}
-                className={cn(
-                  "rounded-xl px-3 py-2 text-xs font-bold transition",
-                  collectionMode === "advance"
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:bg-muted",
-                )}
-              >
-                دفعة مقدمة
-              </button>
-            </div>
-            <p className="px-1 pt-2 text-[11px] text-muted-foreground">
-              {collectionMode === "advance"
-                ? "تسدد الفواتير المستحقة من الأقدم إلى الأحدث، ويُسجل أي فائض كرصيد مقدم للعميل."
-                : "يتحقق النظام من الفواتير المفتوحة والرصيد الدائن، ثم يوزع السداد من الأقدم إلى الأحدث."}
-            </p>
+            {currentBalance < 0 && !isInvoiceSpecific ? (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollectionMode("refund");
+                      setAmount("");
+                    }}
+                    className={cn(
+                      "rounded-xl px-3 py-2 text-xs font-bold transition",
+                      collectionMode === "refund"
+                        ? "bg-amber-600 text-white shadow-sm"
+                        : "text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    تسوية / رد رصيد دائن
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollectionMode("advance");
+                      setAmount("");
+                    }}
+                    className={cn(
+                      "rounded-xl px-3 py-2 text-xs font-bold transition",
+                      collectionMode === "advance"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    دفعة مقدمة جديدة
+                  </button>
+                </div>
+                <p className="px-1 pt-2 text-[11px] text-muted-foreground">
+                  {collectionMode === "refund"
+                    ? `يخصم المبلغ من الرصيد الدائن القائم للعميل (${money(availableCredit)}) ويُسجّل كسند صرف / تسوية.`
+                    : "يُضاف المبلغ كرصيد دائن جديد لصالح العميل فوق رصيده الحالي."}
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCollectionMode("receivable")}
+                    className={cn(
+                      "rounded-xl px-3 py-2 text-xs font-bold transition",
+                      collectionMode === "receivable"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    تحصيل مستحق
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCollectionMode("advance");
+                      setAmount("");
+                    }}
+                    className={cn(
+                      "rounded-xl px-3 py-2 text-xs font-bold transition",
+                      collectionMode === "advance"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    دفعة مقدمة
+                  </button>
+                </div>
+                <p className="px-1 pt-2 text-[11px] text-muted-foreground">
+                  {collectionMode === "advance"
+                    ? "تسدد الفواتير المستحقة من الأقدم إلى الأحدث، ويُسجل أي فائض كرصيد مقدم للعميل."
+                    : "يتحقق النظام من الفواتير المفتوحة والرصيد الدائن، ثم يوزع السداد من الأقدم إلى الأحدث."}
+                </p>
+              </>
+            )}
           </div>
 
           <div className="grid grid-cols-2 items-start gap-3">
@@ -692,8 +779,21 @@ export function VortexCollectionSheet({
             <div className="min-w-0 space-y-1.5">
               <div className="flex min-h-5 items-center justify-between gap-1">
                 <label className="truncate text-xs font-bold text-foreground">
-                  {collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
+                  {collectionMode === "refund"
+                    ? "مبلغ التسوية / الرد"
+                    : collectionMode === "advance"
+                      ? "قيمة الدفعة المقدمة"
+                      : "المبلغ المحصل"}
                 </label>
+                {collectionMode === "refund" && availableCredit > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount(String(availableCredit))}
+                    className="shrink-0 text-[10px] font-bold text-amber-600 hover:underline cursor-pointer"
+                  >
+                    كامل الرصيد الدائن
+                  </button>
+                )}
                 {collectionMode === "receivable" && currentBalance > 0 && (
                   <button
                     type="button"
@@ -714,14 +814,31 @@ export function VortexCollectionSheet({
               </div>
               <AmountInput
                 min={0.01}
-                max={isInvoiceSpecific && targetInvoiceRemaining != null ? targetInvoiceRemaining : undefined}
+                max={
+                  collectionMode === "refund"
+                    ? availableCredit
+                    : isInvoiceSpecific && targetInvoiceRemaining != null
+                      ? targetInvoiceRemaining
+                      : undefined
+                }
                 value={toNumberOrNull(amount)}
                 onValueChange={(v) => setAmount(v == null ? "" : String(v))}
                 placeholder="0"
-                aria-label={collectionMode === "advance" ? "قيمة الدفعة المقدمة" : "المبلغ المحصل"}
+                aria-label={
+                  collectionMode === "refund"
+                    ? "مبلغ التسوية / الرد"
+                    : collectionMode === "advance"
+                      ? "قيمة الدفعة المقدمة"
+                      : "المبلغ المحصل"
+                }
                 wordsClassName="text-[10px]"
                 containerClassName="min-w-0 [&_input]:h-9 [&_input]:rounded-xl [&_input]:bg-card [&_input]:text-sm [&_input]:font-black"
               />
+              {isOverRefunding && (
+                <div className="pt-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                  المبلغ يتجاوز الرصيد الدائن المتاح ({money(availableCredit)})!
+                </div>
+              )}
               {isInvoiceSpecific && targetInvoiceRemaining != null && (
                 <div className="pt-1 text-[10px] flex items-center justify-between">
                   <span className="text-muted-foreground">
@@ -789,11 +906,21 @@ export function VortexCollectionSheet({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || isPosting || payAmount <= 0 || isOverpayingTargetInvoice}
+              disabled={
+                isSubmitting ||
+                isPosting ||
+                payAmount <= 0 ||
+                isOverpayingTargetInvoice ||
+                isOverRefunding
+              }
               className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
               dir="rtl"
             >
-              {isSubmitting || isPosting ? "جاري الحفظ..." : "تأكيد وإصدار السند فوراً"}
+              {isSubmitting || isPosting
+                ? "جاري الحفظ..."
+                : collectionMode === "refund"
+                  ? "تأكيد تسوية / رد الرصيد"
+                  : "تأكيد وإصدار السند فوراً"}
             </button>
           </div>
         </form>

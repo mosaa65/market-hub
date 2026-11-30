@@ -156,12 +156,16 @@ export class SalesService {
         tax: totalTax,
         discount,
         total,
-        paid: effectivePaid,
+        paid: cashPaid,
         status: "confirmed",
         note: invoiceNote,
         createdBy: session.userId,
         saleDate: input.saleDate ?? null,
       });
+
+      if (advanceApplied > 0) {
+        await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, advanceApplied);
+      }
 
       // إدراج السطور مع تحليل عقد السطر من القاعدة، وخصم المخزون للأصناف المخزنية فقط
       for (const line of processedLines) {

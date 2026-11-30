@@ -621,7 +621,7 @@ export class ProductionRepository {
               coalesce(c.name_ar, c.name, 'مصروف') AS category_name,
               coalesce(l.cost_center_id, e.cost_center_id)::text AS cost_center_id,
               a.code::text AS account_code,
-              coalesce(a.name_ar, a.name, 'مصروف') AS account_name_ar,
+              coalesce(a.name_ar, 'مصروف') AS account_name_ar,
               round(l.net_amount, 2)::numeric AS net_amount,
               coalesce(sum(pa.amount), 0)::numeric AS allocated_amount,
               /* المتاح = الصافي + الضريبة غير القابلة للاسترداد − المحمّل سابقاً.
@@ -635,15 +635,17 @@ export class ProductionRepository {
               )::numeric AS available_amount
          FROM public.expense_lines l
          JOIN public.expense_entries e ON e.id = l.entry_id
-         JOIN public.expense_categories c
-           ON c.id = l.category_id AND c.production_cost_eligible AND c.is_active
+         JOIN public.expense_categories c ON c.id = l.category_id AND c.is_active
          JOIN public.accounts a ON a.id = c.account_id AND a.account_type::text = 'EXPENSE'
            AND a.is_active AND a.is_postable
+           /* أهلية الرسملة مشتقة من نطاق الحساب (costing_scope='MANUFACTURING') —
+              عمود production_cost_eligible غير موجود على قاعدة الإنتاج. */
+           AND a.costing_scope = 'MANUFACTURING'
          LEFT JOIN public.production_order_cost_allocations pa ON pa.expense_line_id = l.id
         WHERE e.status::text IN ('POSTED', 'PARTIALLY_PAID', 'PAID', 'CLOSED')
           AND l.net_amount > 0
         GROUP BY l.id, e.id, e.reference, e.expense_date, l.description, e.description, c.name_ar, c.name,
-                 l.cost_center_id, e.cost_center_id, a.code, a.name_ar, a.name, l.net_amount, l.tax_amount, e.tax_recoverable
+                 l.cost_center_id, e.cost_center_id, a.code, a.name_ar, l.net_amount, l.tax_amount, e.tax_recoverable
        HAVING greatest(
                 round(l.net_amount + CASE WHEN coalesce(e.tax_recoverable, false) THEN 0 ELSE l.tax_amount END, 2)
                 - coalesce(sum(pa.amount), 0), 0

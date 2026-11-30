@@ -220,6 +220,9 @@ export function PurchaseInvoiceComposer() {
       // Fetch product UOMs and company costs
       const rawProducts = (productsRes.data ?? []) as any[];
       const pIds = rawProducts.map((p) => p.id);
+      const productCostMap = new Map<string, number>(
+        rawProducts.map((p) => [p.id, Number(p.cost_price || 0)]),
+      );
 
       const uomMap = new Map<string, PurchasableUom[]>();
       const baseCosts = new Map<string, number>();
@@ -282,14 +285,17 @@ export function PurchaseInvoiceComposer() {
 
           for (const row of uomList) {
             if (row.can_purchase === false) continue;
-            const bCost = baseCosts.get(row.product_id) ?? 0;
+            const companyCost = baseCosts.get(row.product_id);
+            const productCost = productCostMap.get(row.product_id) ?? 0;
+            const bCost = companyCost != null && companyCost > 0 ? companyCost : productCost;
             const factor = Number(row.factor_to_base) || 1;
+            const uomPrice = priceByUom.get(row.id);
             const list = uomMap.get(row.product_id) ?? [];
             const unit = row.unit;
             list.push({
               unit_id: row.unit_id,
               factor_to_base: factor,
-              cost_price: priceByUom.get(row.id) ?? bCost * factor,
+              cost_price: uomPrice != null && uomPrice > 0 ? uomPrice : bCost * factor,
               quantity_increment: Number(row.quantity_increment) || 1,
               label: unit
                 ? formatUnitLabel(
@@ -308,19 +314,25 @@ export function PurchaseInvoiceComposer() {
       // Map to PurchasableProduct
       const purchasableProducts: PurchasableProduct[] = rawProducts.map((p) => {
         const uoms = uomMap.get(p.id) ?? [];
-        const baseCost = baseCosts.get(p.id) ?? Number(p.cost_price || 0);
+        const companyCost = baseCosts.get(p.id);
+        const baseCost =
+          companyCost != null && companyCost > 0 ? companyCost : Number(p.cost_price || 0);
         const baseUnitLabel = p.unit
           ? p.unit.short_name ||
             (isRtl ? p.unit.name_ar || p.unit.name : p.unit.name || p.unit.name_ar)
           : null;
         const defaultUom = uoms.find((u) => u.is_default_purchase) ?? uoms[0];
+        const effectiveCost =
+          defaultUom && defaultUom.cost_price > 0
+            ? defaultUom.cost_price
+            : baseCost * (defaultUom?.factor_to_base ?? 1);
 
         return {
           id: p.id,
           sku: p.sku,
           barcode: p.barcode,
           name: (isRtl ? p.name_ar || p.name : p.name || p.name_ar) as string,
-          cost_price: defaultUom?.cost_price ?? baseCost,
+          cost_price: effectiveCost,
           base_cost_price: baseCost,
           tax_rate: Number(p.tax_rate || 0),
           unit_id: p.unit_id,
