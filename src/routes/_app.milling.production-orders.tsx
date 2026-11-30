@@ -1,16 +1,16 @@
 import { useCallback, useMemo, useState } from "react";
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   Boxes,
-  Calculator,
   Check,
   ClipboardList,
   Copy,
+  Eye,
   Factory,
   Plus,
+  Printer,
   RefreshCw,
-  RotateCcw,
   Sparkles,
   TrendingUp,
   Warehouse as WarehouseIcon,
@@ -23,6 +23,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { ProductionCostDetailDrawer } from "@/components/production/production-cost-detail-drawer";
+import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { VortexDateBadge, VortexMetricCard } from "@/components/vortex-ui";
 import {
   TableToolbar,
@@ -41,20 +42,13 @@ import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import {
+  loadProductionOrderCostDetail,
   loadProductionOrderHistory,
-  reverseProductionOrder,
+  type ProductionOrderCostDetail,
   type ProductionOrderSummary,
 } from "@/lib/production/production-orders";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
+import type { UnifiedDocumentData } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 
 /**
@@ -72,7 +66,6 @@ export const Route = createFileRoute("/_app/milling/production-orders")({
 type StatusFilterTab = "all" | "posted" | "reversed" | "other";
 
 export function ProductionOrderHistoryPage() {
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   const { lang } = useI18n();
@@ -87,9 +80,11 @@ export function ProductionOrderHistoryPage() {
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("production_orders", "cards");
 
+  /** التشغيلة المفتوحة في نافذة التفاصيل. */
   const [costOrder, setCostOrder] = useState<ProductionOrderSummary | null>(null);
-  const [reverseOrderTarget, setReverseOrderTarget] = useState<ProductionOrderSummary | null>(null);
-  const [reverseReason, setReverseReason] = useState("");
+  /** سند الطباعة/المعاينة — يُبنى عند الطلب. */
+  const [printDoc, setPrintDoc] = useState<UnifiedDocumentData | null>(null);
+  const [preparingOrderId, setPreparingOrderId] = useState<string | null>(null);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
 
   const breakpoint = useBreakpoint();
@@ -108,36 +103,6 @@ export function ProductionOrderHistoryPage() {
     debounceMs: 150,
   });
 
-  const reversal = useMutation({
-    mutationFn: (input: { orderId: string; reason: string }) =>
-      reverseProductionOrder(input.orderId, input.reason),
-    onSuccess: async (_id, input) => {
-      toast.success(
-        isRtl
-          ? `تم عكس تشغيلة الإنتاج: ${input.reason}`
-          : `Production run reversed: ${input.reason}`,
-      );
-      setReverseOrderTarget(null);
-      setReverseReason("");
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["company-production-order-history"] }),
-        queryClient.invalidateQueries({ queryKey: ["company-production"] }),
-        queryClient.invalidateQueries({ queryKey: ["inventory"] }),
-        queryClient.invalidateQueries({ queryKey: ["milling"] }),
-      ]);
-    },
-    onError: (error) =>
-      toast.error(
-        translateRpcError(
-          error,
-          isRtl ? "ar" : "en",
-          isRtl
-            ? "تعذر عكس التشغيلة. قد تكون لها حركات مخزون لاحقة."
-            : "Failed to reverse production run. Later stock movements may exist.",
-        ),
-      ),
-  });
-
   const warehousesById = useMemo(
     () =>
       new Map<string, string | null>(
@@ -150,8 +115,6 @@ export function ProductionOrderHistoryPage() {
       ),
     [query.data, isRtl],
   );
-
-  const canReverse = hasRole("owner") || hasRole("manager") || hasRole("accountant");
 
   const statusLabel = useCallback(
     (status: string) => {
@@ -169,6 +132,58 @@ export function ProductionOrderHistoryPage() {
       }
     },
     [isRtl],
+  );
+
+  /**
+   * بناء سند تشغيلة للطباعة/المعاينة من بيانات الخادم الرسمية
+   * (`production_order_cost_detail`) — نفس الأرقام المعروضة في التفاصيل.
+   * الطابعة القديمة كانت `window.print()` فتُخرج واجهة التطبيق كلها.
+   */
+  const openPrintPreview = useCallback(
+    async (order: ProductionOrderSummary) => {
+      setPreparingOrderId(order.id);
+      try {
+        const detail: ProductionOrderCostDetail = await loadProductionOrderCostDetail(order.id);
+        const materials = (detail.materials ?? []).map((raw: any) => ({
+          product: raw.product_name ?? raw.product_id ?? "—",
+          qty: Number(raw.entered_quantity ?? raw.base_quantity ?? 0),
+          unit: raw.entered_uom ?? raw.base_uom ?? "",
+          price: Number(raw.unit_cost ?? 0),
+          total: Number(raw.total_cost ?? 0),
+        }));
+        const outputs = (detail.outputs ?? []).map((raw: any) => ({
+          product: `${raw.product_name ?? raw.product_id ?? "—"}${
+            raw.item_class === "BY_PRODUCT" ? " (ناتج جانبي)" : ""
+          }`,
+          qty: Number(raw.base_quantity ?? 0),
+          unit: raw.base_uom ?? "",
+          price: Number(raw.unit_cost ?? 0),
+          total: Number(raw.allocated_cost ?? raw.actual_stock_cost ?? 0),
+          note: raw.batch_number ? `دفعة ${raw.batch_number}` : undefined,
+        }));
+        setPrintDoc({
+          docType: "production_order",
+          title: isRtl ? "سند تشغيلة إنتاج" : "Production Run Voucher",
+          number: order.order_number,
+          date: order.production_date,
+          partyLabel: isRtl ? "المستودع:" : "Warehouse:",
+          partyName: warehousesById.get(order.warehouse_id) ?? undefined,
+          warehouse: warehousesById.get(order.warehouse_id) ?? undefined,
+          movementType: isRtl ? "تشغيلة إنتاج" : "Production run",
+          status: statusLabel(order.status),
+          lines: [...materials, ...outputs],
+          subtotal: Number(order.material_cost) || 0,
+          total: Number(order.total_cost) || 0,
+          notes: order.notes ?? undefined,
+          options: { showFinancialDetails: true, showMovementInfo: true, showSignatures: true },
+        });
+      } catch (error) {
+        toast.error(translateRpcError(error, isRtl ? "ar" : "en", "تعذر تجهيز سند الطباعة"));
+      } finally {
+        setPreparingOrderId(null);
+      }
+    },
+    [isRtl, statusLabel, warehousesById],
   );
 
   const copyOrderNumber = useCallback(
@@ -268,7 +283,41 @@ export function ProductionOrderHistoryPage() {
 
   // خيارات الفلاتر في الشريط
   const filterDefinitions: FilterDefinition[] = useMemo(() => {
-    const defs: FilterDefinition[] = [];
+    const defs: FilterDefinition[] = [
+      {
+        key: "date",
+        label: isRtl ? "الفترة الزمنية (تاريخ الإنتاج)" : "Date Range",
+        type: "date-range",
+      },
+      {
+        key: "status",
+        label: isRtl ? "حالة التشغيلة" : "Run Status",
+        type: "select",
+        options: [
+          { value: "posted", label: isRtl ? "مرحّلة" : "Posted" },
+          { value: "reversed", label: isRtl ? "معكوسة" : "Reversed" },
+          { value: "draft", label: isRtl ? "مسودة" : "Draft" },
+          { value: "cancelled", label: isRtl ? "ملغاة" : "Cancelled" },
+        ],
+      },
+    ];
+
+    const centers = ((query.data as any)?.centers ?? []) as {
+      id: string;
+      name: string;
+      name_ar: string | null;
+    }[];
+    if (centers.length > 0) {
+      defs.push({
+        key: "cost_center",
+        label: isRtl ? "مركز التكلفة" : "Cost Center",
+        type: "select",
+        options: centers.map((c) => ({
+          value: c.id,
+          label: (isRtl ? c.name_ar || c.name : c.name || c.name_ar) ?? c.id,
+        })),
+      });
+    }
 
     const warehouses = ((query.data as any)?.warehouses ?? []) as {
       id: string;
@@ -314,6 +363,36 @@ export function ProductionOrderHistoryPage() {
         order.warehouse_id !== whFilter
       ) {
         return false;
+      }
+
+      // 2ب. فلتر مركز التكلفة
+      const centerFilter = filters.cost_center;
+      if (
+        centerFilter &&
+        typeof centerFilter === "string" &&
+        order.cost_center_id !== centerFilter
+      ) {
+        return false;
+      }
+
+      // 2ج. فلتر حالة محددة من الشريط
+      const statusFilter = filters.status;
+      if (statusFilter && typeof statusFilter === "string") {
+        const wanted = statusFilter.toUpperCase();
+        if (String(order.status).toUpperCase() !== wanted) return false;
+      }
+
+      // 2د. فلتر الفترة الزمنية (تاريخ الإنتاج)
+      const dateFilter = filters.date as unknown as
+        | { from?: string; to?: string }
+        | string
+        | undefined;
+      if (dateFilter) {
+        const from = typeof dateFilter === "string" ? dateFilter : dateFilter.from;
+        const to = typeof dateFilter === "string" ? undefined : dateFilter.to;
+        const day = String(order.production_date ?? "").slice(0, 10);
+        if (from && day && day < String(from).slice(0, 10)) return false;
+        if (to && day && day > String(to).slice(0, 10)) return false;
       }
 
       // 3. البحث النصي الفوري
@@ -411,9 +490,9 @@ export function ProductionOrderHistoryPage() {
             </div>
             <VortexDateBadge
               date={order.production_date}
-              variant="subtle"
+              variant="formal"
               size="sm"
-              showTime={false}
+              showTime
             />
           </div>
         ),
@@ -525,25 +604,26 @@ export function ProductionOrderHistoryPage() {
               size="sm"
               variant="ghost"
               tooltip
-              ariaLabel={isRtl ? "تفاصيل التشغيلة" : "Run Details"}
-              icon={<Calculator className="size-4 text-primary" />}
+              ariaLabel={isRtl ? "معاينة التشغيلة" : "Preview run"}
+              icon={<Eye className="size-4 text-primary" />}
               round
               onClick={() => setCostOrder(order)}
             />
-            {canReverse && order.status === "POSTED" && (
-              <IconButton
-                size="sm"
-                variant="ghost"
-                tooltip
-                ariaLabel={isRtl ? "عكس التشغيلة" : "Reverse Order"}
-                icon={<RotateCcw className="size-4 text-amber-600" />}
-                round
-                onClick={() => {
-                  setReverseReason("");
-                  setReverseOrderTarget(order);
-                }}
-              />
-            )}
+            <IconButton
+              size="sm"
+              variant="ghost"
+              tooltip
+              ariaLabel={isRtl ? "طباعة سند التشغيلة" : "Print run voucher"}
+              icon={
+                preparingOrderId === order.id ? (
+                  <RefreshCw className="size-4 animate-spin text-muted-foreground" />
+                ) : (
+                  <Printer className="size-4 text-muted-foreground" />
+                )
+              }
+              round
+              onClick={() => void openPrintPreview(order)}
+            />
           </div>
         ),
       },
@@ -557,7 +637,8 @@ export function ProductionOrderHistoryPage() {
     copyOrderNumber,
     warehousesById,
     statusLabel,
-    canReverse,
+    openPrintPreview,
+    preparingOrderId,
   ]);
 
   return (
@@ -764,9 +845,9 @@ export function ProductionOrderHistoryPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <VortexDateBadge
                           date={order.production_date}
-                          variant="subtle"
+                          variant="formal"
                           size="sm"
-                          showTime={false}
+                          showTime
                         />
                       </div>
                     </div>
@@ -856,24 +937,23 @@ export function ProductionOrderHistoryPage() {
                     onClick={() => setCostOrder(order)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-surface-2/60 px-2.5 py-1 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
                   >
-                    <Calculator className="size-3.5 text-primary" />
-                    <span>{isRtl ? "تفاصيل التشغيلة" : "Run Details"}</span>
+                    <Eye className="size-3.5 text-primary" />
+                    <span>{isRtl ? "معاينة التفاصيل" : "Preview Details"}</span>
                   </button>
 
-                  {canReverse && order.status === "POSTED" && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReverseReason("");
-                        setReverseOrderTarget(order);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
-                      title={isRtl ? "عكس التشغيلة" : "Reverse Run"}
-                    >
-                      <RotateCcw className="size-3 text-amber-600" />
-                      <span>{isRtl ? "عكس" : "Reverse"}</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => void openPrintPreview(order)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] font-semibold text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                    title={isRtl ? "طباعة سند التشغيلة" : "Print run voucher"}
+                  >
+                    {preparingOrderId === order.id ? (
+                      <RefreshCw className="size-3 animate-spin" />
+                    ) : (
+                      <Printer className="size-3" />
+                    )}
+                    <span>{isRtl ? "طباعة" : "Print"}</span>
+                  </button>
                 </div>
               </div>
             );
@@ -911,9 +991,9 @@ export function ProductionOrderHistoryPage() {
                     <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
                       <VortexDateBadge
                         date={order.production_date}
-                        variant="subtle"
+                        variant="formal"
                         size="sm"
-                        showTime={false}
+                        showTime
                       />
                     </div>
                   </div>
@@ -934,25 +1014,26 @@ export function ProductionOrderHistoryPage() {
                       size="sm"
                       variant="ghost"
                       tooltip
-                      ariaLabel={isRtl ? "تفاصيل التشغيلة" : "Run Details"}
-                      icon={<Calculator className="size-4 text-primary" />}
+                      ariaLabel={isRtl ? "معاينة التشغيلة" : "Preview run"}
+                      icon={<Eye className="size-4 text-primary" />}
                       round
                       onClick={() => setCostOrder(order)}
                     />
-                    {canReverse && order.status === "POSTED" && (
-                      <IconButton
-                        size="sm"
-                        variant="ghost"
-                        tooltip
-                        ariaLabel={isRtl ? "عكس التشغيلة" : "Reverse Order"}
-                        icon={<RotateCcw className="size-4 text-amber-600" />}
-                        round
-                        onClick={() => {
-                          setReverseReason("");
-                          setReverseOrderTarget(order);
-                        }}
-                      />
-                    )}
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isRtl ? "طباعة سند التشغيلة" : "Print run voucher"}
+                      icon={
+                        preparingOrderId === order.id ? (
+                          <RefreshCw className="size-4 animate-spin text-muted-foreground" />
+                        ) : (
+                          <Printer className="size-4 text-muted-foreground" />
+                        )
+                      }
+                      round
+                      onClick={() => void openPrintPreview(order)}
+                    />
                   </div>
                 </div>
               </div>
@@ -960,7 +1041,7 @@ export function ProductionOrderHistoryPage() {
           }}
         />
 
-        {/* ─── Luxury Side Sheet تفاصيل تشغيلة الإنتاج ─── */}
+        {/* ─── Luxury Side Sheet معاينة وتفاصيل تشغيلة الإنتاج ─── */}
         <ProductionCostDetailDrawer
           order={costOrder}
           open={Boolean(costOrder)}
@@ -968,90 +1049,17 @@ export function ProductionOrderHistoryPage() {
             if (!open) setCostOrder(null);
           }}
           warehouseName={costOrder ? warehousesById.get(costOrder.warehouse_id) : undefined}
-          canReverse={canReverse}
-          onReverse={(order) => {
-            setReverseReason("");
-            setReverseOrderTarget(order);
-          }}
         />
 
-        {/* ─── حوار عكس التشغيلة المعتمد ─── */}
-        <Dialog
-          open={Boolean(reverseOrderTarget)}
-          onOpenChange={(open) => {
-            if (!open) {
-              setReverseOrderTarget(null);
-              setReverseReason("");
-            }
-          }}
-        >
-          <DialogContent className="max-w-md rounded-2xl">
-            <DialogHeader>
-              <DialogTitle>{isRtl ? "عكس تشغيلة الإنتاج" : "Reverse Production Run"}</DialogTitle>
-              <DialogDescription>
-                {reverseOrderTarget
-                  ? isRtl
-                    ? `سيتم إنشاء قيود محاسبية عكسية ورد المواد للتشغيلة (${reverseOrderTarget.order_number}) إلى المخزون إذا لم توجد حركات استهلاك لاحقة.`
-                    : `Reversal journal entries will be posted and raw materials returned to stock for run (${reverseOrderTarget.order_number}).`
-                  : ""}
-              </DialogDescription>
-            </DialogHeader>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!reverseOrderTarget || !reverseReason.trim()) return;
-                reversal.mutate({
-                  orderId: reverseOrderTarget.id,
-                  reason: reverseReason.trim(),
-                });
-              }}
-              className="space-y-4"
-            >
-              <label className="block space-y-1.5">
-                <span className="text-xs font-semibold text-foreground">
-                  {isRtl ? "سبب العكس والاعتماد *" : "Reversal Reason *"}
-                </span>
-                <input
-                  value={reverseReason}
-                  onChange={(event) => setReverseReason(event.target.value)}
-                  placeholder={
-                    isRtl
-                      ? "أدخل سبباً مفصلاً لعكس التشغيلة (3 أحرف على الأقل)..."
-                      : "Enter detailed reversal reason (at least 3 characters)..."
-                  }
-                  required
-                  autoFocus
-                  className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/20"
-                />
-              </label>
-              <DialogFooter className="gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setReverseOrderTarget(null);
-                    setReverseReason("");
-                  }}
-                >
-                  {isRtl ? "إلغاء" : "Cancel"}
-                </Button>
-                <Button
-                  type="submit"
-                  variant="destructive"
-                  disabled={reversal.isPending || reverseReason.trim().length < 3}
-                >
-                  {reversal.isPending
-                    ? isRtl
-                      ? "جارٍ العكس…"
-                      : "Reversing…"
-                    : isRtl
-                      ? "تأكيد العكس"
-                      : "Confirm Reversal"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        </Dialog>
+        {/* ─── سند الطباعة والمعاينة (لا يوجد إجراء عكس في سجل الإنتاج) ─── */}
+        <LuxuryPrintPreviewModal
+          open={Boolean(printDoc)}
+          onClose={() => setPrintDoc(null)}
+          doc={printDoc}
+          documentType="production_order"
+          title={isRtl ? "معاينة وطباعة سند تشغيلة الإنتاج" : "Production run voucher"}
+          rtl={isRtl}
+        />
       </div>
     </ModuleGuard>
   );

@@ -13,27 +13,23 @@ import {
   Printer,
   Copy,
   Check,
+  Eye,
   RotateCcw,
   Warehouse as WarehouseIcon,
   AlertCircle,
-  Clock,
-  Layers,
-  ArrowUpRight,
-  TrendingUp,
-  Tag,
   CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Sheet,
   SheetContent,
-  SheetHeader,
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { VortexDateBadge } from "@/components/vortex-ui";
+import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import {
   toSystemDigits,
@@ -42,6 +38,7 @@ import {
 } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import type { UnifiedDocumentData } from "@/lib/templates";
 import {
   loadProductionOrderCostDetail,
   type ProductionOrderCostDetail,
@@ -53,6 +50,7 @@ export interface ProductionCostDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   warehouseName?: string | null;
+  /** معلمة زائدة للتوافق — تُهمل: لا يوجد زر عكس في شاشة التفاصيل. */
   canReverse?: boolean;
   onReverse?: (order: ProductionOrderSummary) => void;
 }
@@ -64,14 +62,14 @@ export function ProductionCostDetailDrawer({
   open,
   onOpenChange,
   warehouseName,
-  canReverse = false,
-  onReverse,
 }: ProductionCostDetailDrawerProps) {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
   const { currencySymbol } = useCompanyCurrency();
 
   const [copiedOrderNumber, setCopiedOrderNumber] = useState(false);
+  /** سند المعاينة والطباعة — يُبنى عند الطلب فقط. */
+  const [previewDoc, setPreviewDoc] = useState<UnifiedDocumentData | null>(null);
 
   const query = useQuery({
     queryKey: ["production-order-cost-detail", order?.id],
@@ -145,10 +143,6 @@ export function ProductionCostDetailDrawer({
     }
   }, [detailView?.header.order_number, order?.order_number, isRtl]);
 
-  const handlePrint = useCallback(() => {
-    window.print();
-  }, []);
-
   if (!order) return null;
 
   const currentStatus = detailView?.header.status || order.status;
@@ -156,6 +150,67 @@ export function ProductionCostDetailDrawer({
   const currentReversalReason = detailView?.header.reversal_reason || order.reversal_reason;
   const currentOrderNumber = detailView?.header.order_number || order.order_number;
   const currentProductionDate = detailView?.header.production_date || order.production_date;
+
+  /**
+   * سند تشغيلة الإنتاج للطباعة/المعاينة — يُبنى من بيانات الخادم نفسها التي
+   * تعرضها النافذة، فلا تختلف الأرقام بين الشاشة والورق. الطباعة كانت
+   * `window.print()` فتُطبع واجهة التطبيق كاملة (القائمة والزرائر)، وهذا
+   * هو الخطأ الذي أبلغ عنه المالك.
+   */
+  const buildProductionDocument = (): UnifiedDocumentData => {
+    const materialLines = (detailView?.materials ?? []).map((raw: any) => ({
+      product: raw.product_name ?? raw.product_id ?? "—",
+      qty: Number(raw.entered_quantity ?? raw.base_quantity ?? 0),
+      unit: raw.entered_uom ?? raw.base_uom ?? "",
+      price: Number(raw.unit_cost ?? 0),
+      total: Number(raw.total_cost ?? 0),
+      note: raw.inventory_account_code ? `حساب ${raw.inventory_account_code}` : undefined,
+    }));
+    const outputLines = (detailView?.outputs ?? []).map((raw: any) => ({
+      product: `${raw.product_name ?? raw.product_id ?? "—"}${
+        (raw.item_class ?? raw.itemClass) === "BY_PRODUCT" ? " (ناتج جانبي)" : ""
+      }`,
+      qty: Number(raw.base_quantity ?? raw.entered_quantity ?? 0),
+      unit: raw.base_uom ?? raw.entered_uom ?? "",
+      price: Number(raw.unit_cost ?? 0),
+      total: Number(raw.allocated_cost ?? raw.actual_stock_cost ?? 0),
+      note: raw.batch_number ? `دفعة ${raw.batch_number}` : undefined,
+    }));
+
+    return {
+      docType: "production_order",
+      title: isRtl ? "سند تشغيلة إنتاج" : "Production Run Voucher",
+      number: currentOrderNumber,
+      date: currentProductionDate,
+      partyLabel: isRtl ? "المستودع:" : "Warehouse:",
+      partyName: warehouseName ?? undefined,
+      warehouse: warehouseName ?? undefined,
+      movementType: isRtl ? "تشغيلة إنتاج" : "Production run",
+      status:
+        currentStatus === "POSTED"
+          ? isRtl
+            ? "مرحّلة"
+            : "Posted"
+          : currentStatus === "REVERSED"
+            ? isRtl
+              ? "معكوسة"
+              : "Reversed"
+            : isRtl
+              ? "مسودة"
+              : "Draft",
+      lines: [...materialLines, ...outputLines],
+      subtotal: totals.materials,
+      total: totals.wip,
+      notes: currentNotes ?? undefined,
+      options: {
+        showFinancialDetails: true,
+        showMovementInfo: true,
+        showSignatures: true,
+      },
+    };
+  };
+
+  const handlePrint = () => setPreviewDoc(buildProductionDocument());
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -208,7 +263,7 @@ export function ProductionCostDetailDrawer({
                     {isRtl ? "سند تشغيلة إنتاج" : "Production Run Order"}
                   </span>
                   <span>•</span>
-                  <VortexDateBadge date={currentProductionDate} variant="formal" showTime={false} />
+                  <VortexDateBadge date={currentProductionDate} variant="formal" showTime />
                   {warehouseName && (
                     <>
                       <span>•</span>
@@ -732,17 +787,15 @@ export function ProductionCostDetailDrawer({
               <span>{isRtl ? "طباعة" : "Print"}</span>
             </Button>
 
-            {canReverse && currentStatus === "POSTED" && onReverse && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => onReverse(order)}
-                className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10"
-              >
-                <RotateCcw className="size-3.5 shrink-0 text-amber-600" />
-                <span>{isRtl ? "عكس التشغيلة" : "Reverse Run"}</span>
-              </Button>
-            )}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handlePrint}
+              className="rounded-xl h-9 gap-1.5 text-xs font-bold"
+            >
+              <Eye className="size-3.5 shrink-0" />
+              <span>{isRtl ? "معاينة" : "Preview"}</span>
+            </Button>
           </div>
 
           <Button
@@ -754,6 +807,18 @@ export function ProductionCostDetailDrawer({
             {isRtl ? "إغلاق" : "Close"}
           </Button>
         </div>
+
+        {/* سند الطباعة الحقيقي — بدل طباعة واجهة التطبيق كاملة */}
+        {previewDoc && (
+          <LuxuryPrintPreviewModal
+            open={Boolean(previewDoc)}
+            onClose={() => setPreviewDoc(null)}
+            doc={previewDoc}
+            documentType="production_order"
+            title={isRtl ? "معاينة وطباعة سند تشغيلة الإنتاج" : "Production run voucher preview"}
+            rtl={isRtl}
+          />
+        )}
       </SheetContent>
     </Sheet>
   );

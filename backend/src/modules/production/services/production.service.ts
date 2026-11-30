@@ -321,14 +321,16 @@ export class ProductionService {
         // ملاحظة: جدول expense_entries يحمل المرجع في عمود reference (لا entry_number)،
         // ولا يحتوي عمود tax_amount على مستوى الرأس — الضريبة ملك للسطور فقط.
         const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
+        const entryDate = businessTodayKey(); // تاريخ الترحيل الفعلي (date) بخلاف expense_date
         const { rows: entryRows } = await tx.query<{ id: string }>(
           `INSERT INTO public.expense_entries
-             (reference, entry_type, status, source_kind, expense_date, posting_date, cost_center_id, warehouse_id, description, note, total_amount, created_by)
-           VALUES ($1, 'DIRECT', 'POSTED', 'MANUAL', $2::date, $2::date, $3::uuid, $4::uuid, $5, $6, $7::numeric, $8::uuid)
+             (reference, entry_type, status, source_kind, expense_date, posting_date, cost_center_id, warehouse_id, description, note, total_amount, line_count, currency, created_by)
+           VALUES ($1, 'DIRECT', 'POSTED', 'MANUAL', $2::date, $3::date, $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER', $9::uuid)
            RETURNING id::text AS id`,
           [
             entryNumber,
             productionDate,
+            entryDate,
             input.costCenterId ?? null,
             input.warehouseId,
             dc.description ?? `تكلفة تصنيع مباشرة لأمر ${orderNumber}`,

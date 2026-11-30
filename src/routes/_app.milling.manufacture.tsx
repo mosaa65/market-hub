@@ -177,6 +177,13 @@ export function CompanyProductionPage() {
   const outputSearchDropdownRef = useRef<HTMLDivElement | null>(null);
   const outputQtyInputRefs = useRef<Map<number, HTMLInputElement>>(new Map());
 
+  /**
+   * مرجع زر الترحيل: يسمح لسلسلة Enter (منتج ← تكلفة ← زر الإنتاج) أن تنتهي
+   * عند زر الترحيل بدل أن تختفي في حقل لا علاقة له. مثل الشاشات الأخرى
+   * (milling / delivery) حيث ينتقل Enter من آخر سطر إلى زر الحفظ.
+   */
+  const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+
   // تصنيفات تكاليف الإنتاج المؤهلة مرتبة ومزالة التكرار
   const eligibleCostCategories = useMemo(() => {
     const raw = (expenseLookups.data?.categories ?? [])
@@ -1056,13 +1063,13 @@ export function CompanyProductionPage() {
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") {
                                     e.preventDefault();
-                                    // إذا كان هناك دفعة، انتقل إليها وإلا انتقل لبحث المواد
                                     const nextIdx = index + 1;
                                     const nextQtyEl = materialQtyInputRefs.current.get(nextIdx);
                                     if (nextQtyEl) {
                                       nextQtyEl.focus();
                                       nextQtyEl.select();
                                     } else {
+                                      // سلسلة Enter: خامات ← نواتج
                                       outputSearchInputRef.current?.focus();
                                     }
                                   }
@@ -1382,9 +1389,14 @@ export function CompanyProductionPage() {
                                     if (nextQtyEl) {
                                       nextQtyEl.focus();
                                       nextQtyEl.select();
+                                    } else if (directCosts.length > 0) {
+                                      // السلاسل الاتفاقية: منتج ← تكلفة ← زر الإنتاج
+                                      const costRow = document.querySelector<HTMLElement>(
+                                        '[data-production-cost-row]',
+                                      );
+                                      costRow?.querySelector<HTMLElement>('button[data-form-nav]')?.focus();
                                     } else {
-                                      // انتقل لقسم التكاليف أو البحث
-                                      materialSearchInputRef.current?.focus();
+                                      submitButtonRef.current?.focus();
                                     }
                                   }
                                 }}
@@ -1497,6 +1509,7 @@ export function CompanyProductionPage() {
                       directCosts.map((line, index) => (
                         <div
                           key={index}
+                          data-production-cost-row
                           className="grid gap-3 rounded-xl border border-border/60 p-3 sm:grid-cols-2 xl:grid-cols-[1.8fr_1fr_1.4fr_1.2fr_auto]"
                         >
                           <MillingField label="بند التكلفة / الحساب">
@@ -1575,6 +1588,14 @@ export function CompanyProductionPage() {
                                   ),
                                 )
                               }
+                              onKeyDown={(event) => {
+                                if (event.key !== "Enter") return;
+                                event.preventDefault();
+                                // آخر بند تكلفة ← زر ترحيل التشغيلة
+                                if (index === directCosts.length - 1) {
+                                  submitButtonRef.current?.focus();
+                                }
+                              }}
                               placeholder="اختياري (مثلاً: أجر وردية)"
                               className="h-11"
                             />
@@ -1987,6 +2008,7 @@ export function CompanyProductionPage() {
                 </p>
 
                 <button
+                  ref={submitButtonRef}
                   type="button"
                   disabled={!formValid || submit.isPending}
                   onClick={() => submit.mutate()}

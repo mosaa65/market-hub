@@ -526,7 +526,9 @@ function POSPage() {
     onCustomerChange: () => {
       void supabase
         .from("customers")
-        .select("id,name,phone,tax_number,commercial_reg,price_level,current_balance,opening_balance,payment_terms")
+        .select(
+          "id,name,phone,tax_number,commercial_reg,price_level,current_balance,opening_balance,payment_terms",
+        )
         .then(({ data }) => {
           if (data) setCustomers(data as any);
         });
@@ -2482,7 +2484,7 @@ function POSPage() {
       <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 lg:grid-cols-[minmax(0,1fr)_clamp(360px,26vw,440px)] lg:grid-rows-[auto_minmax(0,1fr)]">
         <div className="hidden min-w-0 items-center justify-end gap-2 px-1 py-0.5 sm:flex lg:col-span-2 lg:row-start-1 lg:shrink-0" />
         {/* ─── Top Executive Command Deck ─── */}
-        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-x-auto overscroll-x-contain rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 lg:hidden">
           {/* Quick Command Controls: Customer, Balance, Date, Warehouse, Service */}
           <div className="flex w-full min-w-0 flex-1 items-center justify-between gap-1 sm:gap-1.5">
             {/* Customer Selector with VIP Badge */}
@@ -2864,7 +2866,7 @@ function POSPage() {
                   </div>
                 ) : viewMode === "cards" ? (
                   /* ─── Mode 1: Luxury Grid Cards ─── */
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-4">
                     {visibleFiltered.map((p) => {
                       const stock = stockMap[p.id] ?? 0;
                       const saleUom = getDefaultSaleUom(p);
