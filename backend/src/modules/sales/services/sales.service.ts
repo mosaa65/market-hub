@@ -168,6 +168,9 @@ export class SalesService {
       }
 
       // إدراج السطور مع تحليل عقد السطر من القاعدة، وخصم المخزون للأصناف المخزنية فقط
+      // تصنيف الإيراد حسب دور الصنف — نفس خريطة المرتجع (4111 سلع / 4211 ناتج جانبي / 4311 خدمات).
+      // كان الإيراد يُقيّد دائمًا على 4111 فيختلط هامش الخدمة بالسلعة وينشأ خلل دائم مقابل المرتجع.
+      const revenueByAccount = new Map<string, number>();
       for (const line of processedLines) {
         const resolved = line.productId
           ? await this.salesRepo.resolveSaleLine(tx, {
@@ -195,6 +198,16 @@ export class SalesService {
           lineType,
           stockEffect,
         });
+
+        // تجميع إيراد السطر الصافي على حسابه المخصص حسب نوع الصنف
+        const revenueCode = await this.salesRepo.revenueAccountCodeForProduct(
+          tx,
+          line.productId ?? null,
+        );
+        revenueByAccount.set(
+          revenueCode,
+          round2((revenueByAccount.get(revenueCode) ?? 0) + round2(line.quantity * line.unitPrice)),
+        );
 
         // خصم المخزون فقط عندما تحسم القاعدة أن السطر يُخرج مخزونًا فعليًا
         if (line.productId && affectsStock) {
@@ -292,21 +305,35 @@ export class SalesService {
           memo: `ذمم عملاء — فاتورة ${invoiceNumber}`,
         });
       }
-      // 2. الطرف الدائن: إيراد المبيعات الصافي (بعد الخصم) وضريبة القيمة المضافة.
-      // لا يوجد حساب خصم مسموح به منفصل في دليل الحسابات — الخصم يُخصم مباشرة من الإيراد (net revenue)
-      // ليبقى القيد متوازناً تماماً (المدين = الدائن = total) ومطابقاً للمعايير.
-      if (subtotal > 0) {
-        const netRevenue = round2(subtotal - discount);
-        if (netRevenue > 0) {
+      // 2. الطرف الدائن: إيراد المبيعات الصافي (بعد الخصم) مصنّفًا حسب نوع الصنف وضريبة القيمة المضافة.
+      // لا يوجد حساب خصم مسموح به منفصل — الخصم يُخصم نسبيًا من الإيراد حسب نوعه.
+      const grossRevenue = round2(
+        [...revenueByAccount.values()].reduce((a, b) => a + b, 0),
+      );
+      if (grossRevenue > 0) {
+        // توزيع الخصم نسبيًا على حسابات الإيراد لتبقى القيود متوازنة ومصنّفة.
+        // نضبط الحساب الأخير لفروق التقريب لضمان أن مجموع صافي الإيراد =
+        // (subtotal - discount) تمامًا، وإلا رفض محرك المحاسبة القيد غير المتوازن.
+        const targetNetRevenue = round2(Math.max(0, subtotal - discount));
+        const discountRatio = subtotal > 0 ? Math.min(1, discount / subtotal) : 0;
+        const entries = [...revenueByAccount.entries()];
+        let allocated = 0;
+        entries.forEach(([accountCode, gross], idx) => {
+          const isLast = idx === entries.length - 1;
+          const net = isLast
+            ? round2(targetNetRevenue - allocated)
+            : round2(gross * (1 - discountRatio));
+          allocated = round2(allocated + net);
+          if (net <= 0) return;
           journalLines.push({
-            account_code: "4111",
-            credit: netRevenue,
+            account_code: accountCode,
+            credit: net,
             memo:
               discount > 0
-                ? `إيراد مبيعات صافي (بعد خصم ${discount.toFixed(2)}) — ${invoiceNumber}`
-                : `إيراد مبيعات فاتورة ${invoiceNumber}`,
+                ? `إيراد صافي (بعد خصم) ${accountCode} — ${invoiceNumber}`
+                : `إيراد مبيعات ${accountCode} — ${invoiceNumber}`,
           });
-        }
+        });
       }
       if (totalTax > 0) {
         journalLines.push({
@@ -314,6 +341,32 @@ export class SalesService {
           credit: totalTax,
           memo: `ضريبة القيمة المضافة لمبيعات ${invoiceNumber}`,
         });
+      }
+
+      // 3. تكلفة البضاعة المباعة (COGS) — الحدث الذي كان غائبًا تمامًا.
+      // لكل بند صرف مخزني مرحّل، ننقل تكلفته من المخزون إلى حساب التكلفة 5111،
+      // بمبدأ المقابلة (IAS 2). الخدمات بلا حركة مخزنية فلا تظهر هنا.
+      const cogsRows = await this.salesRepo.getSalesCogsByInventoryAccount(tx, invoiceId);
+      const cogsTotal = round2(cogsRows.reduce((sum, row) => sum + row.cost, 0));
+      for (const row of cogsRows) {
+        journalLines.push({
+          account_code: "5111",
+          debit: row.cost,
+          memo: `تكلفة بضاعة مباعة — ${invoiceNumber}`,
+        });
+        journalLines.push({
+          account_code: row.accountCode,
+          credit: row.cost,
+          memo: `صرف مخزون بضاعة مباعة — ${invoiceNumber}`,
+        });
+      }
+      if (cogsTotal > 0) {
+        // تسجيل صريح في سجل التدقيق لسهولة المطابقة مع حركات المخزون
+        await tx.query(
+          `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+           VALUES ($1::uuid, 'sales.cogs_posted', 'sales_invoice', $2::uuid, $3::jsonb)`,
+          [session.userId, invoiceId, JSON.stringify({ invoiceNumber, cogsTotal, rows: cogsRows })],
+        );
       }
 
       if (journalLines.length >= 2) {
@@ -455,13 +508,19 @@ export class SalesService {
         });
 
         if ((await this.stockEngine.itemStockEffect(tx, item.productId, "in")) === "STOCK_RECEIPT") {
+          // تقييم استلام المرتجع بتكلفة البيع الأصلية (لا بالمتوسط اللحظي) ليتطابق عكس COGS.
+          const originalUnitCost = await this.salesRepo.originalSaleUnitCost(
+            tx,
+            input.invoiceId,
+            item.productId,
+          );
           await this.stockEngine.postStockDelta(tx, {
             productId: item.productId,
             warehouseId: input.warehouseId,
             ownerType: "COMPANY",
             ownerId: null,
             signedQty: baseQuantity,
-            unitCost: null,
+            unitCost: originalUnitCost,
             movementKind: "RECEIPT",
             sourceType: "sales_return",
             sourceId: returnId,

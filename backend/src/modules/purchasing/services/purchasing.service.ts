@@ -159,6 +159,8 @@ export class PurchasingService {
 
       // إدراج السطور وإضافة الكميات والتكلفة للمخزون
       const insertedItemIds: string[] = [];
+      // تجميع مدين كل سطر حسب دور الصنف (مخزون أم مصروف) بدل 1311 دائمًا.
+      const costByAccount = new Map<string, number>();
       for (let i = 0; i < processedLines.length; i++) {
         const line = processedLines[i];
         const alloc = allocatedPerLine[i];
@@ -177,6 +179,17 @@ export class PurchasingService {
           effectiveUnitCost: alloc.effectiveUnitCost,
         });
         insertedItemIds.push(itemId);
+
+        // يحسم المدين: مخزون (بضاعة/مادة أولية) أو مصروف (خدمة/غير مخزني).
+        const debitCode = await this.purchasingRepo.purchaseDebitAccountForProduct(
+          tx,
+          line.isService ? null : (line.productId ?? null),
+        );
+        // تجميع التكلفة الإجمالية للسطر (قبل الخصم) + التكاليف الإضافية الموزعة.
+        // الخصم يُطبَّق على إجمالي البنود لاحقًا مرة واحدة لتجنّب فروق التقريب.
+        const lineGross = round2(line.quantity * line.unitCost);
+        const lineWithLanded = round2(lineGross + alloc.allocatedCost);
+        costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded));
 
         // توريد المخزون للأصناف المخزنية مع احتساب التكلفة الفعلية المحملة (Landed Unit Cost)
         if (line.productId && !line.isService) {
@@ -240,19 +253,29 @@ export class PurchasingService {
         credit?: number;
         memo?: string | null;
       }> = [];
-      // M7: لا يوجد حساب خصم مكتسب في دليل الحسابات — الخصم يُضم للمخزون كي
-      // يبقى القيد متوازنًا (طرف الدائن = total) مع توثيقه في المذكرة.
-      if (subtotal > 0 || totalLandedCost > 0) {
-        const netCost = round2(Math.max(0, subtotal - discount) + totalLandedCost);
-        journalLines.push({
-          account_code: "1311",
-          debit: netCost,
-          memo:
-            totalLandedCost > 0
-              ? `مخزون بضاعة مشتريات (شامل تكاليف الشحن والمصاريف: ${totalLandedCost.toFixed(2)}) — ${invoiceNumber}`
-              : discount > 0
-                ? `مخزون بضاعة مشتريات صافي (بعد خصم ${discount.toFixed(2)}) — ${invoiceNumber}`
-                : `مخزون بضاعة مشتريات ${invoiceNumber}`,
+      // M7: لا يوجد حساب خصم مكتسب — الخصم يُخصم من التكلفة الإجمالية كي يبقى القيد متوازنًا.
+      // الآن يُوزّع المدين على حسابات حسب دور الصنف بدل 1311 دائمًا، والتكاليف الإضافية
+      // مُضمّنة أصلاً في costByAccount (فلا تُضاف ثانية).
+      // لضمان الاتزان التام: نجمع البنود ثم نخصم الخصم توزيعيًا، ونضبط أكبر بند لفروق التقريب.
+      const grossSum = round2([...costByAccount.values()].reduce((a, b) => a + b, 0));
+      const targetDebit = round2(Math.max(0, grossSum - discount));
+      if (targetDebit > 0) {
+        const entries = [...costByAccount.entries()].filter(([, v]) => v > 0);
+        const ratio = grossSum > 0 ? targetDebit / grossSum : 0;
+        let allocated = 0;
+        entries.forEach(([accountCode, amount], idx) => {
+          const isLast = idx === entries.length - 1;
+          const debit = isLast ? round2(targetDebit - allocated) : round2(amount * ratio);
+          allocated = round2(allocated + debit);
+          if (debit <= 0) return;
+          journalLines.push({
+            account_code: accountCode,
+            debit,
+            memo:
+              accountCode === "5911"
+                ? `مصروف/تكلفة خدمة مشتراة (غير مخزنية) — ${invoiceNumber}`
+                : `مخزون بضاعة مشتريات (شامل تكاليف الشحن) — ${invoiceNumber}`,
+          });
         });
       }
       if (totalTax > 0) {

@@ -434,6 +434,91 @@ export class SalesRepository {
     return rows[0]?.code ?? null;
   }
 
+  /**
+   * تصنيف إيراد السطر حسب دور الصنف — مصدر واحد للحقيقة يتطابق مع خريطة المرتجع.
+   * خدمة ⇒ 4311، ناتج جانبي ⇒ 4211، وإلا إيراد سلع ⇒ 4111.
+   */
+  async revenueAccountCodeForProduct(
+    tx: PoolClient,
+    productId: string | null,
+  ): Promise<string> {
+    if (!productId) return "4311"; // سطر خدمة حر (بلا صنف) — إيراد خدمات
+    const { rows } = await tx.query<{ item_class: string | null; item_nature: string | null }>(
+      "SELECT item_class::text, item_nature::text FROM public.products WHERE id = $1::uuid",
+      [productId],
+    );
+    const itemClass = rows[0]?.item_class;
+    const itemNature = rows[0]?.item_nature;
+    if (itemNature === "SERVICE" || itemClass === "SERVICE") return "4311";
+    if (itemClass === "BY_PRODUCT") return "4211";
+    return "4111";
+  }
+
+  /**
+   * تكلفة الوحدة الأصلية لصنف من فاتورة بيع معينة (من حركة الصرف الأصلية).
+   * تُستخدم لتقييم استلام المرتجع بنفس تكلفة البيع الأولى بدل المتوسط اللحظي،
+   * فيعود COGS المرتجع مطابقًا لما رُحّل أصلًا ولا يتشوه الهامش.
+   */
+  async originalSaleUnitCost(
+    tx: PoolClient,
+    invoiceId: string,
+    productId: string,
+  ): Promise<number | null> {
+    const { rows } = await tx.query<{ unit_cost: string | null }>(
+      `SELECT CASE WHEN sum(sm.quantity) < 0
+                   THEN round(sum(sm.total_cost) / abs(sum(sm.quantity)), 4)::text
+                   ELSE NULL END AS unit_cost
+         FROM public.stock_movements sm
+        WHERE sm.source_type = 'sales_invoice' AND sm.source_id = $1::uuid
+          AND sm.product_id = $2::uuid
+        HAVING sum(sm.total_cost) > 0 AND sum(sm.quantity) <> 0`,
+      [invoiceId, productId],
+    );
+    const raw = rows[0]?.unit_cost;
+    return raw != null ? Number(raw) : null;
+  }
+
+  /**
+   * تكلفة البضاعة المباعة فعليًا لهذه الفاتورة، مجمّعة حسب حساب المخزون المناسب.
+   *
+   * يُقرأ من `stock_movements.total_cost` التي حسبها محرك المخزون لكل سطر صرف مخزني
+   * (`source_type='sales_invoice' AND source_id=invoiceId`). هذا هو المصدر الصحيح الذي
+   * كان محسوبًا ومُهملًا: القيد لم يكن يُنشأ منه إطلاقًا فيسخو المخزون ويرتفع الربح.
+   *
+   * الأصناف غير المخزنية (خدمات) لا تُنشئ حركة صرف أصلًا، فلا تظهر هنا — وهذا صحيح.
+   */
+  async getSalesCogsByInventoryAccount(
+    tx: PoolClient,
+    invoiceId: string,
+  ): Promise<Array<{ accountCode: string; cost: number }>> {
+    const { rows } = await tx.query<{ item_class: string | null; cost: string }>(
+      `SELECT p.item_class::text,
+              round(coalesce(sum(sm.total_cost), 0), 2)::text AS cost
+         FROM public.stock_movements sm
+         JOIN public.products p ON p.id = sm.product_id
+        WHERE sm.source_type = 'sales_invoice' AND sm.source_id = $1::uuid
+          AND sm.total_cost IS NOT NULL AND sm.total_cost > 0
+        GROUP BY p.item_class`,
+      [invoiceId],
+    );
+    const inventoryCodeFor = (itemClass: string | null): string => {
+      switch (itemClass) {
+        case "RAW_MATERIAL":
+          return "1311";
+        case "BY_PRODUCT":
+          return "1314";
+        case "PACKAGING":
+          return "1315";
+        case "FINISHED_GOOD":
+        default:
+          return "1313";
+      }
+    };
+    return rows
+      .map((r) => ({ accountCode: inventoryCodeFor(r.item_class), cost: Number(r.cost) }))
+      .filter((r) => r.cost > 0);
+  }
+
   async resolveVesselAccountCode(
     tx: PoolClient,
     opts: {

@@ -313,6 +313,46 @@ export class PurchasingRepository {
     return rows[0]?.code ?? null;
   }
 
+  /**
+   * يحسم مدين السطر في المشتريات: مخزون أم مصروف؟
+   *
+   * كان كل سطر يُدين 1311 حتى الخدمات، فتُرسمل خدمة بيانها بلا كمية مخزون.
+   * الآن: الخدمات والمواد غير المخزنية تُدين 5911 (مصروفات متنوعة) — وهو الحساب
+   * المخصص في دليل الحسابات نفسه لـ«مصروف المشتريات غير المخزنية» — بدل رسملتها في المخزون.
+   * والبضاعة والمادة الأولية والمنتج التام تُدين حساب المخزون المناسب.
+   */
+  async purchaseDebitAccountForProduct(
+    tx: PoolClient,
+    productId: string | null,
+  ): Promise<string> {
+    if (!productId) return "5911"; // سطر مصروف مباشر بلا صنف
+    const { rows } = await tx.query<{
+      item_class: string | null;
+      item_nature: string | null;
+      inventory_policy: string | null;
+    }>(
+      "SELECT item_class::text, item_nature::text, inventory_policy::text FROM public.products WHERE id = $1::uuid",
+      [productId],
+    );
+    const r = rows[0];
+    if (!r) return "5911";
+    const isService = r.item_nature === "SERVICE" || r.item_class === "SERVICE";
+    const isTracked = r.inventory_policy === "TRACKED";
+    // خدمة أو صنف غير مخزني ⇒ مصروف، لا يلمس المخزون (5911 = مصروف مشتريات غير مخزنية).
+    if (isService || !isTracked) return "5911";
+    switch (r.item_class) {
+      case "RAW_MATERIAL":
+        return "1311";
+      case "BY_PRODUCT":
+        return "1314";
+      case "PACKAGING":
+        return "1315";
+      case "FINISHED_GOOD":
+      default:
+        return "1313";
+    }
+  }
+
   async resolveVesselAccountCode(
     tx: PoolClient,
     opts: {
