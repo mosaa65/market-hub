@@ -394,12 +394,20 @@ export function ExpenseServiceCostingPage() {
             <CostMetric
               label={isAr ? "التكلفة الفعلية المتوسطة / كجم" : "Average actual cost / kg"}
               value={money(row.actual_cost_per_kg)}
-              hint={isAr ? "مصروفات حسابات الطحن ÷ الوزن المطحون" : "Milling account expenses ÷ processed weight"}
+              hint={
+                isAr
+                  ? "مصروفات حسابات الطحن ÷ الوزن المطحون"
+                  : "Milling account expenses ÷ processed weight"
+              }
             />
             <CostMetric
               label={isAr ? "التكلفة الفعلية المتوسطة / كيس" : "Average actual cost / bag"}
               value={money(row.actual_cost_per_bag)}
-              hint={isAr ? "مصروفات حسابات الطحن ÷ الأكياس المطحونة" : "Milling account expenses ÷ processed bags"}
+              hint={
+                isAr
+                  ? "مصروفات حسابات الطحن ÷ الأكياس المطحونة"
+                  : "Milling account expenses ÷ processed bags"
+              }
             />
             <CostMetric
               label={isAr ? "التكلفة التقديرية المسجلة" : "Captured estimated cost"}

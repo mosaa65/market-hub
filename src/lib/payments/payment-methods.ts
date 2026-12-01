@@ -546,6 +546,25 @@ export const SHIPPED_PAYMENT_METHOD_ORDER = [
   "split",
 ] as const;
 
+const PAYMENT_METHOD_PRIORITY: Readonly<Record<string, number>> = {
+  cash: 0,
+  credit: 1,
+};
+
+/** Keep the two most-used settlement choices first, then honor tenant ordering. */
+export function comparePaymentMethodOrder(
+  a: { id: string; effectiveSortOrder: number },
+  b: { id: string; effectiveSortOrder: number },
+): number {
+  const priorityA = PAYMENT_METHOD_PRIORITY[a.id] ?? 2;
+  const priorityB = PAYMENT_METHOD_PRIORITY[b.id] ?? 2;
+  if (priorityA !== priorityB) return priorityA - priorityB;
+  if (a.effectiveSortOrder !== b.effectiveSortOrder) {
+    return a.effectiveSortOrder - b.effectiveSortOrder;
+  }
+  return a.id.localeCompare(b.id);
+}
+
 /** Index for O(1) lookups. Built once at module load. */
 const CATALOG_BY_ID = new Map<string, PaymentMethodDefinition>(
   PAYMENT_METHOD_CATALOG.map((m) => [m.id, m]),

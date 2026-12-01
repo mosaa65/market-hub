@@ -132,9 +132,140 @@ export class ExpensesRepository {
 
   async updateExpenseStatus(tx: PoolClient, entryId: string, status: string): Promise<void> {
     await tx.query(
-      "UPDATE public.expense_entries SET status = $2, updated_at = now() WHERE id = $1::uuid",
+      "UPDATE public.expense_entries SET status = $2, version = coalesce(version, 1) + 1, updated_at = now() WHERE id = $1::uuid",
       [entryId, status],
     );
+  }
+
+  /**
+   * يحدّث الحالة بشرط تطابق الإصدار (Optimistic lock). كان غياب هذا الشرط
+   * يجعل تعديلين متزامنين يُطمس أحدهما بصمت — وهذا أحد مصادر «الترحيلات
+   * السليمة شكليًا والخاطئة منطقيًا».
+   */
+  async updateExpenseStatusVersioned(
+    tx: PoolClient,
+    entryId: string,
+    status: string,
+    expectedVersion: number | null | undefined,
+  ): Promise<number> {
+    const { rows } = await tx.query<{ version: number }>(
+      `UPDATE public.expense_entries
+          SET status = $2, version = coalesce(version, 1) + 1, updated_at = now()
+        WHERE id = $1::uuid
+          AND ($3::int IS NULL OR coalesce(version, 1) = $3::int)
+        RETURNING version`,
+      [entryId, status, expectedVersion ?? null],
+    );
+    if (!rows[0]) {
+      throw new Error(
+        "تعذّر تحديث المصروف: تغيّر المستند من مستخدم آخر. أعد التحميل وحاول مجددًا.",
+      );
+    }
+    return rows[0].version;
+  }
+
+  /** يحدّث ترويسة المسودة (حقول غير مالية) — لا يُقبل على مستند مرحّل. */
+  async updateExpenseHeader(
+    tx: PoolClient,
+    entryId: string,
+    h: {
+      expenseDate: string | null;
+      dueDate: string | null;
+      supplierId: string | null;
+      employeeId: string | null;
+      warehouseId: string | null;
+      costCenterId: string | null;
+      projectId: string | null;
+      description: string | null;
+      note: string | null;
+      supplierInvoiceNumber: string | null;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.expense_entries
+          SET expense_date = coalesce($2::date, expense_date),
+              due_date = $3::date,
+              supplier_id = $4::uuid,
+              employee_id = $5::uuid,
+              warehouse_id = $6::uuid,
+              cost_center_id = $7::uuid,
+              project_id = $8::uuid,
+              description = $9,
+              note = $10,
+              supplier_invoice_number = $11,
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [
+        entryId,
+        h.expenseDate,
+        h.dueDate,
+        h.supplierId,
+        h.employeeId,
+        h.warehouseId,
+        h.costCenterId,
+        h.projectId,
+        h.description,
+        h.note,
+        h.supplierInvoiceNumber,
+      ],
+    );
+  }
+
+  async deleteExpenseLines(tx: PoolClient, entryId: string): Promise<void> {
+    await tx.query("DELETE FROM public.expense_lines WHERE entry_id = $1::uuid", [entryId]);
+  }
+
+  /** يحفظ payment_method_id وreference_no على جدول المدفوعات — كانا يُهملان. */
+  async insertExpensePayment(
+    tx: PoolClient,
+    p: {
+      entryId: string;
+      amount: number;
+      paymentDate: string;
+      paymentMethod: string;
+      paymentMethodId: string | null;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      referenceNo: string | null;
+      notes: string | null;
+      createdBy: string;
+    },
+  ): Promise<string> {
+    // B6/P1-10: الحارس الموحّد — مُشغّل expense_payments سياقه 'expenses'
+    // (الائتمان ليس وسيلة صرف فعلية هنا).
+    const method = await resolveWritablePaymentMethod(tx, p.paymentMethod, "expenses");
+    assertNotCreditTender(method, "سداد المصروف");
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.expense_payments
+         (entry_id, amount, payment_date, payment_method, payment_method_id,
+          cashbox_id, bank_account_id, reference_no, note, created_by)
+       VALUES ($1::uuid, $2::numeric, $3::date, $4, $5, $6::uuid, $7::uuid,
+               $8, $9, $10::uuid)
+       RETURNING id::text AS id`,
+      [
+        p.entryId,
+        String(p.amount),
+        p.paymentDate,
+        method,
+        p.paymentMethodId,
+        p.cashboxId,
+        p.bankAccountId,
+        p.referenceNo,
+        p.notes,
+        p.createdBy,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  /** هل للمصروف قيد مرحّل؟ نستخدمه لحماية التعديل/الإلغاء. */
+  async hasPostedJournal(tx: PoolClient, entryId: string): Promise<boolean> {
+    const { rows } = await tx.query<{ n: string }>(
+      `SELECT count(*)::text AS n FROM public.journal_entries
+        WHERE source_type = 'expense_entry' AND source_id = $1::uuid`,
+      [entryId],
+    );
+    return Number(rows[0]?.n ?? 0) > 0;
   }
 
   /** كود حساب الوعاء المحاسبي لوسيلة الدفع (نقدي/بنك/بطاقة/محفظة) — عقد القاعدة */
@@ -253,45 +384,5 @@ export class ExpensesRepository {
                $2, $3, $4::uuid, $5)`,
       [a.entryId, a.action, a.toStatus, a.decidedBy, a.notes],
     );
-  }
-
-  async insertExpensePayment(
-    tx: PoolClient,
-    p: {
-      entryId: string;
-      amount: number;
-      paymentDate: string;
-      paymentMethod: string;
-      cashboxId: string | null;
-      bankAccountId: string | null;
-      referenceNo: string | null;
-      notes: string | null;
-      createdBy: string;
-    },
-  ): Promise<string> {
-    // B6/P1-10: الحارس الموحّد — مُشغّل expense_payments سياقه 'expenses'
-    // (الائتمان ليس وسيلة صرف فعلية هنا).
-    const method = await resolveWritablePaymentMethod(tx, p.paymentMethod, "expenses");
-    assertNotCreditTender(method, "سداد المصروف");
-    const { rows } = await tx.query<{ id: string }>(
-      `INSERT INTO public.expense_payments
-         (entry_id, amount, payment_date, payment_method, cashbox_id, bank_account_id,
-          reference_no, note, created_by)
-       VALUES ($1::uuid, $2::numeric, $3::date, $4, $5::uuid, $6::uuid,
-               $7, $8, $9::uuid)
-       RETURNING id::text AS id`,
-      [
-        p.entryId,
-        String(p.amount),
-        p.paymentDate,
-        method,
-        p.cashboxId,
-        p.bankAccountId,
-        p.referenceNo,
-        p.notes,
-        p.createdBy,
-      ],
-    );
-    return rows[0].id;
   }
 }

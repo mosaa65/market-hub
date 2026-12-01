@@ -20,6 +20,7 @@ export const COMMUNICATION_EVENT_TYPES = [
   "purchase_invoice_share",
   "statement_share",
   "supplier_notice",
+  "supplier_payment_voucher",
   "general_customer_notice",
   "milling_document_share",
 ] as const;
@@ -53,6 +54,14 @@ export interface InvoiceContext {
   dueDate?: string | null;
   status?: string;
   linesCount?: number;
+  lines?: InvoiceLineContext[];
+}
+
+export interface InvoiceLineContext {
+  name: string;
+  quantity: number;
+  unit?: string | null;
+  total?: number | null;
 }
 
 export interface PaymentContext {

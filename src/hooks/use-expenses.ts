@@ -126,7 +126,7 @@ export function useExpenseLookups(enabled = true) {
     queryKey: expenseKeys.lookups(),
     queryFn: async (): Promise<ExpenseLookups> => {
       // مراجع النموذج عبر الباك اند (expense_lookups المنقولة — المرحلة 12).
-      const res = await expenseLookupsFn({ data: { includeArchived: false } });
+      const res = await expenseLookupsFn();
       const data = (res ?? {}) as unknown as ExpenseLookups;
       return {
         categories: data.categories ?? [],
@@ -135,6 +135,8 @@ export function useExpenseLookups(enabled = true) {
         projects: data.projects ?? [],
         suppliers: data.suppliers ?? [],
         employees: data.employees ?? [],
+        // RPC يعيدها منذ الأساس؛ كانت تُهمل هنا فيفقد منتقي الدفع قائمة الحسابات.
+        financial_accounts: data.financial_accounts ?? [],
       } as ExpenseLookups;
     },
     enabled,
@@ -238,7 +240,7 @@ export function useExpenseDetail(entryId: string | null) {
   return useQuery({
     queryKey: expenseKeys.detail(entryId ?? ""),
     queryFn: async (): Promise<ExpenseDetail | null> => {
-      const res = await expenseDetailFn({ data: { entryId } });
+      const res = await expenseDetailFn({ data: { entryId: entryId ?? "" } });
       return (res ?? null) as ExpenseDetail | null;
     },
     enabled: Boolean(entryId),
@@ -374,6 +376,8 @@ export function useExpenseMutations() {
         description: input.description || null,
         note: input.note || null,
         submit: input.submit ?? false,
+        // الإصلاح: المفتاح كان يُهمل في الجسر → تكرار النقر ينشئ مصروفين.
+        idempotencyKey: input.idempotency_key ?? null,
       });
       return (res as unknown as { entry: ExpenseEntry }).entry;
     },
@@ -516,7 +520,9 @@ export function useExpenseMutations() {
           paymentMethod: toLegacyPaymentValue(input.paymentMethod ?? "cash"),
           accountLabel: input.accountLabel || null,
           paymentDate: input.paymentDate || null,
-          idempotencyKey: input.payNow ? `post:${input.id}` : null,
+          idempotencyKey: input.payNow
+            ? `post:${input.id}:${input.paymentMethodId ?? "cash"}`
+            : null,
           accountId: input.accountId || null,
           cashboxId: input.cashboxId || null,
           bankAccountId: input.bankAccountId || null,
@@ -777,7 +783,7 @@ export function useExpenseCategoryMutations() {
     mutationFn: async (id: string) => {
       return deleteExpenseCategoryFn({ data: { id } });
     },
-    onSuccess: (row) => {
+    onSuccess: (row: any) => {
       void client.invalidateQueries({ queryKey: expenseKeys.lookups() });
       // The server archives instead of deleting when the category is in use;
       // saying so is the difference between "why is it still there?" and a

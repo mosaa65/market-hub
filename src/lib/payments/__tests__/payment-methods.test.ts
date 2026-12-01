@@ -4,6 +4,7 @@ import {
   LEGACY_PAYMENT_VALUES,
   PAYMENT_METHOD_CATALOG,
   CORE_PAYMENT_METHOD_IDS,
+  comparePaymentMethodOrder,
   PAYMENT_METHOD_ICON_ASSETS,
   RETIRED_PAYMENT_METHOD_LABELS,
   SHIPPED_PAYMENT_METHOD_ORDER,
@@ -278,6 +279,18 @@ assert.deepEqual(SHIPPED_PAYMENT_METHOD_ORDER, [
   "mobile_money",
   "split",
 ]);
+
+const tenantReorderedMethods = [
+  { id: "bank_transfer", effectiveSortOrder: 1 },
+  { id: "credit", effectiveSortOrder: 90 },
+  { id: "cash", effectiveSortOrder: 100 },
+  { id: "mobile_money", effectiveSortOrder: 2 },
+].sort(comparePaymentMethodOrder);
+assert.deepEqual(
+  tenantReorderedMethods.map((method) => method.id),
+  ["cash", "credit", "bank_transfer", "mobile_money"],
+  "cash and credit stay first even when tenant sorting puts them later",
+);
 
 // ── 9. Named institutions keep their own identity for display ────────────
 //

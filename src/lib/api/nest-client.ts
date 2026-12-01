@@ -812,6 +812,7 @@ export const nestApi = {
       description?: string | null;
       note?: string | null;
       submit?: boolean;
+      idempotencyKey?: string | null;
     }) =>
       request<{
         ok: true;
@@ -847,8 +848,60 @@ export const nestApi = {
       paymentDate?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
+      paymentMethodId?: string | null;
+      accountLabel?: string | null;
+      referenceNo?: string | null;
+      idempotencyKey?: string | null;
     }) =>
       request<{ ok: boolean; journalEntryId: string }>("expenses/post", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    recordExpensePayment: (dto: {
+      entryId: string;
+      amount: number;
+      paymentMethod: string;
+      paymentDate?: string | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentMethodId?: string | null;
+      accountLabel?: string | null;
+      referenceNo?: string | null;
+      note?: string | null;
+      idempotencyKey?: string | null;
+    }) =>
+      request<{ ok: boolean; paymentId: string }>("expenses/payments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    reverseExpensePayment: (dto: { paymentId: string; reason?: string | null }) =>
+      request<{ ok: boolean }>("expenses/payments/reverse", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    updateExpense: (dto: any) =>
+      request<{ ok: boolean; entryId: string; totalAmount: number; version: number }>(
+        "expenses/update",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
+    closeExpense: (dto: { entryId: string }) =>
+      request<{ ok: boolean; entryId: string; status: string }>("expenses/close", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    cancelExpense: (dto: { entryId: string; reason: string; expectedVersion?: number | null }) =>
+      request<{ ok: boolean; entryId: string; status: string; version: number }>(
+        "expenses/cancel",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
+    reverseExpense: (dto: { entryId: string; reason?: string | null }) =>
+      request<{ ok: boolean; entryId: string; status: string }>("expenses/reverse", {
         method: "POST",
         body: JSON.stringify(dto),
       }),

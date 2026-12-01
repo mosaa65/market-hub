@@ -73,7 +73,7 @@ import { useBatchSettings } from "@/hooks/use-batch-settings";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
-import type { CustomerContext, InvoiceContext } from "@/lib/communication";
+import type { CustomerContext, InvoiceContext, PaymentContext } from "@/lib/communication";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { usePaymentPanel } from "@/components/payments/payment-panel";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
@@ -439,6 +439,7 @@ function POSPage() {
     currency: string;
     customer: CustomerContext | null;
     invoice: InvoiceContext;
+    payment: PaymentContext;
   } | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [barcodeReaderEnabled, setBarcodeReaderEnabled] = useState(() => {
@@ -2188,6 +2189,13 @@ function POSPage() {
         paid: recordedPaid,
         remaining: recordedRemainingDebt,
         currency: cur,
+        payment: {
+          receiptNumber: invoiceNumber,
+          date: saleDate,
+          amount: recordedPaid,
+          method: finalMethod,
+          remainingBalance: recordedRemainingDebt,
+        },
         customer: saleCustomer
           ? {
               id: saleCustomer.id,
@@ -2226,6 +2234,13 @@ function POSPage() {
                 ? "مكتمل"
                 : "Paid",
           linesCount: cart.length,
+          lines: cart.map((line) => ({
+            name: line.name,
+            quantity: line.quantity,
+            unit: line.uom_label || null,
+            total:
+              Math.round(line.unit_price * line.quantity * (1 + line.tax_rate / 100) * 100) / 100,
+          })),
         },
       });
 
@@ -3728,6 +3743,7 @@ function POSPage() {
         referenceNumber={saleSuccess?.number}
         customer={saleSuccess?.customer}
         invoice={saleSuccess?.invoice}
+        payment={saleSuccess?.payment}
         eventType="invoice_created"
         onPrint={() => {
           if (lastSalePrintRequestRef.current) {

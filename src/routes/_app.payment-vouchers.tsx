@@ -1175,6 +1175,7 @@ function SupplierPaymentVouchersPage() {
             remainingBalance: successVoucher.remainingBalance,
             notes: successVoucher.notes,
           }}
+          eventType="supplier_payment_voucher"
           onPrint={() => {
             const doc = buildSupplierVoucherDocument(
               {

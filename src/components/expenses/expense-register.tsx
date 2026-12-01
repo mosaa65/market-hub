@@ -24,7 +24,6 @@ import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view"
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filter-bar";
 import { PageHeader } from "@/components/page-header";
-import { VortexDateBadge } from "@/components/vortex-ui";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { ExpenseSummaryCards } from "./expense-summary-cards";
 import { ExpenseFilterSheet } from "./expense-filter-sheet";
@@ -264,22 +263,37 @@ export function ExpenseRegister({
     () => [
       {
         key: "reference",
-        header: t("expenses.reference"),
-        width: "w-[132px]",
-        sticky: true,
+        header: ar ? "رقم المصروف" : "Expense No.",
+        width: "w-[150px]",
         sortable: true,
         cell: (row) => (
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-0.5">
             <span className="font-mono text-[12px] font-semibold text-foreground">
               {row.reference}
             </span>
-            <VortexDateBadge date={row.expense_date} variant="subtle" size="sm" showTime={false} />
+            {row.due_date ? (
+              <span className="text-[10px] text-muted-foreground">
+                {ar ? "يستحق" : "due"} {formatFormalDate(row.due_date, { isRtl: ar })}
+              </span>
+            ) : null}
           </div>
         ),
       },
       {
+        key: "expense_date",
+        header: ar ? "التاريخ" : "Date",
+        width: "w-[110px]",
+        sortable: true,
+        sortValue: (row) => row.expense_date,
+        cell: (row) => (
+          <span className="whitespace-nowrap font-mono text-[12px] text-muted-foreground">
+            {formatFormalDate(row.expense_date, { isRtl: ar })}
+          </span>
+        ),
+      },
+      {
         key: "description",
-        header: t("expenses.details"),
+        header: ar ? "البيان / التصنيف" : "Details",
         cell: (row) => (
           <div className="flex flex-col">
             <span className="truncate text-[13px] text-foreground">
@@ -291,7 +305,6 @@ export function ExpenseRegister({
                   ? row.primary_category_ar || row.primary_category
                   : row.primary_category || row.primary_category_ar,
                 row.cost_center_name,
-                row.project_name,
               ]
                 .filter(Boolean)
                 .join(" · ") || "—"}
@@ -301,7 +314,7 @@ export function ExpenseRegister({
       },
       {
         key: "payee",
-        header: t("expenses.payee"),
+        header: ar ? "الجهة" : "Payee",
         hideBelow: "md",
         cell: (row) => (
           <span className="text-[12px] text-muted-foreground">
@@ -310,21 +323,35 @@ export function ExpenseRegister({
         ),
       },
       {
-        key: "status",
-        header: t("common.status"),
+        key: "total",
+        header: ar ? "المبلغ" : "Total",
+        align: "end",
         width: "w-[120px]",
+        sortable: true,
+        sortValue: (row) => Number(row.total_amount),
         cell: (row) => (
-          <ExpenseStatusBadge
-            status={row.status}
-            paid={Number(row.paid_amount)}
-            total={Number(row.total_amount)}
-            showLock
-          />
+          <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
+            {moneyCell(row.total_amount)}
+          </span>
+        ),
+      },
+      {
+        key: "paid",
+        header: ar ? "المدفوع" : "Paid",
+        align: "end",
+        width: "w-[110px]",
+        hideBelow: "lg",
+        sortable: true,
+        sortValue: (row) => Number(row.paid_amount),
+        cell: (row) => (
+          <span className="font-mono text-[12px] tabular-nums text-emerald-600 dark:text-emerald-400">
+            {moneyCell(row.paid_amount)}
+          </span>
         ),
       },
       {
         key: "remaining",
-        header: t("expenses.remaining"),
+        header: ar ? "المتبقي" : "Remaining",
         align: "end",
         width: "w-[110px]",
         hideBelow: "sm",
@@ -345,23 +372,23 @@ export function ExpenseRegister({
         },
       },
       {
-        key: "total",
-        header: t("common.total"),
-        align: "end",
+        key: "status",
+        header: ar ? "الحالة" : "Status",
         width: "w-[120px]",
-        sortable: true,
-        sortValue: (row) => Number(row.total_amount),
         cell: (row) => (
-          <span className="font-mono text-[13px] font-semibold tabular-nums text-foreground">
-            {moneyCell(row.total_amount)}
-          </span>
+          <ExpenseStatusBadge
+            status={row.status}
+            paid={Number(row.paid_amount)}
+            total={Number(row.total_amount)}
+            showLock
+          />
         ),
       },
       {
         key: "actions",
         header: "",
         align: "end",
-        width: "w-[85px]",
+        width: "w-[100px]",
         cell: (row) => {
           const canPay =
             (row.status === "APPROVED" ||
@@ -406,7 +433,7 @@ export function ExpenseRegister({
     }
 
     const header = [
-      ar ? "المرجع" : "Reference",
+      ar ? "رقم المصروف" : "Expense No.",
       ar ? "التاريخ" : "Date",
       ar ? "الجهة" : "Payee",
       ar ? "التصنيف" : "Category",

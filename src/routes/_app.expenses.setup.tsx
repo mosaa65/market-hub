@@ -42,11 +42,11 @@ function ExpenseSetupPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={isAr ? "إعدادات وبنود المصروفات" : "Expense Setup & Items"}
+        title={isAr ? "إعدادات المصروفات" : "Expense setup"}
         subtitle={
           isAr
-            ? "إدارة بنود المصروفات المرتبطة بحساباتها في الدليل وقواعد الاعتماد."
-            : "Manage expense items linked to ledger accounts and approval thresholds."
+            ? "بنود المصروفات وحساباتها وقواعد الاعتماد."
+            : "Expense items, their ledger accounts and approval thresholds."
         }
         actions={
           <Link
@@ -60,26 +60,10 @@ function ExpenseSetupPage() {
         }
       />
 
-      <div className="grid gap-2 rounded-2xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-muted-foreground sm:grid-cols-2">
-        <p>
-          <span className="font-bold text-foreground">{isAr ? "بند المصروف" : "Expense item"}</span>{" "}
-          {isAr
-            ? "اسم واضح يختاره المستخدم عند التسجيل، ويرتبط بحساب مصروف واحد في الدليل."
-            : "A clear label selected when recording an expense, linked to one expense account."}
-        </p>
-        <p>
-          <span className="font-bold text-foreground">
-            {isAr ? "حساب الدليل" : "Ledger account"}
-          </span>{" "}
-          {isAr
-            ? "هو الذي يحدد القيد ونطاق التكلفة؛ لا يحتاج المستخدم إلى اختيار مركز تكلفة."
-            : "Each category maps directly to an active posting expense account. Multiple categories can share one account."}
-        </p>
-      </div>
-
+      {/* تابات موحّدة بنفس نمط تابات الفواتير — بدل الأزرار الملوّنة الكبيرة */}
       <nav
         aria-label={isAr ? "إعدادات المصروفات" : "Expense settings"}
-        className="flex flex-wrap gap-2 rounded-2xl border border-border/70 bg-card/70 p-2"
+        className="flex w-full gap-1 rounded-2xl border border-border/70 bg-surface-2/35 p-1 sm:w-fit"
       >
         {sections.map(({ id, label, icon: Icon }) => (
           <Link
@@ -87,10 +71,10 @@ function ExpenseSetupPage() {
             to="/expenses/setup"
             search={{ section: id } as any}
             aria-current={section === id ? "page" : undefined}
-            className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-xs font-bold transition-all sm:text-sm ${
+            className={`inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition sm:flex-none sm:px-4 ${
               section === id
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-background/60 hover:text-foreground"
             }`}
           >
             <Icon className="size-4" aria-hidden="true" />

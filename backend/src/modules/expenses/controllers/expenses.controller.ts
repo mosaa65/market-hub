@@ -10,6 +10,10 @@ import {
   DecideExpenseDto,
   PostExpenseDto,
   RecordExpensePaymentDto,
+  UpdateExpenseDto,
+  CloseExpenseDto,
+  CancelExpenseDto,
+  ReverseExpenseDto,
 } from "../dto/expenses.dto";
 
 @ApiTags("Expenses")
@@ -63,5 +67,33 @@ export class ExpensesController {
   ) {
     const result = await this.expensesService.recordExpensePayment(session, dto);
     return { ok: true, ...result };
+  }
+
+  @Post("update")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل مسودة/مرفوض (بمطابقة الإصدار التفاؤلي)" })
+  async updateExpense(@CurrentUser() session: ServerSession, @Body() dto: UpdateExpenseDto) {
+    return this.expensesService.updateExpense(session, dto);
+  }
+
+  @Post("close")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إقفال مصروف مسدد بالكامل" })
+  async closeExpense(@CurrentUser() session: ServerSession, @Body() dto: CloseExpenseDto) {
+    return this.expensesService.closeExpense(session, dto);
+  }
+
+  @Post("cancel")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إلغاء مصروف بسبب مكتوب (ليس رفضًا)" })
+  async cancelExpense(@CurrentUser() session: ServerSession, @Body() dto: CancelExpenseDto) {
+    return this.expensesService.cancelExpense(session, dto);
+  }
+
+  @Post("reverse")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "عكس مصروف مرحل بقيد عكسي" })
+  async reverseExpense(@CurrentUser() session: ServerSession, @Body() dto: ReverseExpenseDto) {
+    return this.expensesService.reverseExpense(session, dto);
   }
 }

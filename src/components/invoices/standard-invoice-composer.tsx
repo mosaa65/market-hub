@@ -1391,9 +1391,24 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
               total: savedInvoice.total,
               paid: savedInvoice.paid,
               remaining: savedInvoice.remaining,
-              linesCount: cart.length,
+              linesCount: sales ? savedInvoice.doc.lines.length : undefined,
+              lines: sales
+                ? savedInvoice.doc.lines.map((line) => ({
+                    name: line.product,
+                    quantity: line.qty,
+                    unit: line.unit || null,
+                    total: line.total,
+                  }))
+                : undefined,
             }}
-            eventType="invoice_created"
+            payment={{
+              receiptNumber: savedInvoice.number,
+              date: savedInvoice.doc.date,
+              amount: savedInvoice.paid,
+              method: paymentMethod,
+              remainingBalance: savedInvoice.remaining,
+            }}
+            eventType={sales ? "invoice_created" : "purchase_invoice_share"}
             onPrint={() => {
               setSuccessOpen(false);
               setPrintOpen(true);

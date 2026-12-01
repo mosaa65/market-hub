@@ -101,11 +101,7 @@ function lineGross(line: ExpenseLineDraft): number | null {
 const selectClass =
   "h-10 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-xs font-semibold text-foreground transition focus:border-primary/60 focus:outline-none focus:ring-2 focus:ring-primary/20";
 
-export function ExpenseCreatePage({
-  initialCategoryId,
-}: {
-  initialCategoryId?: string;
-}) {
+export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: string }) {
   const { lang } = useI18n();
   const ar = lang === "ar";
   const navigate = useNavigate();
@@ -126,6 +122,13 @@ export function ExpenseCreatePage({
   });
   const [accountId, setAccountId] = useState("");
   const [accountLabel, setAccountLabel] = useState("");
+
+  /*
+   * إصلاح التزامن: كان `paymentMethod` يُرسل منفصلًا عن `settlement` فيحدث أن
+   * المستخدم يختار البنك ثم يذهب `paymentMethod` = cash من القيمة القديمة.
+   * الآن حالة واحدة: `settlement` هي المصدر، و`paymentMethod` مُشتقة منها.
+   */
+  const effectiveMethod = settlement.paymentMethodId || settlement.method || paymentMethod;
   const amountInputRef = useRef<HTMLInputElement>(null);
   const idempotencyKeyRef = useRef(createRequestKey());
 
@@ -337,8 +340,8 @@ export function ExpenseCreatePage({
           id: created.id,
           version: approved?.version ?? created.version,
           payNow: true,
-          paymentMethod: settlement.paymentMethodId || paymentMethod || "cash",
-          paymentMethodId: settlement.paymentMethodId || paymentMethod || "cash",
+          paymentMethod: effectiveMethod,
+          paymentMethodId: effectiveMethod,
           cashboxId: settlement.cashboxId || null,
           bankAccountId: settlement.bankAccountId || null,
           accountId: settlement.chartAccountId || accountId || null,
@@ -371,14 +374,9 @@ export function ExpenseCreatePage({
   const isBusy = mutations.isBusy;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 pb-16">
+    <div className="mx-auto max-w-6xl space-y-5 pb-4">
       <PageHeader
-        title={ar ? "تسجيل مصروف جديد" : "Record New Expense"}
-        subtitle={
-          ar
-            ? "تسجيل سند صرف نقدي أو بنكي لمصروفات التشغيل والخدمات."
-            : "Record operational expenses and cash disbursements."
-        }
+        title={ar ? "مصروف جديد" : "New expense"}
         actions={
           <Button variant="outline" size="sm" asChild>
             <Link
@@ -391,7 +389,7 @@ export function ExpenseCreatePage({
               }}
             >
               <ArrowRight className="me-1.5 size-4 rtl:rotate-180" />
-              {ar ? "العودة للسجل" : "Back to register"}
+              {ar ? "السجل" : "Register"}
             </Link>
           </Button>
         }
@@ -454,11 +452,6 @@ export function ExpenseCreatePage({
                       : "No active expense account mapped"}
                   </span>
                 ) : null}
-                <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-                  {ar
-                    ? "الأجور العامة غير المرتبطة بتشغيلة تُسجل على 5211، والرواتب الإدارية على 5221. تكلفة تشغيلة محددة تُسجل من شاشة الإنتاج (5251–5253)، وتكلفة خدمة الطحن المباشرة هنا على 5351–5354؛ أما المشترك فيبقى عامًا."
-                    : "Batch-specific production labor and fuel belong in Production (5251–5253). Direct milling-service costs use 5351–5354 here; shared costs remain general expenses."}
-                </p>
               </div>
 
               <div>
@@ -631,53 +624,78 @@ export function ExpenseCreatePage({
               <div className="flex justify-between items-center text-muted-foreground">
                 <span>{ar ? "طريقة الصرف:" : "Payment:"}</span>
                 <span className="font-semibold text-foreground">
-                  {paymentMethodLabel(
-                    settlement.paymentMethodId || settlement.method || "cash",
-                    ar ? "ar" : "en",
-                  )}
+                  {paymentMethodLabel(effectiveMethod, ar ? "ar" : "en")}
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-muted-foreground">
+                <span>{ar ? "التاريخ:" : "Date:"}</span>
+                <span className="font-semibold text-foreground font-mono">
+                  {header.expense_date}
                 </span>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
 
-            {/* أزرار الإجراءات */}
-            <div className="space-y-2.5 pt-2">
-              {canDirectApproveAndPost && (
+      {/* ── شريط القرار الثابت أسفل الشاشة — زر أساسي واحد، مثل بقية شاشات النظام ── */}
+      <div className="sticky bottom-0 z-20 -mx-4 mt-4 border-t border-border/60 bg-card/95 px-4 py-3 shadow-[0_-4px_16px_oklch(0_0_0/0.06)] backdrop-blur-xl sm:mx-0 sm:rounded-2xl sm:border">
+        <div className="mx-auto flex max-w-6xl flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center justify-between gap-3 sm:justify-start">
+            <span className="text-xs font-semibold text-muted-foreground">
+              {ar ? "الإجمالي:" : "Total:"}
+            </span>
+            <span className="font-mono text-xl font-black tabular-nums text-primary">
+              {toSystemDigits(money(enteredAmount))}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isBusy}
+              onClick={() => handleSave("draft")}
+            >
+              <FileText className="me-1.5 size-3.5" />
+              {ar ? "مسودة" : "Draft"}
+            </Button>
+
+            {canDirectApproveAndPost ? (
+              <>
                 <Button
                   type="button"
-                  size="lg"
+                  variant="outline"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => handleSave("submit")}
+                >
+                  <Send className="me-1.5 size-3.5" />
+                  {ar ? "إرسال للاعتماد" : "Submit"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
                   disabled={isBusy}
                   onClick={() => handleSave("direct")}
-                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11"
+                  className="bg-emerald-600 font-bold text-white hover:bg-emerald-700"
                 >
-                  <CircleDollarSign className="me-2 size-4" />
-                  {ar ? "اعتماد وصرف مباشر الآن" : "Direct Approve & Disburse"}
+                  <CircleDollarSign className="me-1.5 size-3.5" />
+                  {ar ? "اعتماد وصرف" : "Approve & disburse"}
                 </Button>
-              )}
-
+              </>
+            ) : (
               <Button
                 type="button"
-                variant={canDirectApproveAndPost ? "outline" : "default"}
-                size="lg"
-                disabled={isBusy}
-                onClick={() => handleSave("submit")}
-                className="w-full font-bold h-11"
-              >
-                <Send className="me-2 size-4" />
-                {ar ? "إرسال للاعتماد" : "Submit for Approval"}
-              </Button>
-
-              <Button
-                type="button"
-                variant="ghost"
                 size="sm"
                 disabled={isBusy}
-                onClick={() => handleSave("draft")}
-                className="w-full text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => handleSave("submit")}
+                className="font-bold"
               >
-                <FileText className="me-1.5 size-3.5" />
-                {ar ? "حفظ كمسودة للمراجعة لاحقاً" : "Save as Draft"}
+                <Send className="me-1.5 size-3.5" />
+                {ar ? "إرسال للاعتماد" : "Submit for approval"}
               </Button>
-            </div>
+            )}
           </div>
         </div>
       </div>

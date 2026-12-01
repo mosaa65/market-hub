@@ -31,6 +31,7 @@ export interface CommunicationSettings {
     showPaymentMethods: boolean;
     showBalances: boolean;
     showQuantities: boolean;
+    showInvoiceItems: boolean;
     showCompanyName: boolean;
     showCompanyPhone: boolean;
     showGreeting: boolean;
@@ -62,6 +63,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     showPaymentMethods: true,
     showBalances: true,
     showQuantities: true,
+    showInvoiceItems: true,
     showCompanyName: true,
     showCompanyPhone: true,
     showGreeting: true,
@@ -76,6 +78,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     purchase_invoice_share: true,
     statement_share: true,
     supplier_notice: true,
+    supplier_payment_voucher: true,
     general_customer_notice: true,
     milling_document_share: true,
   },
@@ -170,6 +173,10 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
       showQuantities: booleanValue(
         candidate.fields?.showQuantities,
         DEFAULT_COMMUNICATION_SETTINGS.fields.showQuantities,
+      ),
+      showInvoiceItems: booleanValue(
+        candidate.fields?.showInvoiceItems,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showInvoiceItems,
       ),
       showCompanyName: booleanValue(
         candidate.fields?.showCompanyName,

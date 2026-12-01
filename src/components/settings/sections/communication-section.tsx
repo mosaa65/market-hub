@@ -233,6 +233,13 @@ const FIELD_GROUPS: Array<{
         hintAr: "الأكياس والأوزان ورصيد الأمانة",
         hintEn: "Bags, weights and custody balance",
       },
+      {
+        key: "showInvoiceItems",
+        ar: "أصناف فاتورة المبيعات",
+        en: "Sales invoice items",
+        hintAr: "إضافة أسماء الأصناف والكميات إلى رسالة الفاتورة",
+        hintEn: "Include item names and quantities in sales invoice messages",
+      },
     ],
   },
 ];
@@ -272,6 +279,7 @@ const EVENT_GROUPS: Array<{
     events: [
       { key: "purchase_invoice_share", ar: "فاتورة مشتريات", en: "Purchase invoice" },
       { key: "supplier_notice", ar: "إشعار حساب المورد", en: "Supplier notice" },
+      { key: "supplier_payment_voucher", ar: "سند صرف للمورد", en: "Supplier payment voucher" },
     ],
   },
   {
@@ -639,6 +647,10 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           paid: 30000,
           remaining: 20000,
           status: "partial",
+          lines: [
+            { name: "طحين فاخر", quantity: 2, unit: "كيس", total: 24000 },
+            { name: "زيت دوار الشمس", quantity: 1, unit: "عبوة", total: 26000 },
+          ],
         },
         payment: {
           receiptNumber: "INV-202611-0012",

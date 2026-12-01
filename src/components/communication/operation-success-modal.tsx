@@ -24,6 +24,7 @@ import {
   type InvoiceContext,
   type PaymentContext,
   type MillingCommunicationContext,
+  translatePaymentMethodForLanguage,
 } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useI18n } from "@/lib/i18n";
@@ -182,7 +183,7 @@ export function OperationSuccessModal({
   };
 
   const handleCopyText = () => {
-    if (!renderedMessage?.text) return;
+    if (!renderedMessage?.eventEnabled || !renderedMessage.text) return;
     void navigator.clipboard.writeText(renderedMessage.text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -271,7 +272,9 @@ export function OperationSuccessModal({
                 <CreditCard className="size-3.5 text-primary" />{" "}
                 {isAr ? "طريقة الدفع:" : "Payment Method:"}
               </span>
-              <span className="font-bold text-foreground">{payment.method}</span>
+              <span className="font-bold text-foreground">
+                {translatePaymentMethodForLanguage(payment.method, isAr ? "ar" : "en")}
+              </span>
             </div>
           )}
 
@@ -380,7 +383,7 @@ export function OperationSuccessModal({
               </button>
             )}
 
-            {renderedMessage?.text && (
+            {renderedMessage?.eventEnabled && renderedMessage.text && (
               <button
                 type="button"
                 onClick={handleCopyText}

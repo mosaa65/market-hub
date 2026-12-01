@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, Landmark, Lock, Pencil, Plus, Search, Tags, X } from "lucide-react";
+import { Check, CheckCircle2, Landmark, Pencil, Plus, Search, Tags, X } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -91,8 +91,8 @@ export function ExpenseCategoriesSection({
       const saved = await saveExpenseCategoryFn({
         data: {
           id: input.id,
-          name: input.name.trim(),
-          nameAr: input.name_ar.trim(),
+          name: input.name.trim() || input.name_ar.trim(),
+          nameAr: input.name_ar.trim() || input.name.trim(),
           accountId: input.account_id || null,
           sortOrder: null,
           notes: input.notes.trim(),
@@ -158,11 +158,9 @@ export function ExpenseCategoriesSection({
   };
 
   const filteredCategories = useMemo(() => {
-    const list = (categories.data ?? []).filter(
-      (category) =>
-        Boolean(category.account_id) &&
-        Boolean(accounts.data?.some((account) => account.id === category.account_id)),
-    );
+    // إصلاح: كانت تُسقط البنود غير المرتبطة بحساب فيختفي بند ناقص الإعداد
+    // بدل أن يرى المستخدم أنه يحتاج ربطًا. الآن نعرضها ونضع عليها علامة.
+    const list = categories.data ?? [];
     if (!searchQuery.trim()) return list;
     const q = searchQuery.trim().toLowerCase();
     return list.filter((c) => {
@@ -171,6 +169,11 @@ export function ExpenseCategoriesSection({
       return name.includes(q) || code.includes(q);
     });
   }, [categories.data, accounts.data, searchQuery]);
+
+  const unmappedCount = useMemo(
+    () => (categories.data ?? []).filter((c) => !c.account_id).length,
+    [categories.data],
+  );
 
   return (
     <Card className="border-border/70 bg-card/80">
@@ -198,6 +201,16 @@ export function ExpenseCategoriesSection({
       </CardHeader>
 
       <CardContent className="space-y-4">
+        {unmappedCount > 0 ? (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-300">
+            <span className="mt-0.5 size-1.5 shrink-0 rounded-full bg-amber-500" />
+            <p className="leading-relaxed">
+              {isAr
+                ? `${unmappedCount} بند غير مربوط بحساب مصروف نشط — لن يُرحّل حتى يُربط. اضغط «اربط الآن» على البند.`
+                : `${unmappedCount} item(s) have no active expense account — they cannot post until mapped. Use “Link now”.`}
+            </p>
+          </div>
+        ) : null}
         {/* شريط البحث والتصفية */}
         <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-surface/50 px-3 py-1.5">
           <Search className="size-4 text-muted-foreground" />
@@ -212,6 +225,9 @@ export function ExpenseCategoriesSection({
             }
             className="w-full bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
           />
+          <span className="shrink-0 rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {filteredCategories.length}
+          </span>
           {searchQuery && (
             <button
               type="button"
@@ -286,7 +302,16 @@ export function ExpenseCategoriesSection({
                                 </span>
                               )}
                             </span>
-                          ) : null}
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => openEditDialog(cat)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+                            >
+                              <Landmark className="size-3" />
+                              {isAr ? "غير مربوط — اربط الآن" : "Unmapped — link now"}
+                            </button>
+                          )}
                         </td>
 
                         {/* الحالة */}
@@ -373,13 +398,15 @@ export function ExpenseCategoriesSection({
                   id="cat-name-ar"
                   value={form.name_ar}
                   onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-                  placeholder={isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water bill"}
+                  placeholder={
+                    isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water bill"
+                  }
                 />
               </div>
 
               <div className="space-y-1">
                 <Label htmlFor="cat-name-en" className="text-xs font-bold">
-                  {isAr ? "الاسم اللاتيني / الرمز *" : "Name / Identifier *"}
+                  {isAr ? "اسم إضافي (اختياري)" : "Secondary name (optional)"}
                 </Label>
                 <Input
                   id="cat-name-en"
@@ -393,44 +420,27 @@ export function ExpenseCategoriesSection({
                 <Label htmlFor="cat-account" className="text-xs font-bold">
                   {isAr ? "الحساب المحاسبي في الدليل (فئة 5xxx) *" : "Chart Account (5xxx) *"}
                 </Label>
-                {/* الربط مقفل: البند المربوط حسابه يبقى ثابتاً حتى لا تُفسد القيود المرحلة */}
-                {Boolean(form.id) && form.account_id ? (
-                  <div className="rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-primary">
-                      <Lock className="size-3.5" />
-                      {(() => {
-                        const acc = accounts.data?.find((a) => a.id === form.account_id);
-                        return acc ? `${acc.code} · ${acc.name_ar || acc.code}` : "—";
-                      })()}
-                    </span>
-                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-                      {isAr
-                        ? "هذا البند مربوط تلقائياً بحساب مصروف من دليل الحسابات، والحساب مقفل لحماية القيود المرحلة من أخطاء التغيير. لأي تعديل محاسبي راجع المالك."
-                        : "This item is auto-mapped to a locked expense account to protect posted journals."}
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <select
-                      id="cat-account"
-                      value={form.account_id}
-                      onChange={(e) => setForm({ ...form, account_id: e.target.value })}
-                      className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                    >
-                      <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
-                      {(accounts.data ?? []).map((acc) => (
-                        <option key={acc.id} value={acc.id}>
-                          {acc.code} · {acc.name_ar || acc.code}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[10px] text-muted-foreground">
-                      {isAr
-                        ? "يُربط البند بحساب مصروف نشط إلزامياً؛ بعد الحفظ يصبح الربط تلقائياً ومقفلاً لضمان دقة القيود."
-                        : "Mapping is required and locks automatically after saving."}
-                    </p>
-                  </>
-                )}
+                {/* إصلاح: كان الربط مقفلاً مطلقًا فلا يمكن تصحيح خطأ اختيار.
+                 * الآن قابل للتغيير مع تحذير واضح: القيود السابقة تبقى على الحساب
+                 * القديم، ولا يُعاد ترحيلها — لكن المصروفات الجديدة تتبع الحساب الجديد. */}
+                <select
+                  id="cat-account"
+                  value={form.account_id}
+                  onChange={(e) => setForm({ ...form, account_id: e.target.value })}
+                  className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
+                  {(accounts.data ?? []).map((acc) => (
+                    <option key={acc.id} value={acc.id}>
+                      {acc.code} · {acc.name_ar || acc.code}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">
+                  {isAr
+                    ? "يُربط البند بحساب مصروف نشط إلزامياً. تغيير الحساب لا يُعيد ترحيل القيود السابقة (تبقى على الحساب القديم)، لكن المصروفات الجديدة تُرحّل على الحساب الجديد."
+                    : "An active expense account is required. Changing it does not re-post past journals (they stay on the old account); new expenses post to the new one."}
+                </p>
               </div>
 
               <div className="space-y-1">

@@ -18,7 +18,43 @@ import {
   DecideExpenseDto,
   PostExpenseDto,
   RecordExpensePaymentDto,
+  UpdateExpenseDto,
+  CloseExpenseDto,
+  CancelExpenseDto,
+  ReverseExpenseDto,
 } from "../dto/expenses.dto";
+
+/**
+ * يحسب سطور المصروف وإجماليها من مصدر واحد. كان الحساب مكررًا في الخدمة
+ * وفي insertExpenseLine مما يجعل `expense_entries.total_amount` قد يختلف عن
+ * `sum(expense_lines.gross_amount)` الذي يقرأه lockExpenseById عند الترحيل.
+ */
+function computeExpenseLines(lines: CreateExpenseDto["lines"]) {
+  let subtotal = 0;
+  let totalTax = 0;
+  const computed = lines.map((l) => {
+    const qty = l.quantity ?? 1;
+    const price = l.unit_price ?? 0;
+    const lineSub = round2(qty * price);
+    const taxRate = l.tax_rate ?? 0;
+    const lineTax = round2(lineSub * (taxRate / 100));
+    const lineTot = round2(lineSub + lineTax);
+    subtotal = round2(subtotal + lineSub);
+    totalTax = round2(totalTax + lineTax);
+    return {
+      categoryId: l.category_id ?? null,
+      description: l.description ?? null,
+      quantity: qty,
+      unitPrice: price,
+      taxRate,
+      taxAmount: lineTax,
+      totalAmount: lineTot,
+      costCenterId: l.cost_center_id ?? null,
+      projectId: l.project_id ?? null,
+    };
+  });
+  return { lines: computed, subtotal, totalTax, totalAmount: round2(subtotal + totalTax) };
+}
 
 @Injectable()
 export class ExpensesService {
@@ -45,33 +81,8 @@ export class ExpensesService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertStaff(session, tx);
 
-      let subtotal = 0;
-      let totalTax = 0;
-      const lines = input.lines.map((l) => {
-        const qty = l.quantity ?? 1;
-        const price = l.unit_price ?? 0;
-        const lineSub = round2(qty * price);
-        const taxRate = l.tax_rate ?? 0;
-        const lineTax = round2(lineSub * (taxRate / 100));
-        const lineTot = round2(lineSub + lineTax);
-
-        subtotal = round2(subtotal + lineSub);
-        totalTax = round2(totalTax + lineTax);
-
-        return {
-          categoryId: l.category_id ?? null,
-          description: l.description ?? null,
-          quantity: qty,
-          unitPrice: price,
-          taxRate,
-          taxAmount: lineTax,
-          totalAmount: lineTot,
-          costCenterId: l.cost_center_id ?? null,
-          projectId: l.project_id ?? null,
-        };
-      });
-
-      const totalAmount = round2(subtotal + totalTax);
+      const computed = computeExpenseLines(input.lines);
+      const totalAmount = computed.totalAmount;
       const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
       const todayStr = businessTodayKey();
       const expenseDate = input.expenseDate ?? todayStr;
@@ -90,21 +101,56 @@ export class ExpensesService {
         description: input.description ?? null,
         note: input.note ?? null,
         totalAmount,
-        taxAmount: totalTax,
+        taxAmount: computed.totalTax,
         createdBy: session.userId,
       });
 
-      for (const [i, line] of lines.entries()) {
-        await this.expensesRepo.insertExpenseLine(tx, {
+      // supplier_invoice_number كان يُقبل في DTO ثم يُهمل — يُحفظ الآن.
+      if (input.supplierInvoiceNumber) {
+        await this.expensesRepo.updateExpenseHeader(tx, entryId, {
+          expenseDate,
+          dueDate: input.dueDate ?? null,
+          supplierId: input.supplierId ?? null,
+          employeeId: input.employeeId ?? null,
+          warehouseId: input.warehouseId ?? null,
+          costCenterId: input.costCenterId ?? null,
+          projectId: input.projectId ?? null,
+          description: input.description ?? null,
+          note: input.note ?? null,
+          supplierInvoiceNumber: input.supplierInvoiceNumber,
+        });
+      }
+
+      await this.insertComputedLines(tx, entryId, computed);
+
+      if (input.submit) {
+        await this.expensesRepo.logExpenseAction(tx, {
           entryId,
-          lineNo: i + 1,
-          netAmount: line.totalAmount - line.taxAmount,
-          ...line,
+          action: "submitted",
+          actorId: session.userId,
+          fromStatus: "DRAFT",
+          toStatus: "SUBMITTED",
         });
       }
 
       return { entryId, entryNumber, totalAmount, status: initialStatus, version: 1 };
     });
+  }
+
+  /** يحوّل سطور الطلب إلى صفوف سطور ويجمع الإجمالي والضريبة (مصدر واحد للحقيقة). */
+  private async insertComputedLines(
+    tx: any,
+    entryId: string,
+    computed: ReturnType<typeof computeExpenseLines>,
+  ): Promise<void> {
+    for (const [i, line] of computed.lines.entries()) {
+      await this.expensesRepo.insertExpenseLine(tx, {
+        entryId,
+        lineNo: i + 1,
+        netAmount: line.totalAmount - line.taxAmount,
+        ...line,
+      });
+    }
   }
 
   async submitExpense(session: ServerSession, input: SubmitExpenseDto): Promise<{ ok: boolean }> {
@@ -118,11 +164,22 @@ export class ExpensesService {
       }
 
       await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "SUBMITTED");
+      // كان الإرسال لا يُسجّل في سجل التدقيق — نصف المسار مفقود في السجل الزمني.
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "submitted",
+        actorId: session.userId,
+        fromStatus: expense.status,
+        toStatus: "SUBMITTED",
+      });
       return { ok: true };
     });
   }
 
-  async decideExpense(session: ServerSession, input: DecideExpenseDto): Promise<{ ok: boolean; entryId: string; status: string; version: number }> {
+  async decideExpense(
+    session: ServerSession,
+    input: DecideExpenseDto,
+  ): Promise<{ ok: boolean; entryId: string; status: string; version: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
@@ -132,9 +189,10 @@ export class ExpensesService {
 
       const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
       if (!expense) throw new NotFoundError("expense entry", input.entryId);
-      if (expense.status !== "SUBMITTED" && expense.status !== "DRAFT") {
+      // الاعتماد من DRAFT يسمح بتجاوز مسار الإرسال بالكامل. المسودة تُرسل أولاً.
+      if (expense.status !== "SUBMITTED") {
         throw new BusinessRuleError(
-          `المصروف ليس في حالة قابلة للاعتماد (الحالة: ${expense.status})`,
+          `المصروف ليس في حالة قابلة للاعتماد (الحالة: ${expense.status}) — يجب إرساله للاعتماد أولاً`,
         );
       }
 
@@ -184,6 +242,9 @@ export class ExpensesService {
 
       // حساب الدائن: أولوية لوسيلة الدفع من الكتالوج (عقد القاعدة)،
       // ثم الحساب البنكي، ثم الصندوق، وإلا ذمم دائنة (استحقاق).
+      // إصلاح: كان السداد الفوري يخرج دائمًا على الصندوق/البنك الحقيقي،
+      // والسداد المؤجل على ذمم 2111 — وهذا صحيح. لكن كان `payment_method_id`
+      // يُهمل عند حفظ الدفعة فيظهر التقرير «نقدي» رغم اختيار البطاقة.
       const creditAccount = input.payNow
         ? await this.expensesRepo.resolveVesselAccountCode(tx, {
             paymentMethodId: input.paymentMethodId,
@@ -244,9 +305,11 @@ export class ExpensesService {
           amount: total,
           paymentDate: input.paymentDate ?? todayStr,
           paymentMethod: input.paymentMethod ?? (input.bankAccountId ? "bank_transfer" : "cash"),
+          // الإصلاح: حفظ هوية طريقة الدفع والمرجع (كانا null دائمًا).
+          paymentMethodId: input.paymentMethodId ?? null,
           cashboxId: input.cashboxId ?? null,
           bankAccountId: input.bankAccountId ?? null,
-          referenceNo: null,
+          referenceNo: input.referenceNo ?? null,
           notes: "سداد فوري عند الترحيل",
           createdBy: session.userId,
         });
@@ -298,6 +361,7 @@ export class ExpensesService {
         amount: input.amount,
         paymentDate,
         paymentMethod: input.paymentMethod,
+        paymentMethodId: input.paymentMethodId ?? null,
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
         referenceNo: input.referenceNo ?? null,
@@ -315,7 +379,10 @@ export class ExpensesService {
       });
 
       // قيد تسوية السداد: Dr ذمم دائنة 2111 / Cr الوعاء المحلول
+      // إصلاح: كان يُحلّ الوعاء بدون هوية طريقة الدفع فلا تُحترم البطاقة/المحفظة،
+      // بل يُسقط إلى البنك أو الصندوق.
       const creditAccount = await this.expensesRepo.resolveVesselAccountCode(tx, {
+        paymentMethodId: input.paymentMethodId,
         bankAccountId: input.bankAccountId,
         cashboxId: input.cashboxId,
       });
@@ -340,6 +407,221 @@ export class ExpensesService {
       });
 
       return { paymentId };
+    });
+  }
+
+  /**
+   * تعديل مسودة/مرفوض. الحقول المالية تُعاد حسابها من السطور.
+   * لا يُقبل على مستند مرحّل (له قيد) ولا مُعتمد.
+   */
+  async updateExpense(
+    session: ServerSession,
+    input: UpdateExpenseDto,
+  ): Promise<{ entryId: string; totalAmount: number; version: number }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertStaff(session, tx);
+      const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
+      if (!expense) throw new NotFoundError("expense entry", input.entryId);
+      if (expense.status !== "DRAFT" && expense.status !== "REJECTED") {
+        throw new BusinessRuleError(`لا يمكن تعديل المصروف في حالة: ${expense.status}`);
+      }
+
+      const computed = computeExpenseLines(input.lines);
+
+      await this.expensesRepo.updateExpenseHeader(tx, input.entryId, {
+        expenseDate: input.expenseDate ?? null,
+        dueDate: input.dueDate ?? null,
+        supplierId: input.supplierId ?? null,
+        employeeId: input.employeeId ?? null,
+        warehouseId: input.warehouseId ?? null,
+        costCenterId: input.costCenterId ?? null,
+        projectId: input.projectId ?? null,
+        description: input.description ?? null,
+        note: input.note ?? null,
+        supplierInvoiceNumber: input.supplierInvoiceNumber ?? null,
+      });
+      await this.expensesRepo.deleteExpenseLines(tx, input.entryId);
+      await this.insertComputedLines(tx, input.entryId, computed);
+      await tx.query(
+        "UPDATE public.expense_entries SET total_amount = $2::numeric WHERE id = $1::uuid",
+        [input.entryId, String(computed.totalAmount)],
+      );
+
+      const version = await this.expensesRepo.updateExpenseStatusVersioned(
+        tx,
+        input.entryId,
+        expense.status, // لا تغيير حالة — مجرد زيادة إصدار
+        input.expectedVersion ?? null,
+      );
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "updated",
+        actorId: session.userId,
+        fromStatus: expense.status,
+        toStatus: expense.status,
+      });
+      return { entryId: input.entryId, totalAmount: computed.totalAmount, version };
+    });
+  }
+
+  /** إقفال مصروف مسدد بالكامل — لا يغيّر القيد ولا ينشئ حركة نقدية. */
+  async closeExpense(
+    session: ServerSession,
+    input: CloseExpenseDto,
+  ): Promise<{ entryId: string; status: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      if (!isOwner && !isManager) {
+        throw new AuthorizationError("إقفال المصروفات مقتصر على المالك أو المدير");
+      }
+      const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
+      if (!expense) throw new NotFoundError("expense entry", input.entryId);
+      if (expense.status !== "PAID") {
+        throw new BusinessRuleError(
+          `لا يمكن إقفال مصروف غير مسدد بالكامل (الحالة: ${expense.status})`,
+        );
+      }
+      await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "CLOSED");
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "closed",
+        actorId: session.userId,
+        fromStatus: "PAID",
+        toStatus: "CLOSED",
+      });
+      return { entryId: input.entryId, status: "CLOSED" };
+    });
+  }
+
+  /**
+   * إلغاء المصروف — هذه ليست «رفضًا». كانت الواجهة تستدعي /decide(approve=false)
+   * للإلغاء، فيُسجل المستند REJECTED بدل CANCELLED ويَظهر في تقرير الرفض.
+   */
+  async cancelExpense(
+    session: ServerSession,
+    input: CancelExpenseDto,
+  ): Promise<{ entryId: string; status: string; version: number }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("إلغاء المصروفات مقتصر على المالك أو المدير أو المحاسب");
+      }
+      const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
+      if (!expense) throw new NotFoundError("expense entry", input.entryId);
+
+      const cancellable = ["DRAFT", "SUBMITTED", "APPROVED", "REJECTED"];
+      if (!cancellable.includes(expense.status)) {
+        const hint = (await this.expensesRepo.hasPostedJournal(tx, input.entryId))
+          ? " المصروف مرحّل ولديه قيد — استخدم «العكس» بدل الإلغاء."
+          : "";
+        throw new BusinessRuleError(`لا يمكن إلغاء مصروف في حالة: ${expense.status}.${hint}`);
+      }
+
+      const version = await this.expensesRepo.updateExpenseStatusVersioned(
+        tx,
+        input.entryId,
+        "CANCELLED",
+        input.expectedVersion ?? null,
+      );
+      await tx.query(
+        "UPDATE public.expense_entries SET cancel_reason = $2, cancelled_at = now() WHERE id = $1::uuid",
+        [input.entryId, input.reason],
+      );
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "cancelled",
+        actorId: session.userId,
+        fromStatus: expense.status,
+        toStatus: "CANCELLED",
+        notes: input.reason,
+      });
+      return { entryId: input.entryId, status: "CANCELLED", version };
+    });
+  }
+
+  /**
+   * عكس مصروف مرحّل: ينشئ قيد عكسي عبر خدمة المحاسبة (وليس RPC قديم غير موجود).
+   * يحفظ النسخة الأصلية كما هي ويضيف مستندًا معاكسًا.
+   */
+  async reverseExpense(
+    session: ServerSession,
+    input: ReverseExpenseDto,
+  ): Promise<{ entryId: string; status: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
+      const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
+      const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
+      if (!isOwner && !isManager && !isAccountant) {
+        throw new AuthorizationError("عكس المصروفات مقتصر على المالك أو المدير أو المحاسب");
+      }
+      const expense = await this.expensesRepo.lockExpenseById(tx, input.entryId);
+      if (!expense) throw new NotFoundError("expense entry", input.entryId);
+      if (expense.status !== "POSTED" && expense.status !== "PARTIALLY_PAID") {
+        throw new BusinessRuleError(`يمكن عكس المصروف المرحّل فقط (الحالة: ${expense.status})`);
+      }
+      const total = round2(Number(expense.total_amount));
+      const paid = round2(Number(expense.paid_amount));
+      if (paid > 0) {
+        throw new BusinessRuleError(
+          "لا يمكن عكس مصروف تم سداد جزء منه — اعكس الدفعات أولًا ثم اعكس المصروف.",
+        );
+      }
+
+      const tax = round2(Number(expense.tax_amount));
+      const net = round2(total - tax);
+      const lines: Array<{ account_code: string; debit?: number; credit?: number; memo?: string }> =
+        [];
+      const debitBreakdown = await this.expensesRepo.getExpenseDebitBreakdown(tx, input.entryId);
+      if (debitBreakdown.length > 0) {
+        for (const row of debitBreakdown) {
+          lines.push({
+            account_code: row.accountCode,
+            credit: round2(row.netAmount),
+            memo: `عكس مصروف ${expense.entry_number}`,
+          });
+        }
+      } else if (net > 0) {
+        lines.push({
+          account_code: "5411",
+          credit: net,
+          memo: `عكس مصروف ${expense.entry_number}`,
+        });
+      }
+      if (tax > 0) {
+        lines.push({
+          account_code: "1316",
+          credit: tax,
+          memo: `عكس ضريبة مدخلات ${expense.entry_number}`,
+        });
+      }
+      lines.push({
+        account_code: "2111",
+        debit: total,
+        memo: `عكس استحقاق مصروف ${expense.entry_number}`,
+      });
+
+      await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `عكس مصروف ${expense.entry_number}${input.reason ? ` — ${input.reason}` : ""}`,
+        entryDate: businessTodayKey(),
+        sourceType: "expense_reversal",
+        sourceId: input.entryId,
+        isSystem: true,
+        lines,
+      });
+
+      await this.expensesRepo.updateExpenseStatus(tx, input.entryId, "REVERSED");
+      await this.expensesRepo.logExpenseAction(tx, {
+        entryId: input.entryId,
+        action: "reversed",
+        actorId: session.userId,
+        fromStatus: expense.status,
+        toStatus: "REVERSED",
+        notes: input.reason ?? null,
+      });
+      return { entryId: input.entryId, status: "REVERSED" };
     });
   }
 }

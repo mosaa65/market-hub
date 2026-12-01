@@ -38,6 +38,7 @@ export const createExpenseSchema = z.object({
   submit: z.boolean().optional(),
   supplierInvoiceNumber: z.string().nullable().optional(),
   taxRecoverable: z.boolean().optional(),
+  idempotencyKey: z.string().nullable().optional(),
 });
 
 export class CreateExpenseDto extends createZodDto(createExpenseSchema) {}
@@ -68,6 +69,7 @@ export const postExpenseSchema = z.object({
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
+  referenceNo: z.string().nullable().optional(),
 });
 
 export class PostExpenseDto extends createZodDto(postExpenseSchema) {}
@@ -83,6 +85,7 @@ export const recordExpensePaymentSchema = z.object({
     .optional(),
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
   referenceNo: z.string().nullable().optional(),
   note: z.string().nullable().optional(),
 });
@@ -95,3 +98,59 @@ export const reverseExpensePaymentSchema = z.object({
 });
 
 export class ReverseExpensePaymentDto extends createZodDto(reverseExpensePaymentSchema) {}
+
+/* ────────────────────────────────────────────────────────────────────
+ * انتقالات لم تكن موجودة على الخادم قط. الواجهة كانت تعرض أزرارها
+ * وتُحفظ محليًا فقط (update/close/cancel/reverse)، وهو السبب المباشر
+ * لكل «الترحيلات التي تبدو سليمة منطقيًا وخطأ عمليًا».
+ * ──────────────────────────────────────────────────────────────────── */
+
+export const updateExpenseSchema = z.object({
+  entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
+  expectedVersion: z.number().int().nullable().optional(),
+  lines: z.array(expenseLineSchema).min(1, { message: "يجب إدراج سطر مصروف واحد على الأقل" }),
+  expenseDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  dueDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .optional(),
+  entryType: z.string().nullable().optional(),
+  payeeType: z.string().nullable().optional(),
+  payeeName: z.string().nullable().optional(),
+  supplierId: z.string().uuid().nullable().optional(),
+  employeeId: z.string().uuid().nullable().optional(),
+  warehouseId: z.string().uuid().nullable().optional(),
+  costCenterId: z.string().uuid().nullable().optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  description: z.string().nullable().optional(),
+  note: z.string().nullable().optional(),
+  supplierInvoiceNumber: z.string().nullable().optional(),
+});
+
+export class UpdateExpenseDto extends createZodDto(updateExpenseSchema) {}
+
+export const closeExpenseSchema = z.object({
+  entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
+});
+
+export class CloseExpenseDto extends createZodDto(closeExpenseSchema) {}
+
+export const cancelExpenseSchema = z.object({
+  entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
+  reason: z.string().min(1, { message: "سبب الإلغاء مطلوب" }),
+  expectedVersion: z.number().int().nullable().optional(),
+});
+
+export class CancelExpenseDto extends createZodDto(cancelExpenseSchema) {}
+
+export const reverseExpenseSchema = z.object({
+  entryId: z.string().uuid({ message: "معرف المصروف مطلوب" }),
+  reason: z.string().nullable().optional(),
+});
+
+export class ReverseExpenseDto extends createZodDto(reverseExpenseSchema) {}

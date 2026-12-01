@@ -241,6 +241,7 @@ export function SalesInvoiceComposer() {
     number: string;
     total: number;
     paid: number;
+    paymentMethod: string;
     doc: InvoiceDoc;
   } | null>(null);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
@@ -793,6 +794,7 @@ export function SalesInvoiceComposer() {
         number: result.invoiceNumber ?? "",
         total: actualTotal,
         paid: actualPaid,
+        paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,
         doc,
       });
       setSuccessModalOpen(true);
@@ -1211,6 +1213,24 @@ export function SalesInvoiceComposer() {
                   total: lastInvoice.total,
                   paid: lastInvoice.paid,
                   remaining: Math.max(0, lastInvoice.total - lastInvoice.paid),
+                  linesCount: lastInvoice.doc.lines.length,
+                  lines: lastInvoice.doc.lines.map((line) => ({
+                    name: line.product,
+                    quantity: line.qty,
+                    unit: line.unit || null,
+                    total: line.total,
+                  })),
+                }
+              : null
+          }
+          payment={
+            lastInvoice?.doc.payment
+              ? {
+                  receiptNumber: lastInvoice.number,
+                  date: lastInvoice.doc.date,
+                  amount: lastInvoice.paid,
+                  method: lastInvoice.paymentMethod,
+                  remainingBalance: Math.max(0, lastInvoice.total - lastInvoice.paid),
                 }
               : null
           }

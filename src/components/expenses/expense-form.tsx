@@ -1244,9 +1244,7 @@ export function ExpenseFormDialog({
           >
             <span className="flex items-center gap-2">
               <Landmark className="size-3.5 text-muted-foreground" />
-              {ar
-                ? "خيارات إضافية"
-                : "Additional Dimensions"}
+              {ar ? "خيارات إضافية" : "Additional Dimensions"}
             </span>
             <ChevronDown
               className={cn("size-4 transition-transform", showAdvanced && "rotate-180")}

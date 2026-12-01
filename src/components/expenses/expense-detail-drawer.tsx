@@ -46,14 +46,19 @@ import {
   Check,
   CircleDollarSign,
   Clock,
+  Copy,
   FileText,
   Lock,
+  Printer,
   RotateCcw,
   Send,
+  Share2,
   Undo2,
   Upload,
   X,
 } from "lucide-react";
+import { printInvoice } from "@/lib/invoice-print";
+import type { InvoiceDoc } from "@/lib/pdf";
 
 type TabKey = "lines" | "payments" | "timeline" | "files";
 
@@ -111,6 +116,9 @@ export function ExpenseDetailDrawer({
         open={open}
         onOpenChange={onOpenChange}
         size="xl"
+        /* لوحة تنزلق من اليسار على سطح المكتب — نفس إحساس تفاصيل فاتورة المبيعات.
+         * الجوال يبقى Bottom Sheet كما هو. */
+        desktopSide="left"
         icon={<FileText className="size-5" />}
         eyebrow={entry ? t(`expenses.type.${entry.entry_type}`) : undefined}
         title={entry?.reference ?? (ar ? "مصروف" : "Expense")}
@@ -229,6 +237,109 @@ export function ExpenseDetailDrawer({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {/* طباعة / مشاركة / نسخ رقم المصروف — كانت غائبة تمامًا من المصروفات. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const doc: InvoiceDoc = {
+                      title: ar ? "سند مصروف" : "Expense Voucher",
+                      number: entry.reference,
+                      date: entry.expense_date,
+                      partyLabel: ar ? "الجهة" : "Payee",
+                      partyName:
+                        entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—",
+                      payment: entry.status,
+                      status: entry.status,
+                      lines: (data?.lines ?? []).map((line) => ({
+                        product:
+                          line.description ||
+                          (ar ? line.category_name_ar || line.category_name : line.category_name) ||
+                          "—",
+                        qty: Number(line.quantity),
+                        price: Number(line.unit_price),
+                        total: Number(line.gross_amount),
+                      })),
+                      subtotal: Number(entry.total_amount) - 0,
+                      tax: 0,
+                      discount: 0,
+                      total: Number(entry.total_amount),
+                      paid: Number(entry.paid_amount),
+                      notes: entry.description ?? undefined,
+                      currency: entry.currency_symbol,
+                    };
+                    printInvoice(
+                      doc,
+                      "standard",
+                      {
+                        invoice: ar ? "سند مصروف" : "Expense Voucher",
+                        date: t("common.date"),
+                        billTo: ar ? "الجهة" : "Payee",
+                        warehouse: t("common.warehouse"),
+                        payment: ar ? "طريقة السداد" : "Payment",
+                        status: t("common.status"),
+                        product: ar ? "البيان" : "Description",
+                        qty: t("common.qty"),
+                        price: t("common.price"),
+                        total: t("common.total"),
+                        subtotal: ar ? "الإجمالي الفرعي" : "Subtotal",
+                        tax: t("common.tax"),
+                        discount: ar ? "الخصم" : "Discount",
+                        paid: t("common.paid"),
+                        remaining: t("expenses.remaining"),
+                        notes: t("common.note"),
+                      } as any,
+                      ar,
+                    );
+                  }}
+                >
+                  <Printer className="size-3.5" />
+                  {ar ? "طباعة" : "Print"}
+                </Button>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const summary = [
+                      `${ar ? "سند مصروف" : "Expense"}: ${entry.reference}`,
+                      `${ar ? "التاريخ" : "Date"}: ${formatFormalDate(entry.expense_date, { isRtl: ar })}`,
+                      `${ar ? "الجهة" : "Payee"}: ${entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—"}`,
+                      `${ar ? "الإجمالي" : "Total"}: ${moneyCell(entry.total_amount)}`,
+                      `${ar ? "المدفوع" : "Paid"}: ${moneyCell(entry.paid_amount)}`,
+                      `${ar ? "المتبقي" : "Remaining"}: ${moneyCell(entry.remaining_amount)}`,
+                      entry.description
+                        ? `${ar ? "البيان" : "Description"}: ${entry.description}`
+                        : "",
+                    ]
+                      .filter(Boolean)
+                      .join("\n");
+                    if (typeof navigator !== "undefined" && navigator.share) {
+                      void navigator
+                        .share({ title: entry.reference, text: summary })
+                        .catch(() => undefined);
+                    } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+                      void navigator.clipboard.writeText(summary);
+                    }
+                  }}
+                >
+                  <Share2 className="size-3.5" />
+                  {ar ? "مشاركة" : "Share"}
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (typeof navigator !== "undefined" && navigator.clipboard) {
+                      void navigator.clipboard.writeText(entry.reference);
+                    }
+                  }}
+                  title={ar ? "نسخ رقم المصروف" : "Copy expense number"}
+                >
+                  <Copy className="size-3.5" />
+                </Button>
+
                 {entry.can_edit && onEdit ? (
                   <Button
                     variant="outline"
@@ -378,44 +489,49 @@ export function ExpenseDetailDrawer({
               ) : null}
             </div>
 
-            {/* ------------------------------------------ dimensions */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <Meta label={t("expenses.field.warehouse")} value={entry.warehouse_name} />
-              <Meta label={t("expenses.field.project")} value={entry.project_name} />
-              <Meta
-                label={ar ? "رقم فاتورة المورد" : "Supplier invoice"}
-                value={entry.supplier_invoice_number}
-              />
-              <Meta
-                label={ar ? "معالجة الضريبة" : "Tax treatment"}
-                value={
-                  entry.tax_mode === "NONE"
+            {/* ------------------------------------------ dimensions
+             * إصلاح: كانت تعرض «المشروع —» و«المخزن —» و«الضريبة: بدون ضريبة»
+             * دائمًا، فيظن المستخدم أن لديه إعدادات ضريبية مفقودة. لا نعرض
+             * إلا ما له قيمة فعلية.
+             */}
+            {(() => {
+              const dims: { label: string; value: string | null | undefined }[] = [
+                { label: t("expenses.field.warehouse"), value: entry.warehouse_name },
+                { label: t("expenses.field.project"), value: entry.project_name },
+                {
+                  label: ar ? "رقم فاتورة المورد" : "Supplier invoice",
+                  value: entry.supplier_invoice_number,
+                },
+              ];
+              if (entry.tax_mode !== "NONE") {
+                dims.push({
+                  label: ar ? "معالجة الضريبة" : "Tax treatment",
+                  value: entry.tax_recoverable
                     ? ar
-                      ? "بدون ضريبة"
-                      : "No tax"
-                    : entry.tax_recoverable
-                      ? ar
-                        ? "قابلة للاسترداد"
-                        : "Recoverable"
-                      : ar
-                        ? "ضمن تكلفة المصروف"
-                        : "Included in expense cost"
-                }
-              />
-              <Meta
-                label={ar ? "مستوى الاعتماد" : "Approval level"}
-                value={
-                  entry.approval_required_rank >= 50
-                    ? ar
-                      ? "المالك"
-                      : "Owner"
+                      ? "قابلة للاسترداد"
+                      : "Recoverable"
                     : ar
-                      ? "مدير أو مالك"
-                      : "Manager or owner"
-                }
-              />
-              <Meta label={ar ? "أنشأه" : "Created by"} value={entry.created_by_name ?? "—"} />
-            </div>
+                      ? "ضمن تكلفة المصروف"
+                      : "Included in expense cost",
+                });
+              }
+              if (entry.approval_required_rank >= 50) {
+                dims.push({
+                  label: ar ? "مستوى الاعتماد" : "Approval level",
+                  value: ar ? "المالك" : "Owner",
+                });
+              }
+              dims.push({ label: ar ? "أنشأه" : "Created by", value: entry.created_by_name });
+              const visible = dims.filter((d) => d.value && String(d.value).trim() !== "");
+              if (!visible.length) return null;
+              return (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {visible.map((d) => (
+                    <Meta key={d.label} label={d.label} value={d.value} />
+                  ))}
+                </div>
+              );
+            })()}
 
             {/* ------------------------------------------ tabs */}
             <div className="flex gap-1 border-b border-border/60">
@@ -494,13 +610,11 @@ export function ExpenseDetailDrawer({
                 ) : null}
                 <p className="text-sm text-muted-foreground">
                   {ar
-                    ? "المرفقات تُفعَّل في المرحلة التالية"
-                    : "Private attachments are stored with the expense"}
+                    ? "ارفع صورة الفاتورة أو الإيصال لتوثيق المصروف."
+                    : "Upload the invoice or receipt to document the expense."}
                 </p>
                 <p className="max-w-sm text-[11px] text-muted-foreground/80">
-                  {ar
-                    ? "الجدول والسياسات جاهزة؛ يتبقى ربط مخزن الملفات الخاص."
-                    : "Supported: PDF, PNG, JPEG, WEBP and TXT; maximum 10 MB."}
+                  PDF · PNG · JPEG · WEBP · TXT — {ar ? "الحد الأقصى" : "max"} 10 MB
                 </p>
                 {data?.attachments.length ? (
                   <div className="w-full space-y-1 text-start">
@@ -820,6 +934,26 @@ function TimelineTab({ detail }: { detail: ExpenseDetail }) {
     closed: { ar: "أُقفل", en: "Closed" },
   };
 
+  /** ترجمة حالة المصروف المخزّنة (DRAFT/POSTED…) لعرض عربي موحّد في السجل الزمني. */
+  const STATUS_LABEL: Record<string, { ar: string; en: string }> = {
+    DRAFT: { ar: "مسودة", en: "Draft" },
+    SUBMITTED: { ar: "بانتظار الاعتماد", en: "Submitted" },
+    APPROVED: { ar: "معتمد", en: "Approved" },
+    REJECTED: { ar: "مرفوض", en: "Rejected" },
+    POSTED: { ar: "مرحّل", en: "Posted" },
+    PARTIALLY_PAID: { ar: "مسدد جزئياً", en: "Partially paid" },
+    PAID: { ar: "مسدد", en: "Paid" },
+    CLOSED: { ar: "مقفل", en: "Closed" },
+    CANCELLED: { ar: "ملغى", en: "Cancelled" },
+    REVERSED: { ar: "معكوس", en: "Reversed" },
+  };
+
+  function statusLabel(status: string | null, ar: boolean): string {
+    if (!status) return "—";
+    const found = STATUS_LABEL[status];
+    return found ? (ar ? found.ar : found.en) : status;
+  }
+
   if (!detail.approvals.length) {
     return <p className="py-8 text-center text-sm text-muted-foreground">{t("common.no_data")}</p>;
   }
@@ -843,7 +977,7 @@ function TimelineTab({ detail }: { detail: ExpenseDetail }) {
               </span>
               {item.from_status && item.from_status !== item.to_status ? (
                 <span className="text-[11px] text-muted-foreground">
-                  {item.from_status} → {item.to_status}
+                  {statusLabel(item.from_status, ar)} → {statusLabel(item.to_status, ar)}
                 </span>
               ) : null}
             </div>

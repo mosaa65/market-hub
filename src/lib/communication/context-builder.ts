@@ -70,6 +70,12 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       dueDate: options.invoice.dueDate,
       status: options.invoice.status,
       linesCount: options.invoice.linesCount,
+      lines: options.invoice.lines?.map((line) => ({
+        name: line.name || "",
+        quantity: Number(line.quantity ?? 0),
+        unit: line.unit,
+        total: line.total == null ? null : Number(line.total),
+      })),
     };
   }
 

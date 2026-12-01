@@ -73,7 +73,13 @@ export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+        {query.error ? null : null}
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+          {isAr
+            ? "قواعد الاعتماد غير مهيّأة في قاعدة البيانات الحالية. لن يُحفظ أي حد حتى تُفعّل — اعتماد المصروفات الآن يسير بمسار الإرسال → الاعتماد اليدوي من صاحب الصلاحية."
+            : "Approval thresholds are not configured in the current database. Nothing is saved until enabled — expenses follow submit → manual approval today."}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end opacity-60 pointer-events-none">
           <label className="min-w-0">
             <span className="mb-1.5 block text-xs font-semibold text-muted-foreground">
               {isAr ? "الحد الأدنى للمبلغ" : "Minimum amount"}

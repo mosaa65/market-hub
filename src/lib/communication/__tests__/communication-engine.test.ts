@@ -8,6 +8,7 @@ import { buildUnifiedContext } from "../context-builder";
 import {
   safeFormatDate,
   translateStatusToArabic,
+  translatePaymentMethodForLanguage,
   translatePaymentMethodToArabic,
 } from "../message-formatter";
 
@@ -186,8 +187,13 @@ describe("Communication Engine — Safe Date & Arabic Translations", () => {
     assert.equal(translateStatusToArabic("paid"), "مدفوع بالكامل");
     assert.equal(translateStatusToArabic("partial"), "مدفوع جزئياً");
     assert.equal(translateStatusToArabic("unpaid"), "غير مدفوع (آجل)");
-    assert.equal(translatePaymentMethodToArabic("cash"), "نقداً");
+    assert.equal(translatePaymentMethodToArabic("cash"), "نقدًا");
     assert.equal(translatePaymentMethodToArabic("bank"), "تحويل بنكي");
+    assert.equal(translatePaymentMethodToArabic("mobile_money"), "محفظة إلكترونية");
+    assert.equal(translatePaymentMethodToArabic("split"), "دفع بأكثر من طريقة");
+    assert.equal(translatePaymentMethodToArabic("نقدًا"), "نقدًا");
+    assert.equal(translatePaymentMethodForLanguage("bank", "en"), "Bank transfer");
+    assert.equal(translatePaymentMethodForLanguage("بنك الكريمي", "en"), "Al-Kuraimi Bank");
   });
 });
 
@@ -273,7 +279,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("RC-1001"));
     assert.ok(rendered.text.includes("سند استلام دفعة (قبض)"));
     assert.ok(rendered.text.includes("مؤسسة النور"));
-    assert.ok(rendered.text.includes("نقداً"));
+    assert.ok(rendered.text.includes("نقدًا"));
+    assert.equal(rendered.text.split("نقدًا").length - 1, 1);
   });
 
   it("renders custody delivery matching the user's requested template", () => {
@@ -371,7 +378,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     // Also test compact SMS format
     const compact = renderMessage(ctx, { forcedStyle: "compact" });
-    assert.ok(compact.text.includes("سند استلام رقم"));
+    assert.ok(compact.text.includes("سند استلام الحبوب وأجور الطحن"));
+    assert.ok(compact.text.includes("REC-202611-0022"));
     assert.ok(compact.text.includes("بُر أحمر بلدي"));
   });
 
@@ -408,6 +416,182 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(!rendered.text.includes("750 كجم"));
     assert.ok(!rendered.text.includes("نوفمبر"));
     assert.ok(rendered.text.includes("2026/11/10"));
+  });
+
+  it("includes sales invoice items only when enabled and respects quantity and price visibility", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      language: "ar",
+      customer: { id: "c-items", name: "عميل الأصناف" },
+      invoice: {
+        id: "inv-items",
+        invoiceNumber: "INV-ITEMS-1",
+        date: "2026-11-10",
+        subtotal: 1200,
+        total: 1200,
+        paid: 0,
+        remaining: 1200,
+        lines: [
+          { name: "دقيق بر", quantity: 2, unit: "كيس", total: 800 },
+          { name: "زيت", quantity: 1, unit: "عبوة", total: 400 },
+        ],
+      },
+    });
+
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("دقيق بر: 2 كيس"));
+    assert.ok(rendered.text.includes("زيت: 1 عبوة"));
+    assert.ok(rendered.text.includes("800"));
+
+    const namesOnlySettings = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: {
+        ...DEFAULT_COMMUNICATION_SETTINGS.fields,
+        showQuantities: false,
+        showPrices: false,
+        showBalances: false,
+      },
+    };
+    const namesOnly = renderMessage(ctx, {
+      settings: namesOnlySettings,
+      forcedStyle: "compact",
+    });
+    assert.ok(namesOnly.smsText?.includes("دقيق بر"));
+    assert.ok(!namesOnly.smsText?.includes("2 كيس"));
+    assert.ok(!namesOnly.smsText?.includes("800"));
+    assert.ok(!namesOnly.smsText?.includes("1,200"));
+
+    const noItems = renderMessage(ctx, {
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showInvoiceItems: false },
+      },
+      forcedStyle: "detailed",
+    });
+    assert.ok(!noItems.text.includes("دقيق بر"));
+
+    const noBalances = renderMessage(ctx, {
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showBalances: false },
+      },
+      forcedStyle: "detailed",
+    });
+    assert.ok(noBalances.text.includes("الإجمالي"));
+    assert.ok(!noBalances.text.includes("المتبقي:"));
+  });
+
+  it("compact messages respect hidden identity, reference, payment and greeting fields", () => {
+    const ctx = buildUnifiedContext({
+      event: "payment_received",
+      company: { name: "شركة سرية", arabicName: "شركة سرية" },
+      customer: { id: "c-hidden", name: "عميل سري", phone: "771234567", balance: 500 },
+      payment: {
+        receiptNumber: "REC-SECRET",
+        date: "2026-11-10",
+        amount: 500,
+        method: "bank_transfer",
+        remainingBalance: 100,
+      },
+    });
+    const settings = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: {
+        ...DEFAULT_COMMUNICATION_SETTINGS.fields,
+        showCompanyName: false,
+        showCustomerName: false,
+        showReferences: false,
+        showDates: false,
+        showPrices: false,
+        showBalances: false,
+        showPaymentMethods: false,
+        showGreeting: false,
+        showClosing: false,
+      },
+    };
+
+    const rendered = renderMessage(ctx, { settings, forcedStyle: "compact" });
+    assert.ok(!rendered.smsText?.includes("شركة سرية"));
+    assert.ok(!rendered.smsText?.includes("عميل سري"));
+    assert.ok(!rendered.smsText?.includes("REC-SECRET"));
+    assert.ok(!rendered.smsText?.includes("500"));
+    assert.ok(!rendered.smsText?.includes("تحويل"));
+    assert.ok(!rendered.smsText?.includes("السلام عليكم"));
+  });
+
+  it("renders supplier payment vouchers as payments to suppliers, not receipts from customers", () => {
+    const ctx = buildUnifiedContext({
+      event: "supplier_notice",
+      language: "ar",
+      customer: { id: "s1", name: "المورد الأول", balance: 3000 },
+      payment: {
+        receiptNumber: "PV-101",
+        date: "2026-11-10",
+        amount: 2000,
+        method: "mobile_money",
+        remainingBalance: 3000,
+      },
+    });
+
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("سند صرف للمورد"));
+    assert.ok(rendered.text.includes("محفظة إلكترونية"));
+    assert.ok(rendered.text.includes("المبلغ المصروف: 2,000"));
+    assert.ok(rendered.text.includes("رصيد حساب المورد"));
+    assert.ok(!rendered.text.includes("سند استلام دفعة"));
+  });
+
+  it("localizes Arabic legacy payment methods and statuses for English messages", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      language: "en",
+      customer: { id: "c-en", name: "Customer" },
+      invoice: {
+        id: "inv-en",
+        invoiceNumber: "INV-EN",
+        date: "2026-11-10",
+        total: 100,
+        paid: 0,
+        remaining: 100,
+        status: "آجل / غير مدفوع",
+      },
+      payment: {
+        receiptNumber: "INV-EN",
+        date: "2026-11-10",
+        amount: 0,
+        method: "بنك الكريمي",
+      },
+    });
+
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("Al-Kuraimi Bank"));
+    assert.ok(rendered.text.includes("Unpaid (credit)"));
+    assert.ok(!rendered.text.includes("بنك الكريمي"));
+    assert.ok(!rendered.text.includes("آجل"));
+    assert.ok(!rendered.text.includes("السلام عليكم"));
+    assert.ok(!rendered.text.includes("undefined"));
+  });
+
+  it("does not attach custody balances when their visibility setting is disabled", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      language: "ar",
+      milling: {
+        stage: "delivery",
+        includeCustodyStatement: true,
+        fullRemainingBalances: [
+          { name: "دقيق", remainingBags: 5, remainingWeightKg: 250, itemClass: "OUTPUT" },
+        ],
+      },
+    });
+    const settings = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showBalances: false },
+    };
+
+    const rendered = renderMessage(ctx, { settings, forcedStyle: "detailed" });
+    assert.ok(!rendered.text.includes("كشف رصيد الحبوب والمطحونات"));
+    assert.ok(!rendered.text.includes("250 كجم"));
   });
 
   it("keeps the bag unit for raw-grain custody deliveries", () => {

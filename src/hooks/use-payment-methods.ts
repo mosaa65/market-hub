@@ -41,6 +41,7 @@ import {
   PAYMENT_METHOD_CATALOG,
   CORE_PAYMENT_METHOD_IDS,
   PAYMENT_CONTEXTS,
+  comparePaymentMethodOrder,
   hasAuthoredIdentity,
   isLegacyPaymentValue,
   type LedgerKind,
@@ -338,10 +339,7 @@ function resolveLegacyValue(row: CatalogRow): LegacyPaymentValue {
 }
 
 function byEffectiveOrder(a: ResolvedPaymentMethod, b: ResolvedPaymentMethod): number {
-  if (a.effectiveSortOrder !== b.effectiveSortOrder) {
-    return a.effectiveSortOrder - b.effectiveSortOrder;
-  }
-  return a.id.localeCompare(b.id);
+  return comparePaymentMethodOrder(a, b);
 }
 
 /** The developer catalogue as shipped, used before the query resolves and on failure. */
