@@ -53,6 +53,15 @@ const custodyMultiLineSchema = z
   })
   .refine((l) => l.bags > 0 || l.kg > 0, { message: "كل سطر يحتاج كمية (أكياس أو كجم)" });
 
+export const custodyDeliveryBatchSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  lines: z.array(custodyMultiLineSchema).min(1, { message: "سطر تسليم واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+});
+
+export class CustodyDeliveryBatchDto extends createZodDto(custodyDeliveryBatchSchema) {}
+
 export const custodyIntakeMultiSchema = z.object({
   customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),

@@ -215,18 +215,8 @@ function extractMessageData(
                   : null;
 
             const name = safeLine(item.name) || (ar ? "الناتج المسلّم" : "Delivered output");
-            let line = `• ${name}: ${countText || (ar ? "تم التسليم" : "Delivered")}`;
+            const line = `• ${name}: ${countText || (ar ? "تم التسليم" : "Delivered")}`;
 
-            const remText =
-              item.remainingBags != null
-                ? `${number(item.remainingBags, language)}${bagUnit}`
-                : item.remainingWeightKg != null && item.remainingWeightKg > 0
-                  ? `${number(item.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`
-                  : null;
-
-            if (remText) {
-              line += `\n  (${ar ? "المتبقي طرفنا" : "Remaining"}: ${remText})`;
-            }
             itemsLines.push(line);
           });
         } else {

@@ -14,6 +14,7 @@ import {
   CustodyIntakeDto,
   CustodyMillingDto,
   CustodyDeliveryDto,
+  CustodyDeliveryBatchDto,
   CustodyIntakeMultiDto,
   CustodyMillingMultiDto,
   CustodyDeliveryMultiDto,
@@ -154,6 +155,67 @@ export class MillingService {
       });
 
       return { entryId, deliveryNumber };
+    });
+  }
+
+  async custodyDeliveryBatch(
+    session: ServerSession,
+    input: CustodyDeliveryBatchDto,
+  ): Promise<{ deliveryNumber: string }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertMillingRole(session, tx);
+
+      const groupedLines = new Map<string, { itemId: string; bags: number; kg: number }>();
+      for (const line of input.lines) {
+        const existing = groupedLines.get(line.itemId);
+        if (existing) {
+          existing.bags += line.bags;
+          existing.kg += line.kg;
+        } else {
+          groupedLines.set(line.itemId, {
+            itemId: line.itemId,
+            bags: line.bags ?? 0,
+            kg: line.kg ?? 0,
+          });
+        }
+      }
+
+      const deliveryLines = [...groupedLines.values()].sort((left, right) =>
+        left.itemId.localeCompare(right.itemId),
+      );
+
+      for (const line of deliveryLines) {
+        const currentBalance = await this.custodyRepo.lockCustodyBalance(
+          tx,
+          input.customerId,
+          line.itemId,
+        );
+        if (
+          currentBalance.kg < line.kg ||
+          (line.bags > 0 && currentBalance.bags < line.bags)
+        ) {
+          throw new BusinessRuleError(
+            `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح (${currentBalance.kg} كجم / ${currentBalance.bags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
+          );
+        }
+      }
+
+      const deliveryNumber = await this.custodyRepo.nextCustodyReceiptNumber(tx);
+      for (const line of deliveryLines) {
+        await this.custodyRepo.insertCustodyMovement(tx, {
+          customerId: input.customerId,
+          warehouseId: input.warehouseId,
+          itemId: line.itemId,
+          movementType: "DELIVERY",
+          bags: line.bags,
+          kg: line.kg,
+          referenceNumber: deliveryNumber,
+          notes: input.notes ?? null,
+          createdBy: session.userId,
+        });
+      }
+
+      return { deliveryNumber };
     });
   }
 

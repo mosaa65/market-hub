@@ -524,6 +524,35 @@ check(
   !milledStageHtml.includes('class="grain-heading"') && milledStageHtml.includes("ناتج طحن: دقيق"),
 );
 
+const deliveryReceiptDoc = {
+  ...docFor("delivery_note"),
+  lines: [
+    {
+      product: "دقيق بر",
+      qty: 12,
+      unit: "",
+      price: 0,
+      total: 0,
+      previousQty: 40,
+      remainingQty: 28,
+      previousKg: 2000,
+      remainingKg: 1400,
+      currentKg: 600,
+    },
+  ],
+};
+const deliveryThermalHtml = renderMillingThermalTemplate(deliveryReceiptDoc, LABELS, true);
+const deliveryMasterHtml = renderMillingMasterTemplate(deliveryReceiptDoc, LABELS, true);
+check(
+  "delivery thermal receipt omits previous and remaining balances",
+  !deliveryThermalHtml.includes("السابق: 40") && !deliveryThermalHtml.includes("المتبقي: 28"),
+);
+check(
+  "delivery master receipt omits previous and remaining balance columns",
+  !deliveryMasterHtml.includes("الرصيد السابق") &&
+    !deliveryMasterHtml.includes("المتبقي بذمة المطحنة"),
+);
+
 const settingsMillingSampleHtml = renderUnifiedDocument({
   doc: sampleDocumentFor("mill_document"),
   documentType: "mill_document",

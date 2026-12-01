@@ -113,8 +113,6 @@ function MillingDeliveryPage() {
       itemClass?: string;
       bags: number;
       weightKg: number;
-      remainingBags: number;
-      remainingWeightKg: number;
     }>;
     fullRemainingBalances?: Array<{
       name: string;
@@ -372,25 +370,22 @@ function MillingDeliveryPage() {
       const docNumber = (res.data as string) || `DEL-${Date.now().toString().slice(-6)}`;
       toast.success(`تم تسجيل التسليم بنجاح — سند رقم ${docNumber}`);
 
-      // تجهيز بيانات سند التسليم الفاخر مع توضيح الكميات السابقة، المسلمة، والمتبقية
+      const refreshedBalances = await balances.refetch();
+      if (refreshedBalances.error) {
+        toast.warning("تم التسليم، لكن تعذر تحديث كشف رصيد العميل.");
+      }
+
+      // تجهيز بيانات السند بالكميات المسلّمة فقط.
       const deliveryLinesPayload = parsedLines.map((l) => {
         const b = balanceFor(l.itemId);
-        const prevBags = Number(b?.bags_balance ?? l.bags);
-        const prevKg = Number(b?.kg_balance ?? l.kg);
         const delBags = Number(l.bags ?? 0);
         const delKg = Number(l.kg ?? 0);
-        const remBags = Math.max(0, prevBags - delBags);
-        const remKg = Math.max(0, prevKg - delKg);
 
         return {
           itemName: b?.name_ar || "صنف ناتج",
           itemClass: b?.item_class,
-          previousBags: prevBags,
-          previousKg: prevKg,
           deliveredBags: delBags,
           deliveredKg: delKg,
-          remainingBags: remBags,
-          remainingKg: remKg,
           unit: b?.item_class === "RAW_MATERIAL" ? "كيس" : "",
         };
       });
@@ -400,26 +395,18 @@ function MillingDeliveryPage() {
         itemClass: l.itemClass,
         bags: l.deliveredBags,
         weightKg: l.deliveredKg,
-        remainingBags: l.remainingBags,
-        remainingWeightKg: l.remainingKg,
       }));
 
-      // حساب كشف رصيد الحبوب والمطحونات المتبقي طرفنا بالكامل
-      const fullCustodyRemaining = available
-        .map((b) => {
-          const delivered = parsedLines.find((l) => l.itemId === b.item_id);
-          const delBags = Number(delivered?.bags ?? 0);
-          const delKg = Number(delivered?.kg ?? 0);
-          const remBags = Math.max(0, Number(b.bags_balance) - delBags);
-          const remKg = Math.max(0, Number(b.kg_balance) - delKg);
-          return {
-            name: b.name_ar,
-            remainingBags: remBags,
-            remainingWeightKg: remKg,
-            itemClass: b.item_class,
-          };
-        })
-        .filter((x) => x.remainingBags > 0 || x.remainingWeightKg > 0);
+      const fullCustodyRemaining = refreshedBalances.isSuccess
+        ? (refreshedBalances.data ?? [])
+            .map((balance) => ({
+              name: balance.name_ar,
+              remainingBags: Number(balance.bags_balance) || 0,
+              remainingWeightKg: Number(balance.kg_balance) || 0,
+              itemClass: balance.item_class,
+            }))
+            .filter((balance) => balance.remainingBags > 0 || balance.remainingWeightKg > 0)
+        : undefined;
 
       setDeliverySuccess({
         number: docNumber,

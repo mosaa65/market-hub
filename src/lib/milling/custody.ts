@@ -1460,12 +1460,12 @@ export function buildCustodyDeliveryDoc({
   warehouseName: string;
   lines: {
     itemName: string;
-    previousBags: number;
-    previousKg: number;
+    previousBags?: number;
+    previousKg?: number;
     deliveredBags: number;
     deliveredKg: number;
-    remainingBags: number;
-    remainingKg: number;
+    remainingBags?: number;
+    remainingKg?: number;
     unit?: string;
     note?: string;
   }[];
@@ -1486,7 +1486,7 @@ export function buildCustodyDeliveryDoc({
     lines: lines.map((l) => ({
       product: l.itemName,
       qty: l.deliveredBags > 0 ? l.deliveredBags : l.deliveredKg,
-      unit: l.unit || (l.deliveredBags > 0 ? "كيس" : "كجم"),
+      unit: l.unit ?? (l.deliveredBags > 0 ? "كيس" : "كجم"),
       price: 0,
       total: 0,
       previousQty: l.previousBags,

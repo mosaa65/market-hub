@@ -92,17 +92,7 @@ export function renderMillingMasterTemplate(
           <td style="padding: 10px 8px; font-weight: bold; color: #0f172a;">${esc(productNameWithoutUnit(l.product, l.unit))}</td>
           ${
             isDelivery
-              ? `<td style="padding: 10px 8px; text-align: center; font-weight: 600; color: #475569;">${
-                  l.previousQty !== undefined
-                    ? `${l.previousQty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.previousKg ? ` (${l.previousKg} كجم)` : ""}`
-                    : "—"
-                }</td>
-                 <td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${l.qty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.currentKg ? ` (${l.currentKg} كجم)` : ""}</td>
-                 <td style="padding: 10px 8px; text-align: center; font-weight: 700; color: ${Number(l.remainingQty ?? 0) > 0 ? "#d97706" : "#059669"};">${
-                   l.remainingQty !== undefined
-                     ? `${l.remainingQty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.remainingKg ? ` (${l.remainingKg} كجم)` : ""}`
-                     : "0"
-                 }</td>
+              ? `<td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${l.qty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.currentKg ? ` (${l.currentKg} كجم)` : ""}</td>
                  <td style="padding: 10px 8px; text-align: left; font-size: 11px; color: #64748b;">${esc(l.note || "تسليم دفعة")}</td>`
               : `<td style="padding: 10px 8px; color: #475569;">${esc(l.note || l.unit || "—")}</td>
                  <td style="padding: 10px 8px; text-align: center; font-weight: 700; color: #0f172a;">${l.qty} ${esc(l.unit || "")}</td>
@@ -375,9 +365,7 @@ export function renderMillingMasterTemplate(
           <th>الصنف / بيان الخدمة</th>
           ${
             isDelivery
-              ? `<th style="text-align: center;">الرصيد السابق</th>
-                 <th style="text-align: center;">المسلَّم الآن</th>
-                 <th style="text-align: center;">المتبقي بذمة المطحنة</th>
+              ? `<th style="text-align: center;">المسلَّم الآن</th>
                  <th style="text-align: left;">بيان التسليم والملاحظات</th>`
               : `<th>المواصفات / العبوة</th>
                  <th style="text-align: center;">الكمية / الأكياس</th>
@@ -579,7 +567,7 @@ export function renderMillingThermalTemplate(
           </span>
         </div>
         ${
-          l.previousQty !== undefined
+          !isDelivery && l.previousQty !== undefined
             ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 2px;">
                 <span>السابق: ${l.previousQty} ${esc(l.unit || "")}</span>
                 <span style="color: #b45309; font-weight: bold;">المتبقي: ${l.remainingQty ?? 0} ${esc(l.unit || "")}</span>

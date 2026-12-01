@@ -22,15 +22,7 @@ export const custodyMillingMultiFn = async (args: { data: any }) => {
 };
 
 export const custodyDeliveryFn = async (args: { data: any }) => {
-  const first = args.data.lines?.[0] || {};
-  const res = await nestApi.milling.custodyDelivery({
-    customerId: args.data.customerId,
-    warehouseId: args.data.warehouseId,
-    itemId: first.itemId,
-    bags: first.bags,
-    kg: first.kg,
-    notes: args.data.notes,
-  });
+  const res = await nestApi.milling.custodyDeliveryBatch(args.data);
   return { ok: true as const, id: res.deliveryNumber };
 };
 

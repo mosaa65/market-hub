@@ -8,6 +8,7 @@ import {
   CustodyIntakeDto,
   CustodyMillingDto,
   CustodyDeliveryDto,
+  CustodyDeliveryBatchDto,
   CustodyIntakeMultiDto,
   CustodyMillingMultiDto,
   CustodyDeliveryMultiDto,
@@ -47,6 +48,17 @@ export class MillingController {
   @ApiResponse({ status: 201, description: "تم توثيق تسليم الأمانات بنجاح" })
   async custodyDelivery(@CurrentUser() session: ServerSession, @Body() dto: CustodyDeliveryDto) {
     const result = await this.millingService.custodyDelivery(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("custody/delivery-multi")
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: "تسليم أمانات متعدد الأصناف بسند واحد وبمعاملة واحدة" })
+  async custodyDeliveryBatch(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: CustodyDeliveryBatchDto,
+  ) {
+    const result = await this.millingService.custodyDeliveryBatch(session, dto);
     return { ok: true, ...result };
   }
 

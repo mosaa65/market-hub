@@ -664,8 +664,6 @@ export function UnifiedPrintModal({
                             name: data.grainType || "نواتج طحن",
                             bags: data.bagCount || 0,
                             kg: data.totalWeightKg || 0,
-                            previousBags: data.bagCount,
-                            remainingBags: 0,
                           },
                         ]
                     ).map((it, idx) => (
@@ -679,14 +677,6 @@ export function UnifiedPrintModal({
                             {it.bags} ({it.kg.toLocaleString()} كجم)
                           </span>
                         </div>
-                        {it.previousBags !== undefined && (
-                          <div className="flex justify-between text-[10.5px] text-slate-600 pt-1 border-t border-slate-200">
-                            <span>السابق: {it.previousBags}</span>
-                            <span className="text-amber-800 font-black">
-                              المتبقي طرفنا: {it.remainingBags ?? 0}
-                            </span>
-                          </div>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -875,10 +865,8 @@ export function UnifiedPrintModal({
                     <thead className="bg-slate-100 text-slate-800 font-black border-b border-slate-200">
                       <tr>
                         <th className="p-3">ناتج الطحن</th>
-                        <th className="p-3 text-center">الرصيد السابق</th>
                         <th className="p-3 text-center">الكمية المسلمة</th>
                         <th className="p-3 text-center">الوزن المسلم</th>
-                        <th className="p-3 text-center">الرصيد المتبقي</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -889,24 +877,16 @@ export function UnifiedPrintModal({
                               name: data.grainType || "نواتج طحن",
                               bags: data.bagCount || 0,
                               kg: data.totalWeightKg || 0,
-                              previousBags: data.bagCount,
-                              remainingBags: 0,
                             },
                           ]
                       ).map((it, idx) => (
                         <tr key={idx} className={idx % 2 === 1 ? "bg-slate-50/50" : ""}>
                           <td className="p-3 font-black text-slate-950">{it.name}</td>
-                          <td className="p-3 text-center font-mono text-slate-600">
-                            {it.previousBags ?? "—"}
-                          </td>
                           <td className="p-3 text-center font-mono font-black text-emerald-700">
                             {it.bags}
                           </td>
                           <td className="p-3 text-center font-mono font-black text-slate-900">
                             {it.kg.toLocaleString()} كجم
-                          </td>
-                          <td className="p-3 text-center font-mono text-amber-800 font-black">
-                            {it.remainingBags ?? 0}
                           </td>
                         </tr>
                       ))}
@@ -1239,8 +1219,6 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
           name: d.grainType || "نواتج طحن",
           bags: d.bagCount || 0,
           kg: d.totalWeightKg || 0,
-          previousBags: d.bagCount,
-          remainingBags: 0,
         },
       ]
   )
@@ -1248,14 +1226,6 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
       (it) => `
   <div class="box">
     <div class="flex"><span class="bold">${it.name}</span><span class="bold" style="color: #059669;">${it.bags} (${it.kg.toLocaleString()} كجم)</span></div>
-    ${
-      it.previousBags !== undefined
-        ? `<div class="flex" style="font-size: 10px; color: #555; border-top: 1px dashed #ccc; padding-top: 3px; margin-top: 3px;">
-            <span>السابق: ${it.previousBags}</span>
-            <span style="color: #b45309; font-weight: bold;">المتبقي: ${it.remainingBags ?? 0}</span>
-           </div>`
-        : ""
-    }
   </div>`,
     )
     .join("")}`
@@ -1359,10 +1329,8 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
     <thead>
       <tr>
         <th>ناتج الطحن</th>
-        <th style="text-align: center;">الرصيد السابق</th>
         <th style="text-align: center;">الكمية المسلمة</th>
         <th style="text-align: center;">الوزن المسلم</th>
-        <th style="text-align: center;">الرصيد المتبقي</th>
       </tr>
     </thead>
     <tbody>
@@ -1373,8 +1341,6 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
               name: d.grainType || "نواتج طحن",
               bags: d.bagCount || 0,
               kg: d.totalWeightKg || 0,
-              previousBags: d.bagCount,
-              remainingBags: 0,
             },
           ]
       )
@@ -1382,10 +1348,8 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
           (it) => `
         <tr>
           <td><strong>${it.name}</strong></td>
-          <td style="text-align: center;">${it.previousBags ?? "—"}</td>
           <td style="text-align: center; font-weight: bold; color: #059669;">${it.bags}</td>
           <td style="text-align: center; font-weight: bold;">${it.kg.toLocaleString()} كجم</td>
-          <td style="text-align: center; color: #b45309; font-weight: bold;">${it.remainingBags ?? 0}</td>
         </tr>`,
         )
         .join("")}

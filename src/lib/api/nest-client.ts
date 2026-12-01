@@ -989,6 +989,17 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
 
+    custodyDeliveryBatch: (dto: {
+      customerId: string;
+      warehouseId: string;
+      lines: Array<{ itemId: string; bags: number; kg: number }>;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; deliveryNumber: string }>("milling/custody/delivery-multi", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
     /* ── B1: نقاط النهاية الجديدة للعمليات متعددة الأصناف والمستندات ── */
 
     custodyIntakeMulti: (dto: {

@@ -299,6 +299,15 @@ describe("Communication Engine — Template Engine & Styles", () => {
             remainingBags: 40,
           },
         ],
+        includeCustodyStatement: true,
+        fullRemainingBalances: [
+          {
+            name: "دقيق بر فاخر",
+            remainingBags: 40,
+            remainingWeightKg: 2000,
+            itemClass: "OUTPUT",
+          },
+        ],
       },
     });
 
@@ -312,7 +321,9 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(!rendered.text.includes("Invalid Date"));
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
     assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10"));
-    assert.ok(rendered.text.includes("(المتبقي طرفنا: 40)"));
+    assert.ok(!rendered.text.includes("المتبقي طرفنا: 40"));
+    assert.ok(rendered.text.includes("كشف رصيد الحبوب والمطحونات المتبقي طرفنا"));
+    assert.ok(rendered.text.includes("دقيق بر فاخر: 40 (2,000 كجم)"));
     assert.ok(rendered.text.includes("شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"));
     assert.ok(rendered.canSendWhatsApp);
   });
@@ -390,7 +401,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
     assert.ok(rendered.text.includes("دقيق بر فاخر: 5"));
-    assert.ok(rendered.text.includes("(المتبقي طرفنا: 15)"));
+    assert.ok(!rendered.text.includes("المتبقي طرفنا: 15"));
     assert.ok(!rendered.text.includes(": 5 كيس"));
     assert.ok(!rendered.text.includes("المتبقي طرفنا: 15 كيس"));
     assert.ok(!rendered.text.includes("250 كجم"));
@@ -419,7 +430,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("قمح بلدي: 2 كيس"));
-    assert.ok(rendered.text.includes("(المتبقي طرفنا: 1 كيس)"));
+    assert.ok(rendered.text.includes("قمح بلدي: 2 كيس"));
+    assert.ok(!rendered.text.includes("المتبقي طرفنا: 1"));
   });
 
   it("supports turning off greeting or closing completely", () => {
