@@ -2194,6 +2194,10 @@ function POSPage() {
           date: saleDate,
           amount: recordedPaid,
           method: finalMethod,
+          methodId:
+            !isSplitPayment && finalMethod === selectedSingleMethod?.legacyValue
+              ? selectedSingleMethod.id
+              : finalMethod,
           remainingBalance: recordedRemainingDebt,
         },
         customer: saleCustomer

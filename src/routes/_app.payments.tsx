@@ -529,6 +529,7 @@ function CustomerReceiptsPage() {
         customerName: custObj?.name || "عميل",
         customerPhone: custObj?.phone || null,
         method: paymentMethodLabel(selectedMethodId, isAr ? "ar" : "en"),
+        methodId: selectedMethodId,
         paymentDate,
         notes: note.trim() || undefined,
         remainingBalance: remainingCustBal,
@@ -1363,6 +1364,7 @@ function CustomerReceiptsPage() {
             date: successReceipt.paymentDate,
             amount: successReceipt.amount,
             method: successReceipt.method,
+            methodId: successReceipt.methodId,
             remainingBalance: successReceipt.remainingBalance,
             notes: successReceipt.notes,
           }}

@@ -551,6 +551,15 @@ export function ExpenseRegister({
           viewMode={viewMode}
           onViewModeChange={setViewMode}
           viewModes={["table", "list", "cards"]}
+          compactSearch
+          /* الإجراء الأساسي يبقى ظاهرًا داخل الشريط الثابت: رأس الصفحة يمرّ
+           * مع التمرير فيختفي زر «مصروف جديد» في السجلات الطويلة. */
+          action={
+            <Button size="sm" onClick={onCreate} className="shrink-0">
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">{t("expenses.new")}</span>
+            </Button>
+          }
         >
           <QuickFilterBar
             items={quickFilterItems}

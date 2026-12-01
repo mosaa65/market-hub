@@ -392,6 +392,7 @@ function SupplierPaymentVouchersPage() {
         supplierName: supObj?.name || (isAr ? "مورد" : "Supplier"),
         supplierPhone: supObj?.phone,
         method: paymentMethodLabel(settlement.paymentMethodId || method, isAr ? "ar" : "en"),
+        methodId: settlement.paymentMethodId || method,
         cashboxName,
         bankAccountName: bankName,
         notes: notes.trim() || undefined,
@@ -1172,6 +1173,7 @@ function SupplierPaymentVouchersPage() {
             date: successVoucher.date,
             amount: successVoucher.amount,
             method: successVoucher.method,
+            methodId: successVoucher.methodId,
             remainingBalance: successVoucher.remainingBalance,
             notes: successVoucher.notes,
           }}

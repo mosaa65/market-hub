@@ -2,25 +2,12 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCircle2, Landmark, Pencil, Plus, Search, Tags, X } from "lucide-react";
 import { toast } from "sonner";
+import { DataTable } from "@/components/ui/data-table";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { VortexDrawerDialog } from "@/components/vortex-ui";
 import {
   expenseCategoriesFn,
   expenseCategoryAccountsFn,
@@ -254,209 +241,146 @@ export function ExpenseCategoriesSection({
           </div>
         ) : (
           <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
-                    <th className="px-4 py-3 text-start">{isAr ? "بند المصروف" : "Item Name"}</th>
-                    <th className="px-4 py-3 text-start">
-                      {isAr ? "الحساب المحاسبي التابع له" : "Ledger Account"}
-                    </th>
-                    <th className="px-4 py-3 text-center">{isAr ? "الحالة" : "Status"}</th>
-                    {canEdit && (
-                      <th className="px-4 py-3 text-end">{isAr ? "الإجراءات" : "Actions"}</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/50">
-                  {filteredCategories.map((cat) => {
+            <DataTable<ExpenseCategory>
+              rows={filteredCategories}
+              rowKey={(cat) => cat.id}
+              stickyHeader={false}
+              pageSize={0}
+              columns={[
+                {
+                  key: "name",
+                  header: isAr ? "بند المصروف" : "Item Name",
+                  cell: (cat) => (
+                    <div className="flex flex-col">
+                      <span className="font-bold text-foreground">
+                        {isAr ? cat.name_ar || cat.name : cat.name}
+                      </span>
+                      {cat.notes && (
+                        <span className="mt-0.5 text-[10px] text-muted-foreground">
+                          {cat.notes}
+                        </span>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  key: "account",
+                  header: isAr ? "الحساب المحاسبي" : "Ledger Account",
+                  cell: (cat) => {
                     const matchedAcc = accounts.data?.find((a) => a.id === cat.account_id);
+                    if (!matchedAcc) {
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => openEditDialog(cat)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
+                        >
+                          <Landmark className="size-3" />
+                          {isAr ? "غير مربوط — اربط الآن" : "Unmapped — link now"}
+                        </button>
+                      );
+                    }
                     return (
-                      <tr key={cat.id} className="transition-colors hover:bg-muted/20">
-                        {/* الاسم والبيان */}
-                        <td className="px-4 py-3">
-                          <span className="block font-bold text-foreground">
-                            {isAr ? cat.name_ar || cat.name : cat.name}
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1 font-mono text-[11px] font-semibold text-primary">
+                        <Landmark className="size-3" />
+                        {matchedAcc.code} · {matchedAcc.name_ar || matchedAcc.code}
+                        {cat.account_costing_scope === "MANUFACTURING" && (
+                          <span className="ms-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[9px] text-emerald-700 dark:text-emerald-300">
+                            {isAr ? "تصنيع" : "Manufacturing"}
                           </span>
-                          {cat.notes && (
-                            <span className="mt-0.5 block text-[10px] text-muted-foreground">
-                              {cat.notes}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* الحساب المحاسبي */}
-                        <td className="px-4 py-3">
-                          {matchedAcc ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-mono font-semibold text-primary">
-                              <Landmark className="size-3" />
-                              {matchedAcc.code} · {matchedAcc.name_ar || matchedAcc.code}
-                              {cat.account_costing_scope === "MANUFACTURING" && (
-                                <span className="ms-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[9px] text-emerald-700 dark:text-emerald-300">
-                                  {isAr ? "تصنيع" : "Manufacturing"}
-                                </span>
-                              )}
-                              {cat.account_costing_scope === "MILLING_SERVICE" && (
-                                <span className="ms-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-300">
-                                  {isAr ? "خدمة طحن" : "Milling service"}
-                                </span>
-                              )}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => openEditDialog(cat)}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 transition hover:bg-amber-500/20 dark:text-amber-300"
-                            >
-                              <Landmark className="size-3" />
-                              {isAr ? "غير مربوط — اربط الآن" : "Unmapped — link now"}
-                            </button>
-                          )}
-                        </td>
-
-                        {/* الحالة */}
-                        <td className="px-4 py-3 text-center">
-                          {cat.is_active ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
-                              <CheckCircle2 className="size-2.5" />
-                              {isAr ? "نشط" : "Active"}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                              {isAr ? "مؤرشف" : "Archived"}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* إجراءات */}
-                        {canEdit && (
-                          <td className="px-4 py-3 text-end">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => openEditDialog(cat)}
-                                className="h-8 rounded-lg px-2 text-xs"
-                              >
-                                <Pencil className="size-3.5 me-1" />
-                                {isAr ? "تعديل" : "Edit"}
-                              </Button>
-
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setActive.mutate(cat)}
-                                disabled={setActive.isPending}
-                                className="h-8 rounded-lg px-2 text-xs"
-                              >
-                                {cat.is_active
-                                  ? isAr
-                                    ? "أرشفة"
-                                    : "Archive"
-                                  : isAr
-                                    ? "إعادة تفعيل"
-                                    : "Activate"}
-                              </Button>
-                            </div>
-                          </td>
                         )}
-                      </tr>
+                        {cat.account_costing_scope === "MILLING_SERVICE" && (
+                          <span className="ms-1 rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[9px] text-sky-700 dark:text-sky-300">
+                            {isAr ? "خدمة طحن" : "Milling service"}
+                          </span>
+                        )}
+                      </span>
                     );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                  },
+                },
+                {
+                  key: "status",
+                  header: isAr ? "الحالة" : "Status",
+                  align: "center",
+                  width: "w-[110px]",
+                  cell: (cat) =>
+                    cat.is_active ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        <CheckCircle2 className="size-2.5" />
+                        {isAr ? "نشط" : "Active"}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                        {isAr ? "مؤرشف" : "Archived"}
+                      </span>
+                    ),
+                },
+                ...(canEdit
+                  ? [
+                      {
+                        key: "actions",
+                        header: isAr ? "الإجراءات" : "Actions",
+                        align: "end" as const,
+                        width: "w-[180px]",
+                        cell: (cat: ExpenseCategory) => (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openEditDialog(cat)}
+                              className="h-8 rounded-lg px-2 text-xs"
+                            >
+                              <Pencil className="me-1 size-3.5" />
+                              {isAr ? "تعديل" : "Edit"}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setActive.mutate(cat)}
+                              disabled={setActive.isPending}
+                              className="h-8 rounded-lg px-2 text-xs"
+                            >
+                              {cat.is_active
+                                ? isAr
+                                  ? "أرشفة"
+                                  : "Archive"
+                                : isAr
+                                  ? "إعادة تفعيل"
+                                  : "Activate"}
+                            </Button>
+                          </div>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         )}
 
-        {/* Modal لإضافة وتعديل بند المصروف */}
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent className="max-w-md rounded-2xl p-6">
-            <DialogHeader>
-              <DialogTitle className="text-base font-bold">
-                {form.id
-                  ? isAr
-                    ? "تعديل بند المصروف"
-                    : "Edit Expense Item"
-                  : isAr
-                    ? "إضافة بند مصروف جديد"
-                    : "Add New Expense Item"}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                {isAr
-                  ? "حدد اسم البند والحساب المحاسبي الذي ترحل إليه القيود تلقائياً."
-                  : "Specify item name and the corresponding chart of accounts mapping."}
-              </DialogDescription>
-            </DialogHeader>
-
-            <div className="space-y-3.5 py-2">
-              <div className="space-y-1">
-                <Label htmlFor="cat-name-ar" className="text-xs font-bold">
-                  {isAr ? "اسم البند بالعربية *" : "Arabic Name *"}
-                </Label>
-                <Input
-                  id="cat-name-ar"
-                  value={form.name_ar}
-                  onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
-                  placeholder={
-                    isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water bill"
-                  }
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="cat-name-en" className="text-xs font-bold">
-                  {isAr ? "اسم إضافي (اختياري)" : "Secondary name (optional)"}
-                </Label>
-                <Input
-                  id="cat-name-en"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder={isAr ? "اسم بالإنجليزية أو مختصر" : "English name"}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="cat-account" className="text-xs font-bold">
-                  {isAr ? "الحساب المحاسبي في الدليل (فئة 5xxx) *" : "Chart Account (5xxx) *"}
-                </Label>
-                {/* إصلاح: كان الربط مقفلاً مطلقًا فلا يمكن تصحيح خطأ اختيار.
-                 * الآن قابل للتغيير مع تحذير واضح: القيود السابقة تبقى على الحساب
-                 * القديم، ولا يُعاد ترحيلها — لكن المصروفات الجديدة تتبع الحساب الجديد. */}
-                <select
-                  id="cat-account"
-                  value={form.account_id}
-                  onChange={(e) => setForm({ ...form, account_id: e.target.value })}
-                  className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
-                  {(accounts.data ?? []).map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.code} · {acc.name_ar || acc.code}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] leading-relaxed text-muted-foreground">
-                  {isAr
-                    ? "يُربط البند بحساب مصروف نشط إلزامياً. تغيير الحساب لا يُعيد ترحيل القيود السابقة (تبقى على الحساب القديم)، لكن المصروفات الجديدة تُرحّل على الحساب الجديد."
-                    : "An active expense account is required. Changing it does not re-post past journals (they stay on the old account); new expenses post to the new one."}
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="cat-notes" className="text-xs font-bold">
-                  {isAr ? "ملاحظة الاستخدام" : "Usage Notes"}
-                </Label>
-                <Input
-                  id="cat-notes"
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder={isAr ? "ملاحظات إضافية اختيارية" : "Optional notes"}
-                />
-              </div>
-            </div>
-
-            <DialogFooter className="flex flex-row items-center justify-end gap-2 pt-2">
+        {/* حوار إضافة/تعديل بند المصروف — الحاوية الموحّدة VortexDrawerDialog */}
+        <VortexDrawerDialog
+          open={dialogOpen}
+          onOpenChange={setDialogOpen}
+          size="md"
+          icon={<Tags className="size-5" />}
+          eyebrow={isAr ? "بند مصروف" : "Expense item"}
+          title={
+            form.id
+              ? isAr
+                ? "تعديل بند المصروف"
+                : "Edit expense item"
+              : isAr
+                ? "بند مصروف جديد"
+                : "New expense item"
+          }
+          subtitle={
+            isAr
+              ? "حدد الاسم والحساب المحاسبي الذي تُرحّل إليه القيود تلقائيًا."
+              : "Choose the name and the ledger account its journals post to."
+          }
+          footer={
+            <div className="flex w-full items-center justify-end gap-2">
               <Button
                 type="button"
                 variant="ghost"
@@ -476,12 +400,75 @@ export function ExpenseCategoriesSection({
                 onClick={() => save.mutate(form)}
                 className="rounded-xl font-bold"
               >
-                <Check className="size-3.5 me-1" />
-                {isAr ? "حفظ البند" : "Save Item"}
+                <Check className="me-1 size-3.5" />
+                {isAr ? "حفظ البند" : "Save item"}
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+            </div>
+          }
+        >
+          <div className="space-y-3.5">
+            <div className="space-y-1">
+              <Label htmlFor="cat-name-ar" className="text-xs font-bold">
+                {isAr ? "اسم البند بالعربية *" : "Arabic name *"}
+              </Label>
+              <Input
+                id="cat-name-ar"
+                value={form.name_ar}
+                onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
+                placeholder={isAr ? "مثال: فاتورة كهرباء ومياه" : "e.g. Electricity and water bill"}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cat-name-en" className="text-xs font-bold">
+                {isAr ? "اسم إضافي (اختياري)" : "Secondary name (optional)"}
+              </Label>
+              <Input
+                id="cat-name-en"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder={isAr ? "اسم بالإنجليزية أو مختصر" : "English name"}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cat-account" className="text-xs font-bold">
+                {isAr ? "الحساب المحاسبي في الدليل (فئة 5xxx) *" : "Chart account (5xxx) *"}
+              </Label>
+              {/* إصلاح: كان الربط مقفلاً مطلقًا فلا يمكن تصحيح خطأ اختيار. */}
+              <select
+                id="cat-account"
+                value={form.account_id}
+                onChange={(e) => setForm({ ...form, account_id: e.target.value })}
+                className="h-10 w-full rounded-xl border border-input bg-surface px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="">{isAr ? "اختر الحساب المحاسبي…" : "Choose account…"}</option>
+                {(accounts.data ?? []).map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.code} · {acc.name_ar || acc.code}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] leading-relaxed text-muted-foreground">
+                {isAr
+                  ? "يُربط البند بحساب مصروف نشط إلزاميًا. تغيير الحساب لا يُعيد ترحيل القيود السابقة (تبقى على الحساب القديم)، لكن المصروفات الجديدة تُرحّل على الحساب الجديد."
+                  : "An active expense account is required. Changing it does not re-post past journals (they stay on the old account); new expenses post to the new one."}
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <Label htmlFor="cat-notes" className="text-xs font-bold">
+                {isAr ? "ملاحظة الاستخدام" : "Usage notes"}
+              </Label>
+              <Input
+                id="cat-notes"
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                placeholder={isAr ? "ملاحظات إضافية اختيارية" : "Optional notes"}
+              />
+            </div>
+          </div>
+        </VortexDrawerDialog>
       </CardContent>
     </Card>
   );

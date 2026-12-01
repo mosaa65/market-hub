@@ -36,6 +36,7 @@ import {
 } from "@/lib/communication/settings";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import type { CommunicationEventType, MessageStyle } from "@/lib/communication/types";
+import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 
 interface CommunicationSectionProps {
   canEdit: boolean;
@@ -517,6 +518,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
   const isArabic = lang === "ar";
   const t = (ar: string, en: string) => (isArabic ? ar : en);
   const { settings, isLoading, save } = useCommunicationSettings();
+  const paymentMethodOverrides = usePaymentMethodOverrides();
   const [draft, setDraft] = useState(settings);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [previewTab, setPreviewTab] = useState<PreviewScenario>("sales");
@@ -607,6 +609,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
         moduleKey: "milling_custody",
         language,
         style: forced,
+        paymentMethodOverrides,
         customer: { id: "preview-cust", name: "فيصل الجماعي", phone: "771234567" },
         milling: {
           stage: "delivery",
@@ -628,11 +631,13 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
     }
 
     if (previewTab === "sales") {
+      const previewMethodId = Object.keys(paymentMethodOverrides)[0] || "cash";
       const context = buildUnifiedContext({
         event: "invoice_share",
         moduleKey: "pos_sales",
         language,
         style: forced,
+        paymentMethodOverrides,
         customer: {
           id: "preview-sales",
           name: "فيصل الجماعي",
@@ -656,7 +661,8 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           receiptNumber: "INV-202611-0012",
           date: now,
           amount: 30000,
-          method: "cash",
+          method: previewMethodId,
+          methodId: previewMethodId,
           remainingBalance: 20000,
         },
       });
@@ -668,19 +674,21 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
       moduleKey: "collections",
       language,
       style: forced,
+      paymentMethodOverrides,
       customer: { id: "preview-coll", name: "فيصل الجماعي", phone: "771234567", balance: 5000 },
       payment: {
         receiptNumber: "REC-202611-0089",
         date: now,
         amount: 15000,
-        method: "cash",
+        method: Object.keys(paymentMethodOverrides)[0] || "cash",
+        methodId: Object.keys(paymentMethodOverrides)[0] || "cash",
         remainingBalance: 5000,
         invoiceNumber: "INV-202611-0012",
         notes: "دفعة نقدية من الحساب",
       },
     });
     return renderMessage(context, { settings: draft, forcedStyle: forced });
-  }, [draft, isArabic, previewTab, previewStyle, previewChannel]);
+  }, [draft, isArabic, paymentMethodOverrides, previewTab, previewStyle, previewChannel]);
 
   const previewText = previewChannel === "sms" ? (preview.smsText ?? preview.text) : preview.text;
   const previewLines = previewText ? previewText.split("\n").length : 0;

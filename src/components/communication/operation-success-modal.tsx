@@ -31,6 +31,7 @@ import { useI18n } from "@/lib/i18n";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { VortexDateBadge } from "@/components/vortex-ui/display/vortex-date-badge";
+import { usePaymentMethodOverrides } from "@/hooks/use-payment-methods";
 
 export interface OperationSuccessModalProps {
   open: boolean;
@@ -75,6 +76,7 @@ export function OperationSuccessModal({
   const contentRef = React.useRef<HTMLDivElement>(null);
   const [copied, setCopied] = React.useState(false);
   const { settings } = useCommunicationSettings();
+  const paymentMethodOverrides = usePaymentMethodOverrides();
 
   // Focus the header X close button reliably (even if a parent drawer/input steals focus)
   // and allow pressing Enter to close the modal quickly unless another action is focused.
@@ -166,11 +168,22 @@ export function OperationSuccessModal({
       customer,
       invoice,
       payment,
+      paymentMethodOverrides,
       milling: effectiveMillingContext,
       language: lang === "ar" ? "ar" : "en",
     });
     return renderMessage(ctx, { settings });
-  }, [open, resolvedEvent, customer, invoice, payment, effectiveMillingContext, lang, settings]);
+  }, [
+    open,
+    resolvedEvent,
+    customer,
+    invoice,
+    payment,
+    paymentMethodOverrides,
+    effectiveMillingContext,
+    lang,
+    settings,
+  ]);
 
   const handleWhatsAppClick = () => {
     if (!renderedMessage?.canSendWhatsApp || !renderedMessage.whatsAppUrl) return;
@@ -273,7 +286,12 @@ export function OperationSuccessModal({
                 {isAr ? "طريقة الدفع:" : "Payment Method:"}
               </span>
               <span className="font-bold text-foreground">
-                {translatePaymentMethodForLanguage(payment.method, isAr ? "ar" : "en")}
+                {translatePaymentMethodForLanguage(
+                  payment.method,
+                  isAr ? "ar" : "en",
+                  paymentMethodOverrides,
+                  payment.methodId,
+                )}
               </span>
             </div>
           )}

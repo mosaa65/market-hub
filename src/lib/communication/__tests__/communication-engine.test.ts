@@ -1,7 +1,7 @@
 ﻿import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeWhatsAppPhone, buildWhatsAppLink, buildSmsLink, toAsciiDigits } from "../phone";
-import { DEFAULT_COMMUNICATION_SETTINGS } from "../settings";
+import { DEFAULT_COMMUNICATION_SETTINGS, normalizeCommunicationSettings } from "../settings";
 import { getAvailableCustomerActions } from "../action-resolver";
 import { renderMessage } from "../template-engine";
 import { buildUnifiedContext } from "../context-builder";
@@ -175,6 +175,14 @@ describe("Communication Engine — SMS Links", () => {
 });
 
 describe("Communication Engine — Safe Date & Arabic Translations", () => {
+  it("defaults newly added supplier-voucher events on for existing saved settings", () => {
+    const settings = normalizeCommunicationSettings({
+      events: { supplier_notice: false },
+    });
+    assert.equal(settings.events.supplier_notice, false);
+    assert.equal(settings.events.supplier_payment_voucher, true);
+  });
+
   it("never outputs 'Invalid Date' even with undefined, null, empty or invalid strings", () => {
     assert.ok(!safeFormatDate(undefined, "ar").includes("Invalid"));
     assert.ok(!safeFormatDate(null, "ar").includes("Invalid"));
@@ -521,7 +529,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
   it("renders supplier payment vouchers as payments to suppliers, not receipts from customers", () => {
     const ctx = buildUnifiedContext({
-      event: "supplier_notice",
+      event: "supplier_payment_voucher",
       language: "ar",
       customer: { id: "s1", name: "المورد الأول", balance: 3000 },
       payment: {
@@ -539,6 +547,43 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("المبلغ المصروف: 2,000"));
     assert.ok(rendered.text.includes("رصيد حساب المورد"));
     assert.ok(!rendered.text.includes("سند استلام دفعة"));
+
+    const disabledVoucher = renderMessage(ctx, {
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, supplier_payment_voucher: false },
+      },
+    });
+    const accountNotice = renderMessage(
+      buildUnifiedContext({
+        event: "supplier_notice",
+        language: "ar",
+        customer: { id: "s1", name: "المورد الأول", balance: 3000 },
+      }),
+      {
+        settings: {
+          ...DEFAULT_COMMUNICATION_SETTINGS,
+          events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, supplier_payment_voucher: false },
+        },
+      },
+    );
+    assert.equal(disabledVoucher.eventEnabled, false, "disabling voucher must disable only vouchers");
+    assert.equal(accountNotice.eventEnabled, true, "account notices remain enabled when vouchers are disabled");
+
+    const disabledAccountNotice = renderMessage(
+      buildUnifiedContext({
+        event: "supplier_notice",
+        language: "ar",
+        customer: { id: "s1", name: "المورد الأول", balance: 3000 },
+      }),
+      {
+        settings: {
+          ...DEFAULT_COMMUNICATION_SETTINGS,
+          events: { ...DEFAULT_COMMUNICATION_SETTINGS.events, supplier_notice: false },
+        },
+      },
+    );
+    assert.equal(disabledAccountNotice.eventEnabled, false, "disabling account notices must disable that event");
   });
 
   it("localizes Arabic legacy payment methods and statuses for English messages", () => {
@@ -570,6 +615,40 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(!rendered.text.includes("آجل"));
     assert.ok(!rendered.text.includes("السلام عليكم"));
     assert.ok(!rendered.text.includes("undefined"));
+  });
+
+  it("uses tenant-specific payment method names in Arabic and English messages", () => {
+    const overrides = {
+      kuraimi_bank: {
+        nameAr: "حوالات صنعاء",
+        nameEn: "Sana'a transfers",
+        iconKey: "bank-transfer",
+      },
+    };
+    const arContext = buildUnifiedContext({
+      event: "payment_received",
+      language: "ar",
+      customer: { id: "c-custom-method", name: "عميل" },
+      payment: {
+        receiptNumber: "REC-CUSTOM",
+        date: "2026-11-10",
+        amount: 1000,
+        method: "bank_transfer",
+        methodId: "kuraimi_bank",
+      },
+      paymentMethodOverrides: overrides,
+    });
+    const enContext = buildUnifiedContext({
+      ...arContext,
+      event: "payment_received",
+      language: "en",
+      paymentMethodOverrides: overrides,
+    });
+
+    assert.ok(renderMessage(arContext, { forcedStyle: "detailed" }).text.includes("حوالات صنعاء"));
+    assert.ok(
+      renderMessage(enContext, { forcedStyle: "detailed" }).text.includes("Sana'a transfers"),
+    );
   });
 
   it("does not attach custody balances when their visibility setting is disabled", () => {

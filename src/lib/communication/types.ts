@@ -4,6 +4,7 @@
  */
 
 import type { CompanyProfile } from "@/lib/printing/company-profile";
+import type { PaymentMethodOverrides } from "@/lib/payments/payment-methods";
 
 export type MessageLanguage = "ar" | "en";
 
@@ -70,6 +71,7 @@ export interface PaymentContext {
   date: string;
   amount: number;
   method: string;
+  methodId?: string | null;
   remainingBalance?: number;
   notes?: string | null;
   invoiceNumber?: string | null;
@@ -129,6 +131,7 @@ export interface UnifiedCommunicationContext {
   company?: CompanyProfile | null;
   invoice?: InvoiceContext | null;
   payment?: PaymentContext | null;
+  paymentMethodOverrides?: PaymentMethodOverrides;
   statement?: StatementContext | null;
   milling?: MillingCommunicationContext | null;
   millingDocumentNumber?: string | null;

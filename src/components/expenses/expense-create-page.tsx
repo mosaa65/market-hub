@@ -40,8 +40,9 @@ import {
   FileCheck2,
   FileText,
   Landmark,
+  Plus,
   Send,
-  Tags,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
@@ -138,7 +139,10 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
   }, []);
 
   const primaryLine = lines[0] ?? blankLine();
-  const enteredAmount = lineGross(primaryLine) ?? 0;
+  const enteredAmount = useMemo(
+    () => roundMoney(lines.reduce((sum, line) => sum + (lineGross(line) ?? 0), 0)),
+    [lines],
+  );
 
   const availableCategories = useMemo(() => {
     const categories = (lookups.data?.categories ?? [])
@@ -174,9 +178,6 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
       ? selectedCategory.name_ar || selectedCategory.name
       : selectedCategory.name
     : "";
-  const selectedAccountLabel = selectedCategory?.account_code
-    ? `${selectedCategory.account_code}${selectedCategory.account_name_ar ? ` · ${selectedCategory.account_name_ar}` : ""}`
-    : null;
 
   const setHeaderField = useCallback(
     <K extends keyof ExpenseFormHeader>(key: K, value: ExpenseFormHeader[K]) => {
@@ -185,27 +186,19 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
     [],
   );
 
-  const updateAmount = (val: string) => {
-    setLines((prev) => [
-      {
-        ...prev[0],
-        unit_price: val,
-        quantity: "1",
-      },
-      ...prev.slice(1),
-    ]);
+  const updateAmount = (val: string, index = 0) => {
+    setLines((prev) =>
+      prev.map((line, i) => (i === index ? { ...line, unit_price: val, quantity: "1" } : line)),
+    );
   };
 
-  const updateCategory = (catId: string) => {
-    setLines((prev) => [
-      {
-        ...prev[0],
-        category_id: catId,
-      },
-      ...prev.slice(1),
-    ]);
+  const updateCategory = (catId: string, index = 0) => {
+    setLines((prev) =>
+      prev.map((line, i) => (i === index ? { ...line, category_id: catId } : line)),
+    );
 
-    if (!header.description.trim()) {
+    // الملء التلقائي للبيان من التصنيف: فقط للبند الأول وعندما يكون البيان فارغًا.
+    if (index === 0 && !header.description.trim()) {
       const cat = lookups.data?.categories?.find((c) => c.id === catId);
       if (cat) {
         const catName = ar ? cat.name_ar || cat.name : cat.name;
@@ -214,15 +207,24 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
     }
   };
 
+  const updateLineDescription = (desc: string, index: number) => {
+    setLines((prev) =>
+      prev.map((line, i) => (i === index ? { ...line, description: desc } : line)),
+    );
+  };
+
+  const addLine = () => {
+    setLines((prev) => [...prev, blankLine({ category_id: prev[0]?.category_id ?? "" })]);
+  };
+
+  const removeLine = (index: number) => {
+    setLines((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== index)));
+  };
+
   const updateDescription = (desc: string) => {
     setHeaderField("description", desc);
-    setLines((prev) => [
-      {
-        ...prev[0],
-        description: desc,
-      },
-      ...prev.slice(1),
-    ]);
+    // البيان العام يُعكس على السطر الأول فقط (باقي الأسطر لها بياناتها الخاصة).
+    setLines((prev) => prev.map((line, i) => (i === 0 ? { ...line, description: desc } : line)));
   };
 
   const validation = useMemo(() => {
@@ -236,11 +238,15 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
       errors.amount = ar ? "يرجى إدخال مبلغ المصروف" : "Please enter the expense amount";
     }
 
-    if (!primaryLine.category_id) {
-      errors.category = ar ? "يرجى اختيار تصنيف المصروف" : "Select an expense category";
+    // كل سطر له مبلغ يجب أن يحمل تصنيفًا؛ السطر الفارغ يُتجاهل عند الترحيل.
+    const hasMissingCategory = lines.some(
+      (line) => (lineGross(line) ?? 0) > 0 && !line.category_id,
+    );
+    if (!primaryLine.category_id || hasMissingCategory) {
+      errors.category = ar ? "يرجى اختيار تصنيف لكل بند" : "Select a category for every line";
     }
 
-    if (!header.description.trim()) {
+    if (!header.description.trim() && !lines.some((line) => line.description.trim())) {
       errors.description = ar ? "يرجى كتابة بيان مختصر للمصروف" : "A brief description is required";
     }
 
@@ -248,7 +254,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
       valid: Object.keys(errors).length === 0,
       errors,
     };
-  }, [header.expense_date, header.description, enteredAmount, primaryLine.category_id, ar]);
+  }, [header.expense_date, header.description, enteredAmount, primaryLine.category_id, lines, ar]);
 
   const buildLinePayload = (): ExpenseLineInput[] => {
     return lines
@@ -260,7 +266,8 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
 
         return {
           description: line.description || header.description || null,
-          category_id: line.category_id || primaryLine.category_id || null,
+          // كل سطر يحمل تصنيفه الخاص؛ لا وراثة من السطر الأول.
+          category_id: line.category_id || null,
           quantity: qty.value,
           unit_price: price.value,
           tax_rate: 0,
@@ -407,86 +414,122 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
               </h3>
             </div>
 
-            {/* تصنيف المصروف ومبلغ المصروف في نفس الصف بتصميم نقطة البيع */}
-            <div className="grid items-start gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold text-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <Tags className="size-3.5 text-primary/80" />
-                    {ar ? "بند / تصنيف المصروف *" : "Expense Category *"}
-                  </span>
-                  {validation.errors.category ? (
-                    <span className="text-[11px] font-semibold text-destructive">
-                      {validation.errors.category}
-                    </span>
-                  ) : null}
-                </label>
-                <ExpenseCategoryPicker
-                  categories={availableCategories}
-                  value={primaryLine.category_id}
-                  onChange={updateCategory}
-                  lang={lang}
-                  label={ar ? "بند / تصنيف المصروف" : "Expense Category"}
-                  emptyLabel={ar ? "اختر تصنيف المصروف..." : "Select expense category..."}
-                  loading={lookups.isLoading}
-                  error={Boolean(lookups.error)}
-                  onRetry={() => {
-                    void lookups.refetch();
-                  }}
-                  invalid={Boolean(validation.errors.category)}
-                />
-                {primaryLine.category_id && selectedAccountLabel ? (
-                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <Landmark className="size-3 shrink-0 text-primary" />
-                    <span className="truncate">
-                      {ar
-                        ? `الحساب المحاسبي: ${selectedAccountLabel}`
-                        : `Linked account: ${selectedAccountLabel}`}
-                    </span>
-                  </span>
-                ) : null}
-                {primaryLine.category_id && !selectedAccountLabel ? (
-                  <span className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400">
-                    {ar
-                      ? "هذا البند غير مربوط بحساب مصروف نشط"
-                      : "No active expense account mapped"}
-                  </span>
-                ) : null}
-              </div>
+            {/* بنود المصروف — قابلة للتكرار (سلة): تصنيف + مبلغ + بيان لكل سطر */}
+            <div className="space-y-2.5">
+              {lines.map((line, index) => {
+                const category = lookups.data?.categories?.find((c) => c.id === line.category_id);
+                const accountLabel = category?.account_code
+                  ? `${category.account_code}${category.account_name_ar ? ` · ${category.account_name_ar}` : ""}`
+                  : null;
+                return (
+                  <div
+                    key={line.key}
+                    className="rounded-xl border border-border/60 bg-surface/40 p-2.5"
+                  >
+                    <div className="grid items-start gap-2.5 sm:grid-cols-[minmax(0,1fr)_150px_auto]">
+                      <div>
+                        <div className="mb-1 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-foreground">
+                            {ar ? `البند ${index + 1}` : `Line ${index + 1}`}
+                          </span>
+                          {accountLabel ? (
+                            <span className="inline-flex items-center gap-1 truncate text-[10px] text-muted-foreground">
+                              <Landmark className="size-3 shrink-0 text-primary" />
+                              {accountLabel}
+                            </span>
+                          ) : line.category_id ? (
+                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                              {ar ? "غير مربوط بحساب" : "No account"}
+                            </span>
+                          ) : null}
+                        </div>
+                        <ExpenseCategoryPicker
+                          categories={availableCategories}
+                          value={line.category_id}
+                          onChange={(value) => updateCategory(value, index)}
+                          lang={lang}
+                          label={ar ? "تصنيف البند" : "Line category"}
+                          emptyLabel={ar ? "اختر التصنيف..." : "Select category..."}
+                          loading={lookups.isLoading}
+                          error={Boolean(lookups.error)}
+                          onRetry={() => void lookups.refetch()}
+                          invalid={Boolean(validation.errors.category) && !line.category_id}
+                        />
+                      </div>
 
-              <div>
-                <label
-                  htmlFor="expense-amount"
-                  className="mb-1.5 flex items-center justify-between gap-2 text-xs font-bold text-foreground"
+                      <div>
+                        <span className="mb-1 block text-[11px] font-bold text-foreground">
+                          {ar ? `المبلغ (${currencySymbol})` : `Amount (${currencySymbol})`}
+                        </span>
+                        <AmountInput
+                          ref={index === 0 ? amountInputRef : undefined}
+                          label={ar ? "مبلغ البند" : "Line amount"}
+                          dir={ar ? "rtl" : "ltr"}
+                          value={line.unit_price}
+                          onValueChange={(value) => updateAmount(value, index)}
+                          placeholder="0"
+                          className={cn(
+                            POS_FIELD_EMPHASIS_CLASS,
+                            "h-10 w-full rounded-xl px-3 text-sm font-bold",
+                          )}
+                        />
+                      </div>
+
+                      <div className="flex items-end pb-0.5">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={lines.length <= 1}
+                          onClick={() => removeLine(index)}
+                          aria-label={ar ? "حذف البند" : "Remove line"}
+                          className="size-10 text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    <FieldInput
+                      value={line.description}
+                      onValueChange={(value) => updateLineDescription(value, index)}
+                      placeholder={ar ? "بيان هذا البند (اختياري)" : "Line description (optional)"}
+                      className="mt-2 text-xs"
+                    />
+                  </div>
+                );
+              })}
+
+              <div className="flex items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addLine}
+                  className="rounded-xl"
                 >
-                  <span className="flex items-center gap-1.5 text-primary">
-                    <Wallet className="size-3.5" />
-                    {ar
-                      ? `مبلغ المصروف (${currencySymbol}) *`
-                      : `Expense Amount (${currencySymbol}) *`}
-                  </span>
-                  {validation.errors.amount ? (
-                    <span className="text-[11px] font-semibold text-destructive">
-                      {validation.errors.amount}
+                  <Plus className="me-1.5 size-4" />
+                  {ar ? "إضافة بند" : "Add line"}
+                </Button>
+                {lines.length > 1 ? (
+                  <span className="text-xs font-semibold text-muted-foreground">
+                    {ar ? "الإجمالي" : "Total"}:{" "}
+                    <span className="font-mono text-foreground">
+                      {toSystemDigits(money(enteredAmount))}
                     </span>
-                  ) : null}
-                </label>
-                <AmountInput
-                  ref={amountInputRef}
-                  id="expense-amount"
-                  label={ar ? "مبلغ المصروف" : "Expense Amount"}
-                  dir={ar ? "rtl" : "ltr"}
-                  value={primaryLine.unit_price}
-                  onValueChange={updateAmount}
-                  invalid={Boolean(validation.errors.amount)}
-                  data-form-nav
-                  placeholder="0"
-                  className={cn(
-                    POS_FIELD_EMPHASIS_CLASS,
-                    "h-10 w-full rounded-2xl px-3.5 text-sm font-bold",
-                  )}
-                />
+                  </span>
+                ) : null}
               </div>
+              {validation.errors.category ? (
+                <p className="text-[11px] font-semibold text-destructive">
+                  {validation.errors.category}
+                </p>
+              ) : null}
+              {validation.errors.amount ? (
+                <p className="text-[11px] font-semibold text-destructive">
+                  {validation.errors.amount}
+                </p>
+              ) : null}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

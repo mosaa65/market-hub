@@ -1,6 +1,7 @@
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { paymentMethodLabel, toCatalogId } from "@/lib/payments/payment-methods";
+import type { PaymentMethodOverrides } from "@/lib/payments/payment-methods";
 import type {
   CommunicationEventType,
   MessageLanguage,
@@ -84,7 +85,10 @@ function translateStatusToEnglish(status: unknown): string {
   return statusMap[raw] || raw;
 }
 
-export function translatePaymentMethodToArabic(method: unknown): string {
+export function translatePaymentMethodToArabic(
+  method: unknown,
+  overrides?: PaymentMethodOverrides,
+): string {
   if (!method) return "";
   const raw = String(method).trim();
   const normalized = raw.toLowerCase().replace(/[\s-]+/g, "_");
@@ -127,17 +131,20 @@ export function translatePaymentMethodToArabic(method: unknown): string {
     "دفع بأكثر من طريقة": "split",
   };
   const canonicalValue = aliases[raw] || aliases[normalized] || normalized;
-  const label = paymentMethodLabel(canonicalValue, "ar");
+  const label = paymentMethodLabel(canonicalValue, "ar", overrides);
   return label === canonicalValue && /^[a-z0-9_]+$/i.test(label) ? "طريقة دفع أخرى" : label;
 }
 
 export function translatePaymentMethodForLanguage(
   method: unknown,
   language: MessageLanguage,
+  overrides?: PaymentMethodOverrides,
+  methodId?: string | null,
 ): string {
   if (!method) return "";
   const raw = String(method).trim();
-  if (language === "ar") return translatePaymentMethodToArabic(raw);
+  if (methodId) return paymentMethodLabel(methodId, language, overrides);
+  if (language === "ar") return translatePaymentMethodToArabic(raw, overrides);
 
   const aliases: Record<string, string> = {
     نقداً: "cash",
@@ -168,8 +175,9 @@ export function translatePaymentMethodForLanguage(
     "محفظة إلكترونية": "mobile_money",
     "دفع بأكثر من طريقة": "split",
   };
-  const canonical = aliases[raw] || raw.toLowerCase().replace(/[\s-]+/g, "_");
-  const label = paymentMethodLabel(canonical, "en");
+  const rawCode = raw.toLowerCase().replace(/[\s-]+/g, "_");
+  const canonical = aliases[raw] || toCatalogId(rawCode) || rawCode;
+  const label = paymentMethodLabel(canonical, "en", overrides);
   return label === canonical && /^[a-z0-9_]+$/i.test(label) ? "Other payment method" : label;
 }
 
@@ -510,7 +518,14 @@ function extractMessageData(
           : translateStatusToEnglish(rawStatus)
         : null;
       const rawMethod = payment?.method;
-      const methodStr = rawMethod ? translatePaymentMethodForLanguage(rawMethod, language) : null;
+      const methodStr = rawMethod
+        ? translatePaymentMethodForLanguage(
+            rawMethod,
+            language,
+            context.paymentMethodOverrides,
+            payment?.methodId,
+          )
+        : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
       if (fields.showPrices) {
@@ -584,7 +599,14 @@ function extractMessageData(
       const ref = payment?.receiptNumber;
       const dateVal = safeFormatDate(payment?.date, language);
       const rawMethod = payment?.method;
-      const methodStr = rawMethod ? translatePaymentMethodForLanguage(rawMethod, language) : null;
+      const methodStr = rawMethod
+        ? translatePaymentMethodForLanguage(
+            rawMethod,
+            language,
+            context.paymentMethodOverrides,
+            payment?.methodId,
+          )
+        : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
       if (fields.showPrices) {
@@ -763,7 +785,12 @@ function extractMessageData(
       );
       const bal = customer?.balance != null ? amount(customer.balance) : "";
       const methodStr = isPaymentVoucher && payment?.method
-        ? translatePaymentMethodForLanguage(payment.method, language)
+        ? translatePaymentMethodForLanguage(
+            payment.method,
+            language,
+            context.paymentMethodOverrides,
+            payment.methodId,
+          )
         : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
@@ -962,7 +989,7 @@ export function formatConfiguredMessage(
 
     if (data.financialSummary?.length) {
       blocks.push(
-        context.event === "supplier_notice"
+        (context.event === "supplier_notice" || context.event === "supplier_payment_voucher")
           ? `*${ar ? "تفاصيل سند المورد" : "Supplier details"}*`
           : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
       );
@@ -978,7 +1005,7 @@ export function formatConfiguredMessage(
       context.event !== "debt_reminder"
     ) {
       blocks.push(
-        `${context.event === "supplier_notice" ? (ar ? "رصيد المورد" : "Supplier balance") : ar ? "الرصيد الحالي طرفكم" : "Current balance"}: ${data.accountBalance}`,
+        `${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد المورد" : "Supplier balance") : ar ? "الرصيد الحالي طرفكم" : "Current balance"}: ${data.accountBalance}`,
       );
     }
 
@@ -1062,7 +1089,7 @@ export function formatConfiguredMessage(
         ? ar
           ? "💳 *تفاصيل العملية:*"
           : "💳 *Transaction details:*"
-        : context.event === "supplier_notice"
+        : context.event === "supplier_notice" || context.event === "supplier_payment_voucher"
           ? ar
             ? "💳 *تفاصيل سند المورد:*"
             : "💳 *Supplier voucher details:*"
@@ -1088,7 +1115,7 @@ export function formatConfiguredMessage(
     context.event !== "debt_reminder"
   ) {
     sections.push(
-      `⚖️ *${context.event === "supplier_notice" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم:" : "Total account balance:"}* ${data.accountBalance}`,
+      `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم:" : "Total account balance:"}* ${data.accountBalance}`,
     );
   }
 

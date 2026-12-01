@@ -1230,6 +1230,7 @@ export function SalesInvoiceComposer() {
                   date: lastInvoice.doc.date,
                   amount: lastInvoice.paid,
                   method: lastInvoice.paymentMethod,
+                  methodId: lastInvoice.paymentMethod,
                   remainingBalance: Math.max(0, lastInvoice.total - lastInvoice.paid),
                 }
               : null

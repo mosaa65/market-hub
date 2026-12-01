@@ -7,6 +7,7 @@
 
 import { getCachedCompanyProfile, type CompanyProfile } from "@/lib/printing/company-profile";
 import type { StatementResult } from "@/lib/statements/types";
+import type { PaymentMethodOverrides } from "@/lib/payments/payment-methods";
 import { todayKey } from "@/lib/time/business-date";
 import type {
   CommunicationEventType,
@@ -25,6 +26,7 @@ export interface BuildContextOptions {
   customer?: Partial<CustomerContext> | null;
   invoice?: Partial<InvoiceContext> | null;
   payment?: Partial<PaymentContext> | null;
+  paymentMethodOverrides?: PaymentMethodOverrides;
   statement?: Partial<StatementContext> | null;
   milling?: Partial<MillingCommunicationContext> | null;
   millingDocumentNumber?: string | null;
@@ -87,6 +89,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       date: options.payment.date || todayKey(),
       amount: Number(options.payment.amount ?? 0),
       method: options.payment.method || "—",
+      methodId: options.payment.methodId,
       remainingBalance: options.payment.remainingBalance,
       notes: options.payment.notes,
       invoiceNumber: options.payment.invoiceNumber,
@@ -152,6 +155,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     company,
     invoice: invoiceCtx,
     payment: paymentCtx,
+    paymentMethodOverrides: options.paymentMethodOverrides,
     statement: statementCtx,
     milling: millingCtx,
     millingDocumentNumber: options.millingDocumentNumber,

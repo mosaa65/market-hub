@@ -1406,6 +1406,7 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
               date: savedInvoice.doc.date,
               amount: savedInvoice.paid,
               method: paymentMethod,
+              methodId: paymentMethod,
               remainingBalance: savedInvoice.remaining,
             }}
             eventType={sales ? "invoice_created" : "purchase_invoice_share"}
