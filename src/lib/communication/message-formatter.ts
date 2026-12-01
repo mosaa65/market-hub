@@ -206,9 +206,10 @@ function extractMessageData(
       if (fields.showQuantities) {
         if (isDelivery) {
           (milling?.items ?? []).forEach((item) => {
+            const bagUnit = item.itemClass === "RAW_MATERIAL" ? (ar ? " كيس" : " bags") : "";
             const countText =
               item.bags != null && Number(item.bags) > 0
-                ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}`
+                ? `${number(item.bags, language)}${bagUnit}`
                 : item.weightKg != null
                   ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
                   : null;
@@ -218,7 +219,7 @@ function extractMessageData(
 
             const remText =
               item.remainingBags != null
-                ? `${number(item.remainingBags, language)} ${ar ? "كيس" : "bags"}`
+                ? `${number(item.remainingBags, language)}${bagUnit}`
                 : item.remainingWeightKg != null && item.remainingWeightKg > 0
                   ? `${number(item.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`
                   : null;
@@ -301,7 +302,7 @@ function extractMessageData(
             sumRemKg += Number(b.remainingWeightKg) || 0;
             const countText =
               b.remainingBags > 0
-                ? `${number(b.remainingBags, language)} ${ar ? "كيس" : "bags"}${
+                ? `${number(b.remainingBags, language)}${b.itemClass === "RAW_MATERIAL" ? ` ${ar ? "كيس" : "bags"}` : ""}${
                     b.remainingWeightKg > 0
                       ? ` (${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"})`
                       : ""
@@ -311,7 +312,7 @@ function extractMessageData(
           });
           if (milling.fullRemainingBalances.length > 1) {
             custodyLines.push(
-              `───────────────\n${ar ? "إجمالي المتبقي" : "Total remaining"}: ${number(sumRemBags, language)} ${ar ? "كيس" : "bags"} (${number(sumRemKg, language)} ${ar ? "كجم" : "kg"})`,
+              `───────────────\n${ar ? "إجمالي المتبقي" : "Total remaining"}: ${number(sumRemBags, language)} (${number(sumRemKg, language)} ${ar ? "كجم" : "kg"})`,
             );
           }
         }

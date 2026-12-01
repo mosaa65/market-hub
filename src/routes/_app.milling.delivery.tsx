@@ -110,6 +110,7 @@ function MillingDeliveryPage() {
     customer: CustomerOption | undefined;
     items: Array<{
       name: string;
+      itemClass?: string;
       bags: number;
       weightKg: number;
       remainingBags: number;
@@ -383,18 +384,20 @@ function MillingDeliveryPage() {
 
         return {
           itemName: b?.name_ar || "صنف ناتج",
+          itemClass: b?.item_class,
           previousBags: prevBags,
           previousKg: prevKg,
           deliveredBags: delBags,
           deliveredKg: delKg,
           remainingBags: remBags,
           remainingKg: remKg,
-          unit: delBags > 0 ? "كيس" : "كجم",
+          unit: b?.item_class === "RAW_MATERIAL" ? "كيس" : "",
         };
       });
 
       const itemsSnapshot = deliveryLinesPayload.map((l) => ({
         name: l.itemName,
+        itemClass: l.itemClass,
         bags: l.deliveredBags,
         weightKg: l.deliveredKg,
         remainingBags: l.remainingBags,
@@ -746,7 +749,10 @@ function MillingDeliveryPage() {
                               </span>
                             </div>
                             <div className="text-end font-mono text-xs">
-                              <span className="font-bold">{fmtNum(item.bags_balance)} كيس</span>
+                              <span className="font-bold">
+                                {fmtNum(item.bags_balance)}
+                                {item.item_class === "RAW_MATERIAL" && " كيس"}
+                              </span>
                               <span className="ms-1 text-[11px] text-muted-foreground">
                                 ({fmtNum(item.kg_balance)} كجم)
                               </span>
@@ -778,7 +784,8 @@ function MillingDeliveryPage() {
                       >
                         <span>{b.name_ar}</span>
                         <span className="text-[10px] opacity-75 font-mono">
-                          ({fmtNum(b.bags_balance)} كيس)
+                          ({fmtNum(b.bags_balance)}
+                          {b.item_class === "RAW_MATERIAL" && " كيس"})
                         </span>
                       </button>
                     ))}
@@ -870,7 +877,8 @@ function MillingDeliveryPage() {
                               <div className="text-end text-[11px] leading-tight text-muted-foreground">
                                 <span>المتاح: </span>
                                 <span className="font-bold font-mono text-foreground">
-                                  {fmtNum(balBags)} كيس
+                                  {fmtNum(balBags)}
+                                  {b?.item_class === "RAW_MATERIAL" && " كيس"}
                                 </span>
                                 <span className="text-[10px] font-mono ms-1">
                                   ({fmtNum(balKg)} كجم)
@@ -970,7 +978,8 @@ function MillingDeliveryPage() {
                                     : "text-foreground",
                                 )}
                               >
-                                {fmtNum(remBags)} كيس · {fmtNum(remKg)} كجم
+                                {fmtNum(remBags)}
+                                {b?.item_class === "RAW_MATERIAL" && " كيس"} · {fmtNum(remKg)} كجم
                                 {remBags === 0 && remKg === 0 && (
                                   <span className="ms-1 text-[10px] font-bold text-emerald-600">
                                     (خالص)

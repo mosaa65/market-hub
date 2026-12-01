@@ -306,13 +306,13 @@ describe("Communication Engine — Template Engine & Styles", () => {
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("*البركة*"));
     assert.ok(rendered.text.includes("━━━━━━━━━━━━━━━"));
-    assert.ok(rendered.text.includes("📄 *سند تسليم نواتج أمانات*"));
+    assert.ok(rendered.text.includes("📄 *سند تسليم الحبوب ونواتج الطحن*"));
     assert.ok(rendered.text.includes("CD-202611-0011"));
     assert.ok(rendered.text.includes("فيصل الجماعي"));
     assert.ok(!rendered.text.includes("Invalid Date"));
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 كيس"));
-    assert.ok(rendered.text.includes("(المتبقي طرفنا: 40 كيس)"));
+    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10"));
+    assert.ok(rendered.text.includes("(المتبقي طرفنا: 40)"));
     assert.ok(rendered.text.includes("شكراً لتعاملكم معنا — نسعد بخدمتكم دائماً ✨"));
     assert.ok(rendered.canSendWhatsApp);
   });
@@ -347,7 +347,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     });
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
-    assert.ok(rendered.text.includes("📥 *سند استلام أمانات وأجور طحن*"));
+    assert.ok(rendered.text.includes("📥 *سند استلام الحبوب وأجور الطحن*"));
     assert.ok(rendered.text.includes("REC-202611-0022"));
     assert.ok(rendered.text.includes("علي محمد"));
     assert.ok(rendered.text.includes("🌾 *الحبوب المستلمة:*"));
@@ -360,11 +360,11 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     // Also test compact SMS format
     const compact = renderMessage(ctx, { forcedStyle: "compact" });
-    assert.ok(compact.text.includes("سند استلام أمانات"));
+    assert.ok(compact.text.includes("سند استلام رقم"));
     assert.ok(compact.text.includes("بُر أحمر بلدي"));
   });
 
-  it("renders custody delivery displaying delivered item, count, and remaining bags and kg", () => {
+  it("renders custody delivery quantities without assuming a bag unit", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
       company: { name: "البركة", arabicName: "البركة" },
@@ -389,12 +389,37 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("دقيق بر فاخر: 5 كيس"));
-    assert.ok(rendered.text.includes("(المتبقي طرفنا: 15 كيس)"));
+    assert.ok(rendered.text.includes("دقيق بر فاخر: 5"));
+    assert.ok(rendered.text.includes("(المتبقي طرفنا: 15)"));
+    assert.ok(!rendered.text.includes(": 5 كيس"));
+    assert.ok(!rendered.text.includes("المتبقي طرفنا: 15 كيس"));
     assert.ok(!rendered.text.includes("250 كجم"));
     assert.ok(!rendered.text.includes("750 كجم"));
     assert.ok(!rendered.text.includes("نوفمبر"));
     assert.ok(rendered.text.includes("2026/11/10"));
+  });
+
+  it("keeps the bag unit for raw-grain custody deliveries", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      language: "ar",
+      customer: { id: "c-grain", name: "عميل الحبوب" },
+      milling: {
+        stage: "delivery",
+        items: [
+          {
+            name: "قمح بلدي",
+            itemClass: "RAW_MATERIAL",
+            bags: 2,
+            remainingBags: 1,
+          },
+        ],
+      },
+    });
+
+    const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
+    assert.ok(rendered.text.includes("قمح بلدي: 2 كيس"));
+    assert.ok(rendered.text.includes("(المتبقي طرفنا: 1 كيس)"));
   });
 
   it("supports turning off greeting or closing completely", () => {

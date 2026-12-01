@@ -436,8 +436,8 @@ export function MillingDocumentWorkflow({
                   >
                     <span className="font-bold text-foreground">{out.nameAr}</span>
                     <Mono>
-                      المسجل: {fmtNum(out.bagsProduced)} كيس ({fmtNum(out.kgProduced)} كجم) |
-                      المتبقي: {fmtNum(out.bagsRemaining)} كيس
+                      المسجل: {fmtNum(out.bagsProduced)} ({fmtNum(out.kgProduced)} كجم) · المتبقي:{" "}
+                      {fmtNum(out.bagsRemaining)}
                     </Mono>
                   </div>
                 ))}
@@ -475,7 +475,7 @@ export function MillingDocumentWorkflow({
                     <div key={o.itemId} className="flex justify-between text-[11px]">
                       <span>{o.nameAr}</span>
                       <Mono>
-                        {fmtNum(o.bagsRemaining)} كيس / {fmtNum(o.kgRemaining)} كجم
+                        {fmtNum(o.bagsRemaining)} / {fmtNum(o.kgRemaining)} كجم
                       </Mono>
                     </div>
                   ))}

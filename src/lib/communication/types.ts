@@ -77,6 +77,7 @@ export interface StatementContext {
 
 export interface MillingOutputContext {
   name: string;
+  itemClass?: string;
   bags?: number | null;
   weightKg?: number | null;
   remainingBags?: number | null;

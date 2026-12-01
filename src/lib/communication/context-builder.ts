@@ -124,6 +124,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
         options.milling.remainingAmount == null ? null : Number(options.milling.remainingAmount),
       items: options.milling.items?.map((item) => ({
         name: item.name || "",
+        itemClass: item.itemClass,
         bags: item.bags == null ? null : Number(item.bags),
         weightKg: item.weightKg == null ? null : Number(item.weightKg),
         remainingBags: item.remainingBags == null ? null : Number(item.remainingBags),

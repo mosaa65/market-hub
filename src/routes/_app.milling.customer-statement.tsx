@@ -470,7 +470,10 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       sortValue: (r) => Number(r.received_bags),
       cell: (r) => (
         <div className="tabular-nums space-y-1 px-3 text-muted-foreground">
-          <div>{fmtNum(r.received_bags)} كيس</div>
+          <div>
+            {fmtNum(r.received_bags)}
+            {r.item_class === "RAW_MATERIAL" ? " كيس" : ""}
+          </div>
           <div className="text-[10px]">({fmtNum(r.received_kg)} كجم)</div>
         </div>
       ),
@@ -485,7 +488,10 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       sortValue: (r) => Number(r.issued_bags),
       cell: (r) => (
         <div className="tabular-nums space-y-1 px-3 text-muted-foreground">
-          <div>{fmtNum(r.issued_bags)} كيس</div>
+          <div>
+            {fmtNum(r.issued_bags)}
+            {r.item_class === "RAW_MATERIAL" ? " كيس" : ""}
+          </div>
           <div className="text-[10px]">({fmtNum(r.issued_kg)} كجم)</div>
         </div>
       ),
@@ -507,7 +513,10 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
           </span>
         ) : (
           <div className="tabular-nums space-y-1 px-1">
-            <span className="text-sm font-black text-primary">{fmtNum(remB)} كيس</span>
+            <span className="text-sm font-black text-primary">
+              {fmtNum(remB)}
+              {r.item_class === "RAW_MATERIAL" ? " كيس" : ""}
+            </span>
             <div className="text-[11px] font-bold text-foreground">{fmtNum(remK)} كجم</div>
           </div>
         );
@@ -630,7 +639,9 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
                 <div>
                   <span className="text-xl font-black text-primary">
                     {fmtNum(remB)}{" "}
-                    <span className="text-xs font-semibold text-muted-foreground">كيس</span>
+                    {isRaw && (
+                      <span className="text-xs font-semibold text-muted-foreground">كيس</span>
+                    )}
                   </span>
                   <div className="text-xs font-bold text-foreground">{fmtNum(remK)} كجم</div>
                 </div>
@@ -643,19 +654,21 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
             <div>
               <span className="block text-muted-foreground">المستلم (وارد):</span>
               <div className="mt-0.5 font-bold text-foreground">
-                {fmtNum(r.received_bags)} كيس ({fmtNum(r.received_kg)} كجم)
+                {fmtNum(r.received_bags)}
+                {r.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(r.received_kg)} كجم)
               </div>
             </div>
             <div className="border-x border-border/50 px-2">
               <span className="block text-muted-foreground">المنصرف (مطحون):</span>
               <div className="mt-0.5 font-bold text-foreground">
-                {fmtNum(r.issued_bags)} كيس ({fmtNum(r.issued_kg)} كجم)
+                {fmtNum(r.issued_bags)}
+                {r.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(r.issued_kg)} كجم)
               </div>
             </div>
             <div>
               <span className="block text-muted-foreground">الرصيد الحالي:</span>
               <div className="mt-0.5 font-bold text-primary">
-                {isZero ? "مصفاة" : `${fmtNum(remB)} كيس (${fmtNum(remK)} كجم)`}
+                {isZero ? "مصفاة" : `${fmtNum(remB)}${isRaw ? " كيس" : ""} (${fmtNum(remK)} كجم)`}
               </div>
             </div>
           </div>
@@ -740,7 +753,8 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
               <span className="font-semibold text-muted-foreground">مصفاة</span>
             ) : (
               <strong className="font-black text-primary">
-                {fmtNum(remB)} كيس ({fmtNum(remK)} كجم)
+                {fmtNum(remB)}
+                {isRaw ? " كيس" : ""} ({fmtNum(remK)} كجم)
               </strong>
             )}
           </div>
@@ -1732,7 +1746,7 @@ function QuickDeliveryModal({
             deliveredKg: delKg,
             remainingBags: remBags,
             remainingKg: remKg,
-            unit: delBags > 0 ? "كيس" : "كجم",
+            unit: initialRow?.item_class === "RAW_MATERIAL" ? "كيس" : "",
             note: notes.trim() || undefined,
           },
         ],
@@ -1999,7 +2013,7 @@ function CustomerCustodyHistoryModal({
       lines: lines.map((l: any) => ({
         product: `${l.entry_type === "INTAKE" ? "استلام" : l.entry_type === "MILLING" ? "طحن" : "تسليم"} [${l.doc_number || "—"}]`,
         qty: Number(l.bags_in || l.bags_out || 0),
-        unit: "كيس",
+        unit: row.item_class === "RAW_MATERIAL" ? "كيس" : "",
         price: 0,
         total: 0,
         note: `${Number(l.kg_in || l.kg_out || 0)} كجم | ${l.notes || ""}`,
@@ -2008,7 +2022,7 @@ function CustomerCustodyHistoryModal({
       total: 0,
       paid: 0,
       balance: 0,
-      notes: `الرصيد المتبقي الحالي في المستودع: ${fmtNum(row.remaining_bags)} كيس (${fmtNum(row.remaining_kg)} كجم). أمانات عينية خاصة بالعميل.`,
+      notes: `الرصيد المتبقي الحالي في المستودع: ${fmtNum(row.remaining_bags)}${row.item_class === "RAW_MATERIAL" ? " كيس" : ""} (${fmtNum(row.remaining_kg)} كجم). أمانات عينية خاصة بالعميل.`,
     };
     onPrint(doc);
   }
@@ -2071,8 +2085,8 @@ function CustomerCustodyHistoryModal({
               إجمالي الوارد (مستلم)
             </span>
             <p className="font-bold text-foreground text-sm leading-tight">
-              {fmtNum(row.received_bags)} <span className="text-[10px] font-normal">كيس</span> (
-              {fmtNum(row.received_kg)} كجم)
+              {fmtNum(row.received_bags)}
+              {row.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(row.received_kg)} كجم)
             </p>
           </div>
           <div className="flex flex-col items-center justify-center gap-1 rounded-xl bg-muted/40 p-3 text-center">
@@ -2080,15 +2094,15 @@ function CustomerCustodyHistoryModal({
               إجمالي المنصرف (صادر)
             </span>
             <p className="font-bold text-foreground text-sm leading-tight">
-              {fmtNum(row.issued_bags)} <span className="text-[10px] font-normal">كيس</span> (
-              {fmtNum(row.issued_kg)} كجم)
+              {fmtNum(row.issued_bags)}
+              {row.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(row.issued_kg)} كجم)
             </p>
           </div>
           <div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-primary/20 bg-primary/5 p-3 text-center">
             <span className="block text-[11px] font-bold text-primary">الرصيد المتبقي حالياً</span>
             <p className="font-black text-primary text-base leading-tight">
-              {fmtNum(row.remaining_bags)} <span className="text-[10px] font-semibold">كيس</span> (
-              {fmtNum(row.remaining_kg)} كجم)
+              {fmtNum(row.remaining_bags)}
+              {row.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(row.remaining_kg)} كجم)
             </p>
           </div>
         </div>
@@ -2170,12 +2184,12 @@ function CustomerCustodyHistoryModal({
                     </td>
                     <td className="px-3 py-2.5 text-center tabular-nums font-semibold text-emerald-600">
                       {Number(l.bags_in) > 0 || Number(l.kg_in) > 0
-                        ? `${fmtNum(l.bags_in)} كيس (${fmtNum(l.kg_in)} كجم)`
+                        ? `${fmtNum(l.bags_in)}${row.item_class === "RAW_MATERIAL" ? " كيس" : ""} (${fmtNum(l.kg_in)} كجم)`
                         : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-center tabular-nums font-semibold text-rose-600">
                       {Number(l.bags_out) > 0 || Number(l.kg_out) > 0
-                        ? `${fmtNum(l.bags_out)} كيس (${fmtNum(l.kg_out)} كجم)`
+                        ? `${fmtNum(l.bags_out)}${row.item_class === "RAW_MATERIAL" ? " كيس" : ""} (${fmtNum(l.kg_out)} كجم)`
                         : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-muted-foreground text-[11px]">

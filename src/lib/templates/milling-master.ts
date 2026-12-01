@@ -94,14 +94,14 @@ export function renderMillingMasterTemplate(
             isDelivery
               ? `<td style="padding: 10px 8px; text-align: center; font-weight: 600; color: #475569;">${
                   l.previousQty !== undefined
-                    ? `${l.previousQty} ${esc(l.unit || "كيس")}${l.previousKg ? ` (${l.previousKg} كجم)` : ""}`
+                    ? `${l.previousQty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.previousKg ? ` (${l.previousKg} كجم)` : ""}`
                     : "—"
                 }</td>
-                 <td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${l.qty} ${esc(l.unit || "كيس")}${l.currentKg ? ` (${l.currentKg} كجم)` : ""}</td>
+                 <td style="padding: 10px 8px; text-align: center; font-weight: 800; color: #059669;">${l.qty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.currentKg ? ` (${l.currentKg} كجم)` : ""}</td>
                  <td style="padding: 10px 8px; text-align: center; font-weight: 700; color: ${Number(l.remainingQty ?? 0) > 0 ? "#d97706" : "#059669"};">${
                    l.remainingQty !== undefined
-                     ? `${l.remainingQty} ${esc(l.unit || "كيس")}${l.remainingKg ? ` (${l.remainingKg} كجم)` : ""}`
-                     : "0 كيس"
+                     ? `${l.remainingQty}${l.unit ? ` ${esc(l.unit)}` : ""}${l.remainingKg ? ` (${l.remainingKg} كجم)` : ""}`
+                     : "0"
                  }</td>
                  <td style="padding: 10px 8px; text-align: left; font-size: 11px; color: #64748b;">${esc(l.note || "تسليم دفعة")}</td>`
               : `<td style="padding: 10px 8px; color: #475569;">${esc(l.note || l.unit || "—")}</td>
