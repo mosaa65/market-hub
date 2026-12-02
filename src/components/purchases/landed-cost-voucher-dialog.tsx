@@ -99,8 +99,7 @@ export function LandedCostVoucherDialog({
           supplierId: preselectedInvoice.supplier_id || preselectedInvoice.suppliers?.id || "",
           supplierName:
             preselectedInvoice.suppliers?.name || (isRtl ? "مورد الفاتورة" : "Invoice Supplier"),
-          warehouseId:
-            preselectedInvoice.warehouse_id || preselectedInvoice.warehouses?.id || "",
+          warehouseId: preselectedInvoice.warehouse_id || preselectedInvoice.warehouses?.id || "",
           warehouseName:
             preselectedInvoice.warehouses?.name_ar ||
             preselectedInvoice.warehouses?.name ||
@@ -142,23 +141,26 @@ export function LandedCostVoucherDialog({
       try {
         const [{ supabase }] = await Promise.all([import("@/integrations/supabase/client")]);
         const res = await getLandedCostCandidatesFn({
-          data:
-            {
-              supplierId: filterSupplierId || undefined,
-              includeInvoiceId: preselectedInvoice?.id || preselectedInvoiceId || undefined,
-            },
+          data: {
+            supplierId: filterSupplierId || undefined,
+            includeInvoiceId: preselectedInvoice?.id || preselectedInvoiceId || undefined,
+          },
         });
         if (cancelled || runId !== loadRunIdRef.current) return;
 
         let invoices = res.candidateInvoices ?? [];
-        if (preselectedInvoice && !invoices.some((i: any) => i.invoiceId === preselectedInvoice.id)) {
+        if (
+          preselectedInvoice &&
+          !invoices.some((i: any) => i.invoiceId === preselectedInvoice.id)
+        ) {
           invoices = [
             {
               invoiceId: preselectedInvoice.id,
               invoiceNumber: preselectedInvoice.invoice_number || preselectedInvoice.number || "—",
               supplierId: preselectedInvoice.supplier_id || preselectedInvoice.suppliers?.id || "",
               supplierName:
-                preselectedInvoice.suppliers?.name || (isRtl ? "مورد الفاتورة" : "Invoice Supplier"),
+                preselectedInvoice.suppliers?.name ||
+                (isRtl ? "مورد الفاتورة" : "Invoice Supplier"),
               warehouseId:
                 preselectedInvoice.warehouse_id || preselectedInvoice.warehouses?.id || "",
               warehouseName:
@@ -198,9 +200,7 @@ export function LandedCostVoucherDialog({
 
         const targetId = preselectedInvoice?.id || preselectedInvoiceId;
         if (targetId) {
-          setSelectedInvoiceIds((current) =>
-            current.includes(targetId) ? current : [targetId],
-          );
+          setSelectedInvoiceIds((current) => (current.includes(targetId) ? current : [targetId]));
         }
       } catch (e: any) {
         if (!cancelled) {
@@ -416,60 +416,60 @@ export function LandedCostVoucherDialog({
         </div>
       }
     >
-        {/* ═══ بطاقة الفاتورة والمورد المستهدفة ═══ */}
-        {activeInvoice && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-gradient-to-r from-primary/[0.08] via-surface-1 to-surface-2/60 p-3.5 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="grid size-10 place-items-center rounded-xl bg-primary/15 text-primary">
-                <Receipt className="size-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-foreground font-mono">
-                    {activeInvoice.invoiceNumber}
-                  </span>
-                  <StatusBadge
-                    tone={activeInvoice.landedCostStatus === "ALLOCATED" ? "success" : "info"}
-                    className="text-[10px] py-0 px-2"
-                  >
-                    {activeInvoice.landedCostStatus === "ALLOCATED"
-                      ? isRtl
-                        ? "محمل مسبقاً"
-                        : "Allocated"
-                      : isRtl
-                        ? "جاهزة للتحميل"
-                        : "Ready"}
-                  </StatusBadge>
-                </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
-                  <span className="flex items-center gap-1 font-semibold text-foreground">
-                    <Building2 className="size-3.5 text-primary/70" />
-                    {activeInvoice.supplierName}
-                  </span>
-                  <span>•</span>
-                  <span>{activeInvoice.warehouseName}</span>
-                  {activeInvoice.createdAt && (
-                    <>
-                      <span>•</span>
-                      <span className="font-mono">{activeInvoice.createdAt.slice(0, 10)}</span>
-                    </>
-                  )}
-                </div>
-              </div>
+      {/* ═══ بطاقة الفاتورة والمورد المستهدفة ═══ */}
+      {activeInvoice && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-gradient-to-r from-primary/[0.08] via-surface-1 to-surface-2/60 p-3.5 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="grid size-10 place-items-center rounded-xl bg-primary/15 text-primary">
+              <Receipt className="size-5" />
             </div>
-
-            <div className="flex items-center gap-3 ms-auto text-end">
-              <div>
-                <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
-                  {isRtl ? "إجمالي الفاتورة" : "Invoice Total"}
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-foreground font-mono">
+                  {activeInvoice.invoiceNumber}
                 </span>
-                <span className="font-mono text-base font-black text-foreground">
-                  {money(Number(activeInvoice.total) || 0)}
+                <StatusBadge
+                  tone={activeInvoice.landedCostStatus === "ALLOCATED" ? "success" : "info"}
+                  className="text-[10px] py-0 px-2"
+                >
+                  {activeInvoice.landedCostStatus === "ALLOCATED"
+                    ? isRtl
+                      ? "محمل مسبقاً"
+                      : "Allocated"
+                    : isRtl
+                      ? "جاهزة للتحميل"
+                      : "Ready"}
+                </StatusBadge>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground mt-0.5">
+                <span className="flex items-center gap-1 font-semibold text-foreground">
+                  <Building2 className="size-3.5 text-primary/70" />
+                  {activeInvoice.supplierName}
                 </span>
+                <span>•</span>
+                <span>{activeInvoice.warehouseName}</span>
+                {activeInvoice.createdAt && (
+                  <>
+                    <span>•</span>
+                    <span className="font-mono">{activeInvoice.createdAt.slice(0, 10)}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
-        )}
+
+          <div className="flex items-center gap-3 ms-auto text-end">
+            <div>
+              <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
+                {isRtl ? "إجمالي الفاتورة" : "Invoice Total"}
+              </span>
+              <span className="font-mono text-base font-black text-foreground">
+                {money(Number(activeInvoice.total) || 0)}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
         <TabsList className="grid w-full grid-cols-3 mb-4">

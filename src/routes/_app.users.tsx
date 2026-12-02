@@ -484,7 +484,7 @@ function UsersPage() {
       if (useGeneratedPassword) {
         setIssued({
           email: data.email,
-          password: data.password,
+          password: data.password ?? "",
           full_name: data.full_name,
           role: data.role,
           phone: finalPhone || phoneInput || undefined,

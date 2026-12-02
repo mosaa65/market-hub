@@ -37,6 +37,8 @@ export interface VortexMetricCardProps {
   type?: "currency" | "count" | "quantity" | "percentage" | "text";
   isCurrency?: boolean;
   badge?: string;
+  /** حالة تحميل: تُشوب القيمة وتُخفتها بدلاً من عرضها نصياً. */
+  loading?: boolean;
   gradient?: string;
   className?: string;
   onClick?: () => void;
@@ -139,6 +141,7 @@ export function VortexMetricCard({
   type,
   isCurrency,
   badge,
+  loading = false,
   gradient: _gradient,
   className,
   onClick,
@@ -235,10 +238,14 @@ export function VortexMetricCard({
             )}
           </div>
           <div className="flex items-baseline gap-1 pt-0.5">
-            <span className="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono truncate">
-              {displayValue}
-            </span>
-            {finalCurrencySymbol && (
+            {loading ? (
+              <span className="shimmer h-6 w-16 rounded-md bg-surface-3/70 sm:h-8 sm:w-24" />
+            ) : (
+              <span className="text-base sm:text-2xl font-black tracking-tight text-foreground font-mono truncate">
+                {displayValue}
+              </span>
+            )}
+            {finalCurrencySymbol && !loading && (
               <span className="text-[10px] sm:text-xs font-bold text-muted-foreground shrink-0">
                 {finalCurrencySymbol}
               </span>

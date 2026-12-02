@@ -63,7 +63,6 @@ export interface PaymentMethodPickerProps {
   "data-form-nav"?: boolean;
 }
 
-
 function paymentCommandFilter(value: string, search: string): number {
   if (!search) return 1;
   const normVal = normalizeForSearch(value);
@@ -257,7 +256,11 @@ export function PaymentMethodPicker({
             </span>
           </div>
 
-          <Command dir={isRtl ? "rtl" : "ltr"} filter={paymentCommandFilter} className="rounded-none bg-transparent">
+          <Command
+            dir={isRtl ? "rtl" : "ltr"}
+            filter={paymentCommandFilter}
+            className="rounded-none bg-transparent"
+          >
             <CommandInput
               ref={searchInputRef}
               autoFocus

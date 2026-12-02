@@ -276,8 +276,8 @@ export function ProductionCostDetailDrawer({
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        side={isRtl ? "right" : "left"}
-        className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-s border-border/80 shadow-2xl overflow-hidden"
+        side="left"
+        className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-r border-border/80 shadow-2xl overflow-hidden"
         dir={isRtl ? "rtl" : "ltr"}
       >
         {/* Glow ambient top background */}

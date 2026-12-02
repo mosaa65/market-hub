@@ -150,7 +150,9 @@ export class AccountingService {
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
       if (!isOwner && !isManager && !isAccountant) {
-        throw new AuthorizationError("Only an owner, manager or accountant may reverse journal entries");
+        throw new AuthorizationError(
+          "Only an owner, manager or accountant may reverse journal entries",
+        );
       }
 
       const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
@@ -197,9 +199,7 @@ export class AccountingService {
     const entry = await this.accountingRepo.lockEntry(tx, input.entryId);
     if (!entry) throw new NotFoundError("journal entry", input.entryId);
     if (entry.status !== "POSTED") {
-      throw new BusinessRuleError(
-        `Only posted entries can be reversed (status: ${entry.status})`,
-      );
+      throw new BusinessRuleError(`Only posted entries can be reversed (status: ${entry.status})`);
     }
 
     const origLines = await this.accountingRepo.entryLines(tx, input.entryId);
@@ -233,7 +233,9 @@ export class AccountingService {
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
       if (!isOwner && !isManager && !isAccountant) {
-        throw new AuthorizationError("Only an owner, manager or accountant may manage fiscal periods");
+        throw new AuthorizationError(
+          "Only an owner, manager or accountant may manage fiscal periods",
+        );
       }
 
       const period = await this.accountingRepo.lockFiscalPeriod(tx, input.periodId);
@@ -264,7 +266,9 @@ export class AccountingService {
       const isManager = await this.identityRepo.hasRole(tx, session.userId, "manager");
       const isAccountant = await this.identityRepo.hasRole(tx, session.userId, "accountant");
       if (!isOwner && !isManager && !isAccountant) {
-        throw new AuthorizationError("Only an owner, manager or accountant may activate prepaid contracts");
+        throw new AuthorizationError(
+          "Only an owner, manager or accountant may activate prepaid contracts",
+        );
       }
 
       const { rows } = await tx.query<{
@@ -283,7 +287,10 @@ export class AccountingService {
           `Contract ${contract.contract_number} is already in status ${contract.status}`,
         );
       }
-      await tx.query("UPDATE public.prepaid_and_deferred_contracts SET status = 'ACTIVE' WHERE id = $1::uuid", [contractId]);
+      await tx.query(
+        "UPDATE public.prepaid_and_deferred_contracts SET status = 'ACTIVE' WHERE id = $1::uuid",
+        [contractId],
+      );
 
       await tx.query(
         `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)

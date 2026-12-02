@@ -111,7 +111,10 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
     } else {
       const account = props.accounts.find((a) => a.code === effectiveBankCode);
       const bank = props.bankAccounts.find((b) => b.id === bankAccountId);
-      const kindLabel = ledgerKindLabel(effectiveBankCode.startsWith("113") ? "WALLET" : "BANK", "ar");
+      const kindLabel = ledgerKindLabel(
+        effectiveBankCode.startsWith("113") ? "WALLET" : "BANK",
+        "ar",
+      );
       props.onAddLine({
         section: "BANK",
         side: "DEBIT",

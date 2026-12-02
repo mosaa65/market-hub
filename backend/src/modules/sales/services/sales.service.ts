@@ -1,7 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, ValidationError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  ValidationError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { AccountingService } from "../../accounting/services/accounting.service";
@@ -272,7 +276,11 @@ export class SalesService {
       }> = [];
       // 1. الطرف المدين: النقدية المحصلة فعلياً أو الذمم (الآجل)
       if (cashPaid > 0) {
-        if (input.paymentMethod === "split" && input.paymentSplits && input.paymentSplits.length > 0) {
+        if (
+          input.paymentMethod === "split" &&
+          input.paymentSplits &&
+          input.paymentSplits.length > 0
+        ) {
           for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
             const splitAccount = await this.salesRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
@@ -307,9 +315,7 @@ export class SalesService {
       }
       // 2. الطرف الدائن: إيراد المبيعات الصافي (بعد الخصم) مصنّفًا حسب نوع الصنف وضريبة القيمة المضافة.
       // لا يوجد حساب خصم مسموح به منفصل — الخصم يُخصم نسبيًا من الإيراد حسب نوعه.
-      const grossRevenue = round2(
-        [...revenueByAccount.values()].reduce((a, b) => a + b, 0),
-      );
+      const grossRevenue = round2([...revenueByAccount.values()].reduce((a, b) => a + b, 0));
       if (grossRevenue > 0) {
         // توزيع الخصم نسبيًا على حسابات الإيراد لتبقى القيود متوازنة ومصنّفة.
         // نضبط الحساب الأخير لفروق التقريب لضمان أن مجموع صافي الإيراد =
@@ -400,7 +406,8 @@ export class SalesService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
-      if (!input.invoiceId) throw new ValidationError("A sales return must reference its original invoice");
+      if (!input.invoiceId)
+        throw new ValidationError("A sales return must reference its original invoice");
       const { rows: invoices } = await tx.query<{
         customer_id: string | null;
         warehouse_id: string;
@@ -429,9 +436,10 @@ export class SalesService {
       if (new Set(input.items.map((item) => item.invoiceItemId)).size !== input.items.length) {
         throw new ValidationError("Each original invoice line may appear only once in a return");
       }
-      const discountFactor = Number(invoice.subtotal) > 0
-        ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
-        : 1;
+      const discountFactor =
+        Number(invoice.subtotal) > 0
+          ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
+          : 1;
 
       let subtotal = 0;
       let tax = 0;
@@ -458,7 +466,8 @@ export class SalesService {
 
       const revenueByAccount = new Map<string, number>();
       for (const item of input.items) {
-        if (!item.invoiceItemId) throw new ValidationError("Every sales return line must reference an invoice line");
+        if (!item.invoiceItemId)
+          throw new ValidationError("Every sales return line must reference an invoice line");
         const { rows: origins } = await tx.query<{
           quantity: string;
           factor: string;
@@ -479,7 +488,10 @@ export class SalesService {
           [item.invoiceItemId, input.invoiceId, item.productId, item.uomId ?? null],
         );
         const origin = origins[0];
-        if (!origin) throw new BusinessRuleError("Sales return line does not match the original invoice item and unit");
+        if (!origin)
+          throw new BusinessRuleError(
+            "Sales return line does not match the original invoice item and unit",
+          );
         const baseQuantity = Number((item.quantity * Number(origin.factor)).toFixed(3));
         const { rows: returnedRows } = await tx.query<{ quantity: string }>(
           `SELECT coalesce(sum(ri.quantity), 0)::text AS quantity
@@ -489,12 +501,25 @@ export class SalesService {
               AND (ri.invoice_item_id = $3::uuid OR ri.invoice_item_id IS NULL)`,
           [input.invoiceId, item.productId, item.invoiceItemId],
         );
-        if (Number(returnedRows[0]?.quantity ?? 0) + baseQuantity > Number(origin.quantity) + 0.000001) {
-          throw new BusinessRuleError("Sales return exceeds the remaining quantity on the invoice line");
+        if (
+          Number(returnedRows[0]?.quantity ?? 0) + baseQuantity >
+          Number(origin.quantity) + 0.000001
+        ) {
+          throw new BusinessRuleError(
+            "Sales return exceeds the remaining quantity on the invoice line",
+          );
         }
         const lineSubtotal = round2(item.quantity * (item.unitPrice ?? 0) * discountFactor);
-        const revenueCode = origin.item_class === "SERVICE" ? "4311" : origin.item_class === "BY_PRODUCT" ? "4211" : "4111";
-        revenueByAccount.set(revenueCode, round2((revenueByAccount.get(revenueCode) ?? 0) + lineSubtotal));
+        const revenueCode =
+          origin.item_class === "SERVICE"
+            ? "4311"
+            : origin.item_class === "BY_PRODUCT"
+              ? "4211"
+              : "4111";
+        revenueByAccount.set(
+          revenueCode,
+          round2((revenueByAccount.get(revenueCode) ?? 0) + lineSubtotal),
+        );
 
         await this.salesRepo.insertSalesReturnItem(tx, {
           returnId,
@@ -507,7 +532,9 @@ export class SalesService {
           uomId: item.uomId ?? null,
         });
 
-        if ((await this.stockEngine.itemStockEffect(tx, item.productId, "in")) === "STOCK_RECEIPT") {
+        if (
+          (await this.stockEngine.itemStockEffect(tx, item.productId, "in")) === "STOCK_RECEIPT"
+        ) {
           // تقييم استلام المرتجع بتكلفة البيع الأصلية (لا بالمتوسط اللحظي) ليتطابق عكس COGS.
           const originalUnitCost = await this.salesRepo.originalSaleUnitCost(
             tx,
@@ -532,10 +559,21 @@ export class SalesService {
       }
 
       const journalLines: JournalLineInput[] = [...revenueByAccount.entries()].map(
-        ([account_code, debit]) => ({ account_code, debit, memo: `عكس إيراد مرتجع ${returnNumber}` }),
+        ([account_code, debit]) => ({
+          account_code,
+          debit,
+          memo: `عكس إيراد مرتجع ${returnNumber}`,
+        }),
       );
-      if (tax > 0) journalLines.push({ account_code: "2311", debit: tax, memo: `عكس ضريبة مبيعات ${returnNumber}` });
-      const creditApplied = round2(Math.min(total, Math.max(0, Number(invoice.total) - Number(invoice.paid))));
+      if (tax > 0)
+        journalLines.push({
+          account_code: "2311",
+          debit: tax,
+          memo: `عكس ضريبة مبيعات ${returnNumber}`,
+        });
+      const creditApplied = round2(
+        Math.min(total, Math.max(0, Number(invoice.total) - Number(invoice.paid))),
+      );
       const cashRefund = round2(total - creditApplied);
       const cashRefundAccount =
         input.refundMethod === "credit"
@@ -545,10 +583,28 @@ export class SalesService {
         throw new BusinessRuleError("No ledger account is configured for this refund method");
       }
       if (input.refundMethod === "credit") {
-        journalLines.push({ account_code: "1211", credit: total, partner_type: "customer", partner_id: invoice.customer_id, memo: `رصيد دائن مرتجع ${returnNumber}` });
+        journalLines.push({
+          account_code: "1211",
+          credit: total,
+          partner_type: "customer",
+          partner_id: invoice.customer_id,
+          memo: `رصيد دائن مرتجع ${returnNumber}`,
+        });
       } else {
-        if (creditApplied > 0) journalLines.push({ account_code: "1211", credit: creditApplied, partner_type: "customer", partner_id: invoice.customer_id, memo: `تسوية ذمم مرتجع ${returnNumber}` });
-        if (cashRefund > 0) journalLines.push({ account_code: cashRefundAccount!, credit: cashRefund, memo: `استرداد مرتجع ${returnNumber}` });
+        if (creditApplied > 0)
+          journalLines.push({
+            account_code: "1211",
+            credit: creditApplied,
+            partner_type: "customer",
+            partner_id: invoice.customer_id,
+            memo: `تسوية ذمم مرتجع ${returnNumber}`,
+          });
+        if (cashRefund > 0)
+          journalLines.push({
+            account_code: cashRefundAccount!,
+            credit: cashRefund,
+            memo: `استرداد مرتجع ${returnNumber}`,
+          });
       }
 
       const { rows: costRows } = await tx.query<{ item_class: string; cost: string }>(
@@ -560,10 +616,27 @@ export class SalesService {
         [returnId],
       );
       for (const row of costRows) {
-        const inventoryCode = row.item_class === "RAW_MATERIAL" ? "1311" : row.item_class === "BY_PRODUCT" ? "1314" : row.item_class === "FINISHED_GOOD" ? "1313" : row.item_class === "PACKAGING" ? "1315" : "1313";
+        const inventoryCode =
+          row.item_class === "RAW_MATERIAL"
+            ? "1311"
+            : row.item_class === "BY_PRODUCT"
+              ? "1314"
+              : row.item_class === "FINISHED_GOOD"
+                ? "1313"
+                : row.item_class === "PACKAGING"
+                  ? "1315"
+                  : "1313";
         const cost = Number(row.cost);
-        journalLines.push({ account_code: inventoryCode, debit: cost, memo: `مخزون مرتجع ${returnNumber}` });
-        journalLines.push({ account_code: "5111", credit: cost, memo: `عكس تكلفة المبيعات ${returnNumber}` });
+        journalLines.push({
+          account_code: inventoryCode,
+          debit: cost,
+          memo: `مخزون مرتجع ${returnNumber}`,
+        });
+        journalLines.push({
+          account_code: "5111",
+          credit: cost,
+          memo: `عكس تكلفة المبيعات ${returnNumber}`,
+        });
       }
 
       await this.accountingService.createJournalEntryInner(tx, session, {

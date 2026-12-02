@@ -76,9 +76,8 @@ export function SupplierMovementsPanel({
       invoice: movements.filter((row) => row.kind === "invoice").length,
       payment: movements.filter((row) => row.kind === "payment").length,
       return: movements.filter((row) => row.kind === "return").length,
-      opening: movements.filter(
-        (row) => row.kind === "opening" || row.kind === "adjustment",
-      ).length,
+      opening: movements.filter((row) => row.kind === "opening" || row.kind === "adjustment")
+        .length,
     }),
     [movements],
   );
@@ -88,9 +87,7 @@ export function SupplierMovementsPanel({
     if (tab === "invoice") return movements.filter((row) => row.kind === "invoice");
     if (tab === "payment") return movements.filter((row) => row.kind === "payment");
     if (tab === "return") return movements.filter((row) => row.kind === "return");
-    return movements.filter(
-      (row) => row.kind === "opening" || row.kind === "adjustment",
-    );
+    return movements.filter((row) => row.kind === "opening" || row.kind === "adjustment");
   }, [movements, tab]);
 
   const tabs: Array<{ key: TabKey; ar: string; en: string; count: number }> = [
@@ -101,7 +98,14 @@ export function SupplierMovementsPanel({
       ? [{ key: "return" as const, ar: "المرتجعات", en: "Returns", count: counts.return }]
       : []),
     ...(counts.opening > 0
-      ? [{ key: "opening" as const, ar: "رصيد افتتاحي وتسويات", en: "Opening & Adjustments", count: counts.opening }]
+      ? [
+          {
+            key: "opening" as const,
+            ar: "رصيد افتتاحي وتسويات",
+            en: "Opening & Adjustments",
+            count: counts.opening,
+          },
+        ]
       : []),
   ];
 
@@ -274,7 +278,13 @@ export function SupplierMovementsPanel({
                           </b>
                         </span>
                         <span className="text-muted-foreground/40">•</span>
-                        <span className={item.invoice.remaining > 0 ? "text-amber-600 dark:text-amber-300 font-bold" : "text-muted-foreground"}>
+                        <span
+                          className={
+                            item.invoice.remaining > 0
+                              ? "text-amber-600 dark:text-amber-300 font-bold"
+                              : "text-muted-foreground"
+                          }
+                        >
                           {isAr ? "المتبقي:" : "Due:"}{" "}
                           <b>
                             <Ltr>{money(item.invoice.remaining)}</Ltr>

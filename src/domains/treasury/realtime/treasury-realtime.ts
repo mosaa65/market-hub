@@ -18,10 +18,7 @@ export function useTreasuryRealtime(options: TreasuryRealtimeOptions = {}): void
   useEffect(() => {
     realtimeManager.setQueryClient(queryClient);
 
-    const keys: (readonly unknown[])[] = [
-      treasuryKeys.all,
-      accountingKeys.all,
-    ];
+    const keys: (readonly unknown[])[] = [treasuryKeys.all, accountingKeys.all];
     if (queryKey) keys.push(queryKey);
 
     const hVouchers = realtimeManager.subscribe({

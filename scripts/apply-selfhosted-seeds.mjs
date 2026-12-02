@@ -8,7 +8,9 @@ const { Client } = pg;
 const connectionString = process.env.SUPABASE_DB_URL;
 
 if (!connectionString || !process.env.PGPASSWORD) {
-  throw new Error("The guarded self-hosted migration command must set its private database connection first.");
+  throw new Error(
+    "The guarded self-hosted migration command must set its private database connection first.",
+  );
 }
 
 const databaseUrl = new URL(connectionString);
@@ -19,7 +21,9 @@ if (
   databaseUrl.pathname !== "/postgres" ||
   databaseUrl.searchParams.get("sslmode") !== "disable"
 ) {
-  throw new Error("Refusing to seed: the database URL does not match the loopback-only self-hosted production endpoint.");
+  throw new Error(
+    "Refusing to seed: the database URL does not match the loopback-only self-hosted production endpoint.",
+  );
 }
 
 const systemSeeds = [
@@ -58,7 +62,9 @@ await client.connect();
 try {
   const target = await client.query("SELECT current_database() AS database, current_user AS role");
   if (target.rows[0]?.database !== "postgres" || target.rows[0]?.role !== "supabase_admin") {
-    throw new Error("Refusing to seed: connected database identity did not match the expected production database.");
+    throw new Error(
+      "Refusing to seed: connected database identity did not match the expected production database.",
+    );
   }
 
   if (seedMode === "local-additions") {
@@ -66,7 +72,9 @@ try {
       "SELECT count(*)::int AS count, max(version) AS latest FROM supabase_migrations.schema_migrations",
     );
     if (ledger.rows[0]?.count !== 17 || ledger.rows[0]?.latest !== "017") {
-      throw new Error("Refusing local seed: expected all 17 baseline migrations through 017 to be applied.");
+      throw new Error(
+        "Refusing local seed: expected all 17 baseline migrations through 017 to be applied.",
+      );
     }
   }
 
@@ -77,9 +85,10 @@ try {
         ? "Type SEED LOCAL PRODUCTION ADDITIONS to apply platform admins, document numbering, milling catalog, and company defaults to local Docker: "
         : "Type SEED SELF-HOSTED PRODUCTION to apply platform admins, system references, milling catalog, and company defaults to local Docker: ",
     );
-    const expectedConfirmation = seedMode === "local-additions"
-      ? "SEED LOCAL PRODUCTION ADDITIONS"
-      : "SEED SELF-HOSTED PRODUCTION";
+    const expectedConfirmation =
+      seedMode === "local-additions"
+        ? "SEED LOCAL PRODUCTION ADDITIONS"
+        : "SEED SELF-HOSTED PRODUCTION";
     if (confirmation !== expectedConfirmation) {
       throw new Error("Cancelled; no system seeds were applied.");
     }

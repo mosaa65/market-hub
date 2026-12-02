@@ -27,6 +27,8 @@ export interface InvoiceLine {
   qty: number;
   price: number;
   total: number;
+  /** Optional unit name (كيس، كرتون…) shown next to the quantity. */
+  unit?: string;
 }
 
 export interface InvoiceDoc {

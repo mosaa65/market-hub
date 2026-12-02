@@ -560,7 +560,11 @@ export function SalesPage() {
   // Quick Collect trigger مع الحماية الصارمة من السداد المزدوج
   const triggerQuickCollect = (inv: Invoice) => {
     const remaining = Math.max(0, Number(inv.total) - Number(inv.paid));
-    if (remaining <= 0.001 || inv.status === "cancelled" || (inv as any).payment_status === "paid") {
+    if (
+      remaining <= 0.001 ||
+      inv.status === "cancelled" ||
+      (inv as any).payment_status === "paid"
+    ) {
       toast.info(
         isRtl
           ? "هذه الفاتورة مسددة بالكامل ولا تحتاج إلى أي تحصيل إضافي."

@@ -1,4 +1,4 @@
-import { connect } from './db-run.mjs';
+import { connect } from "./db-run.mjs";
 
 const c = await connect();
 await c.connect();
@@ -18,6 +18,6 @@ const res = await c.query(
    WHERE tenant_id = 'default'
    RETURNING plan_id, extra_modules`,
 );
-console.log('UPDATED:', JSON.stringify(res.rows, null, 2));
+console.log("UPDATED:", JSON.stringify(res.rows, null, 2));
 
 await c.end();

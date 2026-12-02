@@ -2,21 +2,15 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { RealtimePostgresChangesPayload } from "@supabase/supabase-js";
 
 export type RealtimeChannelStatus =
-  | "connecting"
-  | "subscribed"
-  | "reconnecting"
-  | "error"
-  | "closed";
+  "connecting" | "subscribed" | "reconnecting" | "error" | "closed";
 
 export type RealtimeSystemState =
-  | "live"
-  | "syncing"
-  | "reconnecting"
-  | "server_unavailable"
-  | "stale"
-  | "read_only";
+  "live" | "syncing" | "reconnecting" | "server_unavailable" | "stale" | "read_only";
 
-export type RealtimePayload<T = any> = RealtimePostgresChangesPayload<T>;
+export type RealtimePayload<T = any> =
+  T extends Record<string, any>
+    ? RealtimePostgresChangesPayload<T>
+    : RealtimePostgresChangesPayload<any>;
 
 export interface RealtimeSubscriptionConfig<T extends { id: string | number } = any> {
   domain: string;

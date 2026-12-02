@@ -75,14 +75,16 @@ for (const p of noSku) {
 await q("COMMIT");
 
 // التحقق
-const rest = (await q(`
+const rest = (
+  await q(`
   select
     (select count(*) from products where name ~ '[\\u0600-\\u06FF]')::int                  as en_arabic,
     (select count(*) from products where sku is null or btrim(sku)='')::int                as no_sku,
     (select count(*) from products where is_active and unit_id is null)::int              as no_unit,
     (select count(*) from products
       where inventory_policy='TRACKED' and sale_price > 0 and coalesce(cost_price,0)=0)::int as no_cost
-`))[0];
+`)
+)[0];
 
 console.log("\n── المتبقي ──");
 console.log(`   اسم إنجليزي بالعربية: ${rest.en_arabic}`);

@@ -23,17 +23,17 @@ export const treasuryVoucherInputSchema = z.object({
 
 export type TreasuryVoucherInput = z.infer<typeof treasuryVoucherInputSchema>;
 
-export class SaveTreasuryVoucherDto extends createZodDto(treasuryVoucherInputSchema) { }
+export class SaveTreasuryVoucherDto extends createZodDto(treasuryVoucherInputSchema) {}
 
 export const postTreasuryVoucherSchema = z.object({
   voucherId: z.string().uuid({ message: "معرف السند مطلوب" }),
 });
 
-export class PostTreasuryVoucherDto extends createZodDto(postTreasuryVoucherSchema) { }
+export class PostTreasuryVoucherDto extends createZodDto(postTreasuryVoucherSchema) {}
 
 export const reverseTreasuryVoucherSchema = z.object({
   voucherId: z.string().uuid({ message: "معرف السند مطلوب" }),
   reason: z.string().min(1, { message: "سبب الإلغاء مطلوب" }),
 });
 
-export class ReverseTreasuryVoucherDto extends createZodDto(reverseTreasuryVoucherSchema) { }
+export class ReverseTreasuryVoucherDto extends createZodDto(reverseTreasuryVoucherSchema) {}

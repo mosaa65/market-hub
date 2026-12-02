@@ -327,7 +327,7 @@ function SupplierPaymentVouchersPage() {
     if (catalogPaymentMethods.length > 0) {
       return catalogPaymentMethods.map((m) => ({
         value: m.legacyValue || m.id,
-        label: isAr ? m.nameAr : m.nameEn,
+        label: (isAr ? m.nameAr : m.nameEn) ?? m.nameAr,
       }));
     }
     return [

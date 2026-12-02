@@ -3,7 +3,11 @@ import type { PoolClient } from "pg";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  NotFoundError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { StockRepository, roundN } from "../../stock/infrastructure/stock.repository";
@@ -42,7 +46,10 @@ export class ProductionService {
     });
   }
 
-  async getOrderCostDetail(session: ServerSession, orderId: string): Promise<Record<string, unknown>> {
+  async getOrderCostDetail(
+    session: ServerSession,
+    orderId: string,
+  ): Promise<Record<string, unknown>> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
       return this.productionRepo.getOrderCostDetail(tx, orderId);
@@ -197,7 +204,9 @@ export class ProductionService {
               remaining = roundN(remaining - take, 3);
             }
             if (remaining > 0) {
-              throw new BusinessRuleError(`رصيد الدفعات الصالحة غير كافٍ للمادة ${product.name_ar}`);
+              throw new BusinessRuleError(
+                `رصيد الدفعات الصالحة غير كافٍ للمادة ${product.name_ar}`,
+              );
             }
           }
         }
@@ -249,7 +258,10 @@ export class ProductionService {
 
         totalMaterialCost = roundN(totalMaterialCost + lineCost, 2);
         const invAccount = product.inventory_account_code || "1311";
-        materialGroupTotals.set(invAccount, roundN((materialGroupTotals.get(invAccount) ?? 0) + lineCost, 2));
+        materialGroupTotals.set(
+          invAccount,
+          roundN((materialGroupTotals.get(invAccount) ?? 0) + lineCost, 2),
+        );
       }
 
       // ── قيد صرف المواد: مدين WIP (1312) / دائن مخزون المواد (1311/1315) ──
@@ -480,7 +492,12 @@ export class ProductionService {
         else if (l.product_id) {
           const lossProduct = await this.productionRepo.getProduct(tx, l.product_id);
           if (lossProduct) {
-            const lossBase = await this.productionRepo.toBaseUnits(tx, lossProduct.id, l.quantity, null);
+            const lossBase = await this.productionRepo.toBaseUnits(
+              tx,
+              lossProduct.id,
+              l.quantity,
+              null,
+            );
             const lossM = await this.productionRepo.calculateMassKg(tx, lossProduct.id, lossBase);
             if (lossM && lossM > 0) mass = lossM;
           }
@@ -546,7 +563,12 @@ export class ProductionService {
           );
         }
 
-        const baseQty = await this.productionRepo.toBaseUnits(tx, product.id, out.quantity, out.uom_id ?? null);
+        const baseQty = await this.productionRepo.toBaseUnits(
+          tx,
+          product.id,
+          out.quantity,
+          out.uom_id ?? null,
+        );
         const factor = out.quantity > 0 ? baseQty / out.quantity : 1;
         const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
         if (mass === null) outputMassComplete = false;
@@ -660,7 +682,10 @@ export class ProductionService {
 
         actualOutputTotal = roundN(actualOutputTotal + allocated, 2);
         const invCode = po.product.inventory_account_code || "1313";
-        outputGroupTotals.set(invCode, roundN((outputGroupTotals.get(invCode) ?? 0) + allocated, 2));
+        outputGroupTotals.set(
+          invCode,
+          roundN((outputGroupTotals.get(invCode) ?? 0) + allocated, 2),
+        );
       }
 
       // ── 6. القيد المحاسبي الختامي: إقفال الإنتاج تحت التشغيل (WIP) والاعتراف بالمنتج التام ──
@@ -857,12 +882,18 @@ export class SmartManufactureService {
 
       for (const o of outputs) {
         const prod = await this.productionRepo.getProduct(tx, o.item_id);
-        const qtyBase = await this.productionRepo.toBaseUnits(tx, o.item_id, Number(o.qty), o.uom_id ?? null);
+        const qtyBase = await this.productionRepo.toBaseUnits(
+          tx,
+          o.item_id,
+          Number(o.qty),
+          o.uom_id ?? null,
+        );
         outputsBase.push({
           itemId: o.item_id,
           qtyBase,
           cost: 0,
-          inventoryAccountCode: prod?.inventory_account_code || (prod?.item_class === "BY_PRODUCT" ? "1314" : "1313"),
+          inventoryAccountCode:
+            prod?.inventory_account_code || (prod?.item_class === "BY_PRODUCT" ? "1314" : "1313"),
         });
       }
 
@@ -876,7 +907,8 @@ export class SmartManufactureService {
       const grainAvgCost =
         before.qty > 0
           ? roundN(before.value / before.qty, 4)
-          : ((await this.stockRepo.productCostPrice(tx, input.grainItemId, input.warehouseId)) ?? 0);
+          : ((await this.stockRepo.productCostPrice(tx, input.grainItemId, input.warehouseId)) ??
+            0);
       const totalGrainCost = roundN(grainAvgCost * grainQtyBase, 2);
 
       // 1. صرف القمح (production_out)

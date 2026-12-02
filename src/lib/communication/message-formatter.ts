@@ -563,7 +563,8 @@ function extractMessageData(
           ? (invoice?.lines ?? []).map((line) => {
               const quantity = number(line.quantity, language);
               const unit = safeLine(line.unit);
-              const lineTotal = fields.showItemPrices && line.total != null ? amount(line.total) : "";
+              const lineTotal =
+                fields.showItemPrices && line.total != null ? amount(line.total) : "";
               const quantityText = fields.showQuantities
                 ? `${quantity}${unit ? ` ${unit}` : ""}`
                 : "";
@@ -785,14 +786,15 @@ function extractMessageData(
         language,
       );
       const bal = customer?.balance != null ? amount(customer.balance) : "";
-      const methodStr = isPaymentVoucher && payment?.method
-        ? translatePaymentMethodForLanguage(
-            payment.method,
-            language,
-            context.paymentMethodOverrides,
-            payment.methodId,
-          )
-        : null;
+      const methodStr =
+        isPaymentVoucher && payment?.method
+          ? translatePaymentMethodForLanguage(
+              payment.method,
+              language,
+              context.paymentMethodOverrides,
+              payment.methodId,
+            )
+          : null;
 
       const financialSummary: Array<{ label: string; value: string }> = [];
       if (isPaymentVoucher && fields.showPrices && payment?.amount != null) {
@@ -990,7 +992,7 @@ export function formatConfiguredMessage(
 
     if (data.financialSummary?.length) {
       blocks.push(
-        (context.event === "supplier_notice" || context.event === "supplier_payment_voucher")
+        context.event === "supplier_notice" || context.event === "supplier_payment_voucher"
           ? `*${ar ? "تفاصيل سند المورد" : "Supplier details"}*`
           : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
       );

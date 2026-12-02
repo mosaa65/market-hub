@@ -204,7 +204,8 @@ export function CustomerMovementsPanel({
                     <span
                       className={`shrink-0 font-mono text-sm font-black tabular-nums ${movementAmountClass}`}
                     >
-                      {movementSign}<Ltr>{money(item.amount)}</Ltr>
+                      {movementSign}
+                      <Ltr>{money(item.amount)}</Ltr>
                     </span>
                   )}
                 </div>

@@ -15,7 +15,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const connectionString = process.env.SUPABASE_DB_URL;
 if (!connectionString || !process.env.PGPASSWORD) {
-  throw new Error("db-rebuild-seeds must run through scripts/db-rebuild-local.mjs (which sets the private connection).");
+  throw new Error(
+    "db-rebuild-seeds must run through scripts/db-rebuild-local.mjs (which sets the private connection).",
+  );
 }
 const databaseUrl = new URL(connectionString);
 if (
@@ -24,7 +26,9 @@ if (
   databaseUrl.username !== "supabase_admin" ||
   databaseUrl.pathname !== "/postgres"
 ) {
-  throw new Error("Refusing to seed: database URL does not match the loopback-only self-hosted endpoint.");
+  throw new Error(
+    "Refusing to seed: database URL does not match the loopback-only self-hosted endpoint.",
+  );
 }
 
 const systemSeeds = [

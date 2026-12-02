@@ -603,12 +603,7 @@ function MillingIntakePage() {
       paidAmount: effectiveFinancials.paid,
       remainingAmount: effectiveFinancials.remaining,
     };
-  }, [
-    createdDocument,
-    effectiveGrainTypeName,
-    effectiveIntakeGrainLines,
-    effectiveFinancials,
-  ]);
+  }, [createdDocument, effectiveGrainTypeName, effectiveIntakeGrainLines, effectiveFinancials]);
 
   // إعادة ضبط الكاونتر لاستلام جديد
   function handleResetCounter() {
@@ -646,9 +641,7 @@ function MillingIntakePage() {
         const target = e.target as HTMLElement | null;
         const isInput =
           target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable);
+          (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
         if (!isInput) {
           e.preventDefault();
           searchInputRef.current?.focus();
@@ -982,7 +975,9 @@ function MillingIntakePage() {
               {/* أزرار سريعة للأصناف المتوفرة تظهر عند عدم وجود أسطر */}
               {lines.length === 0 && !searchQuery && (grainItems.data ?? []).length > 0 && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-semibold text-muted-foreground">أصناف شائعة:</span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    أصناف شائعة:
+                  </span>
                   {(grainItems.data ?? []).slice(0, 5).map((g) => (
                     <button
                       key={g.id}
@@ -993,7 +988,9 @@ function MillingIntakePage() {
                       <Plus className="size-2.5 text-primary" />
                       <span>{g.name_ar || g.name}</span>
                       {g.package_weight_kg ? (
-                        <span className="text-[9px] text-muted-foreground">({g.package_weight_kg} كجم)</span>
+                        <span className="text-[9px] text-muted-foreground">
+                          ({g.package_weight_kg} كجم)
+                        </span>
                       ) : null}
                     </button>
                   ))}
@@ -1010,7 +1007,8 @@ function MillingIntakePage() {
                   </div>
                   <h4 className="text-sm font-bold text-foreground">لم يتم إضافة حبوب بعد</h4>
                   <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                    ابحث عن نوع الحبوب أعلاه لإضافته لسند الاستلام، أو انقر على الأصناف الشائعة للبدء فوراً.
+                    ابحث عن نوع الحبوب أعلاه لإضافته لسند الاستلام، أو انقر على الأصناف الشائعة
+                    للبدء فوراً.
                   </p>
                 </div>
               ) : (
@@ -1208,7 +1206,8 @@ function MillingIntakePage() {
                     </div>
                   </div>
                   <div className="rounded-lg border border-border/60 bg-background/80 px-2.5 py-1 text-xs font-semibold text-muted-foreground shrink-0">
-                    الكمية: <strong className="text-foreground">{fmtNum(billedQuantity)}</strong> {billingUnitLabel}
+                    الكمية: <strong className="text-foreground">{fmtNum(billedQuantity)}</strong>{" "}
+                    {billingUnitLabel}
                   </div>
                 </div>
 

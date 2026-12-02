@@ -1,5 +1,5 @@
 // إصلاح نوع العبوة لأصناف التعبئة — تحديث مع إظهار عدد الصفوف والنتيجة.
-import { connect } from './db-run.mjs';
+import { connect } from "./db-run.mjs";
 
 const client = await connect();
 await client.connect();
@@ -18,7 +18,7 @@ const res = await client.query(`
    WHERE item_class = 'PACKAGING'
      AND name_ar ~ '[0-9]'
 `);
-console.log('rowCount:', res.rowCount);
+console.log("rowCount:", res.rowCount);
 
 const v = await client.query(`
   SELECT p.sku, pt.name_ar AS pkg_type, p.package_weight_kg

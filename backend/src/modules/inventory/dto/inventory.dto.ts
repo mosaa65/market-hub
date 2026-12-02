@@ -56,11 +56,16 @@ export const saveProductUomSettingsSchema = z.object({
   productId: z.string().uuid(),
   companyId: z.number().int().positive().optional().default(1),
   units: z.array(productUomSchema).min(1),
-  barcodes: z.array(z.object({
-    unitId: z.string().uuid(),
-    barcode: z.string().trim().min(1),
-    isPrimary: z.boolean(),
-  })).optional().default([]),
+  barcodes: z
+    .array(
+      z.object({
+        unitId: z.string().uuid(),
+        barcode: z.string().trim().min(1),
+        isPrimary: z.boolean(),
+      }),
+    )
+    .optional()
+    .default([]),
 });
 
 export class SaveProductUomSettingsDto extends createZodDto(saveProductUomSettingsSchema) {}

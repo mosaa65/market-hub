@@ -53,11 +53,7 @@ import {
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
 import { money } from "@/lib/format";
-import {
-  formatFormalDate,
-  formatFormalDateTime,
-  toSystemDigits,
-} from "@/lib/format-preferences";
+import { formatFormalDate, formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -215,7 +211,9 @@ export function VortexSupplierDetailsSheet({
   const { lang } = useI18n();
   const isAr = lang === "ar";
 
-  const [activeTab, setActiveTab] = useState<"all" | "invoices" | "payments" | "returns" | "adjustments" | "profile">("all");
+  const [activeTab, setActiveTab] = useState<
+    "all" | "invoices" | "payments" | "returns" | "adjustments" | "profile"
+  >("all");
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
@@ -259,10 +257,7 @@ export function VortexSupplierDetailsSheet({
 
     const totalPurchases = invoices.reduce((acc, curr) => acc + (curr.amount || 0), 0);
     const totalPaid = payments.reduce((acc, curr) => acc + (curr.amount || 0), 0);
-    const totalRemaining = invoices.reduce(
-      (acc, curr) => acc + (curr.invoice?.remaining ?? 0),
-      0,
-    );
+    const totalRemaining = invoices.reduce((acc, curr) => acc + (curr.invoice?.remaining ?? 0), 0);
     const totalReturns = returns.reduce((acc, curr) => acc + (curr.amount || 0), 0);
 
     return {
@@ -288,13 +283,14 @@ export function VortexSupplierDetailsSheet({
     if (!supplier?.phone) return;
     const phone = normalizeWhatsAppPhone(supplier.phone);
     if (!phone) return;
-    const msg = customMessage !== undefined
-      ? customMessage
-      : supplierMessage({
-          supplierName: supplier.name,
-          balance: String(Number(balance || 0)),
-          lang: isAr ? "ar" : "en",
-        });
+    const msg =
+      customMessage !== undefined
+        ? customMessage
+        : supplierMessage({
+            name: supplier.name,
+            balance: String(Number(balance || 0)),
+            lang: isAr ? "ar" : "en",
+          });
     openWhatsApp(phone, msg);
   };
 
@@ -389,9 +385,7 @@ export function VortexSupplierDetailsSheet({
                 <span
                   className={cn(
                     "absolute -bottom-0.5 -end-0.5 size-4 rounded-full border-2 border-background ring-1 ring-border shadow-xs flex items-center justify-center",
-                    supplier.is_active !== false
-                      ? "bg-emerald-500"
-                      : "bg-muted-foreground",
+                    supplier.is_active !== false ? "bg-emerald-500" : "bg-muted-foreground",
                   )}
                   title={
                     supplier.is_active !== false
@@ -429,7 +423,13 @@ export function VortexSupplierDetailsSheet({
                         supplier.is_active !== false ? "bg-emerald-500" : "bg-muted-foreground",
                       )}
                     />
-                    {supplier.is_active !== false ? (isAr ? "نشط" : "Active") : (isAr ? "غير نشط" : "Inactive")}
+                    {supplier.is_active !== false
+                      ? isAr
+                        ? "نشط"
+                        : "Active"
+                      : isAr
+                        ? "غير نشط"
+                        : "Inactive"}
                   </span>
 
                   {supplier.is_system && (
@@ -691,7 +691,9 @@ export function VortexSupplierDetailsSheet({
               <div className="flex items-center gap-2">
                 <ScaleIcon className="size-4 text-indigo-500 shrink-0" />
                 <span className="font-bold text-foreground">
-                  {isAr ? "ما هي «التسوية المحاسبية» في حركات المورد؟" : "What is an Accounting Adjustment?"}
+                  {isAr
+                    ? "ما هي «التسوية المحاسبية» في حركات المورد؟"
+                    : "What is an Accounting Adjustment?"}
                 </span>
               </div>
               <button
@@ -699,7 +701,13 @@ export function VortexSupplierDetailsSheet({
                 onClick={() => setShowAdjustmentHelp(!showAdjustmentHelp)}
                 className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
               >
-                {showAdjustmentHelp ? (isAr ? "إخفاء التوضيح" : "Hide") : (isAr ? "توضيح التفاصيل" : "Explain")}
+                {showAdjustmentHelp
+                  ? isAr
+                    ? "إخفاء التوضيح"
+                    : "Hide"
+                  : isAr
+                    ? "توضيح التفاصيل"
+                    : "Explain"}
               </button>
             </div>
 
@@ -712,16 +720,28 @@ export function VortexSupplierDetailsSheet({
                 </p>
                 <ul className="list-disc list-inside space-y-1 ps-1 text-foreground/90">
                   <li>
-                    <strong className="text-foreground">{isAr ? "تسوية إضافة (+):" : "Credit Adjustment (+):"}</strong>{" "}
-                    {isAr ? "زيادة مستحقات المورد (مثلاً: فروقات فواتير سابقة، مصاريف نقل أو خدمات إضافية لم تُدرج بالفاتورة)." : "Increases supplier payable dues (e.g. unbilled extra fees or corrections)."}
+                    <strong className="text-foreground">
+                      {isAr ? "تسوية إضافة (+):" : "Credit Adjustment (+):"}
+                    </strong>{" "}
+                    {isAr
+                      ? "زيادة مستحقات المورد (مثلاً: فروقات فواتير سابقة، مصاريف نقل أو خدمات إضافية لم تُدرج بالفاتورة)."
+                      : "Increases supplier payable dues (e.g. unbilled extra fees or corrections)."}
                   </li>
                   <li>
-                    <strong className="text-foreground">{isAr ? "تسوية خصم (−):" : "Debit Adjustment (−):"}</strong>{" "}
-                    {isAr ? "تخفيض مستحقات المورد (مثلاً: خصم تجاري ممنوح بعد الفاتورة، تعويض عن بضاعة تالفة، أو تصحيح مبالغ زائدة)." : "Reduces supplier dues (e.g. post-invoice commercial discounts or defect compensation)."}
+                    <strong className="text-foreground">
+                      {isAr ? "تسوية خصم (−):" : "Debit Adjustment (−):"}
+                    </strong>{" "}
+                    {isAr
+                      ? "تخفيض مستحقات المورد (مثلاً: خصم تجاري ممنوح بعد الفاتورة، تعويض عن بضاعة تالفة، أو تصحيح مبالغ زائدة)."
+                      : "Reduces supplier dues (e.g. post-invoice commercial discounts or defect compensation)."}
                   </li>
                   <li>
-                    <strong className="text-foreground">{isAr ? "الرصيد الافتتاحي:" : "Opening Balance:"}</strong>{" "}
-                    {isAr ? "رصيد أول المدة المرحل عند بدء العمل بالنظام لتوثيق مستحقات المورد السابقة." : "Initial carried-forward balance when system was first launched."}
+                    <strong className="text-foreground">
+                      {isAr ? "الرصيد الافتتاحي:" : "Opening Balance:"}
+                    </strong>{" "}
+                    {isAr
+                      ? "رصيد أول المدة المرحل عند بدء العمل بالنظام لتوثيق مستحقات المورد السابقة."
+                      : "Initial carried-forward balance when system was first launched."}
                   </li>
                 </ul>
               </div>
@@ -741,13 +761,33 @@ export function VortexSupplierDetailsSheet({
               <div className="flex flex-wrap items-center gap-1 rounded-xl border border-border/80 bg-surface/80 p-1">
                 {[
                   { key: "all" as const, label: isAr ? "الكل" : "All", count: activity.length },
-                  { key: "invoices" as const, label: isAr ? "فواتير الشراء" : "Purchases", count: invoices.length },
-                  { key: "payments" as const, label: isAr ? "سندات الصرف" : "Payments", count: payments.length },
+                  {
+                    key: "invoices" as const,
+                    label: isAr ? "فواتير الشراء" : "Purchases",
+                    count: invoices.length,
+                  },
+                  {
+                    key: "payments" as const,
+                    label: isAr ? "سندات الصرف" : "Payments",
+                    count: payments.length,
+                  },
                   ...(returns.length > 0
-                    ? [{ key: "returns" as const, label: isAr ? "المرتجعات" : "Returns", count: returns.length }]
+                    ? [
+                        {
+                          key: "returns" as const,
+                          label: isAr ? "المرتجعات" : "Returns",
+                          count: returns.length,
+                        },
+                      ]
                     : []),
                   ...(adjustments.length > 0
-                    ? [{ key: "adjustments" as const, label: isAr ? "التسويات والأرصدة" : "Adjustments", count: adjustments.length }]
+                    ? [
+                        {
+                          key: "adjustments" as const,
+                          label: isAr ? "التسويات والأرصدة" : "Adjustments",
+                          count: adjustments.length,
+                        },
+                      ]
                     : []),
                   { key: "profile" as const, label: isAr ? "بيانات الاتصال" : "Profile & Info" },
                 ].map((tab) => (
@@ -799,7 +839,15 @@ export function VortexSupplierDetailsSheet({
                     }
                   >
                     <ArrowUpDown className="size-3 text-primary" />
-                    <span>{sortOrder === "desc" ? (isAr ? "الأحدث" : "Newest") : (isAr ? "الأقدم" : "Oldest")}</span>
+                    <span>
+                      {sortOrder === "desc"
+                        ? isAr
+                          ? "الأحدث"
+                          : "Newest"
+                        : isAr
+                          ? "الأقدم"
+                          : "Oldest"}
+                    </span>
                   </Button>
 
                   <div className="relative min-w-[160px] sm:w-48">
@@ -831,7 +879,9 @@ export function VortexSupplierDetailsSheet({
                 <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-3.5">
                   <h4 className="text-xs font-bold text-foreground flex items-center gap-2">
                     <Building2 className="size-4 text-primary" />
-                    <span>{isAr ? "بيانات المورد والمراسلة" : "Supplier & Contact Information"}</span>
+                    <span>
+                      {isAr ? "بيانات المورد والمراسلة" : "Supplier & Contact Information"}
+                    </span>
                   </h4>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -840,7 +890,9 @@ export function VortexSupplierDetailsSheet({
                       <div className="flex items-center gap-2.5">
                         <Phone className="size-4 text-primary" />
                         <div>
-                          <p className="text-[10px] text-muted-foreground">{isAr ? "رقم الهاتف" : "Phone"}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {isAr ? "رقم الهاتف" : "Phone"}
+                          </p>
                           <p className="font-mono font-bold text-foreground">
                             {supplier.phone ? <Ltr>{supplier.phone}</Ltr> : "—"}
                           </p>
@@ -854,7 +906,11 @@ export function VortexSupplierDetailsSheet({
                             className="grid size-7 place-items-center rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                             title={isAr ? "نسخ الرقم" : "Copy"}
                           >
-                            {copiedPhone ? <Check className="size-3.5 text-emerald-500" /> : <Copy className="size-3.5" />}
+                            {copiedPhone ? (
+                              <Check className="size-3.5 text-emerald-500" />
+                            ) : (
+                              <Copy className="size-3.5" />
+                            )}
                           </button>
                           <a
                             href={`tel:${supplier.phone}`}
@@ -872,7 +928,9 @@ export function VortexSupplierDetailsSheet({
                       <div className="flex items-center gap-2.5 min-w-0">
                         <Mail className="size-4 text-primary shrink-0" />
                         <div className="min-w-0">
-                          <p className="text-[10px] text-muted-foreground">{isAr ? "البريد الإلكتروني" : "Email"}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {isAr ? "البريد الإلكتروني" : "Email"}
+                          </p>
                           <p className="font-mono font-bold text-foreground truncate">
                             {supplier.email || "—"}
                           </p>
@@ -893,7 +951,9 @@ export function VortexSupplierDetailsSheet({
                     <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-surface/50 p-3 sm:col-span-2">
                       <MapPin className="size-4 text-primary shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <p className="text-[10px] text-muted-foreground">{isAr ? "العنوان والمقر" : "Address"}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {isAr ? "العنوان والمقر" : "Address"}
+                        </p>
                         <p className="font-bold text-foreground">
                           {supplier.address || (isAr ? "غير محدد" : "Not specified")}
                         </p>
@@ -905,7 +965,9 @@ export function VortexSupplierDetailsSheet({
                       <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-surface/50 p-3">
                         <Calendar className="size-4 text-primary shrink-0" />
                         <div>
-                          <p className="text-[10px] text-muted-foreground">{isAr ? "تاريخ التسجيل" : "Registered Date"}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {isAr ? "تاريخ التسجيل" : "Registered Date"}
+                          </p>
                           <p className="font-mono font-bold text-foreground">
                             {formatFormalDate(supplier.created_at, { isRtl: isAr })}
                           </p>
@@ -917,7 +979,9 @@ export function VortexSupplierDetailsSheet({
                     <div className="flex items-center gap-2.5 rounded-xl border border-border/60 bg-surface/50 p-3">
                       <Sparkles className="size-4 text-primary shrink-0" />
                       <div>
-                        <p className="text-[10px] text-muted-foreground">{isAr ? "نوع الكيان" : "Entity Type"}</p>
+                        <p className="text-[10px] text-muted-foreground">
+                          {isAr ? "نوع الكيان" : "Entity Type"}
+                        </p>
                         <p className="font-bold text-foreground">
                           {supplier.is_system
                             ? isAr
@@ -933,7 +997,9 @@ export function VortexSupplierDetailsSheet({
 
                   {supplier.notes && (
                     <div className="rounded-xl border border-border/60 bg-surface/30 p-3 text-xs">
-                      <p className="text-[10px] font-semibold text-muted-foreground">{isAr ? "ملاحظات إضافية" : "Notes"}</p>
+                      <p className="text-[10px] font-semibold text-muted-foreground">
+                        {isAr ? "ملاحظات إضافية" : "Notes"}
+                      </p>
                       <p className="mt-1 text-foreground whitespace-pre-wrap">{supplier.notes}</p>
                     </div>
                   )}
@@ -945,7 +1011,9 @@ export function VortexSupplierDetailsSheet({
                 {loadingActivity ? (
                   <div className="flex items-center justify-center gap-2 rounded-2xl border border-border/70 p-10 text-xs text-muted-foreground">
                     <Clock className="size-4 animate-spin text-primary" />
-                    <span>{isAr ? "جارٍ تحميل وترتيب حركات المورد..." : "Loading timeline..."}</span>
+                    <span>
+                      {isAr ? "جارٍ تحميل وترتيب حركات المورد..." : "Loading timeline..."}
+                    </span>
                   </div>
                 ) : filteredItems.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-border/80 bg-surface/30 py-10 text-center">
@@ -1428,7 +1496,9 @@ function CompactSupplierMovementRow({
                 <span
                   className={cn(
                     "font-bold text-xs sm:text-sm tabular-nums",
-                    invRemaining > 0 ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground",
+                    invRemaining > 0
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-muted-foreground",
                   )}
                 >
                   <Ltr>{money(invRemaining)}</Ltr>
@@ -1452,7 +1522,11 @@ function CompactSupplierMovementRow({
                   />
                 </div>
                 <div className="flex items-center justify-between text-[10px] text-muted-foreground font-mono">
-                  <span>{isAr ? `تم سداد ${toSystemDigits(paidPercent)}% من الفاتورة` : `${paidPercent}% paid`}</span>
+                  <span>
+                    {isAr
+                      ? `تم سداد ${toSystemDigits(paidPercent)}% من الفاتورة`
+                      : `${paidPercent}% paid`}
+                  </span>
                   {onOpenInvoice && cleanRef && (
                     <button
                       type="button"

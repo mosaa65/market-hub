@@ -315,7 +315,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // المالك يملك صلاحيات كافة الأدوار التشغيلية تلقائياً
       if (roles.includes("owner")) return true;
       // المدير يملك صلاحيات المحاسب والكاشير وأمين المستودع تلقائياً
-      if (roles.includes("manager") && (r === "accountant" || r === "cashier" || r === "warehouse")) return true;
+      if (roles.includes("manager") && (r === "accountant" || r === "cashier" || r === "warehouse"))
+        return true;
       return roles.includes(r);
     },
     retryPermissionLoad: () => retryPermissionLoadRef.current(),

@@ -19,6 +19,8 @@ export interface CustomerReceiptVoucherData {
   invoiceNumber?: string | null;
   notes?: string | null;
   remainingBalance?: number | null;
+  /** رقم المرجع / الحوالة (اختياري). */
+  reference?: string | null;
 }
 
 export interface SupplierPaymentVoucherData {
@@ -34,6 +36,8 @@ export interface SupplierPaymentVoucherData {
   accountCode?: string | null;
   notes?: string | null;
   remainingBalance?: number | null;
+  /** رقم المرجع / الحوالة (اختياري). */
+  reference?: string | null;
 }
 
 /**

@@ -81,7 +81,15 @@ export class InventoryController {
   @ApiOperation({ summary: "استلام مادة مملوكة للعميل" })
   async receiveCustomerOwnedStock(
     @CurrentUser() session: ServerSession,
-    @Body() body: { customerId: string; productId: string; warehouseId: string; quantity: number; unitCost?: number; note?: string | null },
+    @Body()
+    body: {
+      customerId: string;
+      productId: string;
+      warehouseId: string;
+      quantity: number;
+      unitCost?: number;
+      note?: string | null;
+    },
   ) {
     return this.inventoryService.receiveCustomerOwnedStock(session, body);
   }
@@ -91,7 +99,14 @@ export class InventoryController {
   @ApiOperation({ summary: "تسليم مادة مملوكة للعميل" })
   async releaseCustomerOwnedStock(
     @CurrentUser() session: ServerSession,
-    @Body() body: { customerId: string; productId: string; warehouseId: string; quantity: number; note?: string | null },
+    @Body()
+    body: {
+      customerId: string;
+      productId: string;
+      warehouseId: string;
+      quantity: number;
+      note?: string | null;
+    },
   ) {
     return this.inventoryService.releaseCustomerOwnedStock(session, body);
   }
@@ -99,10 +114,7 @@ export class InventoryController {
   @Post("policy/save")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "حفظ سياسة الصنف" })
-  async saveItemPolicy(
-    @CurrentUser() session: ServerSession,
-    @Body() body: any,
-  ) {
+  async saveItemPolicy(@CurrentUser() session: ServerSession, @Body() body: any) {
     return this.inventoryService.saveItemPolicy(session, body);
   }
 
@@ -119,10 +131,7 @@ export class InventoryController {
   @Post("policy/approve")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "اعتماد تغيير سياسة الصنف مع التدقيق" })
-  async approveItemPolicyChange(
-    @CurrentUser() session: ServerSession,
-    @Body() body: any,
-  ) {
+  async approveItemPolicyChange(@CurrentUser() session: ServerSession, @Body() body: any) {
     return this.inventoryService.approveItemPolicyChange(session, body);
   }
 }

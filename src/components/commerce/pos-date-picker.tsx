@@ -352,23 +352,23 @@ export function PosDatePicker({
           {/* ─── 1. شاشة الجوال (Mobile: sm:hidden) ───
               يظهر كزر أيقونة تقويم أنيق ومدمج لا يشوه الواجهة إطلاقاً */}
           {compactMobile && (
-          <button
-            type="button"
-            onClick={() => setOpen((prev) => !prev)}
-            disabled={disabled}
-            aria-label={resolvedLabel}
-            aria-expanded={open}
-            title={`${resolvedLabel}: ${formatDate(value, resolvedLang)}`}
-            className={cn(
-              "pos-date-icon",
-              "grid size-9 shrink-0 place-items-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs lg:hidden",
-              "transition hover:border-primary/40 hover:bg-primary/5 active:scale-95",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
-              "disabled:cursor-not-allowed disabled:opacity-60",
-            )}
-          >
-            <CalendarDays className="size-4 shrink-0" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setOpen((prev) => !prev)}
+              disabled={disabled}
+              aria-label={resolvedLabel}
+              aria-expanded={open}
+              title={`${resolvedLabel}: ${formatDate(value, resolvedLang)}`}
+              className={cn(
+                "pos-date-icon",
+                "grid size-9 shrink-0 place-items-center rounded-full border border-border/80 bg-surface text-primary shadow-2xs lg:hidden",
+                "transition hover:border-primary/40 hover:bg-primary/5 active:scale-95",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
+                "disabled:cursor-not-allowed disabled:opacity-60",
+              )}
+            >
+              <CalendarDays className="size-4 shrink-0" />
+            </button>
           )}
 
           {/* ─── 2. شاشات اللابتوب والديسكتوب (Desktop: hidden sm:flex) ───

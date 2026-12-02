@@ -14,10 +14,10 @@ export async function executeDirectStockIn(args: {
   unitCost?: number | null;
   note?: string | null;
 }): Promise<{ ok: boolean }> {
-    return nestApi.stock.directStockIn(args);
-  }
+  return nestApi.stock.directStockIn(args);
+}
 
-  export async function executeStockTransfer(args: {
+export async function executeStockTransfer(args: {
   fromWarehouseId: string;
   toWarehouseId: string;
   transferDate?: string | null;

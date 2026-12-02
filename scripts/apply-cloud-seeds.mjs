@@ -12,14 +12,19 @@ if (!projectRef) {
 }
 
 if (!connectionString) {
-  throw new Error("SUPABASE_DB_URL is required for SQL seed files. Set it to this project's direct database URL; the value is never printed.");
+  throw new Error(
+    "SUPABASE_DB_URL is required for SQL seed files. Set it to this project's direct database URL; the value is never printed.",
+  );
 }
 
 const databaseUrl = new URL(connectionString);
 const databaseUser = decodeURIComponent(databaseUrl.username);
-const directConnection = databaseUrl.hostname === `db.${projectRef}.supabase.co` && databaseUser === "postgres";
+const directConnection =
+  databaseUrl.hostname === `db.${projectRef}.supabase.co` && databaseUser === "postgres";
 if (!directConnection) {
-  throw new Error(`Database URL host/user does not identify linked project ${projectRef}. Use its direct database host.`);
+  throw new Error(
+    `Database URL host/user does not identify linked project ${projectRef}. Use its direct database host.`,
+  );
 }
 
 const repoRoot = process.cwd();

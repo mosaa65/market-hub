@@ -26,14 +26,20 @@ const MIGRATIONS = join(REPO, "supabase/migrations");
 const DB_VOLUME = join(STACK, "volumes/db/data");
 const DB_CONTAINER = "vortex-erp-premium-db";
 const COMPOSE_ARGS = [
-  "--project-name", "supabase",
-  "--env-file", join(STACK, ".env"),
-  "-f", join(STACK, "docker-compose.yml"),
-  "-f", join(STACK, "docker-compose.local-production.override.yaml"),
+  "--project-name",
+  "supabase",
+  "--env-file",
+  join(STACK, ".env"),
+  "-f",
+  join(STACK, "docker-compose.yml"),
+  "-f",
+  join(STACK, "docker-compose.local-production.override.yaml"),
 ];
 
 function envValue(file, name) {
-  const line = readFileSync(file, "utf8").split(/\r?\n/).find((l) => l.startsWith(name + "="));
+  const line = readFileSync(file, "utf8")
+    .split(/\r?\n/)
+    .find((l) => l.startsWith(name + "="));
   if (!line) throw new Error(`Missing ${name} in ${file}`);
   return line.slice(name.length + 1).trim();
 }
@@ -57,28 +63,61 @@ function waitForInitComplete() {
   while (Date.now() < deadline) {
     const logs = containerLogs();
     if (/\berror\b/i.test(logs) && /migrate\.sh|initdb|init-scripts/i.test(logs)) {
-      const detail = logs.split(/\r?\n/).filter((l) => /error|FATAL/i.test(l)).slice(-8).join("\n");
+      const detail = logs
+        .split(/\r?\n/)
+        .filter((l) => /error|FATAL/i.test(l))
+        .slice(-8)
+        .join("\n");
       throw new Error(
         "PostgreSQL image bootstrap failed; the data volume is half-initialized.\n" +
-        "Delete deploy/supabase-stack/volumes/db/data and re-run.\n" + detail
+          "Delete deploy/supabase-stack/volumes/db/data and re-run.\n" +
+          detail,
       );
     }
     if (/init process complete; ready for start up/i.test(logs)) return;
     // حاوية أُعيد تشغيلها على مجلد بيانات مهيأ مسبقًا (لا تهيئة هذه المرة)
     if (/Skipping initialization/i.test(logs)) return;
-    spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 2"], { encoding: "utf8" });
+    spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 2"], {
+      encoding: "utf8",
+    });
   }
   throw new Error("PostgreSQL image bootstrap did not finish within 10 minutes.");
 }
 
 function psql(sql, user = "supabase_admin") {
-  return docker("exec", "-e", "PGHOST=127.0.0.1", DB_CONTAINER, "psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-Atqc", sql);
+  return docker(
+    "exec",
+    "-e",
+    "PGHOST=127.0.0.1",
+    DB_CONTAINER,
+    "psql",
+    "-U",
+    user,
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-Atqc",
+    sql,
+  );
 }
 
 // أوامر psql لأي ملف: نثبّت PGhost على TCP حتى لا يعتمد الاتصال على مقبس
 // /var/run/postgresql الذي يستخدمه الخادم المؤقت أثناء تهيئة الصورة.
 function psqlArgs(user = "supabase_admin") {
-  return ["exec", "-e", "PGHOST=127.0.0.1", DB_CONTAINER, "psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1"];
+  return [
+    "exec",
+    "-e",
+    "PGHOST=127.0.0.1",
+    DB_CONTAINER,
+    "psql",
+    "-U",
+    user,
+    "-d",
+    "postgres",
+    "-v",
+    "ON_ERROR_STOP=1",
+  ];
 }
 
 function psqlFile(localPath) {
@@ -87,7 +126,9 @@ function psqlFile(localPath) {
   const r = spawnSync("docker", [...psqlArgs(), "--quiet", "-f", remote], { encoding: "utf8" });
   docker("exec", DB_CONTAINER, "rm", "-f", remote);
   const output = (r.stdout || "") + (r.stderr || "");
-  const errors = output.split("\n").filter((l) => /\berror\b|\bFATAL\b/i.test(l) && !/NOTICE/i.test(l));
+  const errors = output
+    .split("\n")
+    .filter((l) => /\berror\b|\bFATAL\b/i.test(l) && !/NOTICE/i.test(l));
   if (r.status !== 0 || errors.length) {
     throw new Error(`psql ${localPath} failed:\n${errors.join("\n") || output.slice(-1500)}`);
   }
@@ -105,16 +146,29 @@ if (!existsSync(appEnv) || !existsSync(join(STACK, ".env"))) {
   throw new Error("Local production env files missing; refusing to run.");
 }
 if (envValue(appEnv, "SUPABASE_TARGET") !== "docker") {
-  throw new Error("Refusing rebuild: deploy/.env.local-production is not the isolated docker target.");
+  throw new Error(
+    "Refusing rebuild: deploy/.env.local-production is not the isolated docker target.",
+  );
 }
 
 // ─── 1) نسخة احتياطية ─────────────────────────────────────────────────────────
 if (process.env.SKIP_BACKUP !== "1") {
   console.log("[1/6] Backup before rebuild...");
-  const r = spawnSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(REPO, "scripts/backup-local-production.ps1")], { stdio: "inherit", shell: false });
+  const r = spawnSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      join(REPO, "scripts/backup-local-production.ps1"),
+    ],
+    { stdio: "inherit", shell: false },
+  );
   if (r.status !== 0) throw new Error("Backup failed; rebuild aborted.");
 } else {
-  console.log("[1/6] Backup skipped (SKIP_BACKUP=1).");}
+  console.log("[1/6] Backup skipped (SKIP_BACKUP=1).");
+}
 
 // ─── 2) إعادة إنشاء قاعدة فارغة ───────────────────────────────────────────────
 console.log("[2/6] Stopping stack and recreating an empty database volume...");
@@ -131,18 +185,34 @@ waitForInitComplete();
 // 2) ثم انتظر جاهزية PostgreSQL الفعلي عبر TCP (يتجاوز الخادم المؤقت ويتحقق من المصادقة)
 let ready = false;
 for (let i = 0; i < 60; i++) {
-  try { psql("SELECT 1"); ready = true; break; }
-  catch { spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 2"], { encoding: "utf8" }); }
+  try {
+    psql("SELECT 1");
+    ready = true;
+    break;
+  } catch {
+    spawnSync("powershell", ["-NoProfile", "-Command", "Start-Sleep -Seconds 2"], {
+      encoding: "utf8",
+    });
+  }
 }
 if (!ready) throw new Error("PostgreSQL did not become ready after volume recreation.");
 
 // 3) تأكد أن الأدوار النظامية تستطيع الاتصال بكلمات المرور الخاصة بها
 const socketUserCheck = docker(
-  "exec", DB_CONTAINER, "psql", "-U", "supabase_admin", "-d", "postgres", "-Atqc",
-  "SELECT count(*) FROM pg_authid WHERE rolname IN ('authenticator','supabase_auth_admin','supabase_storage_admin') AND rolpassword IS NOT NULL"
+  "exec",
+  DB_CONTAINER,
+  "psql",
+  "-U",
+  "supabase_admin",
+  "-d",
+  "postgres",
+  "-Atqc",
+  "SELECT count(*) FROM pg_authid WHERE rolname IN ('authenticator','supabase_auth_admin','supabase_storage_admin') AND rolpassword IS NOT NULL",
 ).trim();
 if (socketUserCheck !== "3") {
-  throw new Error("PostgreSQL bootstrap did not set service role passwords; the volume is half-initialized. Delete deploy/supabase-stack/volumes/db/data and re-run.");
+  throw new Error(
+    "PostgreSQL bootstrap did not set service role passwords; the volume is half-initialized. Delete deploy/supabase-stack/volumes/db/data and re-run.",
+  );
 }
 
 // ─── 3) مخططات Supabase الأساسية + ترقيع ما لا توفره الصورة ────────────────
@@ -152,11 +222,15 @@ psqlFile(join(REPO, "scripts/db-rebuild-patches.sql"));
 // ─── 4) ترحيلات التطبيق ───────────────────────────────────────────────────────
 console.log("[4/5] Applying application migrations...");
 // سجل الترحيلات قد لا توفره صورة db — ننشئه قبل تطبيق أي ترحيل
-psql("CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text NOT NULL PRIMARY KEY, statements text[], name text NOT NULL); ALTER TABLE supabase_migrations.schema_migrations OWNER TO supabase_admin");
+psql(
+  "CREATE SCHEMA IF NOT EXISTS supabase_migrations; CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text NOT NULL PRIMARY KEY, statements text[], name text NOT NULL); ALTER TABLE supabase_migrations.schema_migrations OWNER TO supabase_admin",
+);
 // مسح شامل لمخطط public قبل الترحيلات — يضمن أن كل جولة تبدأ من صفحة بيضاء
 // (مخلفات جولة فاشلة لا تفسد الترحيلات غير الـ idempotent مثل 001 و 002)
 psqlFile(join(REPO, "scripts/db-rebuild-clean-public.sql"));
-const migFiles = readdirSync(MIGRATIONS).filter((f) => /^\d+_/.test(f)).sort();
+const migFiles = readdirSync(MIGRATIONS)
+  .filter((f) => /^\d+_/.test(f))
+  .sort();
 for (const f of migFiles) {
   const ver = f.match(/^(\d+)_/)[1];
   const remote = "/tmp/mig-" + f;
@@ -165,10 +239,15 @@ for (const f of migFiles) {
   docker("exec", DB_CONTAINER, "rm", "-f", remote);
   if (r.status !== 0) {
     const output = (r.stdout || "") + (r.stderr || "");
-    const errors = output.split("\n").filter((l) => /\berror\b|\bFATAL\b/i.test(l)).join("\n");
+    const errors = output
+      .split("\n")
+      .filter((l) => /\berror\b|\bFATAL\b/i.test(l))
+      .join("\n");
     throw new Error(`Migration ${f} failed:\n${errors || output.slice(-2000)}`);
   }
-  psql(`INSERT INTO supabase_migrations.schema_migrations(version, statements, name) VALUES ('${ver}', '{}', '${f.replace(/'/g, "''")}') ON CONFLICT DO NOTHING`);
+  psql(
+    `INSERT INTO supabase_migrations.schema_migrations(version, statements, name) VALUES ('${ver}', '{}', '${f.replace(/'/g, "''")}') ON CONFLICT DO NOTHING`,
+  );
   console.log(`   applied ${f}`);
 }
 
@@ -197,7 +276,13 @@ const checks = [
 console.log("\n─── Verification ───");
 for (const [label, sql] of checks) {
   let out;
-  try { out = psql(sql); } catch (e) { out = "(table missing: " + e.message.split("\n")[0] + ")"; }
+  try {
+    out = psql(sql);
+  } catch (e) {
+    out = "(table missing: " + e.message.split("\n")[0] + ")";
+  }
   console.log(`  ${label}: ${out}`);
 }
-console.log("\n✅ Database rebuilt clean from scratch. Create the first owner with: npm run db:selfhosted:owner:local");
+console.log(
+  "\n✅ Database rebuilt clean from scratch. Create the first owner with: npm run db:selfhosted:owner:local",
+);

@@ -272,7 +272,9 @@ export async function loadCustomerStatement(
 
   const rows = (ledgerRes.data ?? []) as CustomerLedgerRow[];
   const baseEntries = rows.map(toLedgerEntry);
-  const entries = attachPaymentAllocations(await enrichReferences(baseEntries, fallbackLabel, lang));
+  const entries = attachPaymentAllocations(
+    await enrichReferences(baseEntries, fallbackLabel, lang),
+  );
 
   return {
     entity,

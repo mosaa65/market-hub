@@ -10,7 +10,17 @@
  *     تغييره من نفس مكوّن اختيار القيد المستخدم في السجل.
  *   - أن الأقسام التي لا تخصّ شاشةً ما غير موجودة أصلاً في قائمتها.
  */
-import { Users, Truck, Wallet, Landmark, Building2, Scale, Coins, BookOpen, Package } from "lucide-react";
+import {
+  Users,
+  Truck,
+  Wallet,
+  Landmark,
+  Building2,
+  Scale,
+  Coins,
+  BookOpen,
+  Package,
+} from "lucide-react";
 
 import type { OpeningSection } from "@/lib/opening-balances";
 

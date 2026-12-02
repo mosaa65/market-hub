@@ -49,7 +49,9 @@ for (const r of (
 
 // 5) تصنيف غير موجود
 for (const r of (
-  await c.query(`select coalesce(sku, id::text) k from products where category_id is null and is_active`)
+  await c.query(
+    `select coalesce(sku, id::text) k from products where category_id is null and is_active`,
+  )
 ).rows)
   note("بلا تصنيف", `${r.k}`);
 
@@ -72,9 +74,7 @@ for (const r of (
 
 // 8) سلعة غير قابلة للبيع ولا الشراء
 for (const r of (
-  await c.query(
-    `select sku from products where not is_sellable and not is_purchasable`,
-  )
+  await c.query(`select sku from products where not is_sellable and not is_purchasable`)
 ).rows)
   note("غير قابل للبيع ولا الشراء", `${r.sku}`);
 

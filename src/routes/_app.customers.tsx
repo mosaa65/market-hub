@@ -130,6 +130,10 @@ interface Customer {
   loyalty_points: number;
   is_active: boolean;
   created_at: string;
+  /** حقول اختيارية تُقرأ من قاعدة البيانات عند توفرها (عرض فقط). */
+  notes?: string | null;
+  commercial_reg?: string | null;
+  tax_number?: string | null;
 }
 
 type FilterType = "all" | "debt" | "credit" | "active";
@@ -226,35 +230,40 @@ function CustomersPage() {
   const [viewingInvoiceLines, setViewingInvoiceLines] = useState<any[]>([]);
   const [loadingInvoiceLines, setLoadingInvoiceLines] = useState(false);
 
-  const handleOpenInvoiceByNumber = useCallback(async (invoiceNumber: string) => {
-    try {
-      const { data: inv, error } = await supabase
-        .from("sales_invoices")
-        .select("*, customers(name, phone), warehouses(name, name_ar)")
-        .eq("invoice_number", invoiceNumber)
-        .maybeSingle();
+  const handleOpenInvoiceByNumber = useCallback(
+    async (invoiceNumber: string) => {
+      try {
+        const { data: inv, error } = await supabase
+          .from("sales_invoices")
+          .select("*, customers(name, phone), warehouses(name, name_ar)")
+          .eq("invoice_number", invoiceNumber)
+          .maybeSingle();
 
-      if (error || !inv) {
-        toast.error(lang === "ar" ? "تعذر العثور على الفاتورة" : "Invoice not found");
-        return;
+        if (error || !inv) {
+          toast.error(lang === "ar" ? "تعذر العثور على الفاتورة" : "Invoice not found");
+          return;
+        }
+
+        setViewingInvoice(inv);
+        setLoadingInvoiceLines(true);
+        const { data: lines } = await supabase
+          .from("sales_invoice_items")
+          .select(
+            "id,quantity,unit_price,tax,total,line_type,stock_effect,entered_quantity,entered_unit_price,uom_id,uom_conversion_factor,products(name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar)",
+          )
+          .eq("invoice_id", inv.id);
+
+        setViewingInvoiceLines(lines ?? []);
+      } catch {
+        toast.error(
+          lang === "ar" ? "حدث خطأ أثناء تحميل تفاصيل الفاتورة" : "Error loading invoice details",
+        );
+      } finally {
+        setLoadingInvoiceLines(false);
       }
-
-      setViewingInvoice(inv);
-      setLoadingInvoiceLines(true);
-      const { data: lines } = await supabase
-        .from("sales_invoice_items")
-        .select(
-          "id,quantity,unit_price,tax,total,line_type,stock_effect,entered_quantity,entered_unit_price,uom_id,uom_conversion_factor,products(name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar)",
-        )
-        .eq("invoice_id", inv.id);
-
-      setViewingInvoiceLines(lines ?? []);
-    } catch {
-      toast.error(lang === "ar" ? "حدث خطأ أثناء تحميل تفاصيل الفاتورة" : "Error loading invoice details");
-    } finally {
-      setLoadingInvoiceLines(false);
-    }
-  }, [lang]);
+    },
+    [lang],
+  );
 
   useEffect(() => {
     const sync = () => setDigitPreferenceVersion((version) => version + 1);
@@ -1503,9 +1512,7 @@ function CustomersPage() {
                 payment_method: viewingInvoice.payment_method,
                 note: viewingInvoice.note,
                 warehouseName:
-                  viewingInvoice.warehouses?.name_ar ||
-                  viewingInvoice.warehouses?.name ||
-                  null,
+                  viewingInvoice.warehouses?.name_ar || viewingInvoice.warehouses?.name || null,
               }
             : null
         }

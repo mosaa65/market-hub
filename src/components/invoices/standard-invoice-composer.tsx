@@ -1396,7 +1396,7 @@ export function StandardInvoiceComposer({ kind }: { kind: Kind }) {
                 ? savedInvoice.doc.lines.map((line) => ({
                     name: line.product,
                     quantity: line.qty,
-                    unit: line.unit || null,
+                    unit: line.unit ?? null,
                     total: line.total,
                   }))
                 : undefined,

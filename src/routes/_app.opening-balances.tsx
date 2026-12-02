@@ -212,7 +212,10 @@ export function OpeningBalancesPage() {
   useRealtimeSubscription({
     domain: "opening-balances",
     table: "opening_balance_documents",
-    queryKeys: [["opening", "documents"], ["opening", "lines"]],
+    queryKeys: [
+      ["opening", "documents"],
+      ["opening", "lines"],
+    ],
     mode: "invalidate",
     debounceMs: 250,
   });
@@ -541,7 +544,9 @@ export function OpeningBalancesPage() {
           : { date: row.effective_date, time: "" };
         return (
           <div className="flex flex-col gap-0.5 py-0.5">
-            <span className="font-mono text-xs font-bold text-foreground">{row.document_number}</span>
+            <span className="font-mono text-xs font-bold text-foreground">
+              {row.document_number}
+            </span>
             <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
               <span>{row.effective_date}</span>
               {dateTime.time && (
@@ -1110,7 +1115,8 @@ export function OpeningBalancesPage() {
               <span>عكس القيد الافتتاحي ({targetReverseRow?.document_number})</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              سيتم إنشاء قيد محاسبي عكسي آلياً في الأستاذ العام وتعديل كشوف حسابات العملاء والموردين. هذا الإجراء نهائي ولا يمكن التراجع عنه.
+              سيتم إنشاء قيد محاسبي عكسي آلياً في الأستاذ العام وتعديل كشوف حسابات العملاء
+              والموردين. هذا الإجراء نهائي ولا يمكن التراجع عنه.
             </DialogDescription>
           </DialogHeader>
 
@@ -1146,7 +1152,11 @@ export function OpeningBalancesPage() {
               disabled={!reverseReason.trim() || reverse.isPending}
               className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {reverse.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Undo2 className="size-3.5" />}
+              {reverse.isPending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <Undo2 className="size-3.5" />
+              )}
               <span>{reverse.isPending ? "جاري العكس..." : "تأكيد العكس"}</span>
             </button>
           </DialogFooter>

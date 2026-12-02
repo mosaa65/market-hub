@@ -27,7 +27,9 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { FieldInput } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { VortexDrawerDialog } from "@/components/vortex-ui";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { VortexDateBadge, VortexDrawerDialog } from "@/components/vortex-ui";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { ExpenseStatusBadge, ExpensePaymentBadge } from "./expense-status-badge";
@@ -50,11 +52,13 @@ import {
   FileText,
   Lock,
   Printer,
+  Receipt,
   RotateCcw,
   Send,
   Share2,
   Undo2,
   Upload,
+  User,
   X,
 } from "lucide-react";
 import { printInvoice } from "@/lib/invoice-print";
@@ -75,12 +79,14 @@ export function ExpenseDetailDrawer({
 }) {
   const { t, lang } = useI18n();
   const { hasRole } = useAuth();
+  const { currencySymbol } = useCompanyCurrency();
   const ar = lang === "ar";
   const { data, isLoading, error, refetch } = useExpenseDetail(open ? entryId : null);
   const mutations = useExpenseMutations();
   const lookups = useExpenseLookups();
 
   const [tab, setTab] = useState<TabKey>("lines");
+  const [copiedRef, setCopiedRef] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   /** هوية محاولة الدفع الحالية: تبقى ثابتة عبر إعادة المحاولة وتتغير في نافذة جديدة. */
   const [payAttemptKey, setPayAttemptKey] = useState(() => Date.now().toString(36));
@@ -110,22 +116,390 @@ export function ExpenseDetailDrawer({
     }
   }
 
+  const handleCopyRef = () => {
+    if (!entry?.reference || typeof navigator === "undefined" || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(entry.reference);
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 1800);
+  };
+
   return (
     <>
-      <VortexDrawerDialog
-        open={open}
-        onOpenChange={onOpenChange}
-        size="xl"
-        /* لوحة تنزلق من اليسار على سطح المكتب — نفس إحساس تفاصيل فاتورة المبيعات.
-         * الجوال يبقى Bottom Sheet كما هو. */
-        desktopSide="left"
-        icon={<FileText className="size-5" />}
-        eyebrow={entry ? t(`expenses.type.${entry.entry_type}`) : undefined}
-        title={entry?.reference ?? (ar ? "مصروف" : "Expense")}
-        subtitle={entry?.description ?? undefined}
-        footer={
-          entry ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          side="left"
+          className="w-full sm:max-w-xl md:max-w-2xl p-0 flex flex-col h-full bg-background/95 backdrop-blur-xl border-r border-border/80 shadow-2xl overflow-hidden"
+          dir={ar ? "rtl" : "ltr"}
+        >
+          {/* Glow ambient top background */}
+          <div className="absolute -top-12 -right-12 size-48 rounded-full bg-primary/15 blur-3xl pointer-events-none" />
+
+          {/* ─── Luxury Header matching Production & Invoice Sheets ─── */}
+          <div className="shrink-0 p-5 sm:p-6 border-b border-border/60 bg-muted/20">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/30 bg-primary/10 text-primary shadow-xs">
+                  <Receipt className="size-6 stroke-[2.2]" />
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <SheetTitle className="text-lg sm:text-xl font-black text-foreground tracking-tight font-mono">
+                      {entry?.reference ?? (ar ? "تفاصيل المصروف" : "Expense Details")}
+                    </SheetTitle>
+                    {entry?.reference && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCopyRef}
+                        className="h-7 px-2 gap-1 text-[11px] rounded-lg"
+                        title={ar ? "نسخ رقم المصروف" : "Copy expense #"}
+                      >
+                        {copiedRef ? (
+                          <>
+                            <Check className="size-3 text-emerald-500 stroke-[3]" />
+                            <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                              {ar ? "تم النسخ" : "Copied"}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="size-3 text-muted-foreground" />
+                            <span>{ar ? "نسخ" : "Copy"}</span>
+                          </>
+                        )}
+                      </Button>
+                    )}
+                  </div>
+
+                  <SheetDescription className="text-xs text-muted-foreground flex items-center gap-2 mt-1 flex-wrap">
+                    <span className="font-semibold text-foreground">
+                      {entry ? t(`expenses.type.${entry.entry_type}`) : ar ? "سند مصروف" : "Expense"}
+                    </span>
+                    {entry?.expense_date && (
+                      <>
+                        <span>•</span>
+                        <VortexDateBadge date={entry.expense_date} variant="formal" />
+                      </>
+                    )}
+                    {(entry?.supplier_name || entry?.employee_name || entry?.payee_name) && (
+                      <>
+                        <span>•</span>
+                        <span className="flex items-center gap-1 font-medium text-foreground/80">
+                          <User className="size-3 text-muted-foreground" />
+                          {entry.supplier_name ?? entry.employee_name ?? entry.payee_name}
+                        </span>
+                      </>
+                    )}
+                  </SheetDescription>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ─── Scrollable Body ─── */}
+          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 custom-scrollbar">
+            {isLoading || !entry ? (
+              error ? (
+                <div className="flex flex-col items-center gap-3 py-16 text-center">
+                  <AlertTriangle className="size-8 text-destructive" />
+                  <p className="text-sm text-muted-foreground">
+                    {ar ? "تعذّر تحميل المصروف." : "The expense could not be loaded."}
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                    {t("common.retry")}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <Skeleton className="h-24 w-full rounded-2xl" />
+                  <Skeleton className="h-32 w-full rounded-2xl" />
+                </div>
+              )
+            ) : (
+              <>
+                {/* Status Badge Strip */}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <ExpenseStatusBadge
+                      status={entry.status}
+                      paid={Number(entry.paid_amount)}
+                      total={Number(entry.total_amount)}
+                      showLock
+                    />
+                    {entry.source_kind === "LEGACY" ? (
+                      <span className="rounded-full border border-border/70 bg-surface-2 px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        {t("expenses.legacy_badge")}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="font-mono text-[11px] text-muted-foreground">
+                    {entry.due_date
+                      ? `${ar ? "يستحق:" : "Due:"} ${formatFormalDate(entry.due_date, { isRtl: ar })}`
+                      : ""}
+                    {entry.posting_date
+                      ? ` · ${ar ? "مُرحّل:" : "Posted:"} ${formatFormalDate(entry.posting_date, { isRtl: ar })}`
+                      : ""}
+                  </div>
+                </div>
+
+                {/* Alerts */}
+                {overdue ? (
+                  <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive flex items-center gap-2">
+                    <AlertTriangle className="size-4 shrink-0" />
+                    <span>
+                      {ar
+                        ? `متأخر عن تاريخ الاستحقاق (${formatFormalDate(entry.due_date, { isRtl: ar })})`
+                        : `Overdue since ${formatFormalDate(entry.due_date, { isRtl: ar })}`}
+                    </span>
+                  </div>
+                ) : null}
+
+                {entry.rejection_reason ? (
+                  <div className="rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs text-destructive">
+                    <span className="font-bold">{ar ? "سبب الرفض: " : "Rejection reason: "}</span>
+                    {entry.rejection_reason}
+                  </div>
+                ) : null}
+
+                {entry.cancel_reason ? (
+                  <div className="rounded-2xl border border-border/70 bg-muted/40 p-3.5 text-xs text-muted-foreground">
+                    <span className="font-bold text-foreground">
+                      {ar ? "سبب الإلغاء: " : "Cancellation reason: "}
+                    </span>
+                    {entry.cancel_reason}
+                  </div>
+                ) : null}
+
+                {/* 1. Financial Overview Cards (Matching Production / Invoice Drawer) */}
+                <div className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-3">
+                  <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3 space-y-0.5 min-w-0 col-span-2 lg:col-span-1">
+                    <span className="text-[11px] font-bold text-primary block truncate">
+                      {ar ? "إجمالي المصروف" : "Total Expense"}
+                    </span>
+                    <p className="font-mono text-base sm:text-lg leading-tight font-black text-primary tabular-nums truncate">
+                      {moneyCell(entry.total_amount)}
+                      <span className="text-[10px] sm:text-xs font-normal ms-1 text-muted-foreground">
+                        {entry.currency_symbol || currencySymbol}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3 space-y-0.5 min-w-0">
+                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 block truncate">
+                      {t("common.paid")}
+                    </span>
+                    <p className="font-mono text-base sm:text-lg leading-tight font-black text-emerald-600 dark:text-emerald-400 tabular-nums truncate">
+                      {moneyCell(entry.paid_amount)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-0.5 min-w-0">
+                    <span className="text-[11px] font-bold text-muted-foreground block truncate">
+                      {t("expenses.remaining")}
+                    </span>
+                    <p
+                      className={cn(
+                        "font-mono text-base sm:text-lg leading-tight font-black tabular-nums truncate",
+                        Number(entry.remaining_amount) > 0
+                          ? "text-amber-600 dark:text-amber-400"
+                          : "text-foreground",
+                      )}
+                    >
+                      {moneyCell(entry.remaining_amount)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Settlement progress */}
+                {Number(entry.total_amount) > 0 &&
+                (entry.status === "POSTED" ||
+                  entry.status === "PARTIALLY_PAID" ||
+                  entry.status === "PAID") ? (
+                  <div className="rounded-2xl border border-border/60 bg-card/70 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-semibold">
+                      <span className="text-muted-foreground">
+                        {ar ? "نسبة السداد" : "Settlement Progress"}
+                      </span>
+                      <span className="font-mono text-foreground">
+                        {Math.round(
+                          paymentProgress(Number(entry.paid_amount), Number(entry.total_amount)),
+                        )}
+                        %
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-[width] duration-300",
+                          entry.status === "PAID" ? "bg-emerald-500" : "bg-primary",
+                        )}
+                        style={{
+                          width: `${paymentProgress(Number(entry.paid_amount), Number(entry.total_amount))}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                {entry.description ? (
+                  <div className="rounded-2xl border border-border/60 bg-muted/20 px-4 py-3 text-xs text-foreground/90 leading-relaxed">
+                    <span className="text-[10px] font-bold text-muted-foreground block mb-1">
+                      {ar ? "البيان / الوصف" : "Description"}
+                    </span>
+                    {entry.description}
+                  </div>
+                ) : null}
+
+                {/* Dimensions */}
+                {(() => {
+                  const dims: { label: string; value: string | null | undefined }[] = [
+                    { label: t("expenses.field.warehouse"), value: entry.warehouse_name },
+                    { label: t("expenses.field.project"), value: entry.project_name },
+                    {
+                      label: ar ? "رقم فاتورة المورد" : "Supplier invoice",
+                      value: entry.supplier_invoice_number,
+                    },
+                  ];
+                  if (entry.tax_mode !== "NONE") {
+                    dims.push({
+                      label: ar ? "معالجة الضريبة" : "Tax treatment",
+                      value: entry.tax_recoverable
+                        ? ar
+                          ? "قابلة للاسترداد"
+                          : "Recoverable"
+                        : ar
+                          ? "ضمن تكلفة المصروف"
+                          : "Included in expense cost",
+                    });
+                  }
+                  if (entry.approval_required_rank >= 50) {
+                    dims.push({
+                      label: ar ? "مستوى الاعتماد" : "Approval level",
+                      value: ar ? "المالك" : "Owner",
+                    });
+                  }
+                  dims.push({ label: ar ? "أنشأه" : "Created by", value: entry.created_by_name });
+                  const visible = dims.filter((d) => d.value && String(d.value).trim() !== "");
+                  if (!visible.length) return null;
+                  return (
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {visible.map((d) => (
+                        <Meta key={d.label} label={d.label} value={d.value} />
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {/* Pill Tabs */}
+                <div className="flex gap-1 rounded-xl bg-muted/50 p-1 border border-border/50 overflow-x-auto">
+                  {(
+                    [
+                      [
+                        "lines",
+                        ar
+                          ? `البنود (${data?.lines.length ?? 0})`
+                          : `Lines (${data?.lines.length ?? 0})`,
+                      ],
+                      [
+                        "payments",
+                        ar
+                          ? `الدفعات (${data?.payments.length ?? 0})`
+                          : `Payments (${data?.payments.length ?? 0})`,
+                      ],
+                      ["timeline", ar ? "السجل" : "Timeline"],
+                      ["files", ar ? "المرفقات" : "Attachments"],
+                    ] as [TabKey, string][]
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTab(key)}
+                      className={cn(
+                        "flex-1 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-bold transition-all",
+                        tab === key
+                          ? "bg-background text-foreground shadow-xs border border-border/60"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {tab === "lines" ? <LinesTab detail={data as ExpenseDetail} /> : null}
+                {tab === "payments" ? (
+                  <PaymentsTab
+                    detail={data as ExpenseDetail}
+                    onReverse={(paymentId) =>
+                      void run(() =>
+                        mutations.reversePayment.mutateAsync({
+                          paymentId,
+                          entryId: entry.id,
+                        }),
+                      )
+                    }
+                    canReverse={entry.can_reverse || entry.can_pay}
+                  />
+                ) : null}
+                {tab === "timeline" ? <TimelineTab detail={data as ExpenseDetail} /> : null}
+                {tab === "files" ? (
+                  <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border/70 py-10 text-center">
+                    <Upload className="size-6 text-muted-foreground" />
+                    {entry.can_edit ? (
+                      <label className="cursor-pointer rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold hover:bg-muted">
+                        {ar ? "رفع مستند" : "Upload document"}
+                        <input
+                          type="file"
+                          className="sr-only"
+                          accept="application/pdf,image/jpeg,image/png,image/webp,text/plain"
+                          disabled={mutations.uploadAttachment.isPending}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.currentTarget.value = "";
+                            if (file) {
+                              void run(() =>
+                                mutations.uploadAttachment.mutateAsync({ entryId: entry.id, file }),
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    ) : null}
+                    <p className="text-sm text-muted-foreground">
+                      {ar
+                        ? "ارفع صورة الفاتورة أو الإيصال لتوثيق المصروف."
+                        : "Upload the invoice or receipt to document the expense."}
+                    </p>
+                    <p className="max-w-sm text-[11px] text-muted-foreground/80">
+                      PDF · PNG · JPEG · WEBP · TXT — {ar ? "الحد الأقصى" : "max"} 10 MB
+                    </p>
+                    {data?.attachments.length ? (
+                      <div className="w-full space-y-1.5 px-4 text-start">
+                        {data.attachments.map((attachment) => (
+                          <div
+                            key={attachment.id}
+                            className="flex items-center justify-between rounded-xl border border-border/60 bg-card px-3 py-2 text-xs"
+                          >
+                            <span className="truncate font-medium">{attachment.file_name}</span>
+                            <span className="ms-2 text-muted-foreground font-mono">
+                              {attachment.file_size
+                                ? `${Math.ceil(attachment.file_size / 1024)} KB`
+                                : ""}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          {/* ─── Luxury Footer Actions ─── */}
+          {entry ? (
+            <div className="shrink-0 border-t border-border/60 bg-muted/20 p-4 sm:px-6 flex w-full flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {entry.status === "DRAFT" || entry.status === "REJECTED" ? (
                   <Button
@@ -205,8 +579,7 @@ export function ExpenseDetailDrawer({
                 ) : null}
 
                 {entry.status === "DRAFT" ? (
-                  // الاعتماد هو ما يفتح الترحيل: لا يوجد زر ترحيل للمسودة.
-                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                     <Lock className="size-3" />
                     {ar ? "مسودة: تنتظر الإرسال والاعتماد" : "Draft: awaiting submit & approval"}
                   </span>
@@ -237,7 +610,6 @@ export function ExpenseDetailDrawer({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {/* طباعة / مشاركة / نسخ رقم المصروف — كانت غائبة تمامًا من المصروفات. */}
                 <Button
                   variant="outline"
                   size="sm"
@@ -260,7 +632,7 @@ export function ExpenseDetailDrawer({
                         price: Number(line.unit_price),
                         total: Number(line.gross_amount),
                       })),
-                      subtotal: Number(entry.total_amount) - 0,
+                      subtotal: Number(entry.total_amount),
                       tax: 0,
                       discount: 0,
                       total: Number(entry.total_amount),
@@ -327,19 +699,6 @@ export function ExpenseDetailDrawer({
                   {ar ? "مشاركة" : "Share"}
                 </Button>
 
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      void navigator.clipboard.writeText(entry.reference);
-                    }
-                  }}
-                  title={ar ? "نسخ رقم المصروف" : "Copy expense number"}
-                >
-                  <Copy className="size-3.5" />
-                </Button>
-
                 {entry.can_edit && onEdit ? (
                   <Button
                     variant="outline"
@@ -373,271 +732,9 @@ export function ExpenseDetailDrawer({
                 ) : null}
               </div>
             </div>
-          ) : null
-        }
-      >
-        {isLoading || !entry ? (
-          error ? (
-            <div className="flex flex-col items-center gap-3 py-16 text-center">
-              <AlertTriangle className="size-8 text-destructive" />
-              <p className="text-sm text-muted-foreground">
-                {ar ? "تعذّر تحميل المصروف." : "The expense could not be loaded."}
-              </p>
-              <Button variant="outline" size="sm" onClick={() => void refetch()}>
-                {t("common.retry")}
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <Skeleton className="h-20 w-full rounded-xl" />
-              <Skeleton className="h-32 w-full rounded-xl" />
-            </div>
-          )
-        ) : (
-          <div className="space-y-4">
-            {/* ------------------------------------------ headline */}
-            <div className="rounded-[14px] border border-border/70 bg-surface/60 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-2xl font-bold tracking-tight text-foreground">
-                      {money(Number(entry.total_amount))}
-                    </span>
-                    <ExpenseStatusBadge
-                      status={entry.status}
-                      paid={Number(entry.paid_amount)}
-                      total={Number(entry.total_amount)}
-                      showLock
-                    />
-                    {entry.source_kind === "LEGACY" ? (
-                      <span className="rounded-full border border-border/70 bg-surface-2 px-2 py-0.5 text-[10px] text-muted-foreground">
-                        {t("expenses.legacy_badge")}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-1.5 font-mono text-[11px] text-muted-foreground">
-                    {formatFormalDate(entry.expense_date, { isRtl: ar })}
-                    {entry.due_date
-                      ? ` · ${ar ? "يستحق" : "due"} ${formatFormalDate(entry.due_date, { isRtl: ar })}`
-                      : ""}
-                    {entry.posting_date
-                      ? ` · ${ar ? "مُرحّل" : "posted"} ${formatFormalDate(entry.posting_date, { isRtl: ar })}`
-                      : ""}
-                  </p>
-                </div>
-
-                <div className="text-end">
-                  <span className="block text-[11px] text-muted-foreground">
-                    {t("expenses.payee")}
-                  </span>
-                  <span className="block text-sm font-medium text-foreground">
-                    {entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Settlement progress. Rendered only when something is owed, so
-                  a draft does not display a 0% bar that means nothing. */}
-              {Number(entry.total_amount) > 0 &&
-              (entry.status === "POSTED" ||
-                entry.status === "PARTIALLY_PAID" ||
-                entry.status === "PAID") ? (
-                <div className="mt-3">
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
-                    <div
-                      className={cn(
-                        "h-full rounded-full transition-[width] duration-300",
-                        entry.status === "PAID" ? "bg-tone-success-fg/70" : "bg-primary/70",
-                      )}
-                      style={{
-                        width: `${paymentProgress(Number(entry.paid_amount), Number(entry.total_amount))}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span>
-                      {t("common.paid")}: {moneyCell(entry.paid_amount)}
-                    </span>
-                    <span className={cn(Number(entry.remaining_amount) > 0 && "text-foreground")}>
-                      {t("expenses.remaining")}: {moneyCell(entry.remaining_amount)}
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-
-              {overdue ? (
-                <p className="mt-3 flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
-                  <AlertTriangle className="size-3.5" />
-                  {ar
-                    ? `متأخر عن تاريخ الاستحقاق (${formatFormalDate(entry.due_date, { isRtl: ar })})`
-                    : `Overdue since ${formatFormalDate(entry.due_date, { isRtl: ar })}`}
-                </p>
-              ) : null}
-
-              {entry.rejection_reason ? (
-                <p className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
-                  {ar ? "سبب الرفض: " : "Rejection reason: "}
-                  {entry.rejection_reason}
-                </p>
-              ) : null}
-
-              {entry.cancel_reason ? (
-                <p className="mt-3 rounded-lg border border-border/70 bg-surface-2 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-                  {ar ? "سبب الإلغاء: " : "Cancellation reason: "}
-                  {entry.cancel_reason}
-                </p>
-              ) : null}
-            </div>
-
-            {/* ------------------------------------------ dimensions
-             * إصلاح: كانت تعرض «المشروع —» و«المخزن —» و«الضريبة: بدون ضريبة»
-             * دائمًا، فيظن المستخدم أن لديه إعدادات ضريبية مفقودة. لا نعرض
-             * إلا ما له قيمة فعلية.
-             */}
-            {(() => {
-              const dims: { label: string; value: string | null | undefined }[] = [
-                { label: t("expenses.field.warehouse"), value: entry.warehouse_name },
-                { label: t("expenses.field.project"), value: entry.project_name },
-                {
-                  label: ar ? "رقم فاتورة المورد" : "Supplier invoice",
-                  value: entry.supplier_invoice_number,
-                },
-              ];
-              if (entry.tax_mode !== "NONE") {
-                dims.push({
-                  label: ar ? "معالجة الضريبة" : "Tax treatment",
-                  value: entry.tax_recoverable
-                    ? ar
-                      ? "قابلة للاسترداد"
-                      : "Recoverable"
-                    : ar
-                      ? "ضمن تكلفة المصروف"
-                      : "Included in expense cost",
-                });
-              }
-              if (entry.approval_required_rank >= 50) {
-                dims.push({
-                  label: ar ? "مستوى الاعتماد" : "Approval level",
-                  value: ar ? "المالك" : "Owner",
-                });
-              }
-              dims.push({ label: ar ? "أنشأه" : "Created by", value: entry.created_by_name });
-              const visible = dims.filter((d) => d.value && String(d.value).trim() !== "");
-              if (!visible.length) return null;
-              return (
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {visible.map((d) => (
-                    <Meta key={d.label} label={d.label} value={d.value} />
-                  ))}
-                </div>
-              );
-            })()}
-
-            {/* ------------------------------------------ tabs */}
-            <div className="flex gap-1 border-b border-border/60">
-              {(
-                [
-                  [
-                    "lines",
-                    ar
-                      ? `البنود (${data?.lines.length ?? 0})`
-                      : `Lines (${data?.lines.length ?? 0})`,
-                  ],
-                  [
-                    "payments",
-                    ar
-                      ? `الدفعات (${data?.payments.length ?? 0})`
-                      : `Payments (${data?.payments.length ?? 0})`,
-                  ],
-                  ["timeline", ar ? "السجل" : "Timeline"],
-                  ["files", ar ? "المرفقات" : "Attachments"],
-                ] as [TabKey, string][]
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTab(key)}
-                  className={cn(
-                    "-mb-px border-b-2 px-3 py-2 text-[12px] font-medium transition",
-                    tab === key
-                      ? "border-primary text-foreground"
-                      : "border-transparent text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            {tab === "lines" ? <LinesTab detail={data as ExpenseDetail} /> : null}
-            {tab === "payments" ? (
-              <PaymentsTab
-                detail={data as ExpenseDetail}
-                onReverse={(paymentId) =>
-                  void run(() =>
-                    mutations.reversePayment.mutateAsync({
-                      paymentId,
-                      entryId: entry.id,
-                    }),
-                  )
-                }
-                canReverse={entry.can_reverse || entry.can_pay}
-              />
-            ) : null}
-            {tab === "timeline" ? <TimelineTab detail={data as ExpenseDetail} /> : null}
-            {tab === "files" ? (
-              <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border/70 py-10 text-center">
-                <Upload className="size-6 text-muted-foreground" />
-                {entry.can_edit ? (
-                  <label className="cursor-pointer rounded-md border border-border px-3 py-2 text-xs font-medium hover:bg-surface-2">
-                    {ar ? "رفع مستند" : "Upload document"}
-                    <input
-                      type="file"
-                      className="sr-only"
-                      accept="application/pdf,image/jpeg,image/png,image/webp,text/plain"
-                      disabled={mutations.uploadAttachment.isPending}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        event.currentTarget.value = "";
-                        if (file) {
-                          void run(() =>
-                            mutations.uploadAttachment.mutateAsync({ entryId: entry.id, file }),
-                          );
-                        }
-                      }}
-                    />
-                  </label>
-                ) : null}
-                <p className="text-sm text-muted-foreground">
-                  {ar
-                    ? "ارفع صورة الفاتورة أو الإيصال لتوثيق المصروف."
-                    : "Upload the invoice or receipt to document the expense."}
-                </p>
-                <p className="max-w-sm text-[11px] text-muted-foreground/80">
-                  PDF · PNG · JPEG · WEBP · TXT — {ar ? "الحد الأقصى" : "max"} 10 MB
-                </p>
-                {data?.attachments.length ? (
-                  <div className="w-full space-y-1 text-start">
-                    {data.attachments.map((attachment) => (
-                      <div
-                        key={attachment.id}
-                        className="flex items-center justify-between rounded-md bg-surface-2 px-3 py-2 text-xs"
-                      >
-                        <span className="truncate">{attachment.file_name}</span>
-                        <span className="ms-2 text-muted-foreground">
-                          {attachment.file_size
-                            ? `${Math.ceil(attachment.file_size / 1024)} KB`
-                            : ""}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        )}
-      </VortexDrawerDialog>
+          ) : null}
+        </SheetContent>
+      </Sheet>
 
       {/* ------------------------------------------ decision modals */}
       {entry ? (

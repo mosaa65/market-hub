@@ -1103,7 +1103,10 @@ export function PaymentMethodsSection() {
                         )}
 
                         <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-2.5">
-                          <PaymentMethodIdentityEditor method={method} onSaved={() => void refetch()} />
+                          <PaymentMethodIdentityEditor
+                            method={method}
+                            onSaved={() => void refetch()}
+                          />
                           {!method.isSystem && (
                             <Button
                               type="button"

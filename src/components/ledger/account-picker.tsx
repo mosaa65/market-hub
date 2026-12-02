@@ -110,12 +110,7 @@ export function AccountPicker({
   const renderAccountItem = (account: AccountOption) => {
     const active = value === account.code;
     const catLabel = account.category ?? accountCategoryLabel(account.code, lang);
-    const keywords = [
-      account.name_ar,
-      account.name_en ?? "",
-      account.code,
-      catLabel,
-    ].join(" ");
+    const keywords = [account.name_ar, account.name_en ?? "", account.code, catLabel].join(" ");
 
     return (
       <CommandItem
@@ -148,14 +143,22 @@ export function AccountPicker({
           <span className="mt-1 flex min-w-0 items-center justify-between gap-2 text-[10px] text-muted-foreground">
             <span className="truncate">{catLabel}</span>
             {account.balance !== undefined ? (
-              <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums text-foreground/75" dir="ltr">
+              <span
+                className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums text-foreground/75"
+                dir="ltr"
+              >
                 <Wallet className="size-2.5 opacity-70" />
                 {money(Math.abs(account.balance))}
               </span>
             ) : null}
           </span>
         </span>
-        <Check className={cn("mt-1.5 size-4 shrink-0 text-primary", active ? "opacity-100" : "opacity-0")} />
+        <Check
+          className={cn(
+            "mt-1.5 size-4 shrink-0 text-primary",
+            active ? "opacity-100" : "opacity-0",
+          )}
+        />
       </CommandItem>
     );
   };
@@ -191,13 +194,19 @@ export function AccountPicker({
                 selected ? "font-bold text-foreground" : "font-semibold text-muted-foreground",
               )}
             >
-              {selected ? selected.name_ar : (lang === "ar" ? "كل الحسابات (دليل الحسابات)" : "All accounts")}
+              {selected
+                ? selected.name_ar
+                : lang === "ar"
+                  ? "كل الحسابات (دليل الحسابات)"
+                  : "All accounts"}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             {selected ? <AccountCodeChip code={selected.code} /> : null}
             <span className="grid size-6 shrink-0 place-items-center rounded-lg bg-muted/60 text-muted-foreground transition-colors group-hover:bg-muted group-hover:text-foreground">
-              <ChevronDown className={cn("size-3.5 transition-transform duration-200", open && "rotate-180")} />
+              <ChevronDown
+                className={cn("size-3.5 transition-transform duration-200", open && "rotate-180")}
+              />
             </span>
           </div>
         </Button>
@@ -222,7 +231,9 @@ export function AccountPicker({
                 {lang === "ar" ? "قائمة الحسابات" : "Chart of Accounts"}
               </span>
               <span className="block text-[11px] text-muted-foreground">
-                {lang === "ar" ? "ابحث باسم الحساب أو الرمز أو التصنيف" : "Search by account name, code or category"}
+                {lang === "ar"
+                  ? "ابحث باسم الحساب أو الرمز أو التصنيف"
+                  : "Search by account name, code or category"}
               </span>
             </span>
           </div>
@@ -234,7 +245,11 @@ export function AccountPicker({
         <Command dir={lang === "ar" ? "rtl" : "ltr"} className="rounded-none bg-transparent">
           <CommandInput
             ref={searchInputRef}
-            placeholder={lang === "ar" ? "ابحث بالاسم أو رمز الحساب (مثال: 1101 أو الصندوق)..." : "Search name or code..."}
+            placeholder={
+              lang === "ar"
+                ? "ابحث بالاسم أو رمز الحساب (مثال: 1101 أو الصندوق)..."
+                : "Search name or code..."
+            }
             className="h-11 text-xs"
           />
           <CommandList className="max-h-[min(22rem,50dvh)] p-1.5">
@@ -258,7 +273,9 @@ export function AccountPicker({
               <span className="min-w-0 flex-1 truncate text-xs font-semibold">
                 {lang === "ar" ? "عرض كل الحسابات" : "Show all accounts"}
               </span>
-              <Check className={cn("size-4 shrink-0 text-primary", !value ? "opacity-100" : "opacity-0")} />
+              <Check
+                className={cn("size-4 shrink-0 text-primary", !value ? "opacity-100" : "opacity-0")}
+              />
             </CommandItem>
 
             <CommandSeparator className="my-1.5 bg-border/60" />

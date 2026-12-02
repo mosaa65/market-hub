@@ -18,10 +18,7 @@ export function usePurchasesRealtime(options: PurchasesRealtimeOptions = {}): vo
   useEffect(() => {
     realtimeManager.setQueryClient(queryClient);
 
-    const keysToInvalidate: (readonly unknown[])[] = [
-      purchaseKeys.all,
-      supplierKeys.all,
-    ];
+    const keysToInvalidate: (readonly unknown[])[] = [purchaseKeys.all, supplierKeys.all];
     if (queryKey) {
       keysToInvalidate.push(queryKey);
     }

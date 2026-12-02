@@ -164,12 +164,15 @@ const CATEGORY_STYLES: Record<
     activeBg: "bg-gradient-to-r from-teal-500/15 via-teal-500/5 to-transparent border-teal-500/20",
   },
   vouchers: {
-    iconBoxActive: "bg-emerald-500/20 text-emerald-600 ring-1 ring-emerald-500/40 dark:text-emerald-400",
-    iconBoxInactive: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-500/20",
+    iconBoxActive:
+      "bg-emerald-500/20 text-emerald-600 ring-1 ring-emerald-500/40 dark:text-emerald-400",
+    iconBoxInactive:
+      "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 group-hover:bg-emerald-500/20",
     iconActive: "text-emerald-600 stroke-[2.4] dark:text-emerald-400",
     iconInactive: "text-emerald-600 dark:text-emerald-400 group-hover:scale-110",
     accentPill: "bg-emerald-500",
-    activeBg: "bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-transparent border-emerald-500/20",
+    activeBg:
+      "bg-gradient-to-r from-emerald-500/15 via-emerald-500/5 to-transparent border-emerald-500/20",
   },
   treasury: {
     iconBoxActive: "bg-sky-500/20 text-sky-600 ring-1 ring-sky-500/40 dark:text-sky-400",
@@ -180,28 +183,36 @@ const CATEGORY_STYLES: Record<
     activeBg: "bg-gradient-to-r from-sky-500/15 via-sky-500/5 to-transparent border-sky-500/20",
   },
   opening_balances: {
-    iconBoxActive: "bg-purple-500/20 text-purple-600 ring-1 ring-purple-500/40 dark:text-purple-400",
-    iconBoxInactive: "bg-purple-500/10 text-purple-600 dark:text-purple-400 group-hover:bg-purple-500/20",
+    iconBoxActive:
+      "bg-purple-500/20 text-purple-600 ring-1 ring-purple-500/40 dark:text-purple-400",
+    iconBoxInactive:
+      "bg-purple-500/10 text-purple-600 dark:text-purple-400 group-hover:bg-purple-500/20",
     iconActive: "text-purple-600 stroke-[2.4] dark:text-purple-400",
     iconInactive: "text-purple-600 dark:text-purple-400 group-hover:scale-110",
     accentPill: "bg-purple-500",
-    activeBg: "bg-gradient-to-r from-purple-500/15 via-purple-500/5 to-transparent border-purple-500/20",
+    activeBg:
+      "bg-gradient-to-r from-purple-500/15 via-purple-500/5 to-transparent border-purple-500/20",
   },
   customers: {
-    iconBoxActive: "bg-indigo-500/20 text-indigo-600 ring-1 ring-indigo-500/40 dark:text-indigo-400",
-    iconBoxInactive: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 group-hover:bg-indigo-500/20",
+    iconBoxActive:
+      "bg-indigo-500/20 text-indigo-600 ring-1 ring-indigo-500/40 dark:text-indigo-400",
+    iconBoxInactive:
+      "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 group-hover:bg-indigo-500/20",
     iconActive: "text-indigo-600 stroke-[2.4] dark:text-indigo-400",
     iconInactive: "text-indigo-600 dark:text-indigo-400 group-hover:scale-110",
     accentPill: "bg-indigo-500",
-    activeBg: "bg-gradient-to-r from-indigo-500/15 via-indigo-500/5 to-transparent border-indigo-500/20",
+    activeBg:
+      "bg-gradient-to-r from-indigo-500/15 via-indigo-500/5 to-transparent border-indigo-500/20",
   },
   suppliers: {
     iconBoxActive: "bg-amber-600/20 text-amber-600 ring-1 ring-amber-600/40 dark:text-amber-400",
-    iconBoxInactive: "bg-amber-600/10 text-amber-600 dark:text-amber-400 group-hover:bg-amber-600/20",
+    iconBoxInactive:
+      "bg-amber-600/10 text-amber-600 dark:text-amber-400 group-hover:bg-amber-600/20",
     iconActive: "text-amber-600 stroke-[2.4] dark:text-amber-400",
     iconInactive: "text-amber-600 dark:text-amber-400 group-hover:scale-110",
     accentPill: "bg-amber-600",
-    activeBg: "bg-gradient-to-r from-amber-600/15 via-amber-600/5 to-transparent border-amber-600/20",
+    activeBg:
+      "bg-gradient-to-r from-amber-600/15 via-amber-600/5 to-transparent border-amber-600/20",
   },
 };
 
@@ -530,7 +541,8 @@ const SidebarContents = memo(function SidebarContents({
                     "flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-semibold",
                     "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
                     "text-muted-foreground/80 hover:bg-sidebar-accent/40 hover:text-foreground",
-                    (preferences.mode === "daily" || preferences.mode === "activity") && "md:text-[13.5px]",
+                    (preferences.mode === "daily" || preferences.mode === "activity") &&
+                      "md:text-[13.5px]",
                   )}
                 >
                   <GroupIcon
@@ -538,14 +550,12 @@ const SidebarContents = memo(function SidebarContents({
                       "size-4 shrink-0 transition-colors",
                       isGroupActive
                         ? catStyle.iconActive
-                        : (preferences.mode === "daily" || preferences.mode === "activity")
+                        : preferences.mode === "daily" || preferences.mode === "activity"
                           ? catStyle.iconInactive
                           : "text-muted-foreground",
                     )}
                   />
-                  <span className="min-w-0 flex-1 truncate text-start">
-                    {sidebarTitle(sec)}
-                  </span>
+                  <span className="min-w-0 flex-1 truncate text-start">{sidebarTitle(sec)}</span>
                   <span
                     className={cn(
                       "grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground/70 transition-transform duration-200",
@@ -597,7 +607,11 @@ const SidebarContents = memo(function SidebarContents({
                       : isAr
                         ? it.titleAr
                         : it.titleEn;
-                  const catStyle = getSidebarStyle(sec.styleCategory ?? sec.key, sec.key, preferences);
+                  const catStyle = getSidebarStyle(
+                    sec.styleCategory ?? sec.key,
+                    sec.key,
+                    preferences,
+                  );
 
                   return (
                     <li key={it.id} className="relative">
@@ -626,7 +640,7 @@ const SidebarContents = memo(function SidebarContents({
                               ? "h-10 w-10 mx-auto justify-center rounded-xl p-0"
                               : cn(
                                   "gap-3 ps-3 pe-3 py-2 rounded-lg font-medium",
-                                  (preferences.mode === "daily" || preferences.mode === "activity")
+                                  preferences.mode === "daily" || preferences.mode === "activity"
                                     ? "text-[13px] md:text-[14px]"
                                     : "text-[13px]",
                                 ),
@@ -677,7 +691,8 @@ const SidebarContents = memo(function SidebarContents({
                             <span
                               className={cn(
                                 "truncate leading-tight font-medium group-hover:text-foreground transition-colors",
-                                (preferences.mode === "daily" || preferences.mode === "activity") && "md:text-[14px]",
+                                (preferences.mode === "daily" || preferences.mode === "activity") &&
+                                  "md:text-[14px]",
                               )}
                             >
                               {title}

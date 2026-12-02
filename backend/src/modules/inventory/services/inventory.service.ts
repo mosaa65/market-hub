@@ -226,7 +226,14 @@ export class InventoryService {
 
   async receiveCustomerOwnedStock(
     session: ServerSession,
-    input: { customerId: string; productId: string; warehouseId: string; quantity: number; unitCost?: number; note?: string | null },
+    input: {
+      customerId: string;
+      productId: string;
+      warehouseId: string;
+      quantity: number;
+      unitCost?: number;
+      note?: string | null;
+    },
   ) {
     return this.txRunner.withTransaction(async (tx) => {
       const movementId = await this.stockEngine.postStockDelta(tx, {
@@ -249,7 +256,13 @@ export class InventoryService {
 
   async releaseCustomerOwnedStock(
     session: ServerSession,
-    input: { customerId: string; productId: string; warehouseId: string; quantity: number; note?: string | null },
+    input: {
+      customerId: string;
+      productId: string;
+      warehouseId: string;
+      quantity: number;
+      note?: string | null;
+    },
   ) {
     return this.txRunner.withTransaction(async (tx) => {
       const movementId = await this.stockEngine.postStockDelta(tx, {
@@ -294,7 +307,13 @@ export class InventoryService {
                 tracking = $5,
                 is_active = true
           WHERE id = $1::uuid`,
-        [input.itemId, input.itemNature, input.inventoryPolicy, input.costingMethod, input.tracking],
+        [
+          input.itemId,
+          input.itemNature,
+          input.inventoryPolicy,
+          input.costingMethod,
+          input.tracking,
+        ],
       );
       return { itemId: input.itemId };
     });
@@ -311,9 +330,13 @@ export class InventoryService {
         throw new BusinessRuleError("This database currently has one active company context");
       }
 
-      const settings = await tx.query("SELECT 1 FROM public.company_settings WHERE id = $1", [input.companyId]);
+      const settings = await tx.query("SELECT 1 FROM public.company_settings WHERE id = $1", [
+        input.companyId,
+      ]);
       if (settings.rowCount === 0) {
-        throw new BusinessRuleError("Company settings must be initialized before saving item prices");
+        throw new BusinessRuleError(
+          "Company settings must be initialized before saving item prices",
+        );
       }
 
       const productResult = await tx.query<{
@@ -335,18 +358,36 @@ export class InventoryService {
       const bases = input.units.filter((unit) => unit.isBase);
       const saleDefaults = input.units.filter((unit) => unit.defaultSale);
       const purchaseDefaults = input.units.filter((unit) => unit.defaultPurchase);
-      if (distinctUnits.size !== input.units.length || bases.length !== 1 || saleDefaults.length > 1 || purchaseDefaults.length > 1) {
-        throw new BusinessRuleError("Configure one base unit and at most one default per transaction direction");
+      if (
+        distinctUnits.size !== input.units.length ||
+        bases.length !== 1 ||
+        saleDefaults.length > 1 ||
+        purchaseDefaults.length > 1
+      ) {
+        throw new BusinessRuleError(
+          "Configure one base unit and at most one default per transaction direction",
+        );
       }
-      if ((product.is_sellable && saleDefaults.length !== 1) || (!product.is_sellable && saleDefaults.length !== 0)) {
+      if (
+        (product.is_sellable && saleDefaults.length !== 1) ||
+        (!product.is_sellable && saleDefaults.length !== 0)
+      ) {
         throw new BusinessRuleError("Sales default unit does not match the item's sales setting");
       }
-      if ((product.is_purchasable && purchaseDefaults.length !== 1) || (!product.is_purchasable && purchaseDefaults.length !== 0)) {
-        throw new BusinessRuleError("Purchase default unit does not match the item's purchasing setting");
+      if (
+        (product.is_purchasable && purchaseDefaults.length !== 1) ||
+        (!product.is_purchasable && purchaseDefaults.length !== 0)
+      ) {
+        throw new BusinessRuleError(
+          "Purchase default unit does not match the item's purchasing setting",
+        );
       }
 
       const base = bases[0];
-      const baseResult = await tx.query<{ dimension_code: string; factor_to_reference: string | null }>(
+      const baseResult = await tx.query<{
+        dimension_code: string;
+        factor_to_reference: string | null;
+      }>(
         `SELECT dimension_code, factor_to_reference::text
            FROM public.units WHERE id = $1::uuid`,
         [base.unitId],
@@ -383,7 +424,10 @@ export class InventoryService {
           throw new BusinessRuleError("The item is not enabled for purchasing");
         }
 
-        const unitResult = await tx.query<{ dimension_code: string; factor_to_reference: string | null }>(
+        const unitResult = await tx.query<{
+          dimension_code: string;
+          factor_to_reference: string | null;
+        }>(
           `SELECT dimension_code, factor_to_reference::text
              FROM public.units WHERE id = $1::uuid`,
           [unit.unitId],
@@ -392,24 +436,46 @@ export class InventoryService {
         if (!unitDefinition) throw new BusinessRuleError(`Unit ${unit.unitId} does not exist`);
 
         if (!unit.isBase) {
-          if (unitDefinition.dimension_code === baseUnit.dimension_code && unitDefinition.factor_to_reference && baseUnit.factor_to_reference) {
+          if (
+            unitDefinition.dimension_code === baseUnit.dimension_code &&
+            unitDefinition.factor_to_reference &&
+            baseUnit.factor_to_reference
+          ) {
             const expected = await tx.query<{ factor: string }>(
               "SELECT round($1::numeric / $2::numeric, 12)::text AS factor",
               [unitDefinition.factor_to_reference, baseUnit.factor_to_reference],
             );
-            if (unit.factorToBase !== Number(expected.rows[0].factor) || basis !== "STANDARD" || note) {
-              throw new BusinessRuleError(`Standard unit conversion is ${expected.rows[0].factor}, not ${unit.factorToBase}`);
+            if (
+              unit.factorToBase !== Number(expected.rows[0].factor) ||
+              basis !== "STANDARD" ||
+              note
+            ) {
+              throw new BusinessRuleError(
+                `Standard unit conversion is ${expected.rows[0].factor}, not ${unit.factorToBase}`,
+              );
             }
-          } else if (unitDefinition.dimension_code === "PACKAGING" || baseUnit.dimension_code === "PACKAGING") {
+          } else if (
+            unitDefinition.dimension_code === "PACKAGING" ||
+            baseUnit.dimension_code === "PACKAGING"
+          ) {
             if (basis !== "FIXED_PACKAGE" || !note) {
-              throw new BusinessRuleError("Packaging conversions require a fixed content factor and a note");
+              throw new BusinessRuleError(
+                "Packaging conversions require a fixed content factor and a note",
+              );
             }
-          } else if (unitDefinition.dimension_code === "CUSTOM" || baseUnit.dimension_code === "CUSTOM") {
+          } else if (
+            unitDefinition.dimension_code === "CUSTOM" ||
+            baseUnit.dimension_code === "CUSTOM"
+          ) {
             if (basis !== "ITEM_SPECIFIC" || !note) {
-              throw new BusinessRuleError("Custom unit conversions require an item-specific explanation");
+              throw new BusinessRuleError(
+                "Custom unit conversions require an item-specific explanation",
+              );
             }
           } else {
-            throw new BusinessRuleError(`Cannot convert between ${unitDefinition.dimension_code} and ${baseUnit.dimension_code}`);
+            throw new BusinessRuleError(
+              `Cannot convert between ${unitDefinition.dimension_code} and ${baseUnit.dimension_code}`,
+            );
           }
         }
 
@@ -439,7 +505,9 @@ export class InventoryService {
           [input.productId, unit.unitId, unit.factorToBase],
         );
         if (invoiceCheck.rows[0]?.used_without_snapshot) {
-          throw new BusinessRuleError("Cannot change a conversion used by an invoice without a saved conversion snapshot");
+          throw new BusinessRuleError(
+            "Cannot change a conversion used by an invoice without a saved conversion snapshot",
+          );
         }
       }
 
@@ -470,8 +538,19 @@ export class InventoryService {
              is_default_purchase = EXCLUDED.is_default_purchase, is_default_sale = EXCLUDED.is_default_sale,
              is_base = EXCLUDED.is_base, is_active = true, updated_at = now()
            RETURNING id::text`,
-          [input.productId, unit.unitId, unit.factorToBase, basis, note, unit.quantityIncrement,
-            unit.canPurchase, unit.canSell, unit.defaultPurchase, unit.defaultSale, unit.isBase],
+          [
+            input.productId,
+            unit.unitId,
+            unit.factorToBase,
+            basis,
+            note,
+            unit.quantityIncrement,
+            unit.canPurchase,
+            unit.canSell,
+            unit.defaultPurchase,
+            unit.defaultSale,
+            unit.isBase,
+          ],
         );
         await tx.query(
           `INSERT INTO public.product_uom_prices (
@@ -480,7 +559,14 @@ export class InventoryService {
            ON CONFLICT (company_id, product_uom_id) DO UPDATE SET
              sale_price = EXCLUDED.sale_price, purchase_price = EXCLUDED.purchase_price,
              updated_by = EXCLUDED.updated_by, updated_at = now()`,
-          [input.companyId, input.productId, saved.rows[0].id, salePrice, purchasePrice, session.userId],
+          [
+            input.companyId,
+            input.productId,
+            saved.rows[0].id,
+            salePrice,
+            purchasePrice,
+            session.userId,
+          ],
         );
         if (unit.defaultSale) salesUnit = unit.unitId;
         if (unit.defaultPurchase) purchaseUnit = unit.unitId;
@@ -497,12 +583,18 @@ export class InventoryService {
             WHERE product_id = $1::uuid AND unit_id = $2::uuid AND is_active`,
           [input.productId, barcode.unitId],
         );
-        if (!uom.rows[0]) throw new BusinessRuleError(`Barcode unit ${barcode.unitId} is not configured for this item`);
+        if (!uom.rows[0])
+          throw new BusinessRuleError(
+            `Barcode unit ${barcode.unitId} is not configured for this item`,
+          );
         const duplicate = await tx.query(
           "SELECT 1 FROM public.products WHERE barcode = $1 AND id <> $2::uuid",
           [barcode.barcode, input.productId],
         );
-        if (duplicate.rowCount) throw new BusinessRuleError(`Barcode ${barcode.barcode} is already assigned to another item`);
+        if (duplicate.rowCount)
+          throw new BusinessRuleError(
+            `Barcode ${barcode.barcode} is already assigned to another item`,
+          );
         await tx.query(
           `INSERT INTO public.product_uom_barcodes (
              company_id, product_id, product_uom_id, barcode, is_primary, is_active
@@ -549,7 +641,13 @@ export class InventoryService {
                 costing_method = $4,
                 tracking = $5
           WHERE id = $1::uuid`,
-        [input.itemId, input.itemNature, input.inventoryPolicy, input.costingMethod, input.tracking],
+        [
+          input.itemId,
+          input.itemNature,
+          input.inventoryPolicy,
+          input.costingMethod,
+          input.tracking,
+        ],
       );
 
       const { rows } = await tx.query<{ id: string }>(
@@ -562,5 +660,4 @@ export class InventoryService {
       return { auditId: rows[0].id };
     });
   }
-
 }

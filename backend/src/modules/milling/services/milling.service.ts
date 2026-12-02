@@ -1,7 +1,11 @@
 ﻿import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  NotFoundError,
+} from "../../../core/errors/domain-error";
 import {
   resolveWritablePaymentMethod,
   assertNotCreditTender,
@@ -190,10 +194,7 @@ export class MillingService {
           input.customerId,
           line.itemId,
         );
-        if (
-          currentBalance.kg < line.kg ||
-          (line.bags > 0 && currentBalance.bags < line.bags)
-        ) {
+        if (currentBalance.kg < line.kg || (line.bags > 0 && currentBalance.bags < line.bags)) {
           throw new BusinessRuleError(
             `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح (${currentBalance.kg} كجم / ${currentBalance.bags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
           );

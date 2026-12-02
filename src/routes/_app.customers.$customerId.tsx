@@ -193,10 +193,7 @@ function CustomerProfilePage() {
      * «المحصل» = كل ما خفّض ذمة العميل داخل سجل فواتيره: ما دُفع على الفواتير
      * (نقدًا أو تحويلًا) + ما استُهلك من رصيد دائن + السندات المستقلة.
      */
-    const invoicePaid = invoices.reduce(
-      (sum, row) => sum + (row.invoice?.paid ?? row.credit),
-      0,
-    );
+    const invoicePaid = invoices.reduce((sum, row) => sum + (row.invoice?.paid ?? row.credit), 0);
     const receiptPaid = receipts.reduce((sum, row) => sum + row.amount, 0);
     // `invoice.paid` already includes receipts later applied to invoices. Adding
     // the receipt rows again would double count those payments.

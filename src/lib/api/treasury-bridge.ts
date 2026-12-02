@@ -37,6 +37,11 @@ export async function executeSupplierPayment(data: {
   dueDate?: string | null;
   cashboxId?: string | null;
   bankAccountId?: string | null;
-}): Promise<{ paymentId: string; voucherNumber?: string; journalEntryId?: string; newBalance?: number }> {
+}): Promise<{
+  paymentId: string;
+  voucherNumber?: string;
+  journalEntryId?: string;
+  newBalance?: number;
+}> {
   return nestApi.treasury.recordSupplierPayment(data);
 }

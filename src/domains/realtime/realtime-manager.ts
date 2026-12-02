@@ -48,11 +48,7 @@ export class RealtimeManager {
     return this.queryClient;
   }
 
-  public getDeterministicChannelKey(
-    schema: string,
-    table: string,
-    filter?: string,
-  ): string {
+  public getDeterministicChannelKey(schema: string, table: string, filter?: string): string {
     const filterSuffix = filter ? `-${filter.replace(/[^a-zA-Z0-9_-]/g, "_")}` : "";
     return `rt-${schema}-${table}${filterSuffix}`;
   }
@@ -171,7 +167,9 @@ export class RealtimeManager {
 
     realtimeStatusStore.updateChannel(channelKey, {
       lastEventAt: now,
-      eventsCount: (realtimeStatusStore.getSummary().channels.find((c) => c.channelKey === channelKey)?.eventsCount ?? 0) + 1,
+      eventsCount:
+        (realtimeStatusStore.getSummary().channels.find((c) => c.channelKey === channelKey)
+          ?.eventsCount ?? 0) + 1,
     });
 
     // Execute callbacks & update cache across active subscribers on this channel
@@ -240,7 +238,10 @@ export class RealtimeManager {
 
       realtimeStatusStore.updateChannel(managed.channelKey, {
         lastReconcileAt: new Date().toISOString(),
-        reconcileCount: (realtimeStatusStore.getSummary().channels.find((c) => c.channelKey === managed.channelKey)?.reconcileCount ?? 0) + 1,
+        reconcileCount:
+          (realtimeStatusStore
+            .getSummary()
+            .channels.find((c) => c.channelKey === managed.channelKey)?.reconcileCount ?? 0) + 1,
       });
     }, debounceMs);
   }

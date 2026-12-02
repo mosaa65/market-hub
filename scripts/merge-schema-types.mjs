@@ -22,11 +22,16 @@ try {
   gen = execFileSync(
     "node_modules/@supabase/cli-windows-x64/bin/supabase.exe",
     [
-      "gen", "types", "typescript",
-      "--db-url", "postgresql://postgres:bbb1750d085fc3323699002b7a61d4a3@127.0.0.1:5433/postgres?sslmode=disable",
+      "gen",
+      "types",
+      "typescript",
+      "--db-url",
+      "postgresql://postgres:bbb1750d085fc3323699002b7a61d4a3@127.0.0.1:5433/postgres?sslmode=disable",
     ],
     { stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 },
-  ).toString("utf8").replace(/^\uFEFF/, "");
+  )
+    .toString("utf8")
+    .replace(/^\uFEFF/, "");
 } catch (e) {
   console.error("gen failed:", e.message);
   process.exit(1);
@@ -48,18 +53,27 @@ if (!newTables || !newViews || !newEnums || !newComposite || !oldFunctions) {
 const head = cur.slice(0, cur.indexOf("public: {") + "public: {".length);
 const next =
   head +
-  "\n    Tables: {" + newTables.slice("Tables: {".length) +
-  "\n    Views: {" + newViews.slice("Views: {".length) +
-  "\n    Functions: {" + oldFunctions.slice("Functions: {".length) +
-  "\n    Enums: {" + newEnums.slice("Enums: {".length) +
-  "\n    CompositeTypes: {" + newComposite.slice("CompositeTypes: {".length) +
+  "\n    Tables: {" +
+  newTables.slice("Tables: {".length) +
+  "\n    Views: {" +
+  newViews.slice("Views: {".length) +
+  "\n    Functions: {" +
+  oldFunctions.slice("Functions: {".length) +
+  "\n    Enums: {" +
+  newEnums.slice("Enums: {".length) +
+  "\n    CompositeTypes: {" +
+  newComposite.slice("CompositeTypes: {".length) +
   "\n  },\n}";
 
 writeFileSync("src/integrations/supabase/types.ts", next, "utf8");
 console.log(
   "rebuilt:",
-  "milling:", next.includes("milling_service_documents"),
-  "| custody:", next.includes("custody_ledger"),
-  "| enums:", next.includes("account_type"),
-  "| functions:", next.includes("post_stock_delta"),
+  "milling:",
+  next.includes("milling_service_documents"),
+  "| custody:",
+  next.includes("custody_ledger"),
+  "| enums:",
+  next.includes("account_type"),
+  "| functions:",
+  next.includes("post_stock_delta"),
 );

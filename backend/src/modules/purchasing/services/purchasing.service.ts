@@ -1,7 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, ValidationError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  ValidationError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
 import { AccountingService } from "../../accounting/services/accounting.service";
@@ -303,7 +307,11 @@ export class PurchasingService {
         }
       }
       if (paid > 0) {
-        if (input.paymentMethod === "split" && input.paymentSplits && input.paymentSplits.length > 0) {
+        if (
+          input.paymentMethod === "split" &&
+          input.paymentSplits &&
+          input.paymentSplits.length > 0
+        ) {
           for (const s of input.paymentSplits.filter((s) => Number(s.amount) > 0)) {
             const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
               paymentMethodId: s.paymentMethodId ?? s.method,
@@ -509,7 +517,8 @@ export class PurchasingService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
 
-      if (!input.invoiceId) throw new ValidationError("A purchase return must reference its original invoice");
+      if (!input.invoiceId)
+        throw new ValidationError("A purchase return must reference its original invoice");
       const { rows: invoices } = await tx.query<{
         supplier_id: string;
         warehouse_id: string;
@@ -529,14 +538,17 @@ export class PurchasingService {
         throw new BusinessRuleError("A return requires a confirmed purchase invoice");
       }
       if (invoice.supplier_id !== input.supplierId || invoice.warehouse_id !== input.warehouseId) {
-        throw new BusinessRuleError("Purchase return supplier and warehouse must match the original invoice");
+        throw new BusinessRuleError(
+          "Purchase return supplier and warehouse must match the original invoice",
+        );
       }
       if (new Set(input.items.map((item) => item.invoiceItemId)).size !== input.items.length) {
         throw new ValidationError("Each original invoice line may appear only once in a return");
       }
-      const discountFactor = Number(invoice.subtotal) > 0
-        ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
-        : 1;
+      const discountFactor =
+        Number(invoice.subtotal) > 0
+          ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
+          : 1;
 
       let subtotal = 0;
       let tax = 0;
@@ -563,7 +575,8 @@ export class PurchasingService {
 
       const postingByAccount = new Map<string, { amount: number; tracked: boolean }>();
       for (const item of input.items) {
-        if (!item.invoiceItemId) throw new ValidationError("Every purchase return line must reference an invoice line");
+        if (!item.invoiceItemId)
+          throw new ValidationError("Every purchase return line must reference an invoice line");
         const { rows: origins } = await tx.query<{
           quantity: string;
           factor: string;
@@ -581,7 +594,10 @@ export class PurchasingService {
           [item.invoiceItemId, input.invoiceId, item.productId, item.uomId ?? null],
         );
         const origin = origins[0];
-        if (!origin) throw new BusinessRuleError("Purchase return line does not match the original invoice item and unit");
+        if (!origin)
+          throw new BusinessRuleError(
+            "Purchase return line does not match the original invoice item and unit",
+          );
         const baseQuantity = Number((item.quantity * Number(origin.factor)).toFixed(3));
         const { rows: returnedRows } = await tx.query<{ quantity: string }>(
           `SELECT coalesce(sum(pri.quantity), 0)::text AS quantity
@@ -591,13 +607,27 @@ export class PurchasingService {
               AND (pri.invoice_item_id = $3::uuid OR pri.invoice_item_id IS NULL)`,
           [input.invoiceId, item.productId, item.invoiceItemId],
         );
-        if (Number(returnedRows[0]?.quantity ?? 0) + baseQuantity > Number(origin.quantity) + 0.000001) {
-          throw new BusinessRuleError("Purchase return exceeds the remaining quantity on the invoice line");
+        if (
+          Number(returnedRows[0]?.quantity ?? 0) + baseQuantity >
+          Number(origin.quantity) + 0.000001
+        ) {
+          throw new BusinessRuleError(
+            "Purchase return exceeds the remaining quantity on the invoice line",
+          );
         }
         const lineSubtotal = round2(item.quantity * (item.unitPrice ?? 0) * discountFactor);
         const itemClass = origin.item_class;
         const stockEffect = await this.stockEngine.itemStockEffect(tx, item.productId, "out");
-        const inventoryCode = itemClass === "RAW_MATERIAL" ? "1311" : itemClass === "BY_PRODUCT" ? "1314" : itemClass === "FINISHED_GOOD" ? "1313" : itemClass === "PACKAGING" ? "1315" : "1313";
+        const inventoryCode =
+          itemClass === "RAW_MATERIAL"
+            ? "1311"
+            : itemClass === "BY_PRODUCT"
+              ? "1314"
+              : itemClass === "FINISHED_GOOD"
+                ? "1313"
+                : itemClass === "PACKAGING"
+                  ? "1315"
+                  : "1313";
         const creditCode = stockEffect === "STOCK_ISSUE" ? inventoryCode : "5911";
         const prior = postingByAccount.get(creditCode);
         postingByAccount.set(creditCode, {
@@ -644,7 +674,11 @@ export class PurchasingService {
       if (tax > 0) {
         if (invoice.tax_recoverable) {
           // ضريبة مستردة أصلًا → عكسها من أصل 1316.
-          journalLines.push({ account_code: "1316", credit: tax, memo: `عكس ضريبة مشتريات ${returnNumber}` });
+          journalLines.push({
+            account_code: "1316",
+            credit: tax,
+            memo: `عكس ضريبة مشتريات ${returnNumber}`,
+          });
         } else {
           // ضريبة رُسمت في التكلفة أصلًا → عكسها من حساب التكلفة (أكبر بند عكس) لا من 1316.
           const first = journalLines.find((l) => (l.credit ?? 0) > 0);
@@ -652,7 +686,11 @@ export class PurchasingService {
             first.credit = round2((first.credit ?? 0) + tax);
             first.memo = `${first.memo ?? ""} + عكس ضريبة مرسملة`;
           } else {
-            journalLines.push({ account_code: "5911", credit: tax, memo: `عكس ضريبة غير مستردة ${returnNumber}` });
+            journalLines.push({
+              account_code: "5911",
+              credit: tax,
+              memo: `عكس ضريبة غير مستردة ${returnNumber}`,
+            });
           }
         }
       }
@@ -664,7 +702,9 @@ export class PurchasingService {
       journalLines.push({
         account_code: cashAccount ?? "2111",
         debit: total,
-        memo: cashAccount ? `استرداد من المورد ${returnNumber}` : `تسوية ذمم المورد ${returnNumber}`,
+        memo: cashAccount
+          ? `استرداد من المورد ${returnNumber}`
+          : `تسوية ذمم المورد ${returnNumber}`,
       });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `مرتجع مشتريات ${returnNumber}`,

@@ -116,7 +116,9 @@ export function VoucherFormActions({
         ) : (
           submitIcon
         )}
-        <span className="truncate">{isSubmitting ? submittingLabel || submitLabel : submitLabel}</span>
+        <span className="truncate">
+          {isSubmitting ? submittingLabel || submitLabel : submitLabel}
+        </span>
       </button>
     </div>
   );

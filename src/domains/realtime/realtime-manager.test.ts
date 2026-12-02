@@ -5,7 +5,7 @@ import { realtimeStatusStore } from "./realtime-status";
 // Mock supabase
 const mockChannel = {
   on: vi.fn().mockReturnThis(),
-  subscribe: vi.fn().mockImplementation((cb) => {
+  subscribe: vi.fn().mockImplementation((cb: (status: string) => void) => {
     cb("SUBSCRIBED");
     return mockChannel;
   }),

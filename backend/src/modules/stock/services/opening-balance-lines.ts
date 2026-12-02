@@ -65,7 +65,8 @@ function cents(value: unknown, label: string): number {
 function optionalNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
-  if (!Number.isFinite(parsed)) throw new Error("Opening balance quantity and cost must be numbers");
+  if (!Number.isFinite(parsed))
+    throw new Error("Opening balance quantity and cost must be numbers");
   return parsed;
 }
 
@@ -85,7 +86,8 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
 
   const line = raw as RawOpeningBalanceLine;
   const section = String(line.section ?? "") as OpeningBalanceSection;
-  if (!SECTIONS.has(section)) throw new Error(`Opening balance line ${index + 1} has an invalid section`);
+  if (!SECTIONS.has(section))
+    throw new Error(`Opening balance line ${index + 1} has an invalid section`);
 
   const debit = line.debit == null || line.debit === "" ? 0 : cents(line.debit, "Debit");
   const credit = line.credit == null || line.credit === "" ? 0 : cents(line.credit, "Credit");
@@ -95,7 +97,8 @@ function normalizeLine(raw: unknown, index: number): OpeningBalanceLineInput {
 
   const amountValue = line.amount ?? (credit > 0 ? credit / 100 : debit / 100);
   const amountCents = cents(amountValue, "Opening balance amount");
-  if (amountCents <= 0) throw new Error(`Opening balance line ${index + 1} must be greater than zero`);
+  if (amountCents <= 0)
+    throw new Error(`Opening balance line ${index + 1} must be greater than zero`);
 
   const side =
     line.side === "DEBIT" || line.side === "CREDIT"
@@ -167,7 +170,9 @@ export function normalizeAndBalanceOpeningLines(input: unknown): OpeningBalanceL
 
   if (difference !== 0) {
     if (!lines.some((line) => line.section !== "CAPITAL")) {
-      throw new Error("Opening balances need at least one asset or liability line to balance capital");
+      throw new Error(
+        "Opening balances need at least one asset or liability line to balance capital",
+      );
     }
     lines.push({
       section: "CAPITAL",

@@ -182,9 +182,7 @@ function MillingMillPage() {
   const filteredGrainBalances = useMemo(() => {
     const q = grainSearchQuery.trim();
     if (!q) return grainBalances;
-    return grainBalances.filter((b) =>
-      fuzzyMatch(`${b.name_ar || ""} ${b.sku || ""}`, q),
-    );
+    return grainBalances.filter((b) => fuzzyMatch(`${b.name_ar || ""} ${b.sku || ""}`, q));
   }, [grainBalances, grainSearchQuery]);
 
   // تصفية أصناف النواتج للبحث التسامحي
@@ -229,9 +227,7 @@ function MillingMillPage() {
         const target = e.target as HTMLElement | null;
         const isInput =
           target &&
-          (target.tagName === "INPUT" ||
-            target.tagName === "TEXTAREA" ||
-            target.isContentEditable);
+          (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
         if (!isInput) {
           e.preventDefault();
           if (grains.length === 0 && customerId && warehouseId) {
@@ -292,9 +288,7 @@ function MillingMillPage() {
   }
 
   function setGrainKg(idx: number, v: string) {
-    setGrains((current) =>
-      current.map((line, i) => (i === idx ? { ...line, kg: v } : line)),
-    );
+    setGrains((current) => current.map((line, i) => (i === idx ? { ...line, kg: v } : line)));
   }
 
   function handleMillAllForLine(idx: number) {
@@ -342,9 +336,7 @@ function MillingMillPage() {
   }
 
   function setOutputKg(idx: number, v: string) {
-    setOutputs((current) =>
-      current.map((line, i) => (i === idx ? { ...line, kg: v } : line)),
-    );
+    setOutputs((current) => current.map((line, i) => (i === idx ? { ...line, kg: v } : line)));
   }
 
   // ── الفاقد والمطابقة ──
@@ -408,10 +400,10 @@ function MillingMillPage() {
 
   const canSubmit = Boolean(
     customerId &&
-      warehouseId &&
-      !overGrainLine &&
-      grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
-      outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)),
+    warehouseId &&
+    !overGrainLine &&
+    grains.some((g) => g.itemId && ((Number(g.bags) || 0) > 0 || (Number(g.kg) || 0) > 0)) &&
+    outputs.some((o) => o.itemId && ((Number(o.bags) || 0) > 0 || (Number(o.kg) || 0) > 0)),
   );
 
   const submit = useMutation({
@@ -769,7 +761,8 @@ function MillingMillPage() {
                                           : "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
                                       )}
                                     >
-                                      المتاح: {fmtNum(b.bags_balance)} كيس ({fmtNum(b.kg_balance)} كجم)
+                                      المتاح: {fmtNum(b.bags_balance)} كيس ({fmtNum(b.kg_balance)}{" "}
+                                      كجم)
                                     </span>
                                     <span
                                       className={cn(
@@ -1332,7 +1325,9 @@ function MillingMillPage() {
             <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
               <div className="flex items-center gap-2">
                 <Scale className="size-4 text-primary" />
-                <h3 className="text-xs font-bold text-foreground">ميزان الطحن والتوازن الفيزيائي</h3>
+                <h3 className="text-xs font-bold text-foreground">
+                  ميزان الطحن والتوازن الفيزيائي
+                </h3>
               </div>
               <span
                 className={cn(
@@ -1420,7 +1415,9 @@ function MillingMillPage() {
                     {isExactMatch ? (
                       <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                         <CheckCircle2 className="size-4 shrink-0" />
-                        <span>✓ ميزان متعادل تماماً: النواتج والفاقد تعادل الحبوب المطحونة بدقة.</span>
+                        <span>
+                          ✓ ميزان متعادل تماماً: النواتج والفاقد تعادل الحبوب المطحونة بدقة.
+                        </span>
                       </div>
                     ) : isRoundedMatch ? (
                       <div className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 p-2 text-xs font-semibold text-sky-700 dark:text-sky-300">
@@ -1482,9 +1479,7 @@ function MillingMillPage() {
                       type="text"
                       inputMode="numeric"
                       value={lossBags}
-                      onChange={(e) =>
-                        handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))
-                      }
+                      onChange={(e) => handleLossBagsChange(e.target.value.replace(/[^0-9]/g, ""))}
                       placeholder="0"
                       className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-center text-xs font-bold outline-none focus:border-amber-500"
                     />

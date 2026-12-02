@@ -44,6 +44,10 @@ export interface SupplierRecord {
   balance?: number;
   is_active?: boolean;
   created_at?: string;
+  /** حقول اختيارية تُقرأ من قاعدة البيانات عند توفرها (عرض فقط). */
+  notes?: string | null;
+  tax_number?: string | null;
+  commercial_reg?: string | null;
 }
 
 export interface SupplierFormDialogProps {

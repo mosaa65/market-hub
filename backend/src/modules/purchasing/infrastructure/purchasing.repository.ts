@@ -309,7 +309,10 @@ export class PurchasingRepository {
     );
   }
 
-  async paymentMethodLedgerAccount(tx: PoolClient, paymentMethodId: string): Promise<string | null> {
+  async paymentMethodLedgerAccount(
+    tx: PoolClient,
+    paymentMethodId: string,
+  ): Promise<string | null> {
     const { rows } = await tx.query<{ code: string | null }>(
       "SELECT public.payment_method_ledger_account($1) AS code",
       [paymentMethodId],
@@ -325,10 +328,7 @@ export class PurchasingRepository {
    * المخصص في دليل الحسابات نفسه لـ«مصروف المشتريات غير المخزنية» — بدل رسملتها في المخزون.
    * والبضاعة والمادة الأولية والمنتج التام تُدين حساب المخزون المناسب.
    */
-  async purchaseDebitAccountForProduct(
-    tx: PoolClient,
-    productId: string | null,
-  ): Promise<string> {
+  async purchaseDebitAccountForProduct(tx: PoolClient, productId: string | null): Promise<string> {
     if (!productId) return "5911"; // سطر مصروف مباشر بلا صنف
     const { rows } = await tx.query<{
       item_class: string | null;

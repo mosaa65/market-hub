@@ -99,6 +99,8 @@ export const nestApi = {
         full_name: string;
         role: string;
         password?: string;
+        /** رسالة خطأ من الخادم عند فشل العملية (مع ok: false). */
+        message?: string;
       }>("identity/users", {
         method: "POST",
         body: JSON.stringify(dto),

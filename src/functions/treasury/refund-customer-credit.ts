@@ -19,5 +19,5 @@ export interface RefundCustomerCreditInput {
 
 export const refundCustomerCreditFn = async (args: { data: RefundCustomerCreditInput }) => {
   const result = await nestApi.treasury.refundCustomerCredit(args.data);
-  return { ok: true as const, ...result };
+  return { ...result, ok: true as const };
 };

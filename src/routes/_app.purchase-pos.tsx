@@ -447,10 +447,16 @@ function PurchasePOSPage() {
     onSupplierChange: () => {
       void supabase
         .from("suppliers")
-        .select("id,name,phone,tax_number,commercial_reg,current_balance,opening_balance,payment_terms")
+        .select(
+          "id,name,phone,tax_number,commercial_reg,current_balance,opening_balance,payment_terms",
+        )
         .then(({ data }) => {
           if (data) {
-            setSuppliers(data.sort((a, b) => a.name.localeCompare(b.name)));
+            setSuppliers(
+              (data as Array<{ name: string } & Record<string, unknown>>).sort((a, b) =>
+                a.name.localeCompare(b.name),
+              ) as unknown as never[],
+            );
           }
         });
     },

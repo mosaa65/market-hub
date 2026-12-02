@@ -553,8 +553,8 @@ export function MillingDocumentWorkflow({
             balance: invRemaining,
           }}
           invoice={{
-            id: details.sales_invoice_id,
-            invoiceNumber: document.invoice_number,
+            id: details.sales_invoice_id ?? "",
+            invoiceNumber: document.invoice_number ?? "",
             date: details.received_at,
             subtotal: invTotal,
             total: invTotal,

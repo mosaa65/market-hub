@@ -1231,45 +1231,45 @@ export function PurchaseInvoiceComposer() {
           <div className="w-full shrink-0 overflow-visible pb-24 lg:pb-0 lg:h-full lg:min-h-0 lg:overflow-hidden lg:sticky lg:top-0 bg-background/95">
             <div data-summary-panel className="h-full min-h-0 flex flex-col">
               <PurchaseSummaryPanel
-              isRtl={isRtl}
-              suppliers={suppliers}
-              supplierId={supplierId}
-              onSupplierChange={setSupplierId}
-              onNewSupplier={() => setSupplierDialogOpen(true)}
-              paymentMethod={paymentMethod}
-              onPaymentMethodChange={(method) => {
-                setPaymentMethod(method);
-                if (method === "credit") {
-                  setPaid("0");
-                } else {
-                  setPaid(total > 0 ? String(total) : "");
-                }
-              }}
-              settlement={settlement}
-              onSettlementChange={setSettlement}
-              paid={paid}
-              onPaidChange={setPaid}
-              subtotal={subtotal}
-              discount={discount}
-              onDiscountChange={setDiscount}
-              total={total}
-              effectivePaid={paidNum}
-              remaining={remaining}
-              lineCount={cart.length}
-              totalQuantity={totalQuantity}
-              submitting={submitting}
-              canSubmit={cart.length > 0 && !submitting}
-              onSubmit={handleSubmit}
-              onPreviewQuotation={openPurchaseQuotation}
-              note={note}
-              onNoteChange={setNote}
-              date={invoiceDate}
-              onDateChange={setInvoiceDate}
-              warehouseLabel={warehouseLabel}
-              landedCostsTotal={totalLandedCosts}
-              landedCostsCount={landedCosts.length}
-              onOpenLandedCosts={() => setActiveSection("costs")}
-            />
+                isRtl={isRtl}
+                suppliers={suppliers}
+                supplierId={supplierId}
+                onSupplierChange={setSupplierId}
+                onNewSupplier={() => setSupplierDialogOpen(true)}
+                paymentMethod={paymentMethod}
+                onPaymentMethodChange={(method) => {
+                  setPaymentMethod(method);
+                  if (method === "credit") {
+                    setPaid("0");
+                  } else {
+                    setPaid(total > 0 ? String(total) : "");
+                  }
+                }}
+                settlement={settlement}
+                onSettlementChange={setSettlement}
+                paid={paid}
+                onPaidChange={setPaid}
+                subtotal={subtotal}
+                discount={discount}
+                onDiscountChange={setDiscount}
+                total={total}
+                effectivePaid={paidNum}
+                remaining={remaining}
+                lineCount={cart.length}
+                totalQuantity={totalQuantity}
+                submitting={submitting}
+                canSubmit={cart.length > 0 && !submitting}
+                onSubmit={handleSubmit}
+                onPreviewQuotation={openPurchaseQuotation}
+                note={note}
+                onNoteChange={setNote}
+                date={invoiceDate}
+                onDateChange={setInvoiceDate}
+                warehouseLabel={warehouseLabel}
+                landedCostsTotal={totalLandedCosts}
+                landedCostsCount={landedCosts.length}
+                onOpenLandedCosts={() => setActiveSection("costs")}
+              />
             </div>
           </div>
         </div>

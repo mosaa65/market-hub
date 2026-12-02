@@ -12,9 +12,7 @@ const owner = (
 
 await c.query("BEGIN");
 await c.query(`SET LOCAL role authenticated`);
-await c.query(
-  `SET LOCAL "request.jwt.claims" = '{"role":"authenticated","sub":"${owner}"}'`,
-);
+await c.query(`SET LOCAL "request.jwt.claims" = '{"role":"authenticated","sub":"${owner}"}'`);
 
 const sel = `SELECT p.sku,
       p.category_id,

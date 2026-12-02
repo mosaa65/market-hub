@@ -34,6 +34,7 @@ import { supplierMessage } from "@/lib/whatsapp-templates";
 import { Ltr } from "@/components/ltr-value";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { SupplierMovementsPanel } from "@/components/suppliers/supplier-movements-panel";
+import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import {
   loadSupplierMovements,
   type SupplierMovement,
@@ -63,6 +64,7 @@ function SupplierProfilePage() {
   const isAr = lang === "ar";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [paymentOpen, setPaymentOpen] = useState(false);
 
   // ─── بيانات المورد ───
   const { data: supplier, isLoading: loadingSupplier } = useQuery({
@@ -125,10 +127,15 @@ function SupplierProfilePage() {
     const payments = activity.filter((row) => row.kind === "payment");
     const returns = activity.filter((row) => row.kind === "return");
 
-    const totalInvoiced = movementsData?.totalPurchases ?? invoices.reduce((sum, r) => sum + r.amount, 0);
-    const totalPaid = movementsData?.totalPaid ?? invoices.reduce((sum, r) => sum + (r.invoice?.paid ?? 0), 0);
-    const totalRemaining = movementsData?.totalRemaining ?? invoices.reduce((sum, r) => sum + (r.invoice?.remaining ?? 0), 0);
-    const totalReturns = movementsData?.totalReturns ?? returns.reduce((sum, r) => sum + r.amount, 0);
+    const totalInvoiced =
+      movementsData?.totalPurchases ?? invoices.reduce((sum, r) => sum + r.amount, 0);
+    const totalPaid =
+      movementsData?.totalPaid ?? invoices.reduce((sum, r) => sum + (r.invoice?.paid ?? 0), 0);
+    const totalRemaining =
+      movementsData?.totalRemaining ??
+      invoices.reduce((sum, r) => sum + (r.invoice?.remaining ?? 0), 0);
+    const totalReturns =
+      movementsData?.totalReturns ?? returns.reduce((sum, r) => sum + r.amount, 0);
 
     const balance = Number(supplier?.balance ?? movementsData?.ledgerBalance ?? 0);
     const avgInvoice = invoices.length > 0 ? totalInvoiced / invoices.length : 0;
@@ -226,9 +233,7 @@ function SupplierProfilePage() {
             </span>
           </div>
 
-          <h1 className="mt-4 text-2xl sm:text-3xl font-black text-foreground">
-            {supplier.name}
-          </h1>
+          <h1 className="mt-4 text-2xl sm:text-3xl font-black text-foreground">{supplier.name}</h1>
 
           {/* وسوم الحالة والصفة */}
           <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
@@ -316,12 +321,7 @@ function SupplierProfilePage() {
 
           {/* أزرار الإجراءات السريعة */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-            {supplier.phone && (
-              <WhatsAppButton
-                phone={supplier.phone}
-                message={whatsAppMsg}
-              />
-            )}
+            {supplier.phone && <WhatsAppButton phone={supplier.phone} message={whatsAppMsg} />}
             <button
               type="button"
               onClick={() =>
@@ -338,12 +338,7 @@ function SupplierProfilePage() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                navigate({
-                  to: "/supplier-ledger",
-                  search: { supplierId: supplier.id } as never,
-                })
-              }
+              onClick={() => setPaymentOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-500/20 active:scale-95"
             >
               <Banknote className="size-4" />
@@ -497,9 +492,7 @@ function SupplierProfilePage() {
           <div className="flex items-center gap-2">
             <Clock className="size-4 text-primary" />
             <h2 className="text-sm font-bold text-foreground">
-              {isAr
-                ? "سجل الفواتير وسندات الصرف والمرتجعات"
-                : "Purchases, Vouchers & Returns Log"}
+              {isAr ? "سجل الفواتير وسندات الصرف والمرتجعات" : "Purchases, Vouchers & Returns Log"}
             </h2>
           </div>
           {stats.lastActivity && (
@@ -518,6 +511,16 @@ function SupplierProfilePage() {
           <SupplierMovementsPanel movements={activity} isAr={isAr} />
         )}
       </div>
+
+      <SupplierPaymentVoucherDialog
+        open={paymentOpen}
+        onOpenChange={setPaymentOpen}
+        supplier={supplier}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ["supplier", supplierId] });
+          void queryClient.invalidateQueries({ queryKey: ["supplier-movements", supplierId] });
+        }}
+      />
     </div>
   );
 }

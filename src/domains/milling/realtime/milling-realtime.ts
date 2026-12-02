@@ -20,10 +20,7 @@ export function useMillingRealtime(options: MillingRealtimeOptions = {}): void {
   useEffect(() => {
     realtimeManager.setQueryClient(queryClient);
 
-    const keys: (readonly unknown[])[] = [
-      millingKeys.all,
-      millingKeys.operations(),
-    ];
+    const keys: (readonly unknown[])[] = [millingKeys.all, millingKeys.operations()];
     if (queryKey) keys.push(queryKey);
 
     const hDocs = realtimeManager.subscribe({

@@ -2,14 +2,15 @@
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { PgService } from "../../../core/database/pg.service";
 import { ServerSession } from "../../../core/auth/session-context";
-import { AuthorizationError, BusinessRuleError, NotFoundError } from "../../../core/errors/domain-error";
+import {
+  AuthorizationError,
+  BusinessRuleError,
+  NotFoundError,
+} from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
 import { CacheService } from "../../../core/cache/cache.service";
-import {
-  businessTodayKey,
-  resolveBusinessTimestamp,
-} from "../../../core/database/business-time";
+import { businessTodayKey, resolveBusinessTimestamp } from "../../../core/database/business-time";
 import { TreasuryRepository } from "../infrastructure/treasury.repository";
 import {
   RecordCustomerPaymentDto,
@@ -22,10 +23,7 @@ import {
   RecordCustomerAdvancePaymentDto,
 } from "../dto/treasury.dto";
 import type { TreasuryVoucherInput } from "../dto/vouchers.dto";
-import {
-  CreatePaymentMethodDto,
-  UpdatePaymentMethodIdentityDto,
-} from "../dto/payment-methods.dto";
+import { CreatePaymentMethodDto, UpdatePaymentMethodIdentityDto } from "../dto/payment-methods.dto";
 
 function round2(num: number): number {
   return Math.round(num * 100) / 100;
@@ -111,7 +109,8 @@ export class TreasuryService {
 
       // ─── تسديد وتخصيص الفواتير بالتسلسل الزمني FIFO وتوثيق التخصيصات ───
       let remainingToAllocate = round2(input.amount);
-      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> = [];
+      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> =
+        [];
 
       // أ) إذا حُددت فاتورة معينة بالطلب
       if (input.invoiceId) {
@@ -613,7 +612,8 @@ export class TreasuryService {
 
       // ─── تسديد وتخصيص فواتير المشتريات بالتسلسل الزمني FIFO ───
       let remainingToAllocate = round2(input.amount);
-      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> = [];
+      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> =
+        [];
 
       if (input.invoiceId) {
         const inv = await this.treasuryRepo.getPurchaseInvoiceForUpdate(tx, input.invoiceId);
@@ -625,7 +625,9 @@ export class TreasuryService {
         }
         const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
         if (invRem <= 0) {
-          throw new BusinessRuleError(`فاتورة المشتريات رقم ${inv.invoice_number} مسددة بالكامل بالفعل`);
+          throw new BusinessRuleError(
+            `فاتورة المشتريات رقم ${inv.invoice_number} مسددة بالكامل بالفعل`,
+          );
         }
 
         const primaryAlloc = round2(Math.min(remainingToAllocate, invRem));
@@ -665,7 +667,8 @@ export class TreasuryService {
         allocatedInvoices.length > 0
           ? ` (سداد: ${allocatedInvoices.map((a) => `#${a.invoiceNumber}`).join(", ")})`
           : "";
-      const surplusDesc = remainingToAllocate > 0 ? ` [دفعة مقدمة للمورد: ${remainingToAllocate}]` : "";
+      const surplusDesc =
+        remainingToAllocate > 0 ? ` [دفعة مقدمة للمورد: ${remainingToAllocate}]` : "";
       const ledgerNotes = [
         input.notes?.trim() || null,
         `سند صرف مورد رقم: ${voucherNumber}${allocationDesc}${surplusDesc}`,
@@ -851,10 +854,9 @@ export class TreasuryService {
     tx: any,
     voucherType: "RECEIPT" | "PAYMENT",
   ): Promise<string> {
-    const { rows } = await tx.query(
-      `SELECT public.next_treasury_voucher_number($1) AS next_num`,
-      [voucherType],
-    );
+    const { rows } = await tx.query(`SELECT public.next_treasury_voucher_number($1) AS next_num`, [
+      voucherType,
+    ]);
     return rows[0]?.next_num;
   }
 
@@ -1189,10 +1191,9 @@ export class TreasuryService {
       // تحديد كود الحساب المقابل
       let counterCode = voucher.counter_account_code;
       if (!counterCode) {
-        const accRes = await tx.query(
-          `SELECT code FROM public.accounts WHERE id = $1::uuid`,
-          [voucher.counter_account_id],
-        );
+        const accRes = await tx.query(`SELECT code FROM public.accounts WHERE id = $1::uuid`, [
+          voucher.counter_account_id,
+        ]);
         counterCode = accRes.rows[0]?.code;
       }
       if (!counterCode) {
@@ -1206,12 +1207,28 @@ export class TreasuryService {
 
       const journalLines = isReceipt
         ? [
-            { account_code: settlementAccountCode, debit: amt, memo: `قبض إلى ${settlementAccountCode}` },
-            { account_code: counterCode, credit: amt, memo: `إيداع لحساب ${counterCode} (${voucher.party_name})` },
+            {
+              account_code: settlementAccountCode,
+              debit: amt,
+              memo: `قبض إلى ${settlementAccountCode}`,
+            },
+            {
+              account_code: counterCode,
+              credit: amt,
+              memo: `إيداع لحساب ${counterCode} (${voucher.party_name})`,
+            },
           ]
         : [
-            { account_code: counterCode, debit: amt, memo: `صرف على حساب ${counterCode} (${voucher.party_name})` },
-            { account_code: settlementAccountCode, credit: amt, memo: `صرف من ${settlementAccountCode}` },
+            {
+              account_code: counterCode,
+              debit: amt,
+              memo: `صرف على حساب ${counterCode} (${voucher.party_name})`,
+            },
+            {
+              account_code: settlementAccountCode,
+              credit: amt,
+              memo: `صرف من ${settlementAccountCode}`,
+            },
           ];
 
       const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
@@ -1261,7 +1278,9 @@ export class TreasuryService {
         }
       }
       if (!authorized) {
-        throw new AuthorizationError("صلاحية إلغاء وعكس السندات المرحلة مقصورة على المحاسبين والمدراء");
+        throw new AuthorizationError(
+          "صلاحية إلغاء وعكس السندات المرحلة مقصورة على المحاسبين والمدراء",
+        );
       }
       if (!input.reason || input.reason.trim() === "") {
         throw new BusinessRuleError("يجب ذكر سبب واضح وموثق لعكس وإلغاء السند المالي");
@@ -1448,7 +1467,11 @@ export class TreasuryService {
         throw new BusinessRuleError(`طريقة الدفع "${input.id}" غير موجودة في الكتالوج`);
       }
 
-      if (input.nameAr !== undefined && input.nameAr !== null && this.clean(input.nameAr) === null) {
+      if (
+        input.nameAr !== undefined &&
+        input.nameAr !== null &&
+        this.clean(input.nameAr) === null
+      ) {
         throw new BusinessRuleError("اسم طريقة الدفع لا يمكن أن يكون فارغاً");
       }
 
@@ -1540,9 +1563,10 @@ export class TreasuryService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertAuthorPaymentMethods(tx, session.userId);
 
-      const { rows: kindRows } = await tx.query("SELECT m.ledger_kind, m.is_system FROM public.payment_methods m WHERE m.id = $1", [
-        methodId,
-      ]);
+      const { rows: kindRows } = await tx.query(
+        "SELECT m.ledger_kind, m.is_system FROM public.payment_methods m WHERE m.id = $1",
+        [methodId],
+      );
       const kind = kindRows[0]?.ledger_kind ?? null;
       if (!kindRows[0]) {
         throw new BusinessRuleError(`طريقة الدفع غير موجودة أو متوقفة: ${methodId}`);
@@ -1552,9 +1576,10 @@ export class TreasuryService {
       }
 
       if (accountId) {
-        const { rows } = await tx.query("SELECT code, is_postable, is_active FROM public.accounts a WHERE a.id = $1::uuid", [
-          accountId,
-        ]);
+        const { rows } = await tx.query(
+          "SELECT code, is_postable, is_active FROM public.accounts a WHERE a.id = $1::uuid",
+          [accountId],
+        );
         const acct = rows[0];
         if (!acct) {
           throw new BusinessRuleError("الحساب غير موجود في دليل الحسابات");
@@ -1663,6 +1688,3 @@ export class TreasuryService {
     );
   }
 }
-
-
-

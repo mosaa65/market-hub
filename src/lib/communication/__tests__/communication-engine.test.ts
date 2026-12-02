@@ -606,8 +606,16 @@ describe("Communication Engine — Template Engine & Styles", () => {
         },
       },
     );
-    assert.equal(disabledVoucher.eventEnabled, false, "disabling voucher must disable only vouchers");
-    assert.equal(accountNotice.eventEnabled, true, "account notices remain enabled when vouchers are disabled");
+    assert.equal(
+      disabledVoucher.eventEnabled,
+      false,
+      "disabling voucher must disable only vouchers",
+    );
+    assert.equal(
+      accountNotice.eventEnabled,
+      true,
+      "account notices remain enabled when vouchers are disabled",
+    );
 
     const disabledAccountNotice = renderMessage(
       buildUnifiedContext({
@@ -622,7 +630,11 @@ describe("Communication Engine — Template Engine & Styles", () => {
         },
       },
     );
-    assert.equal(disabledAccountNotice.eventEnabled, false, "disabling account notices must disable that event");
+    assert.equal(
+      disabledAccountNotice.eventEnabled,
+      false,
+      "disabling account notices must disable that event",
+    );
   });
 
   it("localizes Arabic legacy payment methods and statuses for English messages", () => {

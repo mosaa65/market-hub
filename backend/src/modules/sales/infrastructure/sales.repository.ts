@@ -426,7 +426,10 @@ export class SalesRepository {
     );
   }
 
-  async paymentMethodLedgerAccount(tx: PoolClient, paymentMethodId: string): Promise<string | null> {
+  async paymentMethodLedgerAccount(
+    tx: PoolClient,
+    paymentMethodId: string,
+  ): Promise<string | null> {
     const { rows } = await tx.query<{ code: string | null }>(
       "SELECT public.payment_method_ledger_account($1) AS code",
       [paymentMethodId],
@@ -438,10 +441,7 @@ export class SalesRepository {
    * تصنيف إيراد السطر حسب دور الصنف — مصدر واحد للحقيقة يتطابق مع خريطة المرتجع.
    * خدمة ⇒ 4311، ناتج جانبي ⇒ 4211، وإلا إيراد سلع ⇒ 4111.
    */
-  async revenueAccountCodeForProduct(
-    tx: PoolClient,
-    productId: string | null,
-  ): Promise<string> {
+  async revenueAccountCodeForProduct(tx: PoolClient, productId: string | null): Promise<string> {
     if (!productId) return "4311"; // سطر خدمة حر (بلا صنف) — إيراد خدمات
     const { rows } = await tx.query<{ item_class: string | null; item_nature: string | null }>(
       "SELECT item_class::text, item_nature::text FROM public.products WHERE id = $1::uuid",

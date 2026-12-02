@@ -18,21 +18,21 @@ export function useExpenseRealtime(enabled = true) {
   useRealtimeSubscription(
     enabled
       ? {
-        domain: "expenses",
-        table: "expense_entries",
-        queryKeys: [expenseKeys.all],
-        mode: "invalidate",
-        debounceMs: 400,
-        onInsert: () => {
-          lastFlush.current = Date.now();
-        },
-        onUpdate: () => {
-          lastFlush.current = Date.now();
-        },
-        onDelete: () => {
-          lastFlush.current = Date.now();
-        },
-      }
+          domain: "expenses",
+          table: "expense_entries",
+          queryKeys: [expenseKeys.all],
+          mode: "invalidate",
+          debounceMs: 400,
+          onInsert: () => {
+            lastFlush.current = Date.now();
+          },
+          onUpdate: () => {
+            lastFlush.current = Date.now();
+          },
+          onDelete: () => {
+            lastFlush.current = Date.now();
+          },
+        }
       : null,
   );
 

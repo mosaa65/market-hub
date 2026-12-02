@@ -190,9 +190,7 @@ function MillingDeliveryPage() {
   const filteredAvailable = useMemo(() => {
     if (!searchQuery.trim()) return available;
     return available.filter(
-      (b) =>
-        fuzzyMatch(b.name_ar, searchQuery) ||
-        (b.sku && fuzzyMatch(b.sku, searchQuery)),
+      (b) => fuzzyMatch(b.name_ar, searchQuery) || (b.sku && fuzzyMatch(b.sku, searchQuery)),
     );
   }, [available, searchQuery]);
 
@@ -265,9 +263,7 @@ function MillingDeliveryPage() {
   }
 
   function setLineKg(idx: number, v: string) {
-    setLines((current) =>
-      current.map((line, i) => (i === idx ? { ...line, kg: v } : line)),
-    );
+    setLines((current) => current.map((line, i) => (i === idx ? { ...line, kg: v } : line)));
   }
 
   // تسليم كامل رصيد سطر محدد
@@ -326,10 +322,7 @@ function MillingDeliveryPage() {
     () => lines.reduce((sum, l) => sum + (Number(l.bags) || 0), 0),
     [lines],
   );
-  const totalKg = useMemo(
-    () => lines.reduce((sum, l) => sum + (Number(l.kg) || 0), 0),
-    [lines],
-  );
+  const totalKg = useMemo(() => lines.reduce((sum, l) => sum + (Number(l.kg) || 0), 0), [lines]);
 
   // التحقق من تجاوز الكمية المتاحة
   const hasOverdeliver = useMemo(() => {
@@ -665,7 +658,8 @@ function MillingDeliveryPage() {
                       } else if (e.key === "Enter") {
                         e.preventDefault();
                         if (searchOpen && filteredAvailable.length > 0) {
-                          const item = filteredAvailable[searchHighlightIndex] ?? filteredAvailable[0];
+                          const item =
+                            filteredAvailable[searchHighlightIndex] ?? filteredAvailable[0];
                           if (item) handlePickItem(item);
                         }
                       } else if (e.key === "Escape") {
@@ -727,7 +721,9 @@ function MillingDeliveryPage() {
                               <span
                                 className={cn(
                                   "size-2 rounded-full",
-                                  item.item_class === "RAW_MATERIAL" ? "bg-amber-500" : "bg-emerald-500",
+                                  item.item_class === "RAW_MATERIAL"
+                                    ? "bg-amber-500"
+                                    : "bg-emerald-500",
                                 )}
                               />
                               <span>{item.name_ar}</span>
@@ -809,7 +805,8 @@ function MillingDeliveryPage() {
                     </div>
                     <p className="font-bold text-foreground">لا توجد أصناف محددة للتسليم بعد</p>
                     <p>
-                      اضغط على <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">/</kbd>{" "}
+                      اضغط على{" "}
+                      <kbd className="rounded border bg-muted px-1 font-mono text-[10px]">/</kbd>{" "}
                       للبحث، أو اختر من الشارات السريعة أعلاه، أو انقر "تسليم كامل الرصيد المتاح".
                     </p>
                   </div>
@@ -994,7 +991,9 @@ function MillingDeliveryPage() {
                   الأكياس: <span className="text-primary">{fmtNum(totalBags)}</span>
                 </span>
                 <span>
-                  الوزن: <span className="text-emerald-600 dark:text-emerald-400">{fmtNum(totalKg)}</span> كجم
+                  الوزن:{" "}
+                  <span className="text-emerald-600 dark:text-emerald-400">{fmtNum(totalKg)}</span>{" "}
+                  كجم
                 </span>
               </div>
             </div>
@@ -1054,7 +1053,8 @@ function MillingDeliveryPage() {
               {/* تنبيه الصرف بالسالب إن كان مفعّلاً */}
               {allowNegativeCustodyDelivery && (
                 <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
-                  تسليم الحبوب بالسالب مفعّل. أي كمية تتجاوز الرصيد المتاح ستُسجّل كعجز على حساب العميل.
+                  تسليم الحبوب بالسالب مفعّل. أي كمية تتجاوز الرصيد المتاح ستُسجّل كعجز على حساب
+                  العميل.
                 </div>
               )}
 
@@ -1097,7 +1097,9 @@ function MillingDeliveryPage() {
                           )}
                         >
                           <div className="flex items-center justify-between font-semibold">
-                            <span className="text-foreground text-[11px] truncate">{b.name_ar}</span>
+                            <span className="text-foreground text-[11px] truncate">
+                              {b.name_ar}
+                            </span>
                             {isDelivering ? (
                               <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
                                 جاري الصرف
@@ -1152,7 +1154,8 @@ function MillingDeliveryPage() {
               <div className="flex items-start gap-2 rounded-xl bg-muted/40 p-2.5 text-[11px] text-muted-foreground border border-border/50">
                 <ShieldCheck className="size-4 text-emerald-600 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">
-                  سند تسليم رسمي موثق ومطابق لنظام الحسابات وأرصدة العميل. يُطبع حرارياً ومتاح للإرسال عبر واتساب فوراً.
+                  سند تسليم رسمي موثق ومطابق لنظام الحسابات وأرصدة العميل. يُطبع حرارياً ومتاح
+                  للإرسال عبر واتساب فوراً.
                 </span>
               </div>
             </div>

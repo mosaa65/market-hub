@@ -268,13 +268,11 @@ export function CustomerRefundDialog({
               {isAr ? "طريقة الصرف *" : "Payout method *"}
             </Label>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {(
-                [
-                  { key: "cash" as const, ledgerKind: "CASH" as const },
-                  { key: "bank_transfer" as const, ledgerKind: "BANK" as const },
-                  { key: "mobile_money" as const, ledgerKind: "WALLET" as const },
-                ]
-              ).map((choice) => (
+              {[
+                { key: "cash" as const, ledgerKind: "CASH" as const },
+                { key: "bank_transfer" as const, ledgerKind: "BANK" as const },
+                { key: "mobile_money" as const, ledgerKind: "WALLET" as const },
+              ].map((choice) => (
                 <button
                   key={choice.key}
                   type="button"
@@ -283,7 +281,7 @@ export function CustomerRefundDialog({
                     "flex items-center gap-2.5 rounded-2xl border p-2.5 text-start transition",
                     method === choice.key
                       ? "border-primary bg-primary/10 ring-2 ring-primary/20 shadow-xs"
-                      : "border-border/70 bg-surface hover:border-primary/30 hover:bg-muted/50"
+                      : "border-border/70 bg-surface hover:border-primary/30 hover:bg-muted/50",
                   )}
                 >
                   <PaymentMethodAvatar

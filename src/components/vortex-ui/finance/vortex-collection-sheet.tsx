@@ -375,7 +375,7 @@ export function VortexCollectionSheet({
 
       const newReceipt: CollectionReceipt = {
         receiptNumber: res?.receiptNumber || String(Date.now()).slice(-6),
-        customerName: customer?.name ?? '',
+        customerName: customer?.name ?? "",
         customerPhone: customer.phone || undefined,
         amount: payAmount,
         remainingBalance:
@@ -645,8 +645,10 @@ export function VortexCollectionSheet({
           {customer && !partySelection && (
             <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
               <div className="flex min-w-0 items-center gap-2">
-                <PartyAvatar name={customer?.name ?? ''} className="size-8 text-xs" />
-                <span className="truncate text-xs font-bold text-foreground">{customer?.name ?? ''}</span>
+                <PartyAvatar name={customer?.name ?? ""} className="size-8 text-xs" />
+                <span className="truncate text-xs font-bold text-foreground">
+                  {customer?.name ?? ""}
+                </span>
               </div>
               <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold tabular-nums text-amber-700 shadow-2xs [unicode-bidi:isolate] dark:text-amber-300">
                 <Wallet className="size-3 opacity-70" aria-hidden />
@@ -855,7 +857,10 @@ export function VortexCollectionSheet({
               {isInvoiceSpecific && targetInvoiceRemaining != null && (
                 <div className="pt-1 text-[10px] flex items-center justify-between">
                   <span className="text-muted-foreground">
-                    متبقي الفاتورة: <span className="font-mono font-bold text-foreground">{money(targetInvoiceRemaining)}</span>
+                    متبقي الفاتورة:{" "}
+                    <span className="font-mono font-bold text-foreground">
+                      {money(targetInvoiceRemaining)}
+                    </span>
                   </span>
                   {isOverpayingTargetInvoice && (
                     <span className="font-bold text-rose-600 dark:text-rose-400 animate-pulse">
@@ -922,12 +927,7 @@ export function VortexCollectionSheet({
             }
             submittingLabel={lang === "ar" ? "جاري الحفظ..." : "Saving..."}
             isSubmitting={isSubmitting || isPosting}
-            disabled={
-              !customer ||
-              payAmount <= 0 ||
-              isOverpayingTargetInvoice ||
-              isOverRefunding
-            }
+            disabled={!customer || payAmount <= 0 || isOverpayingTargetInvoice || isOverRefunding}
             submitIcon={<Receipt className="size-4 shrink-0" aria-hidden />}
           />
         </form>

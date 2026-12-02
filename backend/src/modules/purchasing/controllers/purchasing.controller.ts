@@ -39,7 +39,12 @@ export class PurchasingController {
   @ApiOperation({ summary: "جلب فواتير وأنواع تكاليف المشتريات المؤهلة" })
   async getLandedCostCandidates(
     @CurrentUser() session: ServerSession,
-    @Body() body: { warehouseId?: string | null; supplierId?: string | null; includeInvoiceId?: string | null },
+    @Body()
+    body: {
+      warehouseId?: string | null;
+      supplierId?: string | null;
+      includeInvoiceId?: string | null;
+    },
   ) {
     return this.purchasingService.getLandedCostCandidates(
       session,
@@ -52,10 +57,7 @@ export class PurchasingController {
   @Post("landed-costs/preview")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "معاينة توزيع تكاليف المشتريات الإضافية" })
-  async previewLandedCostAllocation(
-    @CurrentUser() session: ServerSession,
-    @Body() body: any,
-  ) {
+  async previewLandedCostAllocation(@CurrentUser() session: ServerSession, @Body() body: any) {
     const result = await this.purchasingService.previewLandedCostAllocation(session, body);
     return { ok: true, result };
   }
@@ -63,10 +65,7 @@ export class PurchasingController {
   @Post("landed-costs/vouchers")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "إنشاء مستند تكاليف مشتريات إضافية" })
-  async createLandedCostVoucher(
-    @CurrentUser() session: ServerSession,
-    @Body() body: any,
-  ) {
+  async createLandedCostVoucher(@CurrentUser() session: ServerSession, @Body() body: any) {
     const result = await this.purchasingService.createLandedCostVoucher(session, body);
     return { ok: true, ...result };
   }

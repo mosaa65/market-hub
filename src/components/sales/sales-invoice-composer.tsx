@@ -1217,7 +1217,7 @@ export function SalesInvoiceComposer() {
                   lines: lastInvoice.doc.lines.map((line) => ({
                     name: line.product,
                     quantity: line.qty,
-                    unit: line.unit || null,
+                    unit: line.unit ?? null,
                     total: line.total,
                   })),
                 }

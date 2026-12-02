@@ -137,7 +137,8 @@ export class IdentityService {
     accessToken: string,
     expectedUserId: string,
   ): Promise<void> {
-    if (!accessToken) throw new UnauthorizedException("انتهت جلسة الدخول. يرجى تسجيل الدخول مجددًا.");
+    if (!accessToken)
+      throw new UnauthorizedException("انتهت جلسة الدخول. يرجى تسجيل الدخول مجددًا.");
     let response: Response;
     try {
       response = await fetch(`${config.url}/auth/v1/user`, {
@@ -240,9 +241,10 @@ export class IdentityService {
   }
 
   private generatePassword(length = 16): string {
-    return Array.from({ length }, () => PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)]).join(
-      "",
-    );
+    return Array.from(
+      { length },
+      () => PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)],
+    ).join("");
   }
 
   async setProfileActive(session: ServerSession, input: SetProfileActiveDto): Promise<void> {

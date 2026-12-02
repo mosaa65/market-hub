@@ -1,12 +1,12 @@
-import { connect } from './db-run.mjs';
+import { connect } from "./db-run.mjs";
 
 const c = await connect();
 await c.connect();
-await c.query('BEGIN');
+await c.query("BEGIN");
 try {
   const adminUser = (await c.query(`SELECT id FROM auth.users LIMIT 1`)).rows[0]?.id;
-  console.log('Admin user:', adminUser);
-  if (!adminUser) throw new Error('No user');
+  console.log("Admin user:", adminUser);
+  if (!adminUser) throw new Error("No user");
 
   // Set auth context
   await c.query(`SELECT set_config('request.jwt.claim.sub', $1, true)`, [adminUser]);
@@ -28,19 +28,18 @@ try {
   const items = JSON.stringify([{ product_id: pid, quantity: 2, unit_price: 30, tax_rate: 0 }]);
   const date = new Date().toISOString().slice(0, 10);
 
-  console.log('Testing create_sale with 9 args...');
+  console.log("Testing create_sale with 9 args...");
   const r = await c.query(
     `SELECT public.create_sale($1, NULL, 'cash', 60, 0, 'test sale', $2::jsonb, $3::date, '[]'::jsonb) AS id`,
     [wh, items, date],
   );
-  console.log('CREATE_SALE (9 args) OK, invoice id:', r.rows[0].id);
-
+  console.log("CREATE_SALE (9 args) OK, invoice id:", r.rows[0].id);
 } catch (e) {
-  console.log('TEST ERROR:', e.message);
-  console.log('HINT:', e.hint ?? '');
-  console.log('DETAIL:', e.detail ?? '');
-  console.log('CTX:', e.where ?? '');
+  console.log("TEST ERROR:", e.message);
+  console.log("HINT:", e.hint ?? "");
+  console.log("DETAIL:", e.detail ?? "");
+  console.log("CTX:", e.where ?? "");
 } finally {
-  await c.query('ROLLBACK');
+  await c.query("ROLLBACK");
   await c.end();
 }

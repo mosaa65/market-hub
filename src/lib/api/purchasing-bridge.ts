@@ -28,10 +28,11 @@ export interface CreatePurchaseUnifiedArgs {
     costItems: Array<{
       costTypeId?: string | null;
       description: string;
-      supplierId: string;
+      /** Optional: a landed cost may be charged to the invoice supplier. */
+      supplierId?: string | null;
       amount: number;
-      taxRate?: number;
-      paymentMethod?: string;
+      taxRate?: number | null;
+      paymentMethod?: string | null;
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentReference?: string | null;

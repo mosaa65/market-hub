@@ -141,10 +141,12 @@ export class ProductionRepository {
       return roundN(baseQty * pkgWeight, 6);
     }
     if (rows[0]?.unit_id) {
-      const { rows: unitRows } = await tx.query<{ dimension_code: string; factor_to_reference: string | null }>(
-        `SELECT dimension_code, factor_to_reference::text FROM public.units WHERE id = $1::uuid`,
-        [rows[0].unit_id],
-      );
+      const { rows: unitRows } = await tx.query<{
+        dimension_code: string;
+        factor_to_reference: string | null;
+      }>(`SELECT dimension_code, factor_to_reference::text FROM public.units WHERE id = $1::uuid`, [
+        rows[0].unit_id,
+      ]);
       if (unitRows[0]?.dimension_code === "MASS" && unitRows[0].factor_to_reference) {
         return roundN(baseQty * Number(unitRows[0].factor_to_reference), 6);
       }
@@ -415,7 +417,12 @@ export class ProductionRepository {
   async findBatchForProduct(
     tx: PoolClient,
     args: { batchId: string; productId: string; warehouseId: string },
-  ): Promise<{ id: string; batchNumber: string; expiryDate: string | null; quantity: number } | null> {
+  ): Promise<{
+    id: string;
+    batchNumber: string;
+    expiryDate: string | null;
+    quantity: number;
+  } | null> {
     const { rows } = await tx.query(
       `SELECT id::text, batch_number, expiry_date::text, quantity::numeric
          FROM public.product_batches
@@ -435,7 +442,9 @@ export class ProductionRepository {
   async listCandidateBatches(
     tx: PoolClient,
     args: { productId: string; warehouseId: string; strategy: string; preventExpired: boolean },
-  ): Promise<Array<{ id: string; batchNumber: string; expiryDate: string | null; quantity: number }>> {
+  ): Promise<
+    Array<{ id: string; batchNumber: string; expiryDate: string | null; quantity: number }>
+  > {
     const orderClause =
       args.strategy === "FIFO"
         ? "pb.created_at ASC, pb.id ASC"

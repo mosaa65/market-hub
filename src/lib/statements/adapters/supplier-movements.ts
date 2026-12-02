@@ -106,19 +106,19 @@ export function formatSupplierPaymentMethod(rawMethod?: string | null): string {
  */
 export async function loadSupplierMovements(supplierId: string): Promise<SupplierMovementsResult> {
   const [supplierRes, invoicesRes, paymentsRes, returnsRes, ledgerRes] = await Promise.all([
-    supabase
-      .from("suppliers")
-      .select("id, name, balance")
-      .eq("id", supplierId)
-      .maybeSingle(),
+    supabase.from("suppliers").select("id, name, balance").eq("id", supplierId).maybeSingle(),
     supabase
       .from("purchase_invoices")
-      .select("id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied")
+      .select(
+        "id, invoice_number, created_at, total, paid, status, payment_method, note, advance_applied",
+      )
       .eq("supplier_id", supplierId)
       .order("created_at", { ascending: false }),
     (supabase as any)
       .from("supplier_payments")
-      .select("id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code")
+      .select(
+        "id, voucher_number, amount, payment_date, created_at, notes, payment_method, account_code",
+      )
       .eq("supplier_id", supplierId)
       .order("payment_date", { ascending: false }),
     supabase
@@ -128,7 +128,9 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
       .order("created_at", { ascending: false }),
     (supabase as any)
       .from("supplier_ledger")
-      .select("id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key")
+      .select(
+        "id, entry_type, debit, credit, occurred_at, note, reference_id, reference_type, source_key",
+      )
       .eq("supplier_id", supplierId)
       .order("occurred_at", { ascending: false }),
   ]);
@@ -261,14 +263,10 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
   }
 
   // ترتيب الحركات زمنيًا (الأحدث أولاً)
-  movements.sort(
-    (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
-  );
+  movements.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
 
   // الحسابات المالية الدقيقة
-  const totalPurchases = round2(
-    invoiceRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0),
-  );
+  const totalPurchases = round2(invoiceRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0));
 
   // إجمالي المسدد = سندات الصرف المنصرفة + المبالغ المدفوعة فوريًا على فواتير الشراء النقدية/الجزئية
   const voucherPaidByInvoice = new Map<string, number>();
@@ -310,9 +308,7 @@ export async function loadSupplierMovements(supplierId: string): Promise<Supplie
     }, 0),
   );
 
-  const totalReturns = round2(
-    returnRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0),
-  );
+  const totalReturns = round2(returnRows.reduce((sum, r) => sum + Number(r.total ?? 0), 0));
 
   const cachedBalance = round2(Number(supplierRes.data?.balance ?? 0));
 

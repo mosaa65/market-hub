@@ -96,7 +96,9 @@ export function useBatchSettings() {
 
       // Backend (Use Case) أولاً — والرجوع للتحديث المباشر عند فشل البنية
       try {
-        const res = await saveBatchSettingsFn({ data: { settings: merged } });
+        const res = await saveBatchSettingsFn({
+          data: { settings: merged as unknown as Record<string, unknown> },
+        });
         if (res?.ok) return merged;
       } catch {
         // fallback below preserves the previous behavior

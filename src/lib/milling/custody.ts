@@ -1414,7 +1414,9 @@ export function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData 
     partyName: v.customerName,
     partyPhone: v.customerPhone ?? undefined,
     warehouse: v.warehouseName,
-    movementType: isDelivery ? "تسليم حبوب ونواتج طحن للعميل" : "حبوب ونواتج — بلا أثر مخزني أو مالي",
+    movementType: isDelivery
+      ? "تسليم حبوب ونواتج طحن للعميل"
+      : "حبوب ونواتج — بلا أثر مخزني أو مالي",
     status: "مسجّل",
     lines: v.lines.map((l: any) => ({
       product: l.item,

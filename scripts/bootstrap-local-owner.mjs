@@ -9,7 +9,9 @@ const fullName = process.env.SUPABASE_BOOTSTRAP_OWNER_NAME?.trim();
 const password = process.env.SUPABASE_BOOTSTRAP_OWNER_PASSWORD;
 
 if (apiUrl !== "http://localhost:8000" || !secretKey || !databasePassword) {
-  throw new Error("Local owner bootstrap requires the local Docker API and private stack credentials.");
+  throw new Error(
+    "Local owner bootstrap requires the local Docker API and private stack credentials.",
+  );
 }
 if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
   throw new Error("Enter a valid owner email address.");
@@ -51,7 +53,9 @@ try {
     user_metadata: { full_name: fullName },
   });
   if (error || !data.user?.id) {
-    throw new Error(`Supabase Auth could not create the owner account: ${error?.message ?? "missing user id"}`);
+    throw new Error(
+      `Supabase Auth could not create the owner account: ${error?.message ?? "missing user id"}`,
+    );
   }
   createdUserId = data.user.id;
 
@@ -77,7 +81,9 @@ try {
     // Keep the original bootstrap failure as the actionable error.
   }
   if (createdUserId) {
-    console.error(`Auth user ${createdUserId} may exist without an owner role; inspect it before retrying.`);
+    console.error(
+      `Auth user ${createdUserId} may exist without an owner role; inspect it before retrying.`,
+    );
   }
   throw error;
 } finally {

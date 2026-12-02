@@ -198,7 +198,10 @@ export function PurchaseLinesGrid({
   }
 
   return (
-    <div data-form-nav-skip className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs">
+    <div
+      data-form-nav-skip
+      className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
+    >
       <div className="overflow-x-auto">
         {deleteShortcutHint && <span className="sr-only">{deleteShortcutHint}</span>}
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
@@ -208,7 +211,9 @@ export function PurchaseLinesGrid({
               <th className="px-3 py-2.5">{isRtl ? "الصنف والبيان" : "Item & Details"}</th>
               <th className="w-24 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
               <th className="w-28 px-2 py-2.5 text-center">{isRtl ? "الكمية" : "Quantity"}</th>
-              <th className="w-32 px-2 py-2.5 text-center">{isRtl ? "سعر الشراء" : "Cost Price"}</th>
+              <th className="w-32 px-2 py-2.5 text-center">
+                {isRtl ? "سعر الشراء" : "Cost Price"}
+              </th>
               <th className="w-32 px-3 py-2.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
               <th className="w-10 px-2 py-2.5 text-center" aria-label="Actions" />
             </tr>

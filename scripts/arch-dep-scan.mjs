@@ -3,7 +3,9 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = "supabase/migrations";
-const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+const files = readdirSync(dir)
+  .filter((f) => f.endsWith(".sql"))
+  .sort();
 
 // capture function definitions (schema-qualified or not)
 const fnOwner = new Map(); // name -> Set of files

@@ -252,7 +252,11 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
         : kindOf(row.entry_type, referenceType);
     let debit = abs(row.debit);
     let credit = abs(row.credit);
-    if (isRefundRow(row.source_key) && row.reference_id && correctedLegacyRefunds.has(row.reference_id)) {
+    if (
+      isRefundRow(row.source_key) &&
+      row.reference_id &&
+      correctedLegacyRefunds.has(row.reference_id)
+    ) {
       debit = credit;
       credit = 0;
     }
@@ -305,7 +309,9 @@ export async function loadCustomerMovements(customerId: string): Promise<Custome
     movements.push({
       id: `ledger:${row.id}`,
       occurredAt:
-        isRefundRow(row.source_key) && row.reference_id && correctedLegacyRefunds.has(row.reference_id)
+        isRefundRow(row.source_key) &&
+        row.reference_id &&
+        correctedLegacyRefunds.has(row.reference_id)
           ? (paymentById.get(row.reference_id)?.created_at ?? row.occurred_at)
           : row.occurred_at,
       kind,

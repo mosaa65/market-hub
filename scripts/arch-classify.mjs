@@ -5,7 +5,9 @@ import { join } from "node:path";
 
 const migDir = "supabase/migrations";
 const srcDir = "src";
-const files = readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort();
+const files = readdirSync(migDir)
+  .filter((f) => f.endsWith(".sql"))
+  .sort();
 
 // 1) تعريفات الدوال (بالمواضع) — يدعم $$ و $tag$
 const fnStartRe = /create\s+(or\s+replace\s+)?function\s+/gi;
@@ -14,18 +16,27 @@ for (const f of files) {
   const sql = readFileSync(join(migDir, f), "utf8");
   for (const m of sql.matchAll(fnStartRe)) {
     const start = m.index;
-    const name = /^(?:create\s+(?:or\s+replace\s+)?function\s+)(?:[a-z_][\w]*\.)?([a-z_][\w]*)/i.exec(
-      sql.slice(start, start + 400),
-    )?.[1];
+    const name =
+      /^(?:create\s+(?:or\s+replace\s+)?function\s+)(?:[a-z_][\w]*\.)?([a-z_][\w]*)/i.exec(
+        sql.slice(start, start + 400),
+      )?.[1];
     if (!name) continue;
     const tag = /\$([A-Za-z_]*)\$/.exec(sql.slice(start, start + 2000))?.[0];
     let end = sql.length;
     if (tag) {
-      const close = sql.indexOf(tag, start + sql.slice(start, start + 2000).indexOf(tag) + tag.length);
+      const close = sql.indexOf(
+        tag,
+        start + sql.slice(start, start + 2000).indexOf(tag) + tag.length,
+      );
       if (close !== -1) end = sql.indexOf(";", close);
     }
     const text = sql.slice(start, end === sql.length ? sql.length : end + 1);
-    fns.push({ name: name.toLowerCase(), file: f, text: text.toLowerCase(), header: text.slice(0, 600) });
+    fns.push({
+      name: name.toLowerCase(),
+      file: f,
+      text: text.toLowerCase(),
+      header: text.slice(0, 600),
+    });
   }
 }
 
@@ -54,7 +65,9 @@ const staySeeds = new Map(); // name -> reason
 for (const f of files) {
   const sql = readFileSync(join(migDir, f), "utf8");
   // triggers
-  for (const m of sql.matchAll(/execute\s+(?:function|procedure)\s+([a-z_][\w]*\.)*([a-z_][\w]*)/gi)) {
+  for (const m of sql.matchAll(
+    /execute\s+(?:function|procedure)\s+([a-z_][\w]*\.)*([a-z_][\w]*)/gi,
+  )) {
     staySeeds.set(m[2].toLowerCase(), `trigger في ${f}`);
   }
   // policies: كتل create policy حتى ';' التالية
@@ -109,17 +122,34 @@ const feUsed = (n) => feCalls.has(n);
 for (const fn of fns) {
   if (seen.has(fn.name)) continue; // overloads: نفس الاسم = نفس القرار (يُفصل لاحقًا في التحليل)
   seen.add(fn.name);
-  const callers = [...(callersOf.get(fn.name) || [])].filter((c) => !c.startsWith(`fn:${fn.name} `));
+  const callers = [...(callersOf.get(fn.name) || [])].filter(
+    (c) => !c.startsWith(`fn:${fn.name} `),
+  );
   const fe = feUsed(fn.name);
   const isTrigger = /returns\s+trigger/.test(fn.text);
   if (staying.has(fn.name)) {
-    cat.stay.push({ name: fn.name, file: fn.file, reason: staySeeds.get(fn.name) || "يستدعيه من تبقى داخل القاعدة", fe });
+    cat.stay.push({
+      name: fn.name,
+      file: fn.file,
+      reason: staySeeds.get(fn.name) || "يستدعيه من تبقى داخل القاعدة",
+      fe,
+    });
   } else if (callers.length === 0 && !fe) {
-    cat.deleteCandidate.push({ name: fn.name, file: fn.file, fe, reason: "لا مستدعين داخل SQL ولا من الواجهة" });
+    cat.deleteCandidate.push({
+      name: fn.name,
+      file: fn.file,
+      fe,
+      reason: "لا مستدعين داخل SQL ولا من الواجهة",
+    });
   } else {
     // workflow/تنسيق دورة عمل أم دالة حسابية/قراءة؟ تقريب: الأكبر حجمًا و multi-table = إعادة تصميم
     const big = fn.text.length > 6000 || /\b(insert\s+into[\s\S]*insert\s+into)/.test(fn.text);
-    (big ? cat.moveRedesign : cat.move).push({ name: fn.name, file: fn.file, fe, callers: callers.length });
+    (big ? cat.moveRedesign : cat.move).push({
+      name: fn.name,
+      file: fn.file,
+      fe,
+      callers: callers.length,
+    });
   }
 }
 

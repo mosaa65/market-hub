@@ -1,7 +1,7 @@
 // قبول: التصنيف الخماسي + إعداد التكلفة على مستوى الشركة
 // كل اختبار يعمل داخل معاملة مُلغاة، وعلى صنف مؤقت حتى لا يصطدم
 // بحرّاس السياسات القائمة (products_service_cannot_be_tracked، tg_guard_item_policy_change).
-import { connect } from './db-run.mjs';
+import { connect } from "./db-run.mjs";
 const c = await connect();
 await c.connect();
 let pass = 0,
@@ -19,37 +19,33 @@ const cls = (
 console.table(cls);
 ok(
   "bran is BY_PRODUCT",
-  (await c.query(`select item_class from products where sku='FG-BRAN-40'`)).rows[0]
-    .item_class,
+  (await c.query(`select item_class from products where sku='FG-BRAN-40'`)).rows[0].item_class,
   "BY_PRODUCT",
 );
 ok(
   "wheat is RAW_MATERIAL",
-  (await c.query(`select item_class from products where sku='RM-WHEAT-HARD'`)).rows[0]
-    .item_class,
+  (await c.query(`select item_class from products where sku='RM-WHEAT-HARD'`)).rows[0].item_class,
   "RAW_MATERIAL",
 );
 ok(
   "milling service is SERVICE",
-  (await c.query(`select item_class from products where sku='SRV-MILL-BAG50'`)).rows[0]
-    .item_class,
+  (await c.query(`select item_class from products where sku='SRV-MILL-BAG50'`)).rows[0].item_class,
   "SERVICE",
 );
 ok(
   // التعبئة نوعها PACKAGING: صنف مخزني يُشترى ويُستهلك، لا خام ولا منتج نهائي
   // (المواصفة §8). التوقع القديم RAW_MATERIAL كان حالة مرحلية خاطئة.
   "packaging is PACKAGING",
-  (await c.query(`select item_class from products where sku='PKG-BAG-PP-50'`)).rows[0]
-    .item_class,
+  (await c.query(`select item_class from products where sku='PKG-BAG-PP-50'`)).rows[0].item_class,
   "PACKAGING",
 );
 // No SKU-identified item may be misclassified. The gaps view also reports
 // legacy items that have no SKU at all, whose classification cannot be
 // verified from data; those are expected here and counted separately, because
 // asserting "zero gaps" would mean pretending they do not exist.
-const gaps = (
-  await c.query(`select reason from item_classification_gaps`)
-).rows.map((r) => r.reason);
+const gaps = (await c.query(`select reason from item_classification_gaps`)).rows.map(
+  (r) => r.reason,
+);
 const unidentified = gaps.filter((r) => r.includes("بلا رمز صنف")).length;
 const realMismatches = gaps.length - unidentified;
 ok("no SKU-identified item is misclassified", realMismatches, 0);
@@ -72,8 +68,7 @@ try {
   );
   ok(
     "nature change drags class to SERVICE",
-    (await c.query(`select item_class from products where id='${probe}'`)).rows[0]
-      .item_class,
+    (await c.query(`select item_class from products where id='${probe}'`)).rows[0].item_class,
     "SERVICE",
   );
 } catch (e) {
@@ -84,8 +79,8 @@ try {
 // ── 3. إعداد التكلفة على مستوى الشركة ──
 ok(
   "default method is MOVING_AVERAGE",
-  (await c.query(`select costing_method from company_costing_settings where id=1`))
-    .rows[0].costing_method,
+  (await c.query(`select costing_method from company_costing_settings where id=1`)).rows[0]
+    .costing_method,
   "MOVING_AVERAGE",
 );
 
@@ -110,16 +105,14 @@ const owner = (
 ).rows[0].id;
 await c.query("begin");
 await c.query(`set local role authenticated`);
-await c.query(
-  `set local "request.jwt.claims" = '{"role":"authenticated","sub":"${owner}"}'`,
-);
+await c.query(`set local "request.jwt.claims" = '{"role":"authenticated","sub":"${owner}"}'`);
 await c.query(
   `select set_company_costing_method('STANDARD','CATALOGUE','اختبار تبديل طريقة التكلفة')`,
 );
 ok(
   "owner switch to STANDARD",
-  (await c.query(`select costing_method from company_costing_settings where id=1`))
-    .rows[0].costing_method,
+  (await c.query(`select costing_method from company_costing_settings where id=1`)).rows[0]
+    .costing_method,
   "STANDARD",
 );
 ok(
@@ -168,7 +161,5 @@ try {
 }
 await c.query("rollback");
 
-console.log(
-  `\n${fail === 0 ? "ALL PASS" : "FAILURES"} — ${pass} passed, ${fail} failed`,
-);
+console.log(`\n${fail === 0 ? "ALL PASS" : "FAILURES"} — ${pass} passed, ${fail} failed`);
 await c.end();

@@ -508,11 +508,7 @@ export class StockService {
             );
             const itemClass = prodRows[0]?.item_class;
             accountCode =
-              itemClass === "RAW_MATERIAL"
-                ? "1311"
-                : itemClass === "BY_PRODUCT"
-                  ? "1314"
-                  : "1313";
+              itemClass === "RAW_MATERIAL" ? "1311" : itemClass === "BY_PRODUCT" ? "1314" : "1313";
           }
           journalLines.push({
             account_code: accountCode,

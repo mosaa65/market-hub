@@ -6,7 +6,13 @@ const env = Object.fromEntries(
     .filter((l) => l.includes("=") && !l.trim().startsWith("#"))
     .map((l) => {
       const i = l.indexOf("=");
-      return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^["']|["']$/g, "")];
+      return [
+        l.slice(0, i).trim(),
+        l
+          .slice(i + 1)
+          .trim()
+          .replace(/^["']|["']$/g, ""),
+      ];
     }),
 );
 const KEY = env.SUPABASE_SECRET_KEY;
@@ -42,7 +48,8 @@ for (const u of units) {
 const cats = await q("categories?select=id,name,name_ar");
 const catCount = await q("products?select=category_id");
 const cCount = new Map();
-for (const x of catCount) if (x.category_id) cCount.set(x.category_id, (cCount.get(x.category_id) ?? 0) + 1);
+for (const x of catCount)
+  if (x.category_id) cCount.set(x.category_id, (cCount.get(x.category_id) ?? 0) + 1);
 
 p("\n=== التصنيفات واستخدامها ===");
 for (const c of cats) {
@@ -69,7 +76,9 @@ for (const [pid, a] of soldAgg) {
   p(
     `  ${(pr?.sku ?? "?").padEnd(16)} ${String(pr?.item_class).padEnd(15)} qty=${a.qty
       .toFixed(2)
-      .padStart(10)} rev=${a.revenue.toFixed(0).padStart(10)} lines=${a.lines}  ${pr?.name_ar ?? ""}`,
+      .padStart(
+        10,
+      )} rev=${a.revenue.toFixed(0).padStart(10)} lines=${a.lines}  ${pr?.name_ar ?? ""}`,
   );
 }
 

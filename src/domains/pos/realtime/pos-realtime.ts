@@ -25,7 +25,8 @@ interface PosRealtimeOptions {
  */
 export function usePosRealtime(options: PosRealtimeOptions): void {
   const queryClient = useQueryClient();
-  const { warehouseId, onProductChange, onStockChange, onCustomerChange, onSettingsChange } = options;
+  const { warehouseId, onProductChange, onStockChange, onCustomerChange, onSettingsChange } =
+    options;
 
   useEffect(() => {
     realtimeManager.setQueryClient(queryClient);

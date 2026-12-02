@@ -188,9 +188,7 @@ export function StockSettlementForm({
     data: costLayers = [],
     isFetching: costLayersFetching,
     isFetched: costLayersFetched,
-  } = useQuery<
-    { product_id: string; quantity: number | string; total_value: number | string }[]
-  >({
+  } = useQuery<{ product_id: string; quantity: number | string; total_value: number | string }[]>({
     queryKey: ["settlement_cost_layers", warehouseId],
     queryFn: async () => {
       if (!warehouseId) return [];
@@ -224,9 +222,7 @@ export function StockSettlementForm({
         const average = total && total.quantity > 0 ? total.value / total.quantity : null;
         return [
           product.id,
-          average !== null && Number.isFinite(average)
-            ? average
-            : Number(product.cost_price ?? 0),
+          average !== null && Number.isFinite(average) ? average : Number(product.cost_price ?? 0),
         ];
       }),
     );
@@ -528,7 +524,8 @@ export function StockSettlementForm({
                                 </div>
                               )}
                               <div className="mt-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                                {isAr ? "متوسط تكلفة الوحدة:" : "Weighted unit cost:"} {fmtNum(line.unitCost ?? line.costPrice)} {currencySymbol}
+                                {isAr ? "متوسط تكلفة الوحدة:" : "Weighted unit cost:"}{" "}
+                                {fmtNum(line.unitCost ?? line.costPrice)} {currencySymbol}
                               </div>
                             </div>
                           </div>

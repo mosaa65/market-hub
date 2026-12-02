@@ -229,7 +229,8 @@ export function useRealtimeTable<T extends { id: string | number }>(
   const queryClientRef = useRef(queryClient);
   queryClientRef.current = queryClient;
 
-  const { table, schema, filter, queryKey, mode, debounceMs, onInsert, onUpdate, onDelete } = config;
+  const { table, schema, filter, queryKey, mode, debounceMs, onInsert, onUpdate, onDelete } =
+    config;
 
   useEffect(() => {
     const client = queryClientRef.current;

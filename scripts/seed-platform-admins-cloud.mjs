@@ -30,10 +30,25 @@ if (!env.SUPABASE_DB_URL?.includes("lnpyovtnedqrmxtrojjs")) {
 }
 
 const ADMINS = [
-  { email: "mousa.mc13@gmail.com", phone: "+967772217218", name: "موسى العواضي", role: "superadmin" },
+  {
+    email: "mousa.mc13@gmail.com",
+    phone: "+967772217218",
+    name: "موسى العواضي",
+    role: "superadmin",
+  },
   { email: "shoeabvv@gmail.com", phone: "+967772317950", name: "يونس العفيف", role: "superadmin" },
-  { email: "emadfasill2001@gmail.com", phone: "+967784795104", name: "عماد الجماعي", role: "support" },
-  { email: "ahmedhetar15@gmail.com", phone: "+967779121636", name: "أحمد الهتار", role: "superadmin" },
+  {
+    email: "emadfasill2001@gmail.com",
+    phone: "+967784795104",
+    name: "عماد الجماعي",
+    role: "support",
+  },
+  {
+    email: "ahmedhetar15@gmail.com",
+    phone: "+967779121636",
+    name: "أحمد الهتار",
+    role: "superadmin",
+  },
 ];
 
 // Same development password the seed file documents; only applied to accounts
@@ -164,7 +179,7 @@ try {
       !r.store_role ||
       !r.email_id ||
       !r.phone_id ||
-      r.platform_role === "support" && r.resolves_superadmin,
+      (r.platform_role === "support" && r.resolves_superadmin),
   );
   if (bad.length) {
     console.error("INCOMPLETE accounts:", bad.map((b) => b.email).join(", "));
@@ -173,7 +188,7 @@ try {
     console.log("All platform admins are complete.");
   }
 } catch (e) {
-  await client.query("ROLLBACK").catch(() => { });
+  await client.query("ROLLBACK").catch(() => {});
   throw e;
 } finally {
   await client.end();

@@ -2,9 +2,13 @@ import { buildSearchIndex, fuzzySearch } from "@/design/fuzzy";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute, useNavigate, Outlet, useRouterState } from "@tanstack/react-router";
-import { UserRound, Sparkles, CheckCircle2, Clock, AlertCircle, RotateCcw, Banknote, ScaleIcon } from "lucide-react";
-import { loadSupplierMovements, type SupplierMovement, type SupplierMovementsResult } from "@/lib/statements/adapters/supplier-movements";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { UserRound, CreditCard, DollarSign } from "lucide-react";
+import {
+  loadSupplierMovements,
+  type SupplierMovement,
+  type SupplierMovementsResult,
+} from "@/lib/statements/adapters/supplier-movements";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Building2,
@@ -12,29 +16,20 @@ import {
   Pencil,
   Trash2,
   Wallet,
-  LayoutGrid,
-  List,
-  TableProperties,
   Truck,
-  PackageCheck,
-  TrendingDown,
   Lock,
-  Receipt,
-  X,
   Phone,
   Mail,
-  MapPin,
-  CalendarDays,
   FileText,
-  ShoppingCart,
-  Loader2,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
-import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
+import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { supplierMessage } from "@/lib/whatsapp-templates";
@@ -43,6 +38,7 @@ import {
   isSystemCashSupplierName,
   type SupplierRecord,
 } from "@/components/contacts/supplier-form-dialog";
+import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import {
   VortexMetricCard,
   VortexSupplierDetailsSheet,
@@ -103,10 +99,14 @@ function SuppliersPage() {
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
+  const [paymentSupplier, setPaymentSupplier] = useState<Supplier | null>(null);
+  const [paymentOpen, setPaymentOpen] = useState(false);
   const [supplierActivity, setSupplierActivity] = useState<SupplierMovement[]>([]);
   const [movementsSummary, setMovementsSummary] = useState<SupplierMovementsResult | null>(null);
   const [activityLoading, setActivityLoading] = useState(false);
-  const [activityFilter, setActivityFilter] = useState<"all" | "purchases" | "payments" | "returns">("all");
+  const [activityFilter, setActivityFilter] = useState<
+    "all" | "purchases" | "payments" | "returns"
+  >("all");
 
   /*
    * Column-header sorting for the classic table, kept separate from the
@@ -200,14 +200,7 @@ function SuppliersPage() {
 
   const searchIndex = useMemo(
     () =>
-      buildSearchIndex(rows, (r) => [
-        r.name,
-        r.phone,
-        r.email,
-        r.address,
-        r.notes,
-        r.tax_number,
-      ]),
+      buildSearchIndex(rows, (r) => [r.name, r.phone, r.email, r.address, r.notes, r.tax_number]),
     [rows],
   );
 
@@ -442,6 +435,21 @@ function SuppliersPage() {
       lang,
     });
 
+  const goPayment = useCallback((supplier: Supplier) => {
+    setPaymentSupplier(supplier);
+    setPaymentOpen(true);
+  }, []);
+
+  const goStatement = useCallback(
+    (supplier: Supplier) => {
+      void navigate({
+        to: "/statements/supplier" as never,
+        search: { entityId: supplier.id } as never,
+      });
+    },
+    [navigate],
+  );
+
   const openSupplier = useCallback(
     async (supplier: Supplier) => {
       setSelectedSupplier(supplier);
@@ -601,9 +609,33 @@ function SuppliersPage() {
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: "w-[110px]",
+        width: "w-[150px]",
         cell: (r) => (
           <div className="inline-flex items-center gap-1.5 pe-2">
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
+              icon={<Wallet />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                goPayment(r);
+              }}
+            />
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "كشف حساب" : "Statement"}
+              icon={<FileText />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                goStatement(r);
+              }}
+            />
             {isSystemCashSupplierName(r.name) ? (
               <span
                 title={
@@ -618,21 +650,6 @@ function SuppliersPage() {
               </span>
             ) : (
               <>
-                <IconButton
-                  size="sm"
-                  variant="outline"
-                  tooltip
-                  ariaLabel={isRtl ? "الملف الشخصي" : "Profile"}
-                  icon={<UserRound className="size-3.5 text-primary" />}
-                  round
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void navigate({
-                      to: "/suppliers/$supplierId",
-                      params: { supplierId: r.id },
-                    });
-                  }}
-                />
                 <IconButton
                   size="sm"
                   variant="outline"
@@ -664,59 +681,46 @@ function SuppliersPage() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, isRtl, lang, deleting]);
+  }, [t, isRtl, lang, deleting, goPayment, goStatement]);
 
   return (
     <div className="space-y-5 pb-12">
       <PageHeader title={t("suppliers.title")} subtitle={t("suppliers.subtitle")} />
 
-      {/* ─── Luxury Vortex KPI Metrics Cards (2 columns on mobile, 4 on desktop) ─── */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      {/* ─── Standard VORTEX KPI Metric Cards (2 on Mobile, 4 on Desktop) ─── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <VortexMetricCard
           title={isRtl ? "إجمالي الموردين" : "Total Suppliers"}
           value={rows.length}
           type="count"
           currency=""
           subtitle={`${toSystemDigits(activeCount.toString())} ${isRtl ? "مورد نشط" : "active"}`}
-          icon={<Truck className="size-5" />}
-          iconClassName="bg-primary/10 text-primary border border-primary/20"
-          badge={isRtl ? "الدليل" : "Directory"}
-          onClick={() => setFilterType("all")}
-          highlight={filterType === "all"}
-          className="cursor-pointer"
+          icon={<Truck className="size-4 text-primary" />}
+          tone="default"
         />
         <VortexMetricCard
           title={isRtl ? "المبالغ المستحقة لهم" : "Payables (Owed)"}
           value={totalPayable}
           type="currency"
           subtitle={`${toSystemDigits(payableCount.toString())} ${isRtl ? "مورد له مبالغ" : "with balance"}`}
-          icon={<Wallet className="size-5" />}
-          iconClassName="bg-amber-500/10 text-amber-500 border border-amber-500/20"
-          badge={isRtl ? "التزامات" : "Liabilities"}
-          onClick={() => setFilterType("payable")}
-          highlight={filterType === "payable"}
-          className="cursor-pointer"
+          icon={<Wallet className="size-4 text-amber-500" />}
+          tone="warning"
         />
         <VortexMetricCard
           title={isRtl ? "الدفعات المقدمة" : "Advances Paid"}
           value={totalAdvance}
           type="currency"
           subtitle={isRtl ? "مبالغ مدفوعة مقدماً" : "prepaid to vendors"}
-          icon={<PackageCheck className="size-5" />}
-          iconClassName="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-          badge={isRtl ? "مقدماً" : "Prepaid"}
-          onClick={() => setFilterType("advance")}
-          highlight={filterType === "advance"}
-          className="cursor-pointer"
+          icon={<CreditCard className="size-4 text-emerald-500" />}
+          tone="success"
         />
         <VortexMetricCard
           title={isRtl ? "صافي الموقف" : "Net Position"}
           value={totalPayable - totalAdvance}
           type="currency"
           subtitle={isRtl ? "الرصيد الصافي للدفتر" : "Net ledger position"}
-          icon={<TrendingDown className="size-5" />}
-          iconClassName="bg-sky-500/10 text-sky-500 border border-sky-500/20"
-          badge={isRtl ? "الصافي" : "Net"}
+          icon={<DollarSign className="size-4 text-sky-500" />}
+          tone={totalPayable - totalAdvance >= 0 ? "warning" : "success"}
         />
       </div>
 
@@ -817,6 +821,7 @@ function SuppliersPage() {
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4"
         loading={loading}
         refreshing={isFetching && !loading}
         error={loadError}
@@ -827,18 +832,16 @@ function SuppliersPage() {
         onRowClick={(supplier) => void openSupplier(supplier)}
         minWidth={1260}
         horizontalScroll={tableUsesHorizontalScroll}
-        renderCard={(r) => (
+        renderCard={(r, i) => (
           <SupplierCard
             supplier={r}
+            index={i}
             isRtl={isRtl}
             meta={getRecordIndicator(r)}
             moneyOf={money}
             onEdit={openEdit}
-            onDelete={removeRow}
-            deleting={deleting === r.id}
-            whatsAppMessage={whatsAppFor(r)}
-            editLabel={t("common.edit")}
-            deleteLabel={t("common.delete")}
+            onPayment={goPayment}
+            onStatement={goStatement}
             onOpen={openSupplier}
           />
         )}
@@ -849,11 +852,8 @@ function SuppliersPage() {
             meta={getRecordIndicator(r)}
             moneyOf={money}
             onEdit={openEdit}
-            onDelete={removeRow}
-            deleting={deleting === r.id}
-            whatsAppMessage={whatsAppFor(r)}
-            editLabel={t("common.edit")}
-            deleteLabel={t("common.delete")}
+            onPayment={goPayment}
+            onStatement={goStatement}
             onOpen={openSupplier}
           />
         )}
@@ -868,14 +868,9 @@ function SuppliersPage() {
               ? "ابدأ بتسجيل المورد الأول لمتابعة المشتريات والأرصدة."
               : "Register your first supplier to start tracking purchases and balances.",
           action: (
-            <button
-              type="button"
-              onClick={() => setEdit({})}
-              className="mt-2 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90 active:scale-95"
-            >
-              <Plus className="size-4" />
-              <span>{isRtl ? "إضافة مورد جديد الآن" : "Add New Supplier Now"}</span>
-            </button>
+            <Button size="sm" icon={<Plus />} onClick={() => setEdit({})}>
+              {t("suppliers.new")}
+            </Button>
           ),
         }}
       />
@@ -892,10 +887,7 @@ function SuppliersPage() {
         totals={supplierActivityTotals}
         onPayment={() => {
           if (selectedSupplier) {
-            void navigate({
-              to: "/supplier-ledger" as never,
-              search: { supplierId: selectedSupplier.id, action: "payment" } as never,
-            });
+            goPayment(selectedSupplier);
           }
         }}
         onStatement={() => {
@@ -998,6 +990,17 @@ function SuppliersPage() {
         onClose={() => setEdit(null)}
         onSavedComplete={() => void load()}
       />
+
+      <SupplierPaymentVoucherDialog
+        open={paymentOpen}
+        onOpenChange={setPaymentOpen}
+        supplier={paymentSupplier}
+        suppliers={rows}
+        onSuccess={() => {
+          void load();
+          if (selectedSupplier) void openSupplier(selectedSupplier);
+        }}
+      />
     </div>
   );
 }
@@ -1018,106 +1021,14 @@ interface SupplierIndicator {
 
 interface SupplierRendererProps {
   supplier: Supplier;
+  index?: number;
   isRtl: boolean;
   meta: SupplierIndicator;
   moneyOf: (value: number) => string;
   onEdit: (supplier: Supplier) => void;
-  onDelete: (id: string) => void;
-  deleting: boolean;
-  whatsAppMessage: string;
-  editLabel: string;
-  deleteLabel: string;
+  onPayment: (supplier: Supplier) => void;
+  onStatement: (supplier: Supplier) => void;
   onOpen: (supplier: Supplier) => void;
-}
-
-/**
- * Row actions shared by the card and the list row.
- *
- * They live in their own component so both presentations drive the *same*
- * handlers: a delete offered in one mode can never behave differently from the
- * other, and every control stops the click so it does not also open the record.
- */
-function SupplierRowActions({
-  supplier,
-  onEdit,
-  onDelete,
-  deleting,
-  whatsAppMessage,
-  editLabel,
-  deleteLabel,
-}: Pick<
-  SupplierRendererProps,
-  "supplier" | "onEdit" | "onDelete" | "deleting" | "whatsAppMessage" | "editLabel" | "deleteLabel"
->) {
-  const navigate = useNavigate();
-  const { lang } = useI18n();
-  const isAr = lang === "ar";
-
-  return (
-    <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
-      <IconButton
-        size="sm"
-        variant="outline"
-        tooltip
-        ariaLabel={isAr ? "الملف الشخصي الكامل" : "Supplier Profile"}
-        icon={<UserRound className="size-3.5 text-primary" />}
-        round
-        onClick={() => {
-          void navigate({
-            to: "/suppliers/$supplierId",
-            params: { supplierId: supplier.id },
-          });
-        }}
-      />
-      <IconButton
-        size="sm"
-        variant="outline"
-        tooltip
-        ariaLabel={isAr ? "دفتر أستاذ المورد وسندات الصرف" : "Supplier Ledger & Vouchers"}
-        icon={<Receipt className="size-3.5 text-primary" />}
-        round
-        onClick={() => {
-          void (navigate as any)({
-            to: "/_app/supplier-ledger",
-            search: { supplierId: supplier.id },
-          });
-        }}
-      />
-      <span className="shrink-0">
-        <WhatsAppButton phone={supplier.phone} message={whatsAppMessage} />
-      </span>
-      {isSystemCashSupplierName(supplier.name) ? (
-        <span
-          title="مورد نظامي رسمي (نقدي) — محمي من التعديل والحذف"
-          className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
-        >
-          <Lock className="size-3.5" />
-        </span>
-      ) : (
-        <>
-          <IconButton
-            size="sm"
-            variant="outline"
-            tooltip
-            ariaLabel={editLabel}
-            icon={<Pencil className="size-3.5" />}
-            round
-            onClick={() => onEdit(supplier)}
-          />
-          <IconButton
-            size="sm"
-            variant="danger"
-            tooltip
-            ariaLabel={deleteLabel}
-            icon={<Trash2 className="size-3.5" />}
-            round
-            loading={deleting}
-            onClick={() => onDelete(supplier.id)}
-          />
-        </>
-      )}
-    </div>
-  );
 }
 
 /** Balance phrasing + colour, shared by both presentations. */
@@ -1136,83 +1047,109 @@ function balanceLabel(balance: number, isRtl: boolean, suffix = false): string {
 
 function SupplierCard({
   supplier: r,
+  index = 0,
   isRtl,
   meta,
   moneyOf,
-  onEdit,
-  onDelete,
-  deleting,
-  whatsAppMessage,
-  editLabel,
-  deleteLabel,
+  onPayment,
   onOpen,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
+  const accentClass = !r.is_active
+    ? "border-r-4 border-r-muted-foreground/40 hover:border-border"
+    : bal > 0
+      ? "border-r-4 border-r-amber-500 hover:border-amber-500/50"
+      : bal < 0
+        ? "border-r-4 border-r-emerald-500 hover:border-emerald-500/50"
+        : "border-r-4 border-r-primary hover:border-primary/50";
 
   return (
     <div
+      role="button"
+      tabIndex={0}
+      aria-label={isRtl ? `عرض تفاصيل المورد ${r.name}` : `View ${r.name} details`}
       onClick={() => onOpen(r)}
-      className="card-mullak group relative flex h-full flex-col justify-between rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4 overflow-hidden w-full max-w-full cursor-pointer hover:border-primary/40"
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onOpen(r);
+        }
+      }}
+      style={{ animationDelay: `${index * 30}ms` }}
+      className={`card-mullak group relative overflow-hidden rounded-2xl p-3 sm:p-4.5 flex h-full min-w-0 flex-col justify-between cursor-pointer border border-border/80 transition-all duration-200 hover:shadow-md animate-in fade-in slide-in-from-bottom-2 ${accentClass}`}
     >
-      <div className="flex items-start gap-2 sm:gap-2.5 min-w-0">
+      {/* Top Badges Row — matches Customers card silhouette */}
+      <div className="flex items-center justify-between gap-1.5 mb-2">
         <span
-          aria-hidden
-          className={`h-11 sm:h-12 w-1.5 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
+          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-[11px] font-bold ${meta.toneClass}`}
+        >
+          <span className={`size-1.5 rounded-full ${meta.barClass}`} />
+          {meta.label}
+        </span>
+
+        <span
+          className={`size-2 shrink-0 rounded-full ${
+            r.is_active ? "bg-emerald-500 ring-2 ring-emerald-500/20" : "bg-muted-foreground/40"
+          }`}
+          title={r.is_active ? (isRtl ? "نشط" : "Active") : isRtl ? "غير نشط" : "Inactive"}
         />
-        <PartyAvatar
-          name={r.name}
-          className="size-10 sm:size-11 shrink-0 text-xs sm:text-sm font-bold shadow-xs transition-transform group-hover:scale-105"
-        />
-        <div className="min-w-0 flex-1">
-          <h4 className="truncate text-xs font-bold text-foreground transition-colors group-hover:text-primary sm:text-sm">
-            {r.name || "—"}
-          </h4>
-          <span
-            className={`mt-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-1.5 sm:px-2 py-0.5 text-[8.5px] sm:text-[9px] font-bold ${meta.toneClass}`}
-          >
-            <span className={`size-1.5 rounded-full ${meta.barClass}`} />
-            {meta.label}
-          </span>
-        </div>
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground min-w-0 max-w-full">
+      {/* Supplier Name */}
+      <div className="mb-2 flex min-w-0 items-center gap-2">
+        <PartyAvatar name={r.name} className="size-9 shrink-0 text-xs" />
+        <h4
+          className="min-w-0 font-bold text-foreground text-xs sm:text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors"
+          dir={isRtl ? "rtl" : "ltr"}
+        >
+          {r.name || "—"}
+        </h4>
+      </div>
+
+      {/* Attribute Pills: Phone */}
+      <div className="flex flex-wrap items-center gap-1 mb-2.5 text-[10px] text-muted-foreground">
         {r.phone && (
           <span
-            className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5"
+            className="inline-flex items-center gap-1 rounded-md bg-surface-2/70 px-1.5 py-0.5 border border-border/50 font-mono truncate max-w-[120px]"
             dir="ltr"
           >
-            <span className="truncate font-mono">{toSystemDigits(r.phone)}</span>
-          </span>
-        )}
-        {r.email && (
-          <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5">
-            <span className="truncate">{r.email}</span>
+            <Phone className="size-2 shrink-0" />
+            <span className="truncate">{toSystemDigits(r.phone)}</span>
           </span>
         )}
       </div>
 
-      <div className="mt-2.5 flex flex-col gap-1.5 border-t border-border/60 pt-2 min-w-0">
-        <div className="flex items-baseline justify-between gap-2 min-w-0">
-          <p className="text-[9px] font-medium text-muted-foreground sm:text-[10px] truncate">
+      {/* Balance & Action Row — matches Customers card footer */}
+      <div
+        className="pt-2 border-t border-border/60 flex items-center justify-between gap-1.5 mt-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="min-w-0">
+          <p className="text-[9px] sm:text-[10px] text-muted-foreground font-medium">
             {balanceLabel(bal, isRtl)}
           </p>
           <p
-            className={`truncate font-mono text-xs sm:text-sm font-bold tracking-tight ${balanceTone(bal)}`}
+            className={`font-mono font-bold text-sm sm:text-base tracking-tight truncate ${
+              bal > 0 ? "text-amber-400" : bal < 0 ? "text-emerald-400" : "text-foreground"
+            }`}
           >
             <Ltr>{moneyOf(bal)}</Ltr>
           </p>
         </div>
 
-        <div className="flex items-center justify-end gap-1 w-full pt-0.5">
-          <SupplierRowActions
-            supplier={r}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            deleting={deleting}
-            whatsAppMessage={whatsAppMessage}
-            editLabel={editLabel}
-            deleteLabel={deleteLabel}
+        <div className="flex items-center gap-1 shrink-0">
+          <IconButton
+            size="sm"
+            variant="outline"
+            tooltip
+            ariaLabel={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
+            icon={<Wallet className="size-3.5" />}
+            round
+            onClick={(event) => {
+              event.stopPropagation();
+              onPayment(r);
+            }}
           />
         </div>
       </div>
@@ -1226,11 +1163,8 @@ function SupplierListRow({
   meta,
   moneyOf,
   onEdit,
-  onDelete,
-  deleting,
-  whatsAppMessage,
-  editLabel,
-  deleteLabel,
+  onPayment,
+  onStatement,
   onOpen,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
@@ -1238,62 +1172,94 @@ function SupplierListRow({
   return (
     <div
       onClick={() => onOpen(r)}
-      className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4"
+      className="card-mullak group relative flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:px-4 sm:py-3 cursor-pointer hover:border-primary/40 transition-all rounded-2xl"
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span aria-hidden className={`h-11 w-1.5 shrink-0 rounded-full sm:h-12 ${meta.barClass}`} />
-        <PartyAvatar
-          name={r.name}
-          className="size-11 shrink-0 text-sm font-bold shadow-xs transition-transform group-hover:scale-105"
+      <div className="flex items-center gap-3 min-w-0">
+        <span
+          aria-hidden
+          className={`h-10 w-1.5 shrink-0 rounded-full transition-all duration-300 ${meta.barClass}`}
         />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="truncate text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
+        <PartyAvatar name={r.name} className="size-10 text-sm shrink-0" />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h4 className="font-bold text-foreground group-hover:text-primary transition-colors text-sm truncate">
               {r.name || "—"}
             </h4>
             <span
-              className={`shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-bold ${meta.toneClass}`}
+              className={`rounded-full px-2 py-0.5 text-[9px] font-bold border shrink-0 ${meta.toneClass}`}
             >
               {meta.label}
             </span>
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+          <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             {r.phone && (
-              <span className="flex items-center gap-1 truncate font-mono" dir="ltr">
+              <span className="flex items-center gap-1 truncate font-mono text-[11px]" dir="ltr">
+                <Phone className="size-3 shrink-0 text-muted-foreground" />
                 <span className="truncate">{toSystemDigits(r.phone)}</span>
               </span>
             )}
             {r.email && (
-              <span className="flex max-w-[180px] items-center gap-1 truncate">
+              <span className="flex max-w-[150px] items-center gap-1 truncate text-[11px]">
+                <Mail className="size-3 shrink-0 text-muted-foreground" />
                 <span className="truncate">{r.email}</span>
-              </span>
-            )}
-            {r.address && (
-              <span className="flex max-w-[180px] items-center gap-1 truncate">
-                <span className="truncate">{r.address}</span>
               </span>
             )}
           </div>
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">
-        <div className="min-w-0 text-start sm:min-w-[120px] sm:text-end">
-          <div className="text-[10px] text-muted-foreground">{balanceLabel(bal, isRtl, true)}</div>
-          <div className={`truncate font-mono text-sm font-bold sm:text-base ${balanceTone(bal)}`}>
+      <div className="flex items-center justify-between gap-4 border-t pt-2 border-border/50 sm:justify-end sm:border-t-0 sm:pt-0 shrink-0">
+        <div className="text-start sm:text-end">
+          <span className="block text-[10px] text-muted-foreground">
+            {balanceLabel(bal, isRtl, true)}
+          </span>
+          <span
+            className={`font-mono text-sm sm:text-base font-bold tracking-tight ${balanceTone(bal)}`}
+          >
             <Ltr>{moneyOf(bal)}</Ltr>
-          </div>
+          </span>
         </div>
 
-        <SupplierRowActions
-          supplier={r}
-          onEdit={onEdit}
-          onDelete={onDelete}
-          deleting={deleting}
-          whatsAppMessage={whatsAppMessage}
-          editLabel={editLabel}
-          deleteLabel={deleteLabel}
-        />
+        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            onClick={() => onPayment(r)}
+            title={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
+            className="flex h-8 items-center gap-1 rounded-lg border border-primary/20 bg-primary/10 px-2.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-95"
+          >
+            <Wallet className="size-3.5" />
+            <span className="hidden md:inline">{isRtl ? "صرف" : "Pay"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onStatement(r)}
+            title={isRtl ? "كشف حساب" : "Statement"}
+            className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+          >
+            <FileText className="size-3.5" />
+          </button>
+          {isSystemCashSupplierName(r.name) ? (
+            <span
+              title={
+                isRtl
+                  ? "مورد نظامي رسمي (نقدي) — محمي من التعديل والحذف"
+                  : "Official system supplier (Cash) — protected"
+              }
+              className="grid size-8 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+            >
+              <Lock className="size-3.5" />
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onEdit(r)}
+              title={isRtl ? "تعديل" : "Edit"}
+              className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ export const createPaymentMethodSchema = z.object({
   requiresReference: z.boolean().nullable().optional(),
 });
 
-export class CreatePaymentMethodDto extends createZodDto(createPaymentMethodSchema) { }
+export class CreatePaymentMethodDto extends createZodDto(createPaymentMethodSchema) {}
 
 export const updatePaymentMethodIdentitySchema = z.object({
   id: z.string().min(1),
@@ -21,13 +21,13 @@ export const updatePaymentMethodIdentitySchema = z.object({
 
 export class UpdatePaymentMethodIdentityDto extends createZodDto(
   updatePaymentMethodIdentitySchema,
-) { }
+) {}
 
 export const removePaymentMethodSchema = z.object({
   id: z.string().min(1),
 });
 
-export class RemovePaymentMethodDto extends createZodDto(removePaymentMethodSchema) { }
+export class RemovePaymentMethodDto extends createZodDto(removePaymentMethodSchema) {}
 
 export const setPaymentMethodDefaultAccountSchema = z.object({
   methodId: z.string().min(1),
@@ -36,4 +36,4 @@ export const setPaymentMethodDefaultAccountSchema = z.object({
 
 export class SetPaymentMethodDefaultAccountDto extends createZodDto(
   setPaymentMethodDefaultAccountSchema,
-) { }
+) {}
