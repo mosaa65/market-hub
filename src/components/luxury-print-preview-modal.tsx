@@ -653,18 +653,7 @@ export function LuxuryPrintPreviewModal({
         .outputPdf("blob")) as Blob;
       const file = new File([blob], fileName, { type: "application/pdf" });
 
-      if (
-        navigator.share &&
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          title: `${unifiedDoc.title || "مستند"} ${unifiedDoc.number}`,
-          text: renderedInvoiceMessage.text,
-          files: [file],
-        });
-        toast.success("تم فتح نافذة المشاركة بنجاح");
-      } else {
+      const downloadBlob = () => {
         const url = URL.createObjectURL(blob);
         const anchor = window.document.createElement("a");
         anchor.href = url;
@@ -674,6 +663,30 @@ export function LuxuryPrintPreviewModal({
         window.document.body.removeChild(anchor);
         URL.revokeObjectURL(url);
         toast.success("تم تجهيز وتحميل ملف الـ PDF بنجاح، يمكنك مشاركته الآن.");
+      };
+
+      if (
+        navigator.share &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] })
+      ) {
+        try {
+          await navigator.share({
+            title: `${unifiedDoc.title || "مستند"} ${unifiedDoc.number}`,
+            text: renderedInvoiceMessage.text,
+            files: [file],
+          });
+          toast.success("تم فتح نافذة المشاركة بنجاح");
+        } catch (shareError) {
+          if (shareError instanceof Error && shareError.name === "AbortError") {
+            return;
+          }
+          // Transient user activation often expires while html2pdf renders asynchronously;
+          // fall back cleanly to downloading the PDF instead of failing.
+          downloadBlob();
+        }
+      } else {
+        downloadBlob();
       }
     } catch (error) {
       if (!(error instanceof Error) || error.name !== "AbortError") {
