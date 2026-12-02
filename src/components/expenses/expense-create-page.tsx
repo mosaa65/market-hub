@@ -630,6 +630,9 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
                 settlement={settlement}
                 onSettlementChange={(s) => {
                   setSettlement(s);
+                  // توحيد المصدر: نحدّث paymentMethod من الاختيار الفعلي كي لا يذهب
+                  // «cash» القديم عند اختيار البنك. هذا هو أصل مشكلة «أحدد نقداً ثم يتغير».
+                  if (s.paymentMethodId) setPaymentMethod(s.paymentMethodId);
                   if (s.chartAccountId) setAccountId(s.chartAccountId);
                 }}
                 includeCredit={false}

@@ -173,8 +173,8 @@ export function ExpenseCategoriesSection({
             </CardTitle>
             <CardDescription className="mt-1">
               {isAr
-                ? "كل بند يرحّل إلى حسابه المرتبط. يجوز ربط أكثر من وصف بالحساب نفسه للتقارير التفصيلية؛ القيد يظل على الحساب الواحد. حسابات الإنتاج تُدار من شاشة الإنتاج، والحسابات ذات الواجهات الخاصة لا تُستخدم كمصروف يدوي."
-                : "Each item posts to its linked account. Multiple labels may share one account for detailed reports; the journal still posts to that account. Production and dedicated-workflow accounts stay out of manual expense setup."}
+                ? "كل بند يرحّل إلى حسابه في دليل الحسابات. حسابات الإنتاج والواجهات الخاصة لا تُستخدم كمصروف يدوي."
+                : "Each item posts to its ledger account. Production and dedicated-workflow accounts stay out of manual expenses."}
             </CardDescription>
           </div>
 
