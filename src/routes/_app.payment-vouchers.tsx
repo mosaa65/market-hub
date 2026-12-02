@@ -29,7 +29,12 @@ import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
-import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { RecordsToolbar } from "@/components/ui/records-toolbar";
+import { PartyPicker } from "@/components/commerce/party-picker";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { VoucherDateStamp, VoucherFormActions } from "@/components/vouchers/voucher-display";
+import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
+import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
@@ -124,9 +129,10 @@ function SupplierPaymentVouchersPage() {
   const [vouchers, setVouchers] = useState<SupplierPaymentRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Cashboxes and bank accounts
+  // Cashboxes, bank accounts, and unified payment methods
   const { cashboxes } = useCashboxes();
   const { accounts: allBankAccounts } = useCompanyBankAccounts();
+  const { methods: catalogPaymentMethods } = usePaymentMethods();
 
   // Create Voucher Modal / Drawer state
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
@@ -298,32 +304,62 @@ function SupplierPaymentVouchersPage() {
     };
   }, [vouchers]);
 
-  // Filtered vouchers list
-  const filteredVouchers = useMemo(() => {
-    return vouchers.filter((v) => {
-      // Tab filter
-      const m = (v.payment_method || "").toLowerCase();
-      if (activeTab === "cash") {
-        if (m !== "cash") return false;
-      } else if (activeTab === "bank") {
-        if (!["bank", "bank_transfer", "transfer", "card"].includes(m)) return false;
-      } else if (activeTab === "wallet") {
-        if (!m.includes("wallet") && m !== "mobile_money") return false;
-      } else if (activeTab === "cheque") {
-        if (!m.includes("cheque")) return false;
-      }
+  const resolveMethodLabel = useCallback(
+    (methodId: string) => {
+      const found = catalogPaymentMethods.find(
+        (m) => m.id === methodId || m.legacyValue === methodId,
+      );
+      if (found) return isAr ? found.nameAr : found.nameEn;
+      return paymentMethodLabel(methodId, isAr ? "ar" : "en");
+    },
+    [catalogPaymentMethods, isAr],
+  );
 
-      // Search query
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      const num = (v.voucher_number || "").toLowerCase();
-      const sName = (v.suppliers?.name || "").toLowerCase();
-      const sPhone = (v.suppliers?.phone || "").toLowerCase();
-      const n = (v.notes || "").toLowerCase();
+  const paymentMethodFilterOptions = useMemo(() => {
+    if (catalogPaymentMethods.length > 0) {
+      return catalogPaymentMethods.map((m) => ({
+        value: m.legacyValue || m.id,
+        label: isAr ? m.nameAr : m.nameEn,
+      }));
+    }
+    return [
+      { value: "cash", label: isAr ? "نقدًا" : "Cash" },
+      { value: "bank_transfer", label: isAr ? "تحويل بنكي" : "Bank Transfer" },
+      { value: "mobile_money", label: isAr ? "محفظة إلكترونية" : "Mobile Wallet" },
+      { value: "cheque", label: isAr ? "شيك" : "Cheque" },
+    ];
+  }, [catalogPaymentMethods, isAr]);
 
-      return num.includes(q) || sName.includes(q) || sPhone.includes(q) || n.includes(q);
-    });
-  }, [vouchers, activeTab, searchQuery]);
+  const toVoucherRow = useCallback(
+    (v: SupplierPaymentRecord) => ({
+      id: v.id,
+      voucherNumber: v.voucher_number || `PV-${v.id.slice(0, 6)}`,
+      partyId: v.supplier_id || null,
+      partyName: v.suppliers?.name || (isAr ? "مورد عام" : "General Supplier"),
+      partyPhone: v.suppliers?.phone || "",
+      paymentMethod: v.payment_method || "",
+      paymentDate: v.payment_date || "",
+      createdAt: v.created_at || "",
+      amount: Number(v.amount) || 0,
+      note: v.notes || "",
+    }),
+    [isAr],
+  );
+
+  const register = useVoucherRegister({
+    items: vouchers,
+    toRow: toVoucherRow,
+    isAr,
+    partyLabel: isAr ? "المورد" : "Supplier",
+    parties: suppliers.map((sup) => ({ id: sup.id, name: sup.name })),
+    paymentMethods: paymentMethodFilterOptions,
+    activeTab,
+    searchQuery,
+    tableSort: sort,
+    onTableSortChange: setSort,
+  });
+
+  const filteredVouchers = register.items;
 
   // Handle Fill Balance
   const handleFillBalance = () => {
@@ -350,14 +386,17 @@ function SupplierPaymentVouchersPage() {
     setSaving(true);
     try {
       const res = await recordSupplierPaymentFn({
-        supplierId: selectedSupplierId,
-        amount: numAmount,
-        paymentDate,
-        method: settlement.paymentMethodId || method,
-        cashboxId: settlement.cashboxId || null,
-        bankAccountId: settlement.bankAccountId || null,
-        reference: settlement.reference?.trim() || null,
-        notes: notes.trim() || null,
+        data: {
+          supplierId: selectedSupplierId,
+          amount: numAmount,
+          paymentDate,
+          paymentMethod: settlement.method || method,
+          paymentMethodId: settlement.paymentMethodId || method,
+          cashboxId: settlement.cashboxId || null,
+          bankAccountId: settlement.bankAccountId || null,
+          reference: settlement.reference?.trim() || null,
+          notes: notes.trim() || null,
+        },
       });
 
       if (!res || !res.voucherId) {
@@ -422,7 +461,7 @@ function SupplierPaymentVouchersPage() {
         date: v.payment_date || v.created_at,
         amount: Number(v.amount) || 0,
         currency: currencySymbol,
-        method: paymentMethodLabel(v.payment_method, isAr ? "ar" : "en"),
+        method: resolveMethodLabel(v.payment_method),
         supplier: {
           name: v.suppliers?.name || (isAr ? "مورد نقدي" : "Supplier"),
           phone: v.suppliers?.phone,
@@ -479,7 +518,7 @@ function SupplierPaymentVouchersPage() {
       status: "completed",
       statusLabel: isAr ? "معتمد ومرحل" : "Approved",
       statusColor: "emerald",
-      paymentMethod: paymentMethodLabel(v.payment_method, isAr ? "ar" : "en"),
+      paymentMethod: resolveMethodLabel(v.payment_method),
       party: {
         role: "supplier",
         name: v.suppliers?.name || (isAr ? "مورد" : "Supplier"),
@@ -492,7 +531,7 @@ function SupplierPaymentVouchersPage() {
       metadata: [
         {
           label: isAr ? "طريقة الدفع" : "Method",
-          value: paymentMethodLabel(v.payment_method, isAr ? "ar" : "en"),
+          value: resolveMethodLabel(v.payment_method),
         },
         {
           label: isAr ? "الحساب / الخزينة" : "Account",
@@ -534,7 +573,7 @@ function SupplierPaymentVouchersPage() {
           return (
             <div className="flex flex-col py-0.5">
               <div className="flex items-center gap-1">
-                <span className="truncate font-mono text-xs font-bold text-foreground">
+                <span className="truncate font-mono text-xs font-bold text-primary">
                   #{toSystemDigits(vNo.replace(/^#/, ""))}
                 </span>
                 <button
@@ -553,7 +592,7 @@ function SupplierPaymentVouchersPage() {
                   )}
                 </button>
               </div>
-              <VortexDateBadge date={v.payment_date || v.created_at} variant="subtle" size="sm" />
+              <VoucherDateStamp businessDate={v.payment_date} createdAt={v.created_at} size="sm" />
             </div>
           );
         },
@@ -608,27 +647,6 @@ function SupplierPaymentVouchersPage() {
                 </span>
               )}
             </div>
-          );
-        },
-      },
-      {
-        key: "reference",
-        header: isAr ? "الحساب / المرجع" : "Account / Reference",
-        sortable: false,
-        width: "w-[160px]",
-        cell: (v) => {
-          if (v.account_code) {
-            return (
-              <span className="inline-flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
-                <Hash className="size-2.5" />
-                {v.account_code}
-              </span>
-            );
-          }
-          return (
-            <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium text-rose-700 dark:text-rose-300">
-              {isAr ? "سداد حساب مورد" : "Account Payment"}
-            </span>
           );
         },
       },
@@ -727,6 +745,7 @@ function SupplierPaymentVouchersPage() {
             onClick={() => {
               setAmount("");
               setNotes("");
+              setPaymentDate(todayKey());
               setCreateDrawerOpen(true);
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 sm:px-3.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 cursor-pointer active:scale-95"
@@ -738,23 +757,7 @@ function SupplierPaymentVouchersPage() {
         </div>
       </div>
 
-      {/* ─── Unified Subnavigation Tabs ─── */}
-      <div className="flex items-center gap-2 border-b border-border/60 pb-3">
-        <Link
-          to="/payments"
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
-        >
-          <Receipt className="size-3.5" />
-          <span>{isAr ? "سندات القبض (استلام)" : "Receipt Vouchers"}</span>
-        </Link>
-        <Link
-          to="/payment-vouchers"
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-xs shadow-primary/20 transition-all"
-        >
-          <ArrowDownLeft className="size-3.5" />
-          <span>{isAr ? "سندات الصرف (صرف)" : "Payment Vouchers"}</span>
-        </Link>
-      </div>
+
 
       {/* ─── Vortex Metrics Cards - 2 Columns on Mobile, 4 on Desktop ─── */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -788,34 +791,26 @@ function SupplierPaymentVouchersPage() {
         />
       </div>
 
-      {/* ─── Search and View Controls ─── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-md">
-          <VortexSearchInput
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder={
-              isAr
-                ? "البحث برقم السند، اسم المورد، الهاتف أو البيان..."
-                : "Search voucher #, supplier, notes..."
-            }
-            className="w-full"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              fetchVouchers();
-              fetchSuppliers();
-            }}
-            disabled={loading}
-            title={isAr ? "تحديث البيانات" : "Refresh"}
-            className="grid size-9 shrink-0 place-items-center rounded-xl border border-border/80 bg-card hover:bg-muted text-muted-foreground transition active:scale-95 disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={cn("size-4", loading && "animate-spin")} />
-          </button>
-        </div>
-        <RecordsViewToggle value={viewMode} onChange={setViewMode} />
-      </div>
+      {/* ─── Unified RecordsToolbar (Search, Filter, Sort, View) ─── */}
+      <RecordsToolbar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder={
+          isAr
+            ? "البحث برقم السند، اسم المورد، الهاتف أو البيان..."
+            : "Search voucher #, supplier, notes..."
+        }
+        resultCount={filteredVouchers.length}
+        compactSearch
+        activeFilterCount={register.activeFilterCount}
+        onFilterOpen={register.openFilter}
+        onClearFilters={register.clearFilters}
+        onSortOpen={register.openSort}
+        sortActive={register.sortActive}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
+      />
+      {register.panels}
 
       {/* ─── Quick Filter Bar ─── */}
       <QuickFilterBar
@@ -857,7 +852,7 @@ function SupplierPaymentVouchersPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
-                      <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                      <span className="truncate font-mono text-sm font-bold text-primary">
                         #{toSystemDigits(vNo.replace(/^#/, ""))}
                       </span>
                       <button
@@ -877,16 +872,7 @@ function SupplierPaymentVouchersPage() {
                       </button>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <VortexDateBadge date={v.payment_date || v.created_at} variant="subtle" size="sm" />
-                      {v.account_code ? (
-                        <span className="inline-flex items-center rounded-full bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
-                          {v.account_code}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                          {isAr ? "سداد حساب مورد" : "Account Payment"}
-                        </span>
-                      )}
+                      <VoucherDateStamp businessDate={v.payment_date} createdAt={v.created_at} size="sm" />
                     </div>
                   </div>
                 </div>
@@ -1016,30 +1002,30 @@ function SupplierPaymentVouchersPage() {
         }
       >
         <form onSubmit={handleCreateVoucher} className="space-y-4 pt-2">
-          {/* اختيار المورد */}
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
+          {/* اختيار المورد عبر القائمة الموحدة */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-foreground">
               {isAr ? "المورد / المستفيد *" : "Supplier / Beneficiary *"}
             </label>
-            <select
+            <PartyPicker
+              kind="supplier"
+              lang={isAr ? "ar" : "en"}
+              label={isAr ? "اختر المورد" : "Select Supplier"}
               value={selectedSupplierId}
-              onChange={(e) => setSelectedSupplierId(e.target.value)}
-              required
-              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-            >
-              <option value="">{isAr ? "— اختر المورد —" : "— Select Supplier —"}</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} {s.phone ? `(${s.phone})` : ""} — {isAr ? "الرصيد المستحق:" : "Balance:"}{" "}
-                  {formatSystemNumber(s.balance)} {currencySymbol}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedSupplierId}
+              options={suppliers.map((sup) => ({
+                id: sup.id,
+                name: sup.name,
+                phone: sup.phone,
+                balance: sup.balance,
+              }))}
+              className="w-full"
+            />
           </div>
 
           {/* معلومات رصيد المورد السريع */}
           {currentSupplier && (
-            <div className="flex items-center justify-between rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/30 p-3 text-xs">
+            <div className="flex items-center justify-between rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/30 px-3 py-2.5 text-xs">
               <div>
                 <span className="text-muted-foreground block">
                   {isAr ? "المبلغ المستحق للمورد حالياً:" : "Current Due Balance:"}
@@ -1052,7 +1038,7 @@ function SupplierPaymentVouchersPage() {
                 <button
                   type="button"
                   onClick={handleFillBalance}
-                  className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-200 font-medium hover:bg-rose-200 text-xs transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-200 font-semibold hover:bg-rose-200 text-xs transition-colors cursor-pointer"
                 >
                   {isAr ? "صرف كامل المستحق" : "Disburse Full"}
                 </button>
@@ -1060,58 +1046,61 @@ function SupplierPaymentVouchersPage() {
             </div>
           )}
 
-          {/* المبلغ */}
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
-              {isAr ? "المبلغ المصروف *" : "Disbursement Amount *"}
-            </label>
-            <AmountInput
-              value={amount === "" ? null : Number(amount)}
-              onValueChange={(val) => setAmount(val != null ? String(val) : "")}
-              currency={currencySymbol}
-              placeholder="0.00"
-            />
+          {/* صف موحد: طريقة ومصدر الصرف (يمين) + المبلغ المصروف (يسار) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start">
+            <div className="min-w-0 space-y-1.5">
+              <label className="block text-xs font-bold text-foreground">
+                {isAr ? "طريقة ومصدر الصرف *" : "Payment Method & Source *"}
+              </label>
+              <DynamicPaymentSelector
+                context="purchases"
+                includeCredit={false}
+                value={method}
+                onChange={(nextMethod) => {
+                  setMethod(nextMethod);
+                  setSettlement((prev) => ({
+                    ...prev,
+                    method: nextMethod,
+                    paymentMethodId: nextMethod,
+                  }));
+                }}
+                settlement={settlement}
+                onSettlementChange={setSettlement}
+                disabled={saving}
+              />
+            </div>
+
+            <div className="min-w-0 space-y-1.5">
+              <label className="block text-xs font-bold text-foreground">
+                {isAr ? "المبلغ المصروف *" : "Disbursement Amount *"}
+              </label>
+              <AmountInput
+                value={amount === "" ? null : Number(amount)}
+                onValueChange={(val) => setAmount(val != null ? String(val) : "")}
+                currency={currencySymbol}
+                placeholder="0.00"
+              />
+            </div>
           </div>
 
-          {/* طريقة ومصدر الصرف مع حقل الحوالة/المرجع */}
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
-              {isAr ? "طريقة ومصدر الصرف *" : "Payment Method & Source *"}
-            </label>
-            <DynamicPaymentSelector
-              context="purchases"
-              includeCredit={false}
-              value={method}
-              onChange={(nextMethod) => {
-                setMethod(nextMethod);
-                setSettlement((prev) => ({
-                  ...prev,
-                  method: nextMethod,
-                  paymentMethodId: nextMethod,
-                }));
-              }}
-              settlement={settlement}
-              onSettlementChange={setSettlement}
-              disabled={saving}
-            />
-          </div>
-
-          {/* تاريخ السند */}
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
+          {/* تاريخ السند الموحد */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-foreground">
               {isAr ? "تاريخ السند" : "Voucher Date"}
             </label>
-            <input
-              type="date"
+            <PosDatePicker
               value={paymentDate}
-              onChange={(e) => setPaymentDate(e.target.value)}
-              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+              onChange={setPaymentDate}
+              lang={isAr ? "ar" : "en"}
+              label={isAr ? "تاريخ السند" : "Voucher Date"}
+              compactMobile={false}
+              className="w-full"
             />
           </div>
 
-          {/* البيان / ملاحظات */}
-          <div>
-            <label className="block text-xs font-semibold text-foreground mb-1.5">
+          {/* البيان / ملاحظات السند */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-bold text-foreground">
               {isAr ? "البيان / ملاحظات الصرف" : "Memo / Notes"}
             </label>
             <textarea
@@ -1123,32 +1112,20 @@ function SupplierPaymentVouchersPage() {
                   ? "مثال: سداد دفعة عن فاتورة توريد أو سداد حساب..."
                   : "e.g. Disbursement for supplier invoice..."
               }
-              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+              className="w-full rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
             />
           </div>
 
-          {/* الأزرار */}
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-border">
-            <button
-              type="button"
-              onClick={() => setCreateDrawerOpen(false)}
-              className="px-4 py-2 rounded-xl text-sm font-medium border border-input bg-background hover:bg-muted text-foreground transition-colors"
-            >
-              {isAr ? "إلغاء" : "Cancel"}
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors shadow-xs"
-            >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Receipt className="w-4 h-4" />
-              )}
-              <span>{isAr ? "اعتماد وإصدار سند الصرف" : "Confirm & Issue Voucher"}</span>
-            </button>
-          </div>
+          {/* أزرار النموذج الموحدة: إلغاء صغير أقصى اليسار + اعتماد وإصدار كبير يمين */}
+          <VoucherFormActions
+            onCancel={() => setCreateDrawerOpen(false)}
+            cancelLabel={isAr ? "إلغاء" : "Cancel"}
+            submitLabel={isAr ? "اعتماد وإصدار سند الصرف" : "Confirm & Issue Voucher"}
+            submittingLabel={isAr ? "جارٍ حفظ وترحيل السند..." : "Recording..."}
+            isSubmitting={saving}
+            disabled={!selectedSupplierId || !Number(amount) || Number(amount) <= 0}
+            submitIcon={<Receipt className="size-4 shrink-0" aria-hidden />}
+          />
         </form>
       </VortexDrawerDialog>
 
