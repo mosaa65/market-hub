@@ -431,6 +431,8 @@ export const nestApi = {
       bankAccountId?: string | null;
       paymentReference?: string | null;
       paymentMethodId?: string | null;
+      /** هل ضريبة المدخلات قابلة للاسترداد؟ افتراضي true. عند false تُرسمل في التكلفة. */
+      taxRecoverable?: boolean;
       paymentSplits?: Array<{
         method: string;
         amount: number;

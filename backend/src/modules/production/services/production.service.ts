@@ -681,7 +681,9 @@ export class ProductionService {
 
       if (abnormalCost > 0) {
         finalLines.push({
-          account_code: "5911", // خسائر فاقد غير طبيعي
+          // 5921 «فاقد وتلف» — الحساب المخصص للفاقد غير الطبيعي في الدليل،
+          // وليس 5911 «مصروفات متنوعة» (الدليل ينص على عدم دمج الفاقد بها).
+          account_code: "5921",
           debit: abnormalCost,
           memo: `فاقد إنتاج غير طبيعي - ${orderNumber}`,
         });

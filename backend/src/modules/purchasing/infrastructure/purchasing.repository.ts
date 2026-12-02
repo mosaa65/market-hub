@@ -21,6 +21,8 @@ export interface InsertPurchaseArgs {
   createdBy: string;
   /** B5: تاريخ الفاتورة كما اختاره المستخدم — الافتراضي الآن (يحسب المُشغّل occurred_at منه). */
   invoiceDate?: string | null;
+  /** هل ضريبة المدخلات قابلة للاسترداد؟ (افتراضي true). تُحفظ لتقرأها المرتجعات. */
+  taxRecoverable?: boolean;
 }
 
 @Injectable()
@@ -43,10 +45,11 @@ export class PurchasingRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.purchase_invoices
          (invoice_number, supplier_id, warehouse_id, payment_method, cashbox_id, bank_account_id,
-          payment_method_id, subtotal, tax, discount, total, paid, status, note, created_by, created_at)
+          payment_method_id, subtotal, tax, discount, total, paid, status, note, created_by, created_at,
+          tax_recoverable)
        VALUES ($1, $2::uuid, $3::uuid, $4, $5::uuid, $6::uuid,
                $7, $8::numeric, $9::numeric, $10::numeric, $11::numeric, $12::numeric,
-               $13, $14, $15::uuid, coalesce($16::timestamptz, now()))
+               $13, $14, $15::uuid, coalesce($16::timestamptz, now()), $17)
        RETURNING id::text AS id`,
       [
         a.invoiceNumber,
@@ -65,6 +68,7 @@ export class PurchasingRepository {
         a.note,
         a.createdBy,
         resolveBusinessTimestamp(a.invoiceDate),
+        a.taxRecoverable !== false,
       ],
     );
     return rows[0].id;

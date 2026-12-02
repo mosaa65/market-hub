@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { businessTodayKey } from "../../../core/database/business-time";
 import { ServerSession } from "../../../core/auth/session-context";
@@ -890,6 +891,7 @@ export class StockConversionService {
     private readonly stockRepo: StockRepository,
     private readonly stockEngine: StockEngine,
     private readonly identityRepo: IdentityRepository,
+    private readonly accountingService: AccountingService,
   ) {}
 
   private async assertWarehouseRole(session: ServerSession, tx: any): Promise<void> {
@@ -929,6 +931,9 @@ export class StockConversionService {
         ownerId: null,
       });
 
+      // معرف مستند لربط الحركات بالقيد — كان sourceId = null فلا يمكن ربط القيد بالحركة.
+      const conversionId = randomUUID();
+
       // 1. صرف المصدر
       await this.stockEngine.postStockDelta(tx, {
         productId: input.sourceItemId,
@@ -939,7 +944,7 @@ export class StockConversionService {
         unitCost: null,
         movementKind: "ISSUE",
         sourceType: "stock_conversion",
-        sourceId: null,
+        sourceId: conversionId,
         note: `تحويل مخزني — ${input.notes ?? ""}`,
         actorId: session.userId,
         movementTypeLegacy: "adjustment",
@@ -956,7 +961,7 @@ export class StockConversionService {
           unitCost: null,
           movementKind: "ADJUSTMENT",
           sourceType: "stock_conversion",
-          sourceId: null,
+          sourceId: conversionId,
           note: `فاقد تحويل مخزني — ${input.notes ?? "بدون سبب محدد"}`,
           actorId: session.userId,
           movementTypeLegacy: "adjustment",
@@ -974,10 +979,86 @@ export class StockConversionService {
           unitCost: null,
           movementKind: "RECEIPT",
           sourceType: "stock_conversion",
-          sourceId: null,
+          sourceId: conversionId,
           note: `ناتج تحويل مخزني — ${input.notes ?? ""}`,
           actorId: session.userId,
           movementTypeLegacy: "adjustment",
+        });
+      }
+
+      // ── قيد التحويل المخزني: نقل القيمة بين حسابات المخزون حسب فئة الصنف ──
+      // كان التحويل لا يُرحّل أي قيد، فإن اختلفت فئة المصدر عن الناتج (مادة أولية ← منتج تام)
+      // ظلّ 1311 منتفخًا و1313 ناقصًا في الأستاذ رغم صحة الإجمالي. الآن ننقل القيمة صراحةً.
+      const { rows: convMoves } = await tx.query<{
+        direction: string;
+        item_class: string | null;
+        cost: string;
+      }>(
+        `SELECT CASE WHEN sm.quantity > 0 THEN 'IN' ELSE 'OUT' END AS direction,
+                p.item_class::text,
+                round(coalesce(sum(sm.total_cost), 0), 2)::text AS cost
+           FROM public.stock_movements sm
+           JOIN public.products p ON p.id = sm.product_id
+          WHERE sm.source_type = 'stock_conversion' AND sm.source_id = $1::uuid
+          GROUP BY p.item_class, (sm.quantity > 0)`,
+        [conversionId],
+      );
+      const invCodeFor = (itemClass: string | null): string => {
+        switch (itemClass) {
+          case "RAW_MATERIAL":
+            return "1311";
+          case "BY_PRODUCT":
+            return "1314";
+          case "PACKAGING":
+            return "1315";
+          case "FINISHED_GOOD":
+          default:
+            return "1313";
+        }
+      };
+      const journalLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo?: string;
+      }> = [];
+      let inTotal = 0;
+      let outTotal = 0;
+      for (const row of convMoves) {
+        const cost = Number(row.cost);
+        if (cost <= 0) continue;
+        const code = invCodeFor(row.item_class);
+        if (row.direction === "IN") {
+          journalLines.push({ account_code: code, debit: cost, memo: `ناتج تحويل مخزني` });
+          inTotal = roundN(inTotal + cost, 2);
+        } else {
+          journalLines.push({ account_code: code, credit: cost, memo: `صرف تحويل مخزني` });
+          outTotal = roundN(outTotal + cost, 2);
+        }
+      }
+      // الفاقد يُحمّل على 5921 (فاقد وتلف) إذا كان الخروج أكبر من الدخول.
+      const lossValue = roundN(outTotal - inTotal, 2);
+      if (lossValue > 0) {
+        journalLines.push({
+          account_code: "5921",
+          debit: lossValue,
+          memo: `فاقد تحويل مخزني — ${input.notes ?? ""}`,
+        });
+      } else if (lossValue < 0) {
+        journalLines.push({
+          account_code: "5921",
+          credit: Math.abs(lossValue),
+          memo: `فائض تحويل مخزني — ${input.notes ?? ""}`,
+        });
+      }
+      if (journalLines.length >= 2) {
+        await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `تحويل مخزني — ${input.notes ?? conversionId}`,
+          entryDate: null,
+          sourceType: "stock_conversion",
+          sourceId: conversionId,
+          isSystem: true,
+          lines: journalLines,
         });
       }
 

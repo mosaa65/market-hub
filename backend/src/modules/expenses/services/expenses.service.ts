@@ -271,12 +271,30 @@ export class ExpensesService {
       } else if (net > 0) {
         lines.push({ account_code: "5411", debit: net, memo: `مصروف ${expense.entry_number}` });
       }
-      if (tax > 0)
-        lines.push({
-          account_code: "1316",
-          debit: tax,
-          memo: `ضريبة مدخلات مصروف ${expense.entry_number}`,
-        });
+      if (tax > 0) {
+        if (expense.tax_recoverable) {
+          // ضريبة قابلة للاسترداد ⇒ أصل ضريبي 1316.
+          lines.push({
+            account_code: "1316",
+            debit: tax,
+            memo: `ضريبة مدخلات مصروف ${expense.entry_number}`,
+          });
+        } else {
+          // ضريبة غير قابلة للاسترداد ⇒ تُرسمل في تكلفة المصروف نفسه (IAS 2 / مبدأ التكلفة).
+          // كان يُقيّدها 1316 دائمًا فيتضخم أصل ضريبي غير مسترد ويُنقص المصروف الفعلي.
+          const firstDebit = lines.find((l) => (l.debit ?? 0) > 0);
+          if (firstDebit) {
+            firstDebit.debit = round2((firstDebit.debit ?? 0) + tax);
+            firstDebit.memo = `${firstDebit.memo ?? ""} + ضريبة غير مستردة`;
+          } else {
+            lines.push({
+              account_code: "5411",
+              debit: tax,
+              memo: `ضريبة غير مستردة مصروف ${expense.entry_number}`,
+            });
+          }
+        }
+      }
       lines.push({
         account_code: creditAccount,
         credit: total,

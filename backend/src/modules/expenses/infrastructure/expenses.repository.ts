@@ -13,6 +13,7 @@ export interface ExpenseRow {
   tax_amount: string;
   paid_amount: string;
   payment_method_id: string | null;
+  tax_recoverable: boolean;
   supplier_id: string | null;
   created_by: string;
   version: number;
@@ -123,6 +124,7 @@ export class ExpensesRepository {
               coalesce((SELECT sum(l.tax_amount) FROM public.expense_lines l WHERE l.entry_id = e.id), 0)::text AS tax_amount,
               coalesce(e.paid_amount, 0)::text AS paid_amount,
               (SELECT ep.payment_method_id FROM public.expense_payments ep WHERE ep.entry_id = e.id ORDER BY ep.payment_date DESC, ep.id DESC LIMIT 1) AS payment_method_id,
+              coalesce(e.tax_recoverable, false) AS tax_recoverable,
               e.supplier_id::text, e.created_by::text, e.version
          FROM public.expense_entries e WHERE e.id = $1::uuid FOR UPDATE`,
       [entryId],

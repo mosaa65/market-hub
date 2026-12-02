@@ -110,6 +110,7 @@ export class PurchasingService {
         note: invoiceNote,
         createdBy: session.userId,
         invoiceDate: input.invoiceDate ?? null,
+        taxRecoverable: input.taxRecoverable !== false,
       });
 
       // تطبيق الرصيد المقدم بعد الإدراج حتى لا يضاعف مُشغّل trg_purchase_invoice_to_supplier_ledger القيد في الدفتر
@@ -515,9 +516,10 @@ export class PurchasingService {
         status: string;
         subtotal: string;
         discount: string;
+        tax_recoverable: boolean;
       }>(
         `SELECT supplier_id::text, warehouse_id::text, status::text,
-                subtotal::text, discount::text
+                subtotal::text, discount::text, coalesce(tax_recoverable, true) AS tax_recoverable
            FROM public.purchase_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
       );
@@ -639,7 +641,21 @@ export class PurchasingService {
           memo: `${value.tracked ? "عكس مخزون" : "عكس مصروف شراء"} مرتجع ${returnNumber}`,
         }),
       );
-      if (tax > 0) journalLines.push({ account_code: "1316", credit: tax, memo: `عكس ضريبة مشتريات ${returnNumber}` });
+      if (tax > 0) {
+        if (invoice.tax_recoverable) {
+          // ضريبة مستردة أصلًا → عكسها من أصل 1316.
+          journalLines.push({ account_code: "1316", credit: tax, memo: `عكس ضريبة مشتريات ${returnNumber}` });
+        } else {
+          // ضريبة رُسمت في التكلفة أصلًا → عكسها من حساب التكلفة (أكبر بند عكس) لا من 1316.
+          const first = journalLines.find((l) => (l.credit ?? 0) > 0);
+          if (first) {
+            first.credit = round2((first.credit ?? 0) + tax);
+            first.memo = `${first.memo ?? ""} + عكس ضريبة مرسملة`;
+          } else {
+            journalLines.push({ account_code: "5911", credit: tax, memo: `عكس ضريبة غير مستردة ${returnNumber}` });
+          }
+        }
+      }
       const { rows: paymentAccounts } = await tx.query<{ code: string | null }>(
         "SELECT public.payment_method_ledger_account($1) AS code",
         [input.refundMethod],
