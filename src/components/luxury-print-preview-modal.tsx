@@ -575,6 +575,31 @@ export function LuxuryPrintPreviewModal({
         }),
       );
 
+      const canvas = window.document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const colorCtx = canvas.getContext("2d");
+      const unsupportedColorRegex =
+        /(?:oklch|oklab|lch|lab|color-mix|color)\([^()]*(?:\([^()]*\)[^()]*)*\)/gi;
+
+      const resolveCssColor = (expr: string): string => {
+        if (!colorCtx) return "#000000";
+        colorCtx.fillStyle = "#010203";
+        colorCtx.fillStyle = expr;
+        const resolved = colorCtx.fillStyle;
+        if (
+          !resolved ||
+          resolved === "#010203" ||
+          /^(?:oklch|oklab|lch|lab|color-mix|color)\(/i.test(resolved)
+        ) {
+          return "#000000";
+        }
+        return resolved;
+      };
+
+      const sanitizeCssText = (cssText: string): string =>
+        cssText.replace(unsupportedColorRegex, (match) => resolveCssColor(match));
+
       const paper = PRINT_PAPERS[activePaper];
       const contentHeightMm = Math.max(
         paper.heightMm ?? 0,
@@ -591,6 +616,27 @@ export function LuxuryPrintPreviewModal({
           allowTaint: false,
           backgroundColor: "#ffffff",
           logging: false,
+          onclone: (clonedDoc: Document) => {
+            // Remove parent-app Tailwind stylesheets (which use oklch) if the preview iframe itself didn't include them
+            if (previewDocument.querySelectorAll('link[rel="stylesheet"]').length === 0) {
+              clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach((el) => el.remove());
+            }
+
+            clonedDoc.querySelectorAll("style").forEach((styleEl) => {
+              if (styleEl.textContent && unsupportedColorRegex.test(styleEl.textContent)) {
+                unsupportedColorRegex.lastIndex = 0;
+                styleEl.textContent = sanitizeCssText(styleEl.textContent);
+              }
+            });
+
+            clonedDoc.querySelectorAll<HTMLElement>("[style]").forEach((el) => {
+              const inlineStyle = el.getAttribute("style");
+              if (inlineStyle && unsupportedColorRegex.test(inlineStyle)) {
+                unsupportedColorRegex.lastIndex = 0;
+                el.setAttribute("style", sanitizeCssText(inlineStyle));
+              }
+            });
+          },
         },
         jsPDF: {
           unit: "mm",
