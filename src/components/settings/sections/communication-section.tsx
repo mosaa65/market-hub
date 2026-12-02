@@ -241,6 +241,13 @@ const FIELD_GROUPS: Array<{
         hintAr: "إضافة أسماء الأصناف والكميات إلى رسالة الفاتورة",
         hintEn: "Include item names and quantities in sales invoice messages",
       },
+      {
+        key: "showItemPrices",
+        ar: "أسعار أصناف الفاتورة",
+        en: "Invoice item prices",
+        hintAr: "إظهار قيمة كل صنف مستقلًا عن إجمالي الفاتورة",
+        hintEn: "Show each item's price independently from the invoice total",
+      },
     ],
   },
 ];

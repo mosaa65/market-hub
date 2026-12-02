@@ -32,6 +32,7 @@ export interface CommunicationSettings {
     showBalances: boolean;
     showQuantities: boolean;
     showInvoiceItems: boolean;
+    showItemPrices: boolean;
     showCompanyName: boolean;
     showCompanyPhone: boolean;
     showGreeting: boolean;
@@ -64,6 +65,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     showBalances: true,
     showQuantities: true,
     showInvoiceItems: true,
+    showItemPrices: true,
     showCompanyName: true,
     showCompanyPhone: true,
     showGreeting: true,
@@ -177,6 +179,10 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
       showInvoiceItems: booleanValue(
         candidate.fields?.showInvoiceItems,
         DEFAULT_COMMUNICATION_SETTINGS.fields.showInvoiceItems,
+      ),
+      showItemPrices: booleanValue(
+        candidate.fields?.showItemPrices,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showItemPrices,
       ),
       showCompanyName: booleanValue(
         candidate.fields?.showCompanyName,

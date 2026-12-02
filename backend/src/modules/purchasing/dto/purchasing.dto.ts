@@ -64,6 +64,12 @@ export const createPurchaseSchema = z.object({
   paymentMethodId: z.string().nullable().optional(),
   paymentSplits: z.array(purchaseSplitSchema).nullable().optional(),
   inlineLandedCosts: inlineLandedCostsSchema.nullable().optional(),
+  /**
+   * هل ضريبة المدخلات قابلة للاسترداد؟ (افتراضي: نعم = السلوك الحالي).
+   * عند false تُرسمل الضريبة في تكلفة المخزون/المصروف بدل قيدها على 1316،
+   * وفق IAS 2 (الضريبة غير القابلة للاسترداد جزء من تكلفة الأصل).
+   */
+  taxRecoverable: z.boolean().optional(),
   items: z.array(purchaseLineSchema).min(1, { message: "يجب اختيار صنف واحد على الأقل للفاتورة" }),
 });
 

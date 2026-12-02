@@ -278,12 +278,28 @@ export class PurchasingService {
           });
         });
       }
-      if (totalTax > 0) {
+      // الحسم الضريبي: قابلة للاسترداد ⇒ أصل ضريبي 1316، غير قابلة ⇒ تُرسمل في التكلفة.
+      // افتراضيًا true = السلوك السابق (لا تغيير للفواتير الحالية).
+      const taxRecoverable = input.taxRecoverable !== false;
+      if (totalTax > 0 && taxRecoverable) {
         journalLines.push({
           account_code: "1316",
           debit: totalTax,
           memo: `ضريبة مدخلات مشتريات ${invoiceNumber}`,
         });
+      } else if (totalTax > 0) {
+        // ضريبة غير قابلة للاسترداد — تُضاف إلى أكبر بند تكلفة (مخزون/مصروف) لتبقى متوازنة.
+        const firstCostLine = journalLines.find((l) => (l.debit ?? 0) > 0);
+        if (firstCostLine) {
+          firstCostLine.debit = round2((firstCostLine.debit ?? 0) + totalTax);
+          firstCostLine.memo = `${firstCostLine.memo ?? ""} + ضريبة غير مستردة`;
+        } else {
+          journalLines.push({
+            account_code: "5911",
+            debit: totalTax,
+            memo: `ضريبة غير مستردة مشتريات ${invoiceNumber}`,
+          });
+        }
       }
       if (paid > 0) {
         if (input.paymentMethod === "split" && input.paymentSplits && input.paymentSplits.length > 0) {

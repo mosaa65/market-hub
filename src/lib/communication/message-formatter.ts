@@ -563,11 +563,12 @@ function extractMessageData(
           ? (invoice?.lines ?? []).map((line) => {
               const quantity = number(line.quantity, language);
               const unit = safeLine(line.unit);
-              const lineTotal = fields.showPrices && line.total != null ? amount(line.total) : "";
+              const lineTotal = fields.showItemPrices && line.total != null ? amount(line.total) : "";
               const quantityText = fields.showQuantities
-                ? `: ${quantity}${unit ? ` ${unit}` : ""}`
+                ? `${quantity}${unit ? ` ${unit}` : ""}`
                 : "";
-              return `• ${safeLine(line.name)}${quantityText}${lineTotal ? ` — ${lineTotal}` : ""}`;
+              const details = [quantityText, lineTotal].filter(Boolean).join(" — ");
+              return `• ${safeLine(line.name)}${details ? `: ${details}` : ""}`;
             })
           : [];
       const contentSections = invoiceItems.length

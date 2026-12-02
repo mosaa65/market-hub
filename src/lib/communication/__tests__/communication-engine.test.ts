@@ -183,6 +183,14 @@ describe("Communication Engine — Safe Date & Arabic Translations", () => {
     assert.equal(settings.events.supplier_payment_voucher, true);
   });
 
+  it("defaults invoice item prices on for existing saved communication settings", () => {
+    const settings = normalizeCommunicationSettings({
+      fields: { showPrices: false, showInvoiceItems: true },
+    });
+    assert.equal(settings.fields.showPrices, false);
+    assert.equal(settings.fields.showItemPrices, true);
+  });
+
   it("never outputs 'Invalid Date' even with undefined, null, empty or invalid strings", () => {
     assert.ok(!safeFormatDate(undefined, "ar").includes("Invalid"));
     assert.ok(!safeFormatDate(null, "ar").includes("Invalid"));
@@ -457,6 +465,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
         ...DEFAULT_COMMUNICATION_SETTINGS.fields,
         showQuantities: false,
         showPrices: false,
+        showItemPrices: false,
         showBalances: false,
       },
     };
@@ -468,6 +477,36 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(!namesOnly.smsText?.includes("2 كيس"));
     assert.ok(!namesOnly.smsText?.includes("800"));
     assert.ok(!namesOnly.smsText?.includes("1,200"));
+
+    const noItemPricesSettings = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: {
+        ...DEFAULT_COMMUNICATION_SETTINGS.fields,
+        showItemPrices: false,
+        showPrices: true,
+      },
+    };
+    const noItemPrices = renderMessage(ctx, {
+      settings: noItemPricesSettings,
+      forcedStyle: "detailed",
+    });
+    assert.ok(noItemPrices.text.includes("الإجمالي: 1,200"));
+    assert.ok(noItemPrices.text.includes("دقيق بر: 2 كيس"));
+    assert.ok(!noItemPrices.text.includes("دقيق بر: 2 كيس — 800"));
+
+    const onlyItemPrices = renderMessage(ctx, {
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: {
+          ...DEFAULT_COMMUNICATION_SETTINGS.fields,
+          showPrices: false,
+          showItemPrices: true,
+        },
+      },
+      forcedStyle: "detailed",
+    });
+    assert.ok(onlyItemPrices.text.includes("دقيق بر: 2 كيس — 800"));
+    assert.ok(!onlyItemPrices.text.includes("الإجمالي: 1,200"));
 
     const noItems = renderMessage(ctx, {
       settings: {
