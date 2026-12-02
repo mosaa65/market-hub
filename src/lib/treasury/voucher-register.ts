@@ -16,12 +16,7 @@ export interface VoucherRegisterRow {
 }
 
 export type VoucherSortPreset =
-  | "newest"
-  | "oldest"
-  | "amount_desc"
-  | "amount_asc"
-  | "party_asc"
-  | "voucher_asc";
+  "newest" | "oldest" | "amount_desc" | "amount_asc" | "party_asc" | "voucher_asc";
 
 export function toVoucherDateKey(value: string | null | undefined): string {
   if (!value) return "";
@@ -100,17 +95,17 @@ export function matchesVoucherFilters(
 export function voucherPresetToDataTableSort(preset: string): DataTableSort | null {
   switch (preset) {
     case "newest":
-      return { key: "date", dir: "desc" };
+      return { key: "date", direction: "desc" };
     case "oldest":
-      return { key: "date", dir: "asc" };
+      return { key: "date", direction: "asc" };
     case "amount_desc":
-      return { key: "amount", dir: "desc" };
+      return { key: "amount", direction: "desc" };
     case "amount_asc":
-      return { key: "amount", dir: "asc" };
+      return { key: "amount", direction: "asc" };
     case "party_asc":
-      return { key: "party", dir: "asc" };
+      return { key: "party", direction: "asc" };
     case "voucher_asc":
-      return { key: "voucher_number", dir: "asc" };
+      return { key: "voucher_number", direction: "asc" };
     default:
       return null;
   }
@@ -126,7 +121,7 @@ export function compareVoucherRows(
   if (!effectiveSort) {
     return (b.createdAt || b.paymentDate).localeCompare(a.createdAt || a.paymentDate);
   }
-  const dir = effectiveSort.dir === "asc" ? 1 : -1;
+  const dir = effectiveSort.direction === "asc" ? 1 : -1;
   switch (effectiveSort.key) {
     case "amount":
       return (a.amount - b.amount) * dir;

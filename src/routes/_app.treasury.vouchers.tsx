@@ -1,4 +1,4 @@
-/**
+﻿/**
  * /treasury/vouchers — سندات القبض والصرف العامة
  * المرحلة الثالثة: شاشة كاملة ذات تبويبي قبض وصرف، بسجلات سابقة ونموذج داخل الصفحة،
  * مع ترقيم تسلسلي، حفظ مسودة، ترحيل محاسبي متوازن، عكس موثق، وطباعة.
@@ -6,10 +6,9 @@
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import {
   Wallet,
-  Building2,
   CreditCard,
   RefreshCw,
   Plus,
@@ -18,18 +17,11 @@ import {
   Eye,
   RotateCcw,
   CheckCircle2,
-  AlertTriangle,
   ArrowLeftRight,
-  Search,
-  Filter,
   Info,
-  Calendar,
   X,
-  Send,
   Save,
   Check,
-  ChevronDown,
-  ExternalLink,
   ShieldAlert,
 } from "lucide-react";
 
@@ -38,8 +30,25 @@ import { useI18n } from "@/lib/i18n";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { formatSystemNumber } from "@/lib/format-preferences";
+import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
+import {
+  TableToolbar,
+  type FilterDefinition,
+  type FilterValues,
+  type SortOption,
+} from "@/components/ui/table-toolbar";
+import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
+import { RecordsView } from "@/components/ui/records-view";
+import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { StatusBadge, documentStatusTone } from "@/components/ui/status-badge";
+import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { cn } from "@/lib/utils";
+import { IconButton } from "@/components/ui/icon-button";
+import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
+import { VortexMetricCard } from "@/components/vortex-ui";
+import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
+import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -93,10 +102,18 @@ export function TreasuryVouchersPage() {
   // الحالة النشطة للتبويب الرئيسي (سندات القبض / سندات الصرف)
   const [activeTab, setActiveTab] = useState<"RECEIPT" | "PAYMENT">("RECEIPT");
 
-  // الفلاتر
+  // الفلاتر (نفس عقد TableToolbar الموحّد)
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "DRAFT" | "POSTED" | "REVERSED">("ALL");
-  const [vesselFilter, setVesselFilter] = useState("all");
+  const [filters, setFilters] = useState<FilterValues>({});
+  const statusFilter = (filters.status as string) || "ALL";
+  const vesselFilter = (filters.vessel as string) || "all";
+  const dateFrom = (filters.dateRange as { from?: string; to?: string } | undefined)?.from;
+  const dateTo = (filters.dateRange as { from?: string; to?: string } | undefined)?.to;
+
+  // الفرز ووضع العرض (الموحّد مع بقية شاشات السجلات)
+  const [sortKey, setSortKey] = useState("newest");
+  const [tableSort, setTableSort] = useState<DataTableSort | null>(null);
+  const [viewMode, setViewMode] = usePersistedViewMode("treasury-vouchers-view-mode", "table");
 
   // حالة نموذج الإنشاء/التعديل داخل الصفحة
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -157,12 +174,22 @@ export function TreasuryVouchersPage() {
     isFetching,
     refetch,
   } = useQuery({
-    queryKey: ["treasury-vouchers", activeTab, statusFilter, vesselFilter, searchQuery],
+    queryKey: [
+      "treasury-vouchers",
+      activeTab,
+      statusFilter,
+      vesselFilter,
+      dateFrom,
+      dateTo,
+      searchQuery,
+    ],
     queryFn: () =>
       fetchTreasuryVouchers({
         voucherType: activeTab,
-        status: statusFilter,
+        status: statusFilter as "ALL" | "DRAFT" | "POSTED" | "REVERSED",
         vesselId: vesselFilter,
+        dateFrom,
+        dateTo,
         search: searchQuery,
       }),
   });
@@ -365,13 +392,312 @@ export function TreasuryVouchersPage() {
     return { postedTotal, postedCount, draftCount, reversedCount };
   }, [vouchers]);
 
+  // تسمية نوع الحساب (منع تسرّب النص الإنجليزي ASSET/LIABILITY إلى الواجهة)
+  const accountTypeLabel = (type: string) => {
+    switch (type) {
+      case "ASSET":
+        return isRtl ? "أصول" : "Asset";
+      case "LIABILITY":
+        return isRtl ? "خصوم" : "Liability";
+      case "EQUITY":
+        return isRtl ? "حقوق ملكية" : "Equity";
+      case "REVENUE":
+        return isRtl ? "إيرادات" : "Revenue";
+      case "EXPENSE":
+        return isRtl ? "مصروفات" : "Expense";
+      default:
+        return type;
+    }
+  };
+
+  // تعريفات لوحة الفلترة الموحّدة
+  const filterDefinitions = useMemo<FilterDefinition[]>(
+    () => [
+      {
+        key: "status",
+        label: isRtl ? "الحالة" : "Status",
+        type: "select",
+        options: [
+          { value: "POSTED", label: isRtl ? "مرحّل ومعتمد" : "Posted" },
+          { value: "DRAFT", label: isRtl ? "مسودة" : "Draft" },
+          { value: "REVERSED", label: isRtl ? "ملغي ومعكوس" : "Reversed" },
+        ],
+      },
+      {
+        key: "vessel",
+        label: isRtl ? "الوعاء المالي" : "Settlement vessel",
+        type: "select",
+        options: [
+          ...(cashboxes ?? []).map((c) => ({ value: `cashbox:${c.id}`, label: c.name_ar })),
+          ...(bankAccounts ?? []).map((b) => ({
+            value: `account:${b.id}`,
+            label: `${b.name_ar}${b.account_number ? ` — ${b.account_number}` : ""}`,
+          })),
+        ],
+      },
+      { key: "dateRange", label: isRtl ? "الفترة الزمنية" : "Date range", type: "date-range" },
+    ],
+    [isRtl, cashboxes, bankAccounts],
+  );
+
+  // خيارات الفرز الموحّدة
+  const sortOptions = useMemo<SortOption[]>(
+    () => [
+      { value: "newest", label: isRtl ? "الأحدث أولاً" : "Newest first" },
+      { value: "oldest", label: isRtl ? "الأقدم أولاً" : "Oldest first" },
+      { value: "amount_desc", label: isRtl ? "الأعلى مبلغًا" : "Highest amount" },
+      { value: "amount_asc", label: isRtl ? "الأقل مبلغًا" : "Lowest amount" },
+      { value: "voucher_asc", label: isRtl ? "حسب رقم السند" : "By voucher #" },
+    ],
+    [isRtl],
+  );
+
+  // تطبيق الفرز على السجلات (الترتيب الافتراضي يأتي من الخادم)
+  const sortedVouchers = useMemo(() => {
+    const arr = [...vouchers];
+    switch (sortKey) {
+      case "oldest":
+        arr.sort((a, b) => a.voucher_date.localeCompare(b.voucher_date));
+        break;
+      case "amount_desc":
+        arr.sort((a, b) => b.amount - a.amount);
+        break;
+      case "amount_asc":
+        arr.sort((a, b) => a.amount - b.amount);
+        break;
+      case "voucher_asc":
+        arr.sort((a, b) =>
+          a.voucher_number.localeCompare(b.voucher_number, undefined, { numeric: true }),
+        );
+        break;
+      default:
+        break;
+    }
+    return arr;
+  }, [vouchers, sortKey]);
+
+  const activeFilterCount = useMemo(
+    () =>
+      Object.values(filters).filter((v) => {
+        if (v == null) return false;
+        if (typeof v === "string") return v !== "";
+        return Boolean(v.from || v.to);
+      }).length,
+    [filters],
+  );
+
   // طباعة السند في نافذة متخصصة
-  const handlePrint = (v: TreasuryVoucher) => {
+  const handlePrint = useCallback((v: TreasuryVoucher) => {
     setPrintingVoucher(v);
     setTimeout(() => {
       window.print();
     }, 250);
-  };
+  }, []);
+
+  // أعمدة جدول السجلات الموحّدة (نفس عقد DataTable المستخدم في المبيعات والسندات)
+  const columns = useMemo<DataTableColumn<TreasuryVoucher>[]>(() => {
+    return [
+      {
+        key: "voucher_number",
+        header: isRtl ? "رقم السند" : "Voucher #",
+        sortable: true,
+        width: "w-[170px]",
+        cell: (v) => (
+          <div className="flex flex-col py-0.5">
+            <span className="truncate font-mono text-xs font-bold text-primary">
+              #{toSystemDigits(v.voucher_number)}
+            </span>
+            <VoucherDateStamp businessDate={v.voucher_date} createdAt={v.created_at} size="sm" />
+          </div>
+        ),
+      },
+      {
+        key: "party",
+        header: isRtl ? "الطرف المقابل" : "Party",
+        sortable: true,
+        width: "w-[180px]",
+        sortValue: (v) => v.party_name,
+        cell: (v) => (
+          <div className="flex items-center gap-2 py-0.5">
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
+              {v.party_name.slice(0, 1)}
+            </span>
+            <span className="block truncate text-xs font-medium text-foreground">
+              {v.party_name}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: "vessel",
+        header: isRtl ? "الوعاء وطريقة الدفع" : "Vessel & Method",
+        sortable: false,
+        width: "w-[190px]",
+        cell: (v) => {
+          const vesselName =
+            v.cashbox?.name_ar ||
+            v.bank_account?.name_ar ||
+            defaultVesselLabel(
+              v.vessel_type === "cashbox" ? "cash" : v.vessel_type === "wallet" ? "wallet" : "bank",
+              isRtl ? "ar" : "en",
+            );
+          return (
+            <div className="flex flex-col items-start gap-0.5 py-0.5">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                <PaymentMethodChip
+                  value={v.payment_method}
+                  lang={isRtl ? "ar" : "en"}
+                  className="whitespace-nowrap text-[11px]"
+                />
+              </span>
+              <span className="max-w-[150px] truncate ps-1 text-[10px] text-muted-foreground">
+                {vesselName}
+                {v.payment_reference ? ` — ${v.payment_reference}` : ""}
+              </span>
+            </div>
+          );
+        },
+      },
+      {
+        key: "counter_account",
+        header: isRtl ? "الحساب المقابل" : "Counter Account",
+        sortable: false,
+        width: "w-[180px]",
+        cell: (v) => (
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {v.counter_account?.code || v.counter_account_code || "—"}
+            </span>
+            <span className="truncate max-w-[140px]" title={v.counter_account?.name_ar}>
+              {v.counter_account?.name_ar || "—"}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: "description",
+        header: isRtl ? "البيان" : "Description",
+        sortable: false,
+        width: "w-[200px]",
+        cell: (v) => (
+          <span className="block truncate text-xs text-muted-foreground" title={v.description}>
+            {v.description}
+          </span>
+        ),
+      },
+      {
+        key: "amount",
+        header: isRtl ? "المبلغ" : "Amount",
+        align: "end",
+        sortable: true,
+        width: "w-[140px]",
+        sortValue: (v) => v.amount,
+        cell: (v) => (
+          <span
+            className={cn(
+              "font-mono text-xs font-bold tabular-nums",
+              v.voucher_type === "RECEIPT"
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-foreground",
+            )}
+          >
+            {v.voucher_type === "RECEIPT" ? "+" : "−"}
+            {formatSystemNumber(v.amount)} {currencyCode}
+          </span>
+        ),
+      },
+      {
+        key: "status",
+        header: isRtl ? "الحالة" : "Status",
+        align: "center",
+        sortable: true,
+        width: "w-[110px]",
+        sortValue: (v) => v.status,
+        cell: (v) => (
+          <StatusBadge tone={documentStatusTone(v.status)} dot>
+            {v.status === "POSTED"
+              ? isRtl
+                ? "مرحّل"
+                : "Posted"
+              : v.status === "DRAFT"
+                ? isRtl
+                  ? "مسودة"
+                  : "Draft"
+                : isRtl
+                  ? "ملغي"
+                  : "Reversed"}
+          </StatusBadge>
+        ),
+      },
+      {
+        key: "actions",
+        header: isRtl ? "الإجراءات" : "Actions",
+        align: "end",
+        width: "w-[128px]",
+        cell: (v) => (
+          <div
+            className="inline-flex items-center gap-1.5 pe-1"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <IconButton
+              size="sm"
+              variant="ghost"
+              tooltip
+              ariaLabel={isRtl ? "عرض التفاصيل" : "View details"}
+              icon={<Eye />}
+              round
+              onClick={() => setViewingVoucher(v)}
+            />
+            <IconButton
+              size="sm"
+              variant="ghost"
+              tooltip
+              ariaLabel={isRtl ? "طباعة السند" : "Print voucher"}
+              icon={<Printer />}
+              round
+              onClick={() => handlePrint(v)}
+            />
+            {v.status === "DRAFT" && (
+              <>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel={isRtl ? "تعديل المسودة" : "Edit draft"}
+                  icon={<FileText />}
+                  round
+                  onClick={() => handleEditDraft(v)}
+                />
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel={isRtl ? "اعتماد وترحيل" : "Post & commit"}
+                  icon={<CheckCircle2 className="text-emerald-600" />}
+                  round
+                  onClick={() => postMutation.mutate(v.id)}
+                />
+              </>
+            )}
+            {v.status === "POSTED" && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isRtl ? "إلغاء وعكس السند" : "Reverse voucher"}
+                icon={<RotateCcw className="text-destructive" />}
+                round
+                onClick={() => {
+                  setReversingVoucher(v);
+                  setReversalReason("");
+                }}
+              />
+            )}
+          </div>
+        ),
+      },
+    ];
+  }, [isRtl, currencyCode, handlePrint, postMutation]);
 
   return (
     <div className="flex flex-col gap-6 p-4 md:p-8 max-w-7xl mx-auto w-full">
@@ -494,65 +820,54 @@ export function TreasuryVouchersPage() {
         </button>
       </div>
 
-      {/* ─── إحصائيات سريعة للتبويب ─── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm flex flex-col justify-between">
-          <span className="text-xs font-semibold text-muted-foreground">
-            {activeTab === "RECEIPT"
+      {/* ─── إحصائيات سريعة للتبويب (بطاقة المقياس الموحّدة) ─── */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <VortexMetricCard
+          title={
+            activeTab === "RECEIPT"
               ? isRtl
                 ? "إجمالي المقبوضات المرحلة"
                 : "Total Posted Receipts"
               : isRtl
                 ? "إجمالي المدفوعات المرحلة"
-                : "Total Posted Payments"}
-          </span>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-foreground">
-              {formatSystemNumber(stats.postedTotal)}
-            </span>
-            <span className="text-xs font-semibold text-muted-foreground">{currencyCode}</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm flex flex-col justify-between">
-          <span className="text-xs font-semibold text-muted-foreground">
-            {isRtl ? "السندات المرحلة والمعتمدة" : "Posted & Committed"}
-          </span>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
-              {stats.postedCount}
-            </span>
-            <span className="text-xs font-medium text-muted-foreground">
-              {isRtl ? "سند معتمد" : "vouchers"}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm flex flex-col justify-between">
-          <span className="text-xs font-semibold text-muted-foreground">
-            {isRtl ? "مسودات قيد المراجعة" : "Drafts Pending"}
-          </span>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-amber-600 dark:text-amber-400">
-              {stats.draftCount}
-            </span>
-            <span className="text-xs font-medium text-muted-foreground">
-              {isRtl ? "مسودة" : "drafts"}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm flex flex-col justify-between">
-          <span className="text-xs font-semibold text-muted-foreground">
-            {isRtl ? "سندات ملغاة ومعكوسة" : "Reversed Vouchers"}
-          </span>
-          <div className="mt-2 flex items-baseline justify-between">
-            <span className="text-2xl font-black text-destructive">{stats.reversedCount}</span>
-            <span className="text-xs font-medium text-muted-foreground">
-              {isRtl ? "سند ملغي" : "reversed"}
-            </span>
-          </div>
-        </div>
+                : "Total Posted Payments"
+          }
+          value={`${toSystemDigits(formatSystemNumber(stats.postedTotal))} ${currencyCode}`}
+          subtitle={
+            isRtl
+              ? `${toSystemDigits(stats.postedCount.toString())} سند مرحّل`
+              : `${stats.postedCount} posted vouchers`
+          }
+          icon={
+            activeTab === "RECEIPT" ? (
+              <Wallet className="h-4 w-4 text-emerald-500" />
+            ) : (
+              <CreditCard className="h-4 w-4 text-emerald-500" />
+            )
+          }
+          gradient="emerald"
+        />
+        <VortexMetricCard
+          title={isRtl ? "السندات المرحلة والمعتمدة" : "Posted & Committed"}
+          value={stats.postedCount}
+          type="count"
+          icon={<CheckCircle2 className="h-4 w-4 text-blue-500" />}
+          gradient="blue"
+        />
+        <VortexMetricCard
+          title={isRtl ? "مسودات قيد المراجعة" : "Drafts Pending"}
+          value={stats.draftCount}
+          type="count"
+          icon={<FileText className="h-4 w-4 text-amber-500" />}
+          gradient="amber"
+        />
+        <VortexMetricCard
+          title={isRtl ? "سندات ملغاة ومعكوسة" : "Reversed Vouchers"}
+          value={stats.reversedCount}
+          type="count"
+          icon={<RotateCcw className="h-4 w-4 text-rose-500" />}
+          gradient="purple"
+        />
       </div>
 
       {/* ─── نموذج السند داخل مساحة العمل (In-Page Workspace Form) ─── */}
@@ -821,7 +1136,7 @@ export function TreasuryVouchersPage() {
                       <span className="font-mono text-muted-foreground me-2">{acc.code}</span>
                       <span>{acc.name_ar}</span>
                       <span className="text-[11px] text-muted-foreground ms-2">
-                        ({acc.account_type})
+                        ({accountTypeLabel(acc.account_type)})
                       </span>
                     </SelectItem>
                   ))}
@@ -940,273 +1255,189 @@ export function TreasuryVouchersPage() {
         </div>
       )}
 
-      {/* ─── شريط التصفية والبحث في السجلات ─── */}
-      <div className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm flex flex-col sm:flex-row gap-3 items-center justify-between">
-        <div className="relative w-full sm:w-80">
-          <Search className="size-4 absolute start-3 top-2.5 text-muted-foreground" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isRtl ? "بحث برقم السند، الطرف، البيان..." : "Search vouchers..."}
-            className="ps-9 text-sm"
-          />
-        </div>
+      {/* ─── شريط الأدوات الموحّد: بحث + فلترة + فرز + عرض (نظام السجلات الموحّد) ─── */}
+      <TableToolbar
+        sticky
+        lang={isRtl ? "ar" : "en"}
+        search={{
+          value: searchQuery,
+          onValueChange: setSearchQuery,
+          placeholder: isRtl
+            ? "ابحث برقم السند، الطرف، البيان أو المرجع... (/)"
+            : "Search voucher #, party, memo... (/)",
+          resultCount: sortedVouchers.length,
+        }}
+        filters={{
+          definitions: filterDefinitions,
+          values: filters,
+          onValueChange: setFilters,
+        }}
+        sort={{
+          options: sortOptions,
+          value: sortKey,
+          onValueChange: (value) => {
+            setSortKey(value);
+            setTableSort(null);
+          },
+          label: isRtl ? "ترتيب" : "Sort",
+        }}
+        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+      >
+        {/* الفلتر السريع الموحّد — مرئي في كل أوضاع العرض */}
+        <QuickFilterBar
+          ariaLabel={isRtl ? "فلترة سريعة بالحالة" : "Quick status filter"}
+          value={statusFilter === "ALL" ? "all" : statusFilter}
+          onChange={(id) =>
+            setFilters((prev) => ({
+              ...prev,
+              status: id === "all" ? undefined : id,
+            }))
+          }
+          items={[
+            { id: "all", label: isRtl ? "كل الحالات" : "All", tone: "primary" },
+            { id: "POSTED", label: isRtl ? "مرحّل" : "Posted", tone: "success" },
+            { id: "DRAFT", label: isRtl ? "مسودات" : "Drafts", tone: "warning" },
+            { id: "REVERSED", label: isRtl ? "ملغاة" : "Reversed", tone: "danger" },
+          ]}
+        />
+      </TableToolbar>
 
-        <div className="flex items-center gap-2.5 w-full sm:w-auto flex-wrap justify-end">
-          {/* فلتر الحالة */}
-          <Select value={statusFilter} onValueChange={(val: any) => setStatusFilter(val)}>
-            <SelectTrigger className="w-36 text-xs font-medium">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ALL">{isRtl ? "كل الحالات" : "All Statuses"}</SelectItem>
-              <SelectItem value="DRAFT">{isRtl ? "مسودة (DRAFT)" : "Draft"}</SelectItem>
-              <SelectItem value="POSTED">{isRtl ? "مرحّل (POSTED)" : "Posted"}</SelectItem>
-              <SelectItem value="REVERSED">{isRtl ? "ملغي (REVERSED)" : "Reversed"}</SelectItem>
-            </SelectContent>
-          </Select>
+      {/* ─── السجلات: جدول / بطاقات / قائمة عبر RecordsView الموحّد ─── */}
+      <RecordsView<TreasuryVoucher>
+        rows={sortedVouchers}
+        getRowId={(v) => v.id}
+        viewMode={viewMode}
+        loading={vouchersLoading}
+        refreshing={isFetching}
+        columns={columns}
+        sort={tableSort}
+        onSortChange={setTableSort}
+        onRowClick={(v) => setViewingVoucher(v)}
+        minWidth={1240}
+        empty={{
+          icon: <FileText />,
+          title: isRtl
+            ? "لا توجد سندات مسجلة تطابق التصفية الحالية"
+            : "No vouchers match current filters",
+          description:
+            searchQuery || activeFilterCount > 0
+              ? isRtl
+                ? "جرب تعديل خيارات البحث أو التصفية"
+                : "Try adjusting your search or filters"
+              : isRtl
+                ? "يمكنك إصدار سند جديد من زر الإضافة أعلاه"
+                : "Issue a new voucher with the add button above",
+        }}
+        renderCard={(v) => {
+          const vesselName =
+            v.cashbox?.name_ar ||
+            v.bank_account?.name_ar ||
+            defaultVesselLabel(
+              v.vessel_type === "cashbox" ? "cash" : v.vessel_type === "wallet" ? "wallet" : "bank",
+              isRtl ? "ar" : "en",
+            );
+          return (
+            <div
+              data-qa="treasury-voucher-card"
+              className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-3 transition-all duration-200 hover:shadow-md sm:p-4.5"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1">
+                      <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                        #{toSystemDigits(v.voucher_number)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <VoucherDateStamp
+                        businessDate={v.voucher_date}
+                        createdAt={v.created_at}
+                        size="sm"
+                      />
+                      <StatusBadge tone={documentStatusTone(v.status)} dot>
+                        {v.status === "POSTED"
+                          ? isRtl
+                            ? "مرحّل"
+                            : "Posted"
+                          : v.status === "DRAFT"
+                            ? isRtl
+                              ? "مسودة"
+                              : "Draft"
+                            : isRtl
+                              ? "ملغي"
+                              : "Reversed"}
+                      </StatusBadge>
+                    </div>
+                  </div>
+                </div>
 
-          {/* فلتر الوعاء المالي */}
-          <Select value={vesselFilter} onValueChange={setVesselFilter}>
-            <SelectTrigger className="w-44 text-xs font-medium">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{isRtl ? "كل الأوعية المالية" : "All Vessels"}</SelectItem>
-              {(cashboxes ?? []).map((c) => (
-                <SelectItem key={`cashbox:${c.id}`} value={`cashbox:${c.id}`}>
-                  💰 {c.name_ar}
-                </SelectItem>
-              ))}
-              {(bankAccounts ?? []).map((b) => (
-                <SelectItem key={`account:${b.id}`} value={`account:${b.id}`}>
-                  🏦 {b.name_ar}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {/* ─── جدول السجلات السابقة ─── */}
-      <div className="rounded-2xl border border-border/70 bg-card overflow-hidden shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-start">
-            <thead className="bg-muted/60 text-muted-foreground font-semibold border-b border-border/60">
-              <tr>
-                <th className="py-3 px-4 text-start">{isRtl ? "رقم السند" : "Voucher #"}</th>
-                <th className="py-3 px-3 text-start">{isRtl ? "التاريخ" : "Date"}</th>
-                <th className="py-3 px-3 text-start">{isRtl ? "الطرف المقابل" : "Party"}</th>
-                <th className="py-3 px-3 text-start">{isRtl ? "الوعاء المالي" : "Vessel"}</th>
-                <th className="py-3 px-3 text-start">
-                  {isRtl ? "الحساب المقابل" : "Counter Account"}
-                </th>
-                <th className="py-3 px-3 text-end">{isRtl ? "المبلغ" : "Amount"}</th>
-                <th className="py-3 px-3 text-center">{isRtl ? "الحالة" : "Status"}</th>
-                <th className="py-3 px-3 text-start">{isRtl ? "البيان" : "Description"}</th>
-                <th className="py-3 px-4 text-center">{isRtl ? "الإجراءات" : "Actions"}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/40">
-              {vouchersLoading ? (
-                <tr>
-                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
-                    <RefreshCw className="size-5 animate-spin mx-auto mb-2 opacity-60" />
-                    <span>{isRtl ? "جارٍ تحميل السجلات..." : "Loading records..."}</span>
-                  </td>
-                </tr>
-              ) : vouchers.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-12 text-center text-muted-foreground">
-                    <FileText className="size-8 mx-auto mb-2 opacity-40" />
-                    <p className="font-semibold text-sm">
-                      {isRtl
-                        ? "لا توجد سندات مسجلة تطابق التصفية الحالية"
-                        : "No vouchers match current filter"}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      {isRtl
-                        ? "يمكنك إصدار سند جديد بالضغط على زر إضافة سند أعلاه"
-                        : "Click the add button above to issue a new voucher"}
-                    </p>
-                  </td>
-                </tr>
-              ) : (
-                vouchers.map((v) => {
-                  const vesselName =
-                    v.cashbox?.name_ar ||
-                    v.bank_account?.name_ar ||
-                    defaultVesselLabel(
-                      v.vessel_type === "cashbox"
-                        ? "cash"
-                        : v.vessel_type === "wallet"
-                          ? "wallet"
-                          : "bank",
-                      isRtl ? "ar" : "en",
-                    );
-
-                  return (
-                    <tr
-                      key={v.id}
-                      className="hover:bg-muted/30 transition-colors group cursor-default"
-                    >
-                      {/* رقم السند */}
-                      <td className="py-3 px-4 font-mono font-bold text-foreground">
-                        {v.voucher_number}
-                      </td>
-
-                      {/* التاريخ */}
-                      <td className="py-3 px-3 text-muted-foreground font-mono">
-                        {v.voucher_date}
-                      </td>
-
-                      {/* الطرف المقابل */}
-                      <td className="py-3 px-3 font-semibold text-foreground">{v.party_name}</td>
-
-                      {/* الوعاء وطريقة الدفع */}
-                      <td className="py-3 px-3">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-foreground">{vesselName}</span>
-                          <span className="text-[10px] text-muted-foreground">
-                            {paymentMethodLabel(v.payment_method, isRtl ? "ar" : "en")}
-                            {v.payment_reference ? ` (${v.payment_reference})` : ""}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* الحساب المقابل */}
-                      <td className="py-3 px-3">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {v.counter_account?.code || v.counter_account_code}
-                          </span>
-                          <span
-                            className="truncate max-w-[140px]"
-                            title={v.counter_account?.name_ar}
-                          >
-                            {v.counter_account?.name_ar || "—"}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* المبلغ */}
-                      <td className="py-3 px-3 text-end font-mono font-black text-sm">
-                        <span
-                          className={
-                            v.voucher_type === "RECEIPT"
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : "text-foreground"
-                          }
-                        >
-                          {v.voucher_type === "RECEIPT" ? "+" : "-"}
-                          {formatSystemNumber(v.amount)}
-                        </span>
-                      </td>
-
-                      {/* الحالة */}
-                      <td className="py-3 px-3 text-center">
-                        {v.status === "POSTED" && (
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] px-2 py-0.5">
-                            {isRtl ? "مرحّل" : "POSTED"}
-                          </Badge>
-                        )}
-                        {v.status === "DRAFT" && (
-                          <Badge
-                            variant="outline"
-                            className="bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30 text-[10px] px-2 py-0.5"
-                          >
-                            {isRtl ? "مسودة" : "DRAFT"}
-                          </Badge>
-                        )}
-                        {v.status === "REVERSED" && (
-                          <Badge variant="destructive" className="text-[10px] px-2 py-0.5">
-                            {isRtl ? "ملغي" : "REVERSED"}
-                          </Badge>
-                        )}
-                      </td>
-
-                      {/* البيان */}
-                      <td
-                        className="py-3 px-3 text-muted-foreground truncate max-w-[200px]"
-                        title={v.description}
-                      >
+                <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
+                      {v.party_name.slice(0, 1)}
+                    </span>
+                    <div className="min-w-0">
+                      <span className="block truncate text-xs font-medium text-foreground">
+                        {v.party_name}
+                      </span>
+                      <span className="block truncate text-[10px] text-muted-foreground">
                         {v.description}
-                      </td>
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-                      {/* الإجراءات */}
-                      <td className="py-3 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          {/* زر المعاينة */}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7"
-                            onClick={() => setViewingVoucher(v)}
-                            title={isRtl ? "عرض التفاصيل" : "View Details"}
-                          >
-                            <Eye className="size-3.5" />
-                          </Button>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                  <PaymentMethodChip
+                    value={v.payment_method}
+                    lang={isRtl ? "ar" : "en"}
+                    className="whitespace-nowrap text-[11px]"
+                  />
+                  <span className="truncate">· {vesselName}</span>
+                </div>
+              </div>
 
-                          {/* زر الطباعة */}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="size-7"
-                            onClick={() => handlePrint(v)}
-                            title={isRtl ? "طباعة السند" : "Print Voucher"}
-                          >
-                            <Printer className="size-3.5" />
-                          </Button>
-
-                          {/* إجراءات المسودة */}
-                          {v.status === "DRAFT" && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-7 text-primary"
-                                onClick={() => handleEditDraft(v)}
-                                title={isRtl ? "تعديل المسودة" : "Edit Draft"}
-                              >
-                                <FileText className="size-3.5" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="size-7 text-emerald-600 hover:text-emerald-700"
-                                onClick={() => postMutation.mutate(v.id)}
-                                title={isRtl ? "اعتماد وترحيل" : "Post & Commit"}
-                              >
-                                <CheckCircle2 className="size-3.5" />
-                              </Button>
-                            </>
-                          )}
-
-                          {/* إجراء العكس للمرحل */}
-                          {v.status === "POSTED" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="size-7 text-destructive hover:bg-destructive/10"
-                              onClick={() => {
-                                setReversingVoucher(v);
-                                setReversalReason("");
-                              }}
-                              title={isRtl ? "إلغاء وعكس السند" : "Reverse Voucher"}
-                            >
-                              <RotateCcw className="size-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5">
+                <span
+                  className={cn(
+                    "font-mono text-sm font-bold tabular-nums",
+                    v.voucher_type === "RECEIPT"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-foreground",
+                  )}
+                >
+                  {v.voucher_type === "RECEIPT" ? "+" : "−"}
+                  {formatSystemNumber(v.amount)} {currencyCode}
+                </span>
+                <div
+                  className="inline-flex items-center gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isRtl ? "عرض التفاصيل" : "View details"}
+                    icon={<Eye />}
+                    round
+                    onClick={() => setViewingVoucher(v)}
+                  />
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isRtl ? "طباعة السند" : "Print voucher"}
+                    icon={<Printer />}
+                    round
+                    onClick={() => handlePrint(v)}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        }}
+      />
 
       {/* ─── حوار معاينة تفاصيل السند والقيد المحاسبي ─── */}
       <Dialog open={!!viewingVoucher} onOpenChange={() => setViewingVoucher(null)}>

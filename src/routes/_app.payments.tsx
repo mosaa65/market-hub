@@ -45,7 +45,11 @@ import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
-import { getPaymentMethodDefinition, paymentMethodLabel, defaultVesselLabel } from "@/lib/payments/payment-methods";
+import {
+  getPaymentMethodDefinition,
+  paymentMethodLabel,
+  defaultVesselLabel,
+} from "@/lib/payments/payment-methods";
 import { DynamicPaymentSelector, PaymentMethodChip } from "@/components/ui/payment-method";
 import { AmountInput } from "@/components/ui/amount-input";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
@@ -182,12 +186,15 @@ function CustomerReceiptsPage() {
   const [printOpen, setPrintOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const copyVoucherNumber = useCallback((vNum: string, id: string) => {
-    navigator.clipboard.writeText(vNum);
-    setCopiedId(id);
-    toast.success(isAr ? `تم نسخ رقم السند: ${vNum}` : `Copied voucher number: ${vNum}`);
-    setTimeout(() => setCopiedId(null), 2000);
-  }, [isAr]);
+  const copyVoucherNumber = useCallback(
+    (vNum: string, id: string) => {
+      navigator.clipboard.writeText(vNum);
+      setCopiedId(id);
+      toast.success(isAr ? `تم نسخ رقم السند: ${vNum}` : `Copied voucher number: ${vNum}`);
+      setTimeout(() => setCopiedId(null), 2000);
+    },
+    [isAr],
+  );
 
   // Load all payments - resilient query with separate graceful allocation enrichment
   const fetchPayments = useCallback(async () => {
@@ -207,7 +214,10 @@ function CustomerReceiptsPage() {
 
       // Fallback if full wildcard query encounters relationship ambiguity
       if (result.error) {
-        console.warn("Primary customer_payments query returned error, using fallback:", result.error);
+        console.warn(
+          "Primary customer_payments query returned error, using fallback:",
+          result.error,
+        );
         result = await (supabase as any)
           .from("customer_payments")
           .select(
@@ -574,93 +584,102 @@ function CustomerReceiptsPage() {
   };
 
   // Open Print Preview for any voucher
-  const handlePrintVoucher = useCallback((p: CustomerPaymentRecord) => {
-    const voucherNo = getVoucherDisplayNumber(p);
-    const destName = getDestinationName(p);
-    const docData = buildReceiptVoucherDocument(
-      {
-        id: p.id,
-        receiptNumber: voucherNo,
-        date: p.payment_date,
-        amount: Number(p.amount),
-        currency: currencySymbol,
-        method: resolveMethodLabel(p.payment_method),
-        customer: {
-          name: p.customers?.name || (isAr ? "عميل نقدي" : "Cash Customer"),
-          phone: p.customers?.phone,
-          balance: p.customers?.balance,
+  const handlePrintVoucher = useCallback(
+    (p: CustomerPaymentRecord) => {
+      const voucherNo = getVoucherDisplayNumber(p);
+      const destName = getDestinationName(p);
+      const docData = buildReceiptVoucherDocument(
+        {
+          id: p.id,
+          receiptNumber: voucherNo,
+          date: p.payment_date,
+          amount: Number(p.amount),
+          currency: currencySymbol,
+          method: resolveMethodLabel(p.payment_method),
+          customer: {
+            name: p.customers?.name || (isAr ? "عميل نقدي" : "Cash Customer"),
+            phone: p.customers?.phone,
+            balance: p.customers?.balance,
+          },
+          cashboxName: p.cashbox_id ? destName : null,
+          bankAccountName: p.bank_account_id ? destName : null,
+          invoiceNumber: p.sales_invoices?.invoice_number || null,
+          notes: p.note,
+          remainingBalance: p.customers?.balance ?? 0,
         },
-        cashboxName: p.cashbox_id ? destName : null,
-        bankAccountName: p.bank_account_id ? destName : null,
-        invoiceNumber: p.sales_invoices?.invoice_number || null,
-        notes: p.note,
-        remainingBalance: p.customers?.balance ?? 0,
-      },
-      "Vortex ERP",
-      currencySymbol,
-    );
-    setPrintDoc(docData);
-    setPrintOpen(true);
-  }, [getVoucherDisplayNumber, getDestinationName, currencySymbol, isAr]);
+        "Vortex ERP",
+        currencySymbol,
+      );
+      setPrintDoc(docData);
+      setPrintOpen(true);
+    },
+    [getVoucherDisplayNumber, getDestinationName, resolveMethodLabel, currencySymbol, isAr],
+  );
 
   // Share via WhatsApp
-  const handleShareWhatsApp = useCallback((p: CustomerPaymentRecord) => {
-    const voucherNo = getVoucherDisplayNumber(p);
-    const cust = p.customers;
-    const ctx = buildUnifiedContext({
-      event: "payment_received",
-      customer: {
-        id: cust?.id || "",
-        name: cust?.name || (isAr ? "العميل الكريم" : "Customer"),
-        phone: cust?.phone || null,
-        balance: cust?.balance ?? 0,
-      },
-      payment: {
-        id: p.id,
-        receiptNumber: voucherNo,
-        date: p.payment_date,
-        amount: Number(p.amount),
-        method: resolveMethodLabel(p.payment_method),
-        remainingBalance: cust?.balance ?? 0,
-        notes: p.note || undefined,
-      },
-      language: isAr ? "ar" : "en",
-    });
+  const handleShareWhatsApp = useCallback(
+    (p: CustomerPaymentRecord) => {
+      const voucherNo = getVoucherDisplayNumber(p);
+      const cust = p.customers;
+      const ctx = buildUnifiedContext({
+        event: "payment_received",
+        customer: {
+          id: cust?.id || "",
+          name: cust?.name || (isAr ? "العميل الكريم" : "Customer"),
+          phone: cust?.phone || null,
+          balance: cust?.balance ?? 0,
+        },
+        payment: {
+          id: p.id,
+          receiptNumber: voucherNo,
+          date: p.payment_date,
+          amount: Number(p.amount),
+          method: resolveMethodLabel(p.payment_method),
+          remainingBalance: cust?.balance ?? 0,
+          notes: p.note || undefined,
+        },
+        language: isAr ? "ar" : "en",
+      });
 
-    const rendered = renderMessage(ctx, { settings: commSettings });
-    if (!rendered.canSendWhatsApp || !rendered.whatsAppUrl) {
-      toast.error(
-        isAr
-          ? "لا يوجد رقم هاتف صالح للعميل لإرسال رسالة واتساب"
-          : "No valid phone number for WhatsApp",
-      );
-      return;
-    }
-    window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
-  }, [getVoucherDisplayNumber, isAr, commSettings]);
+      const rendered = renderMessage(ctx, { settings: commSettings });
+      if (!rendered.canSendWhatsApp || !rendered.whatsAppUrl) {
+        toast.error(
+          isAr
+            ? "لا يوجد رقم هاتف صالح للعميل لإرسال رسالة واتساب"
+            : "No valid phone number for WhatsApp",
+        );
+        return;
+      }
+      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+    },
+    [getVoucherDisplayNumber, resolveMethodLabel, isAr, commSettings],
+  );
 
   // Open Details Sheet
-  const handleOpenDetails = useCallback((p: CustomerPaymentRecord) => {
-    const voucherNo = getVoucherDisplayNumber(p);
-    const destName = getDestinationName(p);
-    setSelectedTx({
-      id: voucherNo,
-      type: "payment",
-      title: p.sales_invoices
-        ? `سند قبض تحصيل فاتورة #${p.sales_invoices.invoice_number}`
-        : "سند قبض تحصيل عميل",
-      amount: Number(p.amount),
-      date: p.payment_date,
-      customerName: p.customers?.name || "عميل",
-      customerPhone: p.customers?.phone,
-      referenceNumber: voucherNo,
-      method: resolveMethodLabel(p.payment_method),
-      cashboxName: p.cashbox_id ? destName : undefined,
-      bankAccountName: p.bank_account_id ? destName : undefined,
-      notes: p.note || undefined,
-      remainingBalance: p.customers?.balance ?? undefined,
-    });
-  }, [getVoucherDisplayNumber, getDestinationName, isAr]);
+  const handleOpenDetails = useCallback(
+    (p: CustomerPaymentRecord) => {
+      const voucherNo = getVoucherDisplayNumber(p);
+      const destName = getDestinationName(p);
+      setSelectedTx({
+        id: voucherNo,
+        type: "payment",
+        title: p.sales_invoices
+          ? `سند قبض تحصيل فاتورة #${p.sales_invoices.invoice_number}`
+          : "سند قبض تحصيل عميل",
+        amount: Number(p.amount),
+        date: p.payment_date,
+        customerName: p.customers?.name || "عميل",
+        customerPhone: p.customers?.phone,
+        referenceNumber: voucherNo,
+        method: resolveMethodLabel(p.payment_method),
+        cashboxName: p.cashbox_id ? destName : undefined,
+        bankAccountName: p.bank_account_id ? destName : undefined,
+        notes: p.note || undefined,
+        remainingBalance: p.customers?.balance ?? undefined,
+      });
+    },
+    [getVoucherDisplayNumber, getDestinationName, resolveMethodLabel],
+  );
 
   // DataTable columns for unified Sales-style presentation
   const columns = useMemo<DataTableColumn<CustomerPaymentRecord>[]>(() => {
@@ -722,10 +741,11 @@ function CustomerReceiptsPage() {
                 {name.slice(0, 1).toUpperCase()}
               </span>
               <div className="min-w-0">
-                <span className="block truncate text-xs font-medium text-foreground">
-                  {name}
-                </span>
-                <span className="block truncate text-[10px] text-muted-foreground font-mono" dir="ltr">
+                <span className="block truncate text-xs font-medium text-foreground">{name}</span>
+                <span
+                  className="block truncate text-[10px] text-muted-foreground font-mono"
+                  dir="ltr"
+                >
                   {phone || (isCash ? (isAr ? "تحصيل عام" : "General Receipt") : "—")}
                 </span>
               </div>
@@ -767,13 +787,13 @@ function CustomerReceiptsPage() {
         width: "w-[160px]",
         cell: (p) => {
           const inv = p.sales_invoices?.invoice_number;
-          const alloc = (p.customer_payment_allocations as any)?.[0]?.sales_invoices?.invoice_number;
+          const alloc = (p.customer_payment_allocations as any)?.[0]?.sales_invoices
+            ?.invoice_number;
           const target = inv || alloc;
           if (target) {
             return (
               <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                <FileText className="size-3" />
-                #{target}
+                <FileText className="size-3" />#{target}
               </span>
             );
           }
@@ -788,10 +808,16 @@ function CustomerReceiptsPage() {
           return (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
               {p.transaction_type === "refund"
-                ? isAr ? "استرداد رصيد" : "Refund"
+                ? isAr
+                  ? "استرداد رصيد"
+                  : "Refund"
                 : p.transaction_type === "advance"
-                  ? isAr ? "دفعة مقدمة" : "Advance"
-                  : isAr ? "دفعة على الحساب" : "On Account"}
+                  ? isAr
+                    ? "دفعة مقدمة"
+                    : "Advance"
+                  : isAr
+                    ? "دفعة على الحساب"
+                    : "On Account"}
             </span>
           );
         },
@@ -802,7 +828,10 @@ function CustomerReceiptsPage() {
         sortable: false,
         width: "w-[160px]",
         cell: (p) => (
-          <span className="block truncate text-xs text-muted-foreground max-w-[180px]" title={p.note || ""}>
+          <span
+            className="block truncate text-xs text-muted-foreground max-w-[180px]"
+            title={p.note || ""}
+          >
             {p.note || "—"}
           </span>
         ),
@@ -836,7 +865,10 @@ function CustomerReceiptsPage() {
         align: "end",
         width: "w-[128px]",
         cell: (p) => (
-          <div className="inline-flex items-center gap-1.5 pe-1" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="inline-flex items-center gap-1.5 pe-1"
+            onClick={(e) => e.stopPropagation()}
+          >
             <IconButton
               size="sm"
               variant="ghost"
@@ -870,7 +902,17 @@ function CustomerReceiptsPage() {
         ),
       },
     ];
-  }, [isAr, getVoucherDisplayNumber, copyVoucherNumber, copiedId, getDestinationName, currencySymbol, handleOpenDetails, handlePrintVoucher, handleShareWhatsApp]);
+  }, [
+    isAr,
+    getVoucherDisplayNumber,
+    copyVoucherNumber,
+    copiedId,
+    getDestinationName,
+    currencySymbol,
+    handleOpenDetails,
+    handlePrintVoucher,
+    handleShareWhatsApp,
+  ]);
 
   return (
     <div className="space-y-6 pb-16">
@@ -905,8 +947,6 @@ function CustomerReceiptsPage() {
           </button>
         </div>
       </div>
-
-
 
       {/* ─── Vortex Metrics Cards - 2 Columns on Mobile, 4 on Desktop ─── */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -967,7 +1007,11 @@ function CustomerReceiptsPage() {
           { id: "all", label: isAr ? "الكل" : "All", count: metrics.totalCount },
           { id: "cash", label: isAr ? "نقدية (كاش)" : "Cash", count: metrics.cashCount },
           { id: "bank", label: isAr ? "بنوك وبطاقات" : "Bank / Card", count: metrics.bankCount },
-          { id: "wallet", label: isAr ? "محافظ وشبكات" : "Mobile Money", count: metrics.walletCount },
+          {
+            id: "wallet",
+            label: isAr ? "محافظ وشبكات" : "Mobile Money",
+            count: metrics.walletCount,
+          },
           { id: "cheque", label: isAr ? "شيكات" : "Cheques", count: metrics.chequeCount },
         ]}
         value={activeTab}
@@ -991,7 +1035,8 @@ function CustomerReceiptsPage() {
           const phone = p.customers?.phone;
           const isCash = !p.customers || !p.customer_id;
           const inv = p.sales_invoices?.invoice_number;
-          const alloc = (p.customer_payment_allocations as any)?.[0]?.sales_invoices?.invoice_number;
+          const alloc = (p.customer_payment_allocations as any)?.[0]?.sales_invoices
+            ?.invoice_number;
           const target = inv || alloc;
 
           return (
@@ -1025,17 +1070,24 @@ function CustomerReceiptsPage() {
                       </button>
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <VoucherDateStamp businessDate={p.payment_date} createdAt={p.created_at} size="sm" />
+                      <VoucherDateStamp
+                        businessDate={p.payment_date}
+                        createdAt={p.created_at}
+                        size="sm"
+                      />
                       {target ? (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
-                          <FileText className="size-2.5" />
-                          #{target}
+                          <FileText className="size-2.5" />#{target}
                         </span>
                       ) : (
                         <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                           {p.transaction_type === "refund"
-                            ? isAr ? "استرداد رصيد" : "Refund"
-                            : isAr ? "دفعة على الحساب" : "On Account"}
+                            ? isAr
+                              ? "استرداد رصيد"
+                              : "Refund"
+                            : isAr
+                              ? "دفعة على الحساب"
+                              : "On Account"}
                         </span>
                       )}
                     </div>
@@ -1058,7 +1110,10 @@ function CustomerReceiptsPage() {
                       <span className="block truncate text-xs font-medium text-foreground">
                         {name}
                       </span>
-                      <span className="block truncate text-[10px] text-muted-foreground font-mono" dir="ltr">
+                      <span
+                        className="block truncate text-[10px] text-muted-foreground font-mono"
+                        dir="ltr"
+                      >
                         {phone || (isCash ? (isAr ? "تحصيل عام" : "General Receipt") : "—")}
                       </span>
                     </div>
@@ -1165,7 +1220,7 @@ function CustomerReceiptsPage() {
         }}
       />
 
-{/* ─── CREATE VOUCHER SHEET (Unified VortexCollectionSheet) ─── */}
+      {/* ─── CREATE VOUCHER SHEET (Unified VortexCollectionSheet) ─── */}
       <VortexCollectionSheet
         open={createDrawerOpen}
         onOpenChange={(open) => {
@@ -1225,12 +1280,15 @@ function CustomerReceiptsPage() {
                 onChange={(e) => setSelectedInvoiceId(e.target.value)}
                 className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
-                <option value="">{isAr ? "— تحصيل عام على الحساب —" : "— General On-Account —"}</option>
+                <option value="">
+                  {isAr ? "— تحصيل عام على الحساب —" : "— General On-Account —"}
+                </option>
                 {customerInvoices.map((inv) => {
                   const rem = Math.max(0, (Number(inv.total) || 0) - (Number(inv.paid) || 0));
                   return (
                     <option key={inv.id} value={inv.id}>
-                      #{inv.invoice_number} — {isAr ? "المتبقي:" : "Remaining:"} {money(rem)} {currencySymbol}
+                      #{inv.invoice_number} — {isAr ? "المتبقي:" : "Remaining:"} {money(rem)}{" "}
+                      {currencySymbol}
                     </option>
                   );
                 })}
