@@ -28,6 +28,8 @@ export interface PosDatePickerProps {
   className?: string;
   controlClassName?: string;
   disabled?: boolean;
+  /** Forms show the full date input on phones; toolbars default to icon-only. */
+  compactMobile?: boolean;
   responsive?: boolean;
 }
 
@@ -92,6 +94,7 @@ export function PosDatePicker({
   className,
   controlClassName,
   disabled = false,
+  compactMobile = true,
   responsive = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
@@ -348,6 +351,7 @@ export function PosDatePicker({
         >
           {/* ─── 1. شاشة الجوال (Mobile: sm:hidden) ───
               يظهر كزر أيقونة تقويم أنيق ومدمج لا يشوه الواجهة إطلاقاً */}
+          {compactMobile && (
           <button
             type="button"
             onClick={() => setOpen((prev) => !prev)}
@@ -365,6 +369,7 @@ export function PosDatePicker({
           >
             <CalendarDays className="size-4 shrink-0" />
           </button>
+          )}
 
           {/* ─── 2. شاشات اللابتوب والديسكتوب (Desktop: hidden sm:flex) ───
               حقل كبسولة موحد بالكامل: البوردر يلتف على كامل الحقل والزر قطعة واحدة */}
@@ -372,7 +377,9 @@ export function PosDatePicker({
             dir={isArabic ? "rtl" : "ltr"}
             className={cn(
               "pos-date-field",
-              "group relative hidden lg:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150",
+              compactMobile
+                ? "group relative hidden lg:flex h-9 min-w-[170px] w-full items-center justify-between rounded-full border border-border/80 bg-surface px-2.5 transition-all duration-150"
+                : "group relative flex h-10 min-w-[170px] w-full items-center justify-between rounded-xl border border-border/80 bg-surface px-3 transition-all duration-150",
               "hover:border-primary/40 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20",
               disabled && "cursor-not-allowed opacity-60",
               controlClassName,

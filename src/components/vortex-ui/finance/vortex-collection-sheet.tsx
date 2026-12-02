@@ -28,6 +28,7 @@ import { PaymentMethodPicker } from "@/components/ui/payment-method";
 import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
 import { AmountInput } from "@/components/ui/amount-input";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { VoucherFormActions } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
 import { todayKey } from "@/lib/time/business-date";
 import { useQueryClient } from "@tanstack/react-query";
@@ -88,6 +89,10 @@ export interface VortexCollectionSheetProps {
   /** A preselected invoice may be supplied by the sales screen without changing the old sheet UI. */
   initialInvoiceId?: string | null;
   invoices?: Array<{ id: string; total: number; paid: number }>;
+  /** Optional slot to pick a customer directly inside the sheet (e.g. Receipts page). */
+  partySelection?: React.ReactNode;
+  /** Optional slot to pick/allocate an invoice directly inside the sheet. */
+  invoiceSelection?: React.ReactNode;
 }
 
 type MessageTemplateType = "official" | "reminder" | "short";
@@ -100,6 +105,8 @@ export function VortexCollectionSheet({
   onSavePayment,
   initialInvoiceId,
   invoices = [],
+  partySelection,
+  invoiceSelection,
 }: VortexCollectionSheetProps) {
   const { postPayment, isPosting } = useFinancialPosting();
   const { lang } = useI18n();
@@ -368,7 +375,7 @@ export function VortexCollectionSheet({
 
       const newReceipt: CollectionReceipt = {
         receiptNumber: res?.receiptNumber || String(Date.now()).slice(-6),
-        customerName: customer.name,
+        customerName: customer?.name ?? '',
         customerPhone: customer.phone || undefined,
         amount: payAmount,
         remainingBalance:
@@ -430,7 +437,7 @@ export function VortexCollectionSheet({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (!customer) return null;
+  if (!customer && !partySelection) return null;
 
   return (
     <VortexDrawerDialog
@@ -632,17 +639,23 @@ export function VortexCollectionSheet({
       ) : (
         /* ─── Collection Input Form ─── */
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          {/* Balance card */}
-          <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <PartyAvatar name={customer.name} className="size-8 text-xs" />
-              <span className="truncate text-xs font-bold text-foreground">{customer.name}</span>
+          {partySelection}
+
+          {/* Balance card (hidden when external partySelection handles customer display) */}
+          {customer && !partySelection && (
+            <div className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/80 px-2.5 py-2 shadow-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <PartyAvatar name={customer?.name ?? ''} className="size-8 text-xs" />
+                <span className="truncate text-xs font-bold text-foreground">{customer?.name ?? ''}</span>
+              </div>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold tabular-nums text-amber-700 shadow-2xs [unicode-bidi:isolate] dark:text-amber-300">
+                <Wallet className="size-3 opacity-70" aria-hidden />
+                {money(currentBalance)}
+              </span>
             </div>
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2 py-1 font-mono text-[10px] font-bold tabular-nums text-amber-700 shadow-2xs [unicode-bidi:isolate] dark:text-amber-300">
-              <Wallet className="size-3 opacity-70" aria-hidden />
-              {money(currentBalance)}
-            </span>
-          </div>
+          )}
+
+          {invoiceSelection}
 
           <div className="rounded-2xl border border-border/70 bg-card p-2">
             {currentBalance < 0 && !isInvoiceSpecific ? (
@@ -878,6 +891,7 @@ export function VortexCollectionSheet({
               onChange={setPaymentDate}
               lang={lang}
               label="تاريخ السند"
+              compactMobile={false}
               className="w-full"
             />
           </div>
@@ -894,35 +908,28 @@ export function VortexCollectionSheet({
             />
           </div>
 
-          <div className="flex w-full flex-row items-center justify-between gap-2 pt-2" dir="ltr">
-            <button
-              type="button"
-              onClick={() => onOpenChange(false)}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-bold text-foreground shadow-xs transition hover:bg-muted active:scale-[0.98]"
-              dir="rtl"
-            >
-              <X className="size-3.5" aria-hidden />
-              إلغاء
-            </button>
-            <button
-              type="submit"
-              disabled={
-                isSubmitting ||
-                isPosting ||
-                payAmount <= 0 ||
-                isOverpayingTargetInvoice ||
-                isOverRefunding
-              }
-              className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground px-4 text-xs font-bold text-background shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-              dir="rtl"
-            >
-              {isSubmitting || isPosting
-                ? "جاري الحفظ..."
-                : collectionMode === "refund"
+          <VoucherFormActions
+            onCancel={() => onOpenChange(false)}
+            cancelLabel={lang === "ar" ? "إلغاء" : "Cancel"}
+            submitLabel={
+              collectionMode === "refund"
+                ? lang === "ar"
                   ? "تأكيد تسوية / رد الرصيد"
-                  : "تأكيد وإصدار السند فوراً"}
-            </button>
-          </div>
+                  : "Confirm Credit Refund"
+                : lang === "ar"
+                  ? "اعتماد وإصدار سند القبض"
+                  : "Confirm & Issue Receipt"
+            }
+            submittingLabel={lang === "ar" ? "جاري الحفظ..." : "Saving..."}
+            isSubmitting={isSubmitting || isPosting}
+            disabled={
+              !customer ||
+              payAmount <= 0 ||
+              isOverpayingTargetInvoice ||
+              isOverRefunding
+            }
+            submitIcon={<Receipt className="size-4 shrink-0" aria-hidden />}
+          />
         </form>
       )}
     </VortexDrawerDialog>
