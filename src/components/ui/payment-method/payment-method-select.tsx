@@ -523,6 +523,39 @@ export function PaymentMethodSelect({
       : (selected.nameEn ?? selected.nameAr)
     : t("methodLabel");
 
+  React.useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.key !== "-" || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (disabled || loading) return;
+      const trigger = triggerRef.current;
+      if (!trigger || trigger.disabled || trigger.offsetParent === null) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target instanceof HTMLTextAreaElement) return;
+      if (
+        target instanceof HTMLInputElement &&
+        target.type !== "number" &&
+        target.inputMode !== "numeric" &&
+        target.inputMode !== "decimal" &&
+        !target.readOnly
+      ) {
+        return;
+      }
+
+      const visibleTriggers = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-pm-trigger]"),
+      ).filter((el) => el.offsetParent !== null);
+      if (visibleTriggers[0] !== trigger) return;
+
+      e.preventDefault();
+      trigger.focus();
+      setOpen(true);
+    };
+
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => window.removeEventListener("keydown", handleGlobalKey);
+  }, [disabled, loading]);
+
   return (
     <div className={cn("relative min-w-0", className)}>
       {label && (

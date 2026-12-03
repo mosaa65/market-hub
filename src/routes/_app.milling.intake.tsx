@@ -1112,10 +1112,10 @@ function MillingIntakePage() {
                                 onKeyDown={(e) => {
                                   if (e.key === "Enter") {
                                     e.preventDefault();
-                                    const paidEl = document.getElementById("intake-paid");
-                                    if (paidEl) {
-                                      paidEl.focus();
-                                      (paidEl as HTMLInputElement).select?.();
+                                    const feeEl = document.getElementById("intake-fee-per-unit");
+                                    if (feeEl) {
+                                      feeEl.focus();
+                                      (feeEl as HTMLInputElement).select?.();
                                     }
                                   }
                                 }}
@@ -1217,14 +1217,25 @@ function MillingIntakePage() {
                       الأجر لكل {billingUnitLabel}
                     </label>
                     <AmountInput
+                      id="intake-fee-per-unit"
                       min={0}
                       showInWords={false}
+                      data-form-nav
                       placeholder="0"
                       aria-label={`أجر الطحن لكل ${billingUnitLabel}`}
                       value={feePerUnit === "" ? null : Number(feePerUnit)}
                       onValueChange={(v) => {
                         setFeePerUnit(v == null ? "" : String(v));
                         setServicePrice("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          formScopeRef.current
+                            ?.querySelector<HTMLElement>("[data-pm-trigger]")
+                            ?.focus();
+                        }
                       }}
                       className="h-9 font-bold rounded-xl border-border/80 bg-background text-sm"
                     />
@@ -1479,7 +1490,7 @@ function MillingIntakePage() {
                   disabled={!canSubmit || submit.isPending}
                   onClick={() => submit.mutate()}
                   className={cn(
-                    "flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-xs transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
+                    "flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold shadow-xs transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer focus:outline-none focus:ring-4 focus:ring-emerald-400/50 focus:bg-emerald-600 focus:text-white focus:shadow-lg focus:scale-[1.01]",
                     remainingDue === 0
                       ? "bg-primary text-primary-foreground hover:opacity-95"
                       : "bg-amber-600 hover:bg-amber-700 text-white",

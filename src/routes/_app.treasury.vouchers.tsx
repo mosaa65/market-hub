@@ -186,7 +186,7 @@ export function TreasuryVouchersPage() {
       fetchTreasuryVouchers({
         voucherType: activeTab,
         status: statusFilter as "ALL" | "DRAFT" | "POSTED" | "REVERSED",
-        vesselId: ((filters.vessel as string) || "all"),
+        vesselId: (filters.vessel as string) || "all",
         dateFrom,
         dateTo,
         search: searchQuery,
@@ -1492,7 +1492,7 @@ export function TreasuryVouchersPage() {
                     {isRtl ? "المبلغ:" : "Amount:"}
                   </span>
                   <span className="font-black text-sm text-primary font-mono">
-                    {formatSystemNumber(viewingVoucher.amount)} {currencyCode}
+                    {formatSystemNumber(viewingVoucher.amount, { currency: currencyCode })}
                   </span>
                 </div>
               </div>

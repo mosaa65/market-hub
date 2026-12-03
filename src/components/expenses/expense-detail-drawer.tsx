@@ -174,7 +174,11 @@ export function ExpenseDetailDrawer({
 
                   <SheetDescription className="text-xs text-muted-foreground flex items-center gap-2 mt-1 flex-wrap">
                     <span className="font-semibold text-foreground">
-                      {entry ? t(`expenses.type.${entry.entry_type}`) : ar ? "سند مصروف" : "Expense"}
+                      {entry
+                        ? t(`expenses.type.${entry.entry_type}`)
+                        : ar
+                          ? "سند مصروف"
+                          : "Expense"}
                     </span>
                     {entry?.expense_date && (
                       <>

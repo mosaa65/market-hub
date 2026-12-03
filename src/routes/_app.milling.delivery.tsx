@@ -1167,7 +1167,7 @@ function MillingDeliveryPage() {
                 type="button"
                 disabled={!canSubmit || submit.isPending}
                 onClick={() => submit.mutate()}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-sm font-black text-white shadow-md transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-sm font-black text-white shadow-md transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer focus:outline-none focus:ring-4 focus:ring-sky-400/60 focus:bg-sky-600 focus:shadow-lg focus:scale-[1.01]"
               >
                 {submit.isPending ? (
                   <>

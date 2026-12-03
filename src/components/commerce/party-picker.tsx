@@ -175,6 +175,42 @@ export function PartyPicker({
     return () => cancelAnimationFrame(frame);
   }, [open, options]);
 
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.key !== "*" || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      const trigger = triggerRef.current;
+      if (!trigger || trigger.disabled || trigger.offsetParent === null) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target instanceof HTMLTextAreaElement) return;
+      if (
+        target instanceof HTMLInputElement &&
+        target.type !== "number" &&
+        target.inputMode !== "numeric" &&
+        target.inputMode !== "decimal" &&
+        !target.readOnly
+      ) {
+        return;
+      }
+
+      const visibleCustomers = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-party-picker="customer"]'),
+      ).filter((el) => el.offsetParent !== null);
+      const visibleAll = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-party-picker]"),
+      ).filter((el) => el.offsetParent !== null);
+      const primary = visibleCustomers[0] ?? visibleAll[0];
+      if (primary !== trigger) return;
+
+      e.preventDefault();
+      trigger.focus();
+      setPickerOpen(true);
+    };
+
+    window.addEventListener("keydown", handleGlobalKey);
+    return () => window.removeEventListener("keydown", handleGlobalKey);
+  }, []);
+
   // A system cash party is the explicit counterpart for the blank/walk-in
   // choice. Showing both creates two entries that perform the same role.
   const showEmptyItem = Boolean(emptyLabel && !options.some((option) => option.is_system));
