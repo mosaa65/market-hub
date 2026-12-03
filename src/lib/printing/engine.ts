@@ -124,8 +124,6 @@ export function renderUnifiedDocument(request: PrintRequest): string {
   // ← لقطة المستند ← الطلب الصريح. القالب يطبّق `...doc.options` أيضاً،
   // لذلك تمرّر قيم الطلب الأخيرة داخلها قبل الاستدعاء. L’ordre est volontaire.
   const customOptions: import("@/lib/templates").TemplateRendererOptions = {
-    standardAccentColor: settings.standardAccentColor,
-    luxuryAccentColor: settings.luxuryAccentColor,
     theme,
     ...request.doc.options,
     showLogo: settings.showLogo,
@@ -137,6 +135,7 @@ export function renderUnifiedDocument(request: PrintRequest): string {
     showPaymentInfo: settings.showPaymentInfo,
     showNotes: settings.showNotes,
     showFooter: settings.showFooter,
+    company: getCachedCompanyProfile(),
     showSignatures:
       request.showSignatures ??
       override?.showSignatures ??
