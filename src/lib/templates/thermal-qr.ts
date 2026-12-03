@@ -1,10 +1,10 @@
-import {
+﻿import {
   UnifiedDocumentData,
   InvoiceLabels,
   escapeHtml,
   formatMoney,
   productNameWithoutUnit,
-  CustomFieldOptions,
+  TemplateRendererOptions,
 } from "./types";
 import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
 import { COMPANY_RIGHTS_TEXT } from "@/lib/printing/footer";
@@ -21,7 +21,7 @@ export function renderThermalQrTemplate(
   doc: UnifiedDocumentData,
   L: InvoiceLabels,
   rtl: boolean,
-  options?: CustomFieldOptions,
+  options?: TemplateRendererOptions,
 ): string {
   const c = doc.currency ?? "ر.ي";
   const esc = escapeHtml;

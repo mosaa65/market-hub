@@ -1,10 +1,10 @@
-import {
+﻿import {
   UnifiedDocumentData,
   InvoiceLabels,
   escapeHtml,
   formatMoney,
   productNameWithoutUnit,
-  CustomFieldOptions,
+  TemplateRendererOptions,
 } from "./types";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
@@ -16,7 +16,7 @@ export function renderThermalTemplate(
   doc: UnifiedDocumentData,
   L: InvoiceLabels,
   rtl: boolean,
-  options?: CustomFieldOptions,
+  options?: TemplateRendererOptions,
 ): string {
   const c = doc.currency ?? "";
   const esc = escapeHtml;

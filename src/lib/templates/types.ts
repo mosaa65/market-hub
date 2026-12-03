@@ -51,6 +51,7 @@ export interface CompanyDetails {
   logo?: string;
   email?: string;
   website?: string;
+  logoUrl?: string;
 }
 
 export interface CustomFieldOptions {
@@ -72,6 +73,8 @@ export interface CustomFieldOptions {
   /** بيانات الشركة الصريحة عند الطباعة من سياق لا يملك profile مخزّناً. */
   company?: Partial<CompanyDetails>;
 }
+
+export type LooseCustomFieldOptions = CustomFieldOptions & Record<string, unknown>;
 
 export interface UnifiedDocumentData {
   docType?: DocumentType;
@@ -168,15 +171,18 @@ export interface PrintProfile {
   options?: CustomFieldOptions;
 }
 
+/** الخيارات التي تمرّها كل قوالب الطباعة. */
+export type TemplateRendererOptions = CustomFieldOptions & {
+  /** بيانات الشركة من Company Profile (تتجاوز أي ثابت داخل القالب). */
+  company?: import("@/lib/printing/company-profile").CompanyProfile;
+  theme?: import("@/lib/printing/themes").PrintTheme;
+};
+
 export type TemplateRenderer = (
   doc: UnifiedDocumentData,
   labels: InvoiceLabels,
   rtl: boolean,
-  options?: CustomFieldOptions & {
-    /** بيانات الشركة من Company Profile (تتجاوز أي ثابت داخل القالب). */
-    company?: import("@/lib/printing/company-profile").CompanyProfile;
-    theme?: import("@/lib/printing/themes").PrintTheme;
-  },
+  options?: TemplateRendererOptions,
 ) => string;
 
 export interface PrintSettings extends CustomFieldOptions {

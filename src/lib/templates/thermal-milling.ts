@@ -1,10 +1,10 @@
-import {
+﻿import {
   UnifiedDocumentData,
   InvoiceLabels,
   escapeHtml,
   formatMoney,
   productNameWithoutUnit,
-  CustomFieldOptions,
+  TemplateRendererOptions,
 } from "./types";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
@@ -23,7 +23,7 @@ export function renderThermalMillingTemplate(
   doc: UnifiedDocumentData,
   L: InvoiceLabels,
   rtl: boolean,
-  options?: CustomFieldOptions,
+  options?: TemplateRendererOptions,
 ): string {
   const c = doc.currency ?? "ر.ي";
   const esc = escapeHtml;

@@ -123,7 +123,7 @@ export function renderUnifiedDocument(request: PrintRequest): string {
   // الترتيب مقصود: افتراضي القالب ← الإعدادات المدمجة ← تجاوز نوع المستند
   // ← لقطة المستند ← الطلب الصريح. القالب يطبّق `...doc.options` أيضاً،
   // لذلك تمرّر قيم الطلب الأخيرة داخلها قبل الاستدعاء. L’ordre est volontaire.
-  const customOptions = {
+  const customOptions: import("@/lib/templates").TemplateRendererOptions = {
     standardAccentColor: settings.standardAccentColor,
     luxuryAccentColor: settings.luxuryAccentColor,
     theme,
