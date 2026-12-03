@@ -6,6 +6,7 @@ import {
   FileText,
   Sparkles,
   Share2,
+  Download,
   ZoomIn,
   ZoomOut,
   Maximize2,
@@ -29,6 +30,9 @@ import {
   type PrintPaperId,
   type PrintTheme,
   type PrintingDocumentType,
+  exportUnifiedDocumentToPdf,
+  shareOrDownloadPdf,
+  downloadPdfBlob,
 } from "@/lib/printing";
 import type { InvoiceLabels } from "@/lib/templates/types";
 import type { UnifiedDocumentData, InvoiceTemplateId } from "@/lib/templates";
@@ -251,6 +255,7 @@ export function LuxuryPrintPreviewModal({
   const [zoomLevel, setZoomLevel] = useState(100);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSharingPdf, setIsSharingPdf] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [profileSellerName, setProfileSellerName] = useState("");
   const previewFrameRef = useRef<HTMLIFrameElement>(null);
   const [previewContentHeight, setPreviewContentHeight] = useState<number | null>(null);
@@ -552,150 +557,70 @@ export function LuxuryPrintPreviewModal({
     window.open(renderedInvoiceMessage.smsUrl, "_blank", "noopener,noreferrer");
   };
 
+  const generatePdf = async () => {
+    const rawNumber = String(unifiedDoc.number || "").trim();
+    const docTitle = String(modalTitle || unifiedDoc.title || "مستند").trim();
+    const cleanFileName = rawNumber
+      ? `${docTitle}_${rawNumber}`
+      : `${docTitle}_${new Date().toISOString().slice(0, 10)}`;
+
+    return await exportUnifiedDocumentToPdf({
+      html: previewHtml,
+      paperId: activePaper,
+      orientation: "portrait",
+      filename: cleanFileName,
+      title: `${docTitle} ${rawNumber}`.trim(),
+      shareText: renderedInvoiceMessage.text,
+    });
+  };
+
   const handlePdfShare = async () => {
     setIsSharingPdf(true);
     try {
-      const { default: html2pdf } = await import("html2pdf.js");
-      const previewDocument = previewFrameRef.current?.contentDocument;
-      if (!previewDocument?.body) {
-        throw new Error(
-          rtl ? "تعذر الوصول إلى معاينة المستند." : "The document preview is unavailable.",
+      const { file, blob, filename } = await generatePdf();
+      const status = await shareOrDownloadPdf({
+        file,
+        blob,
+        filename,
+        title: `${unifiedDoc.title || "مستند"} ${unifiedDoc.number || ""}`.trim(),
+        text: renderedInvoiceMessage.text,
+        rtl,
+      });
+
+      if (status === "shared") {
+        toast.success(rtl ? "تم فتح نافذة المشاركة بنجاح" : "Share dialog opened");
+      } else if (status === "downloaded") {
+        toast.success(
+          rtl
+            ? "تم تجهيز وتنزيل ملف الـ PDF بنجاح، يمكنك مشاركته الآن."
+            : "PDF downloaded successfully, you can share it now.",
         );
-      }
-
-      await previewDocument.fonts?.ready;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      await Promise.all(
-        Array.from(previewDocument.images).map((image) => {
-          if (image.complete) return Promise.resolve();
-          return new Promise<void>((resolve) => {
-            image.addEventListener("load", () => resolve(), { once: true });
-            image.addEventListener("error", () => resolve(), { once: true });
-          });
-        }),
-      );
-
-      const canvas = window.document.createElement("canvas");
-      canvas.width = 1;
-      canvas.height = 1;
-      const colorCtx = canvas.getContext("2d");
-      const unsupportedColorRegex =
-        /(?:oklch|oklab|lch|lab|color-mix|color)\([^()]*(?:\([^()]*\)[^()]*)*\)/gi;
-
-      const resolveCssColor = (expr: string): string => {
-        if (!colorCtx) return "#000000";
-        colorCtx.fillStyle = "#010203";
-        colorCtx.fillStyle = expr;
-        const resolved = colorCtx.fillStyle;
-        if (
-          !resolved ||
-          resolved === "#010203" ||
-          /^(?:oklch|oklab|lch|lab|color-mix|color)\(/i.test(resolved)
-        ) {
-          return "#000000";
-        }
-        return resolved;
-      };
-
-      const sanitizeCssText = (cssText: string): string =>
-        cssText.replace(unsupportedColorRegex, (match) => resolveCssColor(match));
-
-      const paper = PRINT_PAPERS[activePaper];
-      const contentHeightMm = Math.max(
-        paper.heightMm ?? 0,
-        (previewDocument.documentElement.scrollHeight * 25.4) / 96,
-      );
-      const fileName = `${(unifiedDoc.number || "document").replace(/[^\p{L}\p{N}_-]/gu, "_")}.pdf`;
-      const pdfOptions = {
-        margin: 0,
-        filename: fileName,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          allowTaint: false,
-          backgroundColor: "#ffffff",
-          logging: false,
-          onclone: (clonedDoc: Document) => {
-            // Remove parent-app Tailwind stylesheets (which use oklch) if the preview iframe itself didn't include them
-            if (previewDocument.querySelectorAll('link[rel="stylesheet"]').length === 0) {
-              clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach((el) => el.remove());
-            }
-
-            clonedDoc.querySelectorAll("style").forEach((styleEl) => {
-              if (styleEl.textContent && unsupportedColorRegex.test(styleEl.textContent)) {
-                unsupportedColorRegex.lastIndex = 0;
-                styleEl.textContent = sanitizeCssText(styleEl.textContent);
-              }
-            });
-
-            clonedDoc.querySelectorAll<HTMLElement>("[style]").forEach((el) => {
-              const inlineStyle = el.getAttribute("style");
-              if (inlineStyle && unsupportedColorRegex.test(inlineStyle)) {
-                unsupportedColorRegex.lastIndex = 0;
-                el.setAttribute("style", sanitizeCssText(inlineStyle));
-              }
-            });
-          },
-        },
-        jsPDF: {
-          unit: "mm",
-          format: paper.heightMm ? activePaper : [paper.widthMm, contentHeightMm],
-          orientation: "portrait",
-          compress: true,
-        },
-        pagebreak: { mode: ["css", "legacy"], avoid: ["tr", ".signatures-row"] },
-      };
-
-      const blob = (await (html2pdf() as any)
-        .set(pdfOptions)
-        .from(previewDocument.body)
-        .outputPdf("blob")) as Blob;
-      const file = new File([blob], fileName, { type: "application/pdf" });
-
-      const downloadBlob = () => {
-        const url = URL.createObjectURL(blob);
-        const anchor = window.document.createElement("a");
-        anchor.href = url;
-        anchor.download = fileName;
-        window.document.body.appendChild(anchor);
-        anchor.click();
-        window.document.body.removeChild(anchor);
-        URL.revokeObjectURL(url);
-        toast.success("تم تجهيز وتحميل ملف الـ PDF بنجاح، يمكنك مشاركته الآن.");
-      };
-
-      if (
-        navigator.share &&
-        typeof navigator.canShare === "function" &&
-        navigator.canShare({ files: [file] })
-      ) {
-        try {
-          await navigator.share({
-            title: `${unifiedDoc.title || "مستند"} ${unifiedDoc.number}`,
-            text: renderedInvoiceMessage.text,
-            files: [file],
-          });
-          toast.success("تم فتح نافذة المشاركة بنجاح");
-        } catch (shareError) {
-          if (shareError instanceof Error && shareError.name === "AbortError") {
-            return;
-          }
-          // Transient user activation often expires while html2pdf renders asynchronously;
-          // fall back cleanly to downloading the PDF instead of failing.
-          downloadBlob();
-        }
-      } else {
-        downloadBlob();
       }
     } catch (error) {
       if (!(error instanceof Error) || error.name !== "AbortError") {
         const message = error instanceof Error ? error.message : "خطأ غير متوقع";
         console.error("PDF share error:", error);
-        toast.error(`تعذر مشاركة ملف الـ PDF: ${message}`);
+        toast.error(`تعذر تجهيز ملف الـ PDF: ${message}`);
       }
     } finally {
       setIsSharingPdf(false);
+    }
+  };
+
+  const handlePdfDownload = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      const { blob, filename } = await generatePdf();
+      downloadPdfBlob(blob, filename);
+      toast.success(
+        rtl ? "تم تنزيل ملف الـ PDF بنجاح على جهازك." : "PDF file downloaded successfully.",
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "خطأ غير متوقع";
+      console.error("PDF download error:", error);
+      toast.error(`تعذر تنزيل ملف الـ PDF: ${message}`);
+    } finally {
+      setIsDownloadingPdf(false);
     }
   };
 
@@ -1088,16 +1013,32 @@ export function LuxuryPrintPreviewModal({
                   )
                 </span>
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isSharingPdf}
-                onClick={handlePdfShare}
-                className="h-9 w-full justify-start gap-2 rounded-md"
-              >
-                <Share2 className="h-4 w-4 text-sky-600" />
-                <span>{isSharingPdf ? "جارٍ تجهيز PDF…" : "مشاركة أو تنزيل PDF"}</span>
-              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSharingPdf || isDownloadingPdf}
+                  onClick={handlePdfShare}
+                  className="h-9 w-full justify-center gap-1.5 rounded-md text-xs font-semibold"
+                  title="مشاركة ملف PDF عبر التطبيقات"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                  <span className="truncate">{isSharingPdf ? "جارٍ التجهيز…" : "مشاركة PDF"}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isSharingPdf || isDownloadingPdf}
+                  onClick={handlePdfDownload}
+                  className="h-9 w-full justify-center gap-1.5 rounded-md text-xs font-semibold"
+                  title="تنزيل ملف PDF مباشرة على جهازك"
+                >
+                  <Download className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                  <span className="truncate">
+                    {isDownloadingPdf ? "جارٍ التنزيل…" : "تنزيل PDF"}
+                  </span>
+                </Button>
+              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -1129,7 +1070,7 @@ export function LuxuryPrintPreviewModal({
             </div>
 
             <div
-              className="grid shrink-0 grid-cols-[minmax(0,1fr)_48px_48px] items-center gap-2 border-t border-border/80 bg-card px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:hidden"
+              className="grid shrink-0 grid-cols-[minmax(0,1fr)_42px_42px_42px_42px] items-center gap-1.5 border-t border-border/80 bg-card px-2.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] md:hidden"
               dir="rtl"
             >
               <button
@@ -1138,24 +1079,34 @@ export function LuxuryPrintPreviewModal({
                 onClick={handlePrint}
                 aria-label={`طباعة الآن ${isThermal ? (activePaper === "thermal-80" ? "80 مم" : "58 مم") : activePaper.toUpperCase()}`}
                 title={`طباعة الآن (${isThermal ? (activePaper === "thermal-80" ? "80 مم" : "58 مم") : activePaper.toUpperCase()})`}
-                className="flex h-12 min-w-0 items-center justify-center gap-2 rounded-2xl bg-foreground px-3 text-background shadow-lg shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] disabled:opacity-50"
+                className="flex h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl bg-foreground px-2 text-background shadow-md shadow-foreground/15 transition hover:opacity-95 active:scale-[0.98] disabled:opacity-50"
               >
-                <Printer className="size-5 shrink-0" />
+                <Printer className="size-4 shrink-0" />
                 <span className="truncate text-xs font-bold">
                   {isPrinting
-                    ? "جارٍ الطباعة…"
-                    : `طباعة الآن (${isThermal ? (activePaper === "thermal-80" ? "80 مم" : "58 مم") : activePaper.toUpperCase()})`}
+                    ? "طباعة…"
+                    : `طباعة (${isThermal ? (activePaper === "thermal-80" ? "80مم" : "58مم") : activePaper.toUpperCase()})`}
                 </span>
               </button>
               <button
                 type="button"
-                disabled={isSharingPdf}
+                disabled={isSharingPdf || isDownloadingPdf}
                 onClick={handlePdfShare}
-                aria-label={isSharingPdf ? "جارٍ تجهيز ملف PDF" : "مشاركة أو تنزيل PDF"}
-                title={isSharingPdf ? "جارٍ تجهيز PDF" : "مشاركة أو تنزيل PDF"}
-                className="flex size-12 items-center justify-center rounded-full border border-border bg-background text-sky-700 transition hover:bg-muted active:scale-[0.98] disabled:opacity-50"
+                aria-label={isSharingPdf ? "جارٍ تجهيز ملف PDF" : "مشاركة ملف PDF"}
+                title={isSharingPdf ? "جارٍ تجهيز PDF" : "مشاركة PDF"}
+                className="flex size-11 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-50 text-sky-700 transition hover:bg-sky-100 active:scale-[0.98] disabled:opacity-50 dark:bg-sky-950/30 dark:text-sky-400"
               >
-                <Share2 className="size-5" />
+                <Share2 className="size-4.5" />
+              </button>
+              <button
+                type="button"
+                disabled={isSharingPdf || isDownloadingPdf}
+                onClick={handlePdfDownload}
+                aria-label={isDownloadingPdf ? "جارٍ تنزيل ملف PDF" : "تنزيل ملف PDF"}
+                title={isDownloadingPdf ? "جارٍ التنزيل…" : "تنزيل PDF مباشر"}
+                className="flex size-11 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100 active:scale-[0.98] disabled:opacity-50 dark:bg-indigo-950/30 dark:text-indigo-400"
+              >
+                <Download className="size-4.5" />
               </button>
               <button
                 type="button"
@@ -1163,9 +1114,9 @@ export function LuxuryPrintPreviewModal({
                 onClick={handleWhatsAppShare}
                 aria-label="مشاركة عبر واتساب"
                 title="مشاركة عبر واتساب"
-                className="flex size-12 items-center justify-center rounded-full border border-emerald-600/25 bg-emerald-600/5 text-emerald-700 transition hover:bg-emerald-600/10 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex size-11 items-center justify-center rounded-xl border border-emerald-600/25 bg-emerald-600/10 text-emerald-700 transition hover:bg-emerald-600/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:text-emerald-400"
               >
-                <WhatsAppIcon className="size-5" />
+                <WhatsAppIcon className="size-4.5" />
               </button>
               <button
                 type="button"
@@ -1173,9 +1124,9 @@ export function LuxuryPrintPreviewModal({
                 onClick={handleSmsShare}
                 aria-label="إرسال رسالة نصية"
                 title="إرسال رسالة نصية"
-                className="flex size-12 items-center justify-center rounded-full border border-border bg-background text-foreground transition hover:bg-muted active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex size-11 items-center justify-center rounded-xl border border-border bg-background text-foreground transition hover:bg-muted active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <MessageSquareText className="size-5" aria-hidden="true" />
+                <MessageSquareText className="size-4.5" aria-hidden="true" />
               </button>
             </div>
           </aside>
