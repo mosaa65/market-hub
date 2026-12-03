@@ -11,6 +11,7 @@ import { COMPANY_RIGHTS_TEXT } from "@/lib/printing/footer";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
 import { UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
+import { getPrintSettings } from "./settings-store";
 
 /**
  * قالب الإيصال الحراري مع باركود و QR (Thermal QR & Electronic Receipt).
@@ -26,21 +27,36 @@ export function renderThermalQrTemplate(
   const esc = escapeHtml;
   const money = (n?: number) => formatMoney(n, c);
   const company = getCachedCompanyProfile();
+  const unifiedSettings = getPrintSettings();
 
   const opts = {
-    showLogo: true,
-    showCompanyInfo: true,
-    showCustomerInfo: true,
-    showDocNumberDate: true,
-    showMovementInfo: true,
-    showFinancialDetails: true,
-    showPaymentInfo: true,
-    showNotes: true,
-    showSignatures: false,
-    showFooter: true,
-    ...options,
+    showLogo: unifiedSettings.showLogo,
+    showCompanyInfo: unifiedSettings.showCompanyInfo,
+    showCustomerInfo: unifiedSettings.showCustomerInfo,
+    showDocNumberDate: unifiedSettings.showDocNumberDate,
+    showMovementInfo: unifiedSettings.showMovementInfo,
+    showFinancialDetails: unifiedSettings.showFinancialDetails,
+    showPaymentInfo: unifiedSettings.showPaymentInfo,
+    showNotes: unifiedSettings.showNotes,
+    showSignatures: unifiedSettings.showSignatures,
+    showFooter: unifiedSettings.showFooter,
+    showBarcode: unifiedSettings.showBarcode,
+    showQrCode: unifiedSettings.showQrCode,
     ...doc.options,
+    ...options,
   };
+
+  const rawLogo =
+    doc.company?.logo ||
+    (doc.company as Record<string, any>)?.logo_url ||
+    options?.company?.logoUrl ||
+    company.logoUrl;
+  const logoUrl =
+    typeof rawLogo === "string" &&
+    rawLogo.trim().length > 0 &&
+    !rawLogo.includes("inama-soft-logo.ico")
+      ? rawLogo.trim()
+      : "";
 
   const companyName =
     company.arabicName ||
@@ -149,6 +165,11 @@ export function renderThermalQrTemplate(
   <div class="receipt-container">
     <!-- Header -->
     <div class="text-center">
+      ${
+        opts.showLogo !== false && logoUrl
+          ? `<div style="margin-bottom: 5px;"><img src="${esc(logoUrl)}" alt="" style="max-height: 44px; max-width: 140px; object-fit: contain; margin: 0 auto; display: block;" /></div>`
+          : ""
+      }
       ${
         opts.showCompanyInfo
           ? `

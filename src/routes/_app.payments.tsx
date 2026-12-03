@@ -854,7 +854,7 @@ function CustomerReceiptsPage() {
               )}
             >
               {p.transaction_type === "refund" ? "−" : "+"}
-              {toSystemDigits(money(Number(p.amount) || 0))} {currencySymbol}
+              {toSystemDigits(money(Number(p.amount) || 0))}
             </span>
           </div>
         ),
@@ -952,28 +952,32 @@ function CustomerReceiptsPage() {
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <VortexMetricCard
           title={isAr ? "إجمالي المقبوضات" : "Total Receipts"}
-          value={`${toSystemDigits(money(metrics.totalAmount))} ${currencySymbol}`}
+          value={metrics.totalAmount}
+          type="currency"
           subtitle={`${toSystemDigits(metrics.totalCount.toString())} ${isAr ? "سند مسجل" : "receipts"}`}
           icon={<Receipt className="h-4 w-4 text-emerald-500" />}
           gradient="emerald"
         />
         <VortexMetricCard
           title={isAr ? "مقبوضات اليوم" : "Today's Receipts"}
-          value={`${toSystemDigits(money(metrics.todayAmount))} ${currencySymbol}`}
+          value={metrics.todayAmount}
+          type="currency"
           subtitle={`${toSystemDigits(metrics.todayCount.toString())} ${isAr ? "سند صادر اليوم" : "issued today"}`}
           icon={<Calendar className="h-4 w-4 text-blue-500" />}
           gradient="blue"
         />
         <VortexMetricCard
           title={isAr ? "مقبوضات كاش (نقدية)" : "Cash Receipts"}
-          value={`${toSystemDigits(money(metrics.cashAmount))} ${currencySymbol}`}
+          value={metrics.cashAmount}
+          type="currency"
           subtitle={`${toSystemDigits(metrics.cashCount.toString())} ${isAr ? "سند نقدي" : "cash vouchers"}`}
           icon={<Wallet className="h-4 w-4 text-amber-500" />}
           gradient="amber"
         />
         <VortexMetricCard
           title={isAr ? "بنوك ومحافظ إلكترونية" : "Bank & Wallets"}
-          value={`${toSystemDigits(money(metrics.bankAmount + metrics.walletCount))} ${currencySymbol}`}
+          value={metrics.bankAmount}
+          type="currency"
           subtitle={`${toSystemDigits((metrics.bankCount + metrics.walletCount).toString())} ${isAr ? "عمليات تحويل" : "transfers"}`}
           icon={<Landmark className="h-4 w-4 text-purple-500" />}
           gradient="purple"
@@ -990,7 +994,6 @@ function CustomerReceiptsPage() {
             : "Search voucher #, customer, phone, notes..."
         }
         resultCount={filteredPayments.length}
-        compactSearch
         activeFilterCount={register.activeFilterCount}
         onFilterOpen={register.openFilter}
         onClearFilters={register.clearFilters}
@@ -998,25 +1001,30 @@ function CustomerReceiptsPage() {
         sortActive={register.sortActive}
         viewMode={viewMode}
         onViewModeChange={(m) => setViewMode(m as any)}
+        filterChips={
+          <QuickFilterBar
+            ariaLabel={isAr ? "فلترة سريعة بوسيلة الدفع" : "Quick payment filter"}
+            items={[
+              { id: "all", label: isAr ? "الكل" : "All", count: metrics.totalCount },
+              { id: "cash", label: isAr ? "نقدية (كاش)" : "Cash", count: metrics.cashCount },
+              {
+                id: "bank",
+                label: isAr ? "بنوك وبطاقات" : "Bank / Card",
+                count: metrics.bankCount,
+              },
+              {
+                id: "wallet",
+                label: isAr ? "محافظ وشبكات" : "Mobile Money",
+                count: metrics.walletCount,
+              },
+              { id: "cheque", label: isAr ? "شيكات" : "Cheques", count: metrics.chequeCount },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
+        }
       />
       {register.panels}
-
-      {/* ─── Quick Filter Bar ─── */}
-      <QuickFilterBar
-        items={[
-          { id: "all", label: isAr ? "الكل" : "All", count: metrics.totalCount },
-          { id: "cash", label: isAr ? "نقدية (كاش)" : "Cash", count: metrics.cashCount },
-          { id: "bank", label: isAr ? "بنوك وبطاقات" : "Bank / Card", count: metrics.bankCount },
-          {
-            id: "wallet",
-            label: isAr ? "محافظ وشبكات" : "Mobile Money",
-            count: metrics.walletCount,
-          },
-          { id: "cheque", label: isAr ? "شيكات" : "Cheques", count: metrics.chequeCount },
-        ]}
-        value={activeTab}
-        onChange={setActiveTab}
-      />
 
       {/* ─── Unified RecordsView (Table & Cards Modes) ─── */}
       <RecordsView<CustomerPaymentRecord>
@@ -1158,7 +1166,7 @@ function CustomerReceiptsPage() {
                     )}
                   >
                     {p.transaction_type === "refund" ? "−" : "+"}
-                    {toSystemDigits(money(Number(p.amount) || 0))} {currencySymbol}
+                    {toSystemDigits(money(Number(p.amount) || 0))}
                   </span>
                 </div>
                 <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>

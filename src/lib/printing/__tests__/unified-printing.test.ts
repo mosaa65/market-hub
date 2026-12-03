@@ -924,17 +924,14 @@ const invoiceTemplateOutputs = [
   renderFormalTemplate(docFor("customer_invoice"), LABELS, true),
   renderThermalTemplate(docFor("customer_invoice"), LABELS, true),
   renderThermalQrTemplate(docFor("customer_invoice"), LABELS, true),
+  renderThermalMillingTemplate(docFor("customer_invoice"), LABELS, true),
   renderMillingCleanTemplate(docFor("customer_invoice"), LABELS, true),
   renderMillingMasterTemplate(docFor("customer_invoice"), LABELS, true),
   renderMillingThermalTemplate(docFor("customer_invoice"), LABELS, true),
 ];
 check(
-  "company rights line appears in templates that retain the shared credits footer",
+  "company rights line appears in all invoice templates including professional thermal receipt",
   invoiceTemplateOutputs.every((html) => rightsOccurrences(html) === 1),
-);
-check(
-  "professional thermal receipt omits the removed platform credits footer",
-  rightsOccurrences(renderThermalMillingTemplate(docFor("customer_invoice"), LABELS, true)) === 0,
 );
 if (failures.length > 0) {
   throw new Error(`Unified printing tests failed:\n - ${failures.join("\n - ")}`);

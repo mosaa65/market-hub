@@ -31,6 +31,7 @@ import {
   type PaymentContext,
 } from "@/lib/payments/payment-methods";
 import {
+  usePaymentMethodOverrides,
   usePaymentMethods,
   usePaymentMethodsForContext,
   type ResolvedPaymentMethod,
@@ -370,6 +371,7 @@ export function PaymentMethodChip({
   methodId?: string | null;
 }) {
   const { methods } = usePaymentMethods();
+  const overrides = usePaymentMethodOverrides();
 
   const isSplit =
     value === "split" ||
@@ -387,7 +389,7 @@ export function PaymentMethodChip({
       ? lang === "ar"
         ? method.nameAr
         : (method.nameEn ?? method.nameAr)
-      : paymentMethodLabel(value, lang);
+      : paymentMethodLabel(value, lang, overrides);
 
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-xs", className)}>

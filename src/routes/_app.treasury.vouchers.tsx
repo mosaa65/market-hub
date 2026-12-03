@@ -106,7 +106,6 @@ export function TreasuryVouchersPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filters, setFilters] = useState<FilterValues>({});
   const statusFilter = (filters.status as string) || "ALL";
-  const vesselFilter = (filters.vessel as string) || "all";
   const dateFrom = (filters.dateRange as { from?: string; to?: string } | undefined)?.from;
   const dateTo = (filters.dateRange as { from?: string; to?: string } | undefined)?.to;
 
@@ -178,7 +177,7 @@ export function TreasuryVouchersPage() {
       "treasury-vouchers",
       activeTab,
       statusFilter,
-      vesselFilter,
+      filters,
       dateFrom,
       dateTo,
       searchQuery,
@@ -187,7 +186,7 @@ export function TreasuryVouchersPage() {
       fetchTreasuryVouchers({
         voucherType: activeTab,
         status: statusFilter as "ALL" | "DRAFT" | "POSTED" | "REVERSED",
-        vesselId: vesselFilter,
+        vesselId: ((filters.vessel as string) || "all"),
         dateFrom,
         dateTo,
         search: searchQuery,
@@ -602,7 +601,7 @@ export function TreasuryVouchersPage() {
             )}
           >
             {v.voucher_type === "RECEIPT" ? "+" : "−"}
-            {formatSystemNumber(v.amount)} {currencyCode}
+            {formatSystemNumber(v.amount, { currency: currencyCode })}
           </span>
         ),
       },
@@ -832,7 +831,8 @@ export function TreasuryVouchersPage() {
                 ? "إجمالي المدفوعات المرحلة"
                 : "Total Posted Payments"
           }
-          value={`${toSystemDigits(formatSystemNumber(stats.postedTotal))} ${currencyCode}`}
+          value={stats.postedTotal}
+          type="currency"
           subtitle={
             isRtl
               ? `${toSystemDigits(stats.postedCount.toString())} سند مرحّل`
@@ -1408,7 +1408,7 @@ export function TreasuryVouchersPage() {
                   )}
                 >
                   {v.voucher_type === "RECEIPT" ? "+" : "−"}
-                  {formatSystemNumber(v.amount)} {currencyCode}
+                  {formatSystemNumber(v.amount, { currency: currencyCode })}
                 </span>
                 <div
                   className="inline-flex items-center gap-1.5"

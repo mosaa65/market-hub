@@ -10,6 +10,7 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { COMPANY_RIGHTS_TEXT } from "@/lib/printing/footer";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
+import { getPrintSettings } from "./settings-store";
 
 export function renderThermalTemplate(
   doc: UnifiedDocumentData,
@@ -21,24 +22,36 @@ export function renderThermalTemplate(
   const esc = escapeHtml;
   const money = (n?: number) => formatMoney(n, c);
   const company = getCachedCompanyProfile();
+  const unifiedSettings = getPrintSettings();
   const companyArabicName =
     doc.company?.arabicName || doc.company?.name || company.arabicName || company.name;
   const companyAddress = doc.company?.address || company.address || "";
   const companyPhone = doc.company?.phone || company.phone || "";
   const companyVat = doc.company?.vat || company.taxNumber || "";
+  const rawLogo =
+    doc.company?.logo ||
+    (doc.company as Record<string, any>)?.logo_url ||
+    options?.company?.logoUrl ||
+    company.logoUrl;
+  const logoUrl =
+    typeof rawLogo === "string" &&
+    rawLogo.trim().length > 0 &&
+    !rawLogo.includes("inama-soft-logo.ico")
+      ? rawLogo.trim()
+      : "";
   const opts = {
-    showLogo: true,
-    showCompanyInfo: true,
-    showCustomerInfo: true,
-    showDocNumberDate: true,
-    showMovementInfo: true,
-    showFinancialDetails: true,
-    showPaymentInfo: true,
-    showNotes: true,
-    showSignatures: false,
-    showFooter: true,
-    ...options,
+    showLogo: unifiedSettings.showLogo,
+    showCompanyInfo: unifiedSettings.showCompanyInfo,
+    showCustomerInfo: unifiedSettings.showCustomerInfo,
+    showDocNumberDate: unifiedSettings.showDocNumberDate,
+    showMovementInfo: unifiedSettings.showMovementInfo,
+    showFinancialDetails: unifiedSettings.showFinancialDetails,
+    showPaymentInfo: unifiedSettings.showPaymentInfo,
+    showNotes: unifiedSettings.showNotes,
+    showSignatures: unifiedSettings.showSignatures,
+    showFooter: unifiedSettings.showFooter,
     ...doc.options,
+    ...options,
   };
 
   const rows = doc.lines
@@ -72,6 +85,7 @@ export function renderThermalTemplate(
 </style></head><body onload="window.print()">
 <div class="r">
   <div class="c">
+    ${opts.showLogo !== false && logoUrl ? `<div style="margin-bottom:4px;"><img src="${esc(logoUrl)}" alt="" style="max-height:42px;max-width:140px;object-fit:contain;margin:0 auto;display:block;" /></div>` : ""}
     ${opts.showCompanyInfo && companyArabicName ? `<h1>${esc(companyArabicName)}</h1>` : ""}
     ${opts.showCompanyInfo && companyAddress ? `<div class="muted">${esc(companyAddress)}</div>` : ""}
     ${opts.showCompanyInfo && companyPhone ? `<div class="muted" dir="ltr">${esc(companyPhone)}</div>` : ""}

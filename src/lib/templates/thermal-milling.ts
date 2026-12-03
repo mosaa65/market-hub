@@ -10,7 +10,8 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
-import { UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
+import { renderInvoiceRightsFooter, UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
+import { getPrintSettings } from "./settings-store";
 
 /**
  * قالب الإيصال الحراري الاحترافي (Professional Thermal Receipt).
@@ -28,23 +29,36 @@ export function renderThermalMillingTemplate(
   const esc = escapeHtml;
   const money = (n?: number) => formatMoney(n, c);
   const company = getCachedCompanyProfile();
+  const unifiedSettings = getPrintSettings();
 
   const opts = {
-    showLogo: true,
-    showCompanyInfo: true,
-    showCustomerInfo: true,
-    showDocNumberDate: true,
-    showMovementInfo: true,
-    showFinancialDetails: true,
-    showPaymentInfo: true,
-    showNotes: true,
-    showSignatures: false,
-    showFooter: true,
-    showBarcode: true,
-    showQrCode: false,
-    ...options,
+    showLogo: unifiedSettings.showLogo,
+    showCompanyInfo: unifiedSettings.showCompanyInfo,
+    showCustomerInfo: unifiedSettings.showCustomerInfo,
+    showDocNumberDate: unifiedSettings.showDocNumberDate,
+    showMovementInfo: unifiedSettings.showMovementInfo,
+    showFinancialDetails: unifiedSettings.showFinancialDetails,
+    showPaymentInfo: unifiedSettings.showPaymentInfo,
+    showNotes: unifiedSettings.showNotes,
+    showSignatures: unifiedSettings.showSignatures,
+    showFooter: unifiedSettings.showFooter,
+    showBarcode: unifiedSettings.showBarcode,
+    showQrCode: unifiedSettings.showQrCode,
     ...doc.options,
+    ...options,
   };
+
+  const rawLogo =
+    doc.company?.logo ||
+    (doc.company as Record<string, any>)?.logo_url ||
+    options?.company?.logoUrl ||
+    company.logoUrl;
+  const logoUrl =
+    typeof rawLogo === "string" &&
+    rawLogo.trim().length > 0 &&
+    !rawLogo.includes("inama-soft-logo.ico")
+      ? rawLogo.trim()
+      : "";
 
   const companyName =
     company.arabicName ||
@@ -184,6 +198,11 @@ export function renderThermalMillingTemplate(
   <div class="receipt-container">
     <!-- Header -->
     <div class="text-center">
+      ${
+        opts.showLogo !== false && logoUrl
+          ? `<div style="margin-bottom: 5px;"><img src="${esc(logoUrl)}" alt="" style="max-height: 44px; max-width: 140px; object-fit: contain; margin: 0 auto; display: block;" /></div>`
+          : ""
+      }
       ${
         opts.showCompanyInfo
           ? `
@@ -368,7 +387,8 @@ export function renderThermalMillingTemplate(
 
     <div class="dashed-divider"></div>
 
-    <!-- The professional thermal receipt intentionally omits the repeated thanks and platform-contact footer. -->
+    ${opts.showFooter && L.thanks ? `<div class="footer-note">${esc(L.thanks)}</div>` : ""}
+    ${renderInvoiceRightsFooter(rtl)}
   </div>
 </body>
 </html>`;
