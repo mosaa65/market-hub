@@ -39,7 +39,8 @@ export interface LandedCostDraftItem {
   costTypeId: string;
   costTypeCode?: string;
   description: string;
-  supplierId: string;
+  /** فارغ يعني «المورد الرئيسي للفاتورة». */
+  supplierId?: string;
   amount: number | string;
   taxRate: number;
   paymentMethod: "credit" | "cash" | "bank";

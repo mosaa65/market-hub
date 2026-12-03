@@ -69,6 +69,8 @@ export interface CustomFieldOptions {
   accentColor?: string; // لون القالب المخصص اختياري
   paperProfileId?: string;
   paperSize?: string;
+  /** بيانات الشركة الصريحة عند الطباعة من سياق لا يملك profile مخزّناً. */
+  company?: Partial<CompanyDetails>;
 }
 
 export interface UnifiedDocumentData {

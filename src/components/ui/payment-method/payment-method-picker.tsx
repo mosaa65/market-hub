@@ -386,9 +386,11 @@ export function PaymentMethodChip({
       ? "دفع بأكثر من طريقة"
       : "Split payment"
     : method
-      ? lang === "ar"
-        ? method.nameAr
-        : (method.nameEn ?? method.nameAr)
+      ? // الاسم العربي أولاً في الواجهة العربية — بعض طرق المستأجر تُخزن
+        // الاسم الإنجليزي فقط فتظهر إنجليزية في واجهة عربية دون هذا الاحتياط.
+        lang === "ar"
+        ? method.nameAr || method.nameEn
+        : method.nameEn || method.nameAr
       : paymentMethodLabel(value, lang, overrides);
 
   return (

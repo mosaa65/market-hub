@@ -97,7 +97,7 @@ export function TreasuryVouchersPage() {
   const isRtl = lang === "ar";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { currencyCode } = useCompanyCurrency();
+  const { currencySymbol } = useCompanyCurrency();
 
   // الحالة النشطة للتبويب الرئيسي (سندات القبض / سندات الصرف)
   const [activeTab, setActiveTab] = useState<"RECEIPT" | "PAYMENT">("RECEIPT");
@@ -601,7 +601,7 @@ export function TreasuryVouchersPage() {
             )}
           >
             {v.voucher_type === "RECEIPT" ? "+" : "−"}
-            {formatSystemNumber(v.amount, { currency: currencyCode })}
+            {formatSystemNumber(v.amount, { currency: currencySymbol })}
           </span>
         ),
       },
@@ -696,7 +696,7 @@ export function TreasuryVouchersPage() {
         ),
       },
     ];
-  }, [isRtl, currencyCode, handlePrint, postMutation]);
+  }, [isRtl, currencySymbol, handlePrint, postMutation]);
 
   return (
     <div className="flex flex-col gap-6 p-4 md:p-8 max-w-7xl mx-auto w-full">
@@ -1159,7 +1159,7 @@ export function TreasuryVouchersPage() {
                   className="pe-12 text-base font-bold font-mono"
                 />
                 <span className="absolute end-3 top-2.5 text-xs text-muted-foreground font-semibold">
-                  {currencyCode}
+                  {currencySymbol}
                 </span>
               </div>
             </div>
@@ -1408,7 +1408,7 @@ export function TreasuryVouchersPage() {
                   )}
                 >
                   {v.voucher_type === "RECEIPT" ? "+" : "−"}
-                  {formatSystemNumber(v.amount, { currency: currencyCode })}
+                  {formatSystemNumber(v.amount, { currency: currencySymbol })}
                 </span>
                 <div
                   className="inline-flex items-center gap-1.5"
@@ -1492,7 +1492,7 @@ export function TreasuryVouchersPage() {
                     {isRtl ? "المبلغ:" : "Amount:"}
                   </span>
                   <span className="font-black text-sm text-primary font-mono">
-                    {formatSystemNumber(viewingVoucher.amount, { currency: currencyCode })}
+                    {formatSystemNumber(viewingVoucher.amount, { currency: currencySymbol })}
                   </span>
                 </div>
               </div>
@@ -1660,7 +1660,7 @@ export function TreasuryVouchersPage() {
               <div>
                 <span className="font-bold block text-gray-700">المبلغ بالأرقام:</span>
                 <span className="text-lg font-black font-mono">
-                  {formatSystemNumber(printingVoucher.amount)} {currencyCode}
+                  {formatSystemNumber(printingVoucher.amount, { currency: currencySymbol })}
                 </span>
               </div>
             </div>

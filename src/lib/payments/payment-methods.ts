@@ -892,11 +892,12 @@ export function paymentMethodLabel(
   const byId = CATALOG_BY_ID.get(value);
   const override = overrides?.[value] ?? (byId ? overrides?.[byId.id] : undefined);
   if (override) {
-    return lang === "ar" ? override.nameAr : (override.nameEn ?? override.nameAr);
+    return lang === "ar"
+      ? (override.nameAr || override.nameEn)
+      : (override.nameEn ?? override.nameAr);
   }
-
   const def = byId ?? CATALOG_BY_LEGACY.get(value);
-  if (def) return lang === "ar" ? def.nameAr : (def.nameEn ?? def.nameAr);
+  if (def) return lang === "ar" ? (def.nameAr || def.nameEn) : (def.nameEn ?? def.nameAr);
 
   // معرّف لطريقة متقاعدة (بنك الكريمي، جيب، …) قد يظهر في سجل تدقيق أو مستند
   // قديم، وأيضًا القيمتان `card` / `cheque` التي لم تعد لهما طريقة في الكتالوج.

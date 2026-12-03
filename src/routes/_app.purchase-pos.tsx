@@ -453,9 +453,7 @@ function PurchasePOSPage() {
         .then(({ data }) => {
           if (data) {
             setSuppliers(
-              (data as Array<{ name: string } & Record<string, unknown>>).sort((a, b) =>
-                a.name.localeCompare(b.name),
-              ) as unknown as never[],
+              (data as unknown as Supplier[]).sort((a, b) => a.name.localeCompare(b.name)),
             );
           }
         });

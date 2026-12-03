@@ -378,7 +378,7 @@ function CustomerReceiptsPage() {
       const found = catalogPaymentMethods.find(
         (m) => m.id === methodId || m.legacyValue === methodId,
       );
-      if (found) return isAr ? found.nameAr : found.nameEn;
+      if (found) return (isAr ? found.nameAr : found.nameEn) ?? found.nameAr;
       return paymentMethodLabel(methodId, isAr ? "ar" : "en");
     },
     [catalogPaymentMethods, isAr],
@@ -994,6 +994,7 @@ function CustomerReceiptsPage() {
             : "Search voucher #, customer, phone, notes..."
         }
         resultCount={filteredPayments.length}
+        compactSearch={false}
         activeFilterCount={register.activeFilterCount}
         onFilterOpen={register.openFilter}
         onClearFilters={register.clearFilters}
@@ -1295,8 +1296,7 @@ function CustomerReceiptsPage() {
                   const rem = Math.max(0, (Number(inv.total) || 0) - (Number(inv.paid) || 0));
                   return (
                     <option key={inv.id} value={inv.id}>
-                      #{inv.invoice_number} — {isAr ? "المتبقي:" : "Remaining:"} {money(rem)}{" "}
-                      {currencySymbol}
+                      #{inv.invoice_number} — {isAr ? "المتبقي:" : "Remaining:"} {money(rem)}
                     </option>
                   );
                 })}

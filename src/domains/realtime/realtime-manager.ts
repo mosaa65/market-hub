@@ -89,7 +89,7 @@ export class RealtimeManager {
           table: config.table,
           ...(config.filter ? { filter: config.filter } : {}),
         },
-        (payload: RealtimePayload<T>) => {
+        (payload: RealtimePayload) => {
           this.handleEvent(channelKey, payload);
         },
       );
@@ -155,10 +155,7 @@ export class RealtimeManager {
     }
   }
 
-  private handleEvent<T extends { id: string | number }>(
-    channelKey: string,
-    payload: RealtimePayload<T>,
-  ): void {
+  private handleEvent(channelKey: string, payload: RealtimePayload): void {
     const managed = this.channels.get(channelKey);
     if (!managed || !this.queryClient) return;
 
@@ -175,11 +172,11 @@ export class RealtimeManager {
     // Execute callbacks & update cache across active subscribers on this channel
     for (const sub of managed.subscriptions.values()) {
       if (payload.eventType === "INSERT" && sub.onInsert) {
-        sub.onInsert(payload.new as T, client);
+        sub.onInsert(payload.new as any, client);
       } else if (payload.eventType === "UPDATE" && sub.onUpdate) {
-        sub.onUpdate(payload.new as T, client);
+        sub.onUpdate(payload.new as any, client);
       } else if (payload.eventType === "DELETE" && sub.onDelete) {
-        sub.onDelete(payload.old as Partial<T>, client);
+        sub.onDelete(payload.old as any, client);
       }
 
       // Query Keys invalidation or patch

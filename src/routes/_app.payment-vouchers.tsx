@@ -317,7 +317,7 @@ function SupplierPaymentVouchersPage() {
       const found = catalogPaymentMethods.find(
         (m) => m.id === methodId || m.legacyValue === methodId,
       );
-      if (found) return isAr ? found.nameAr : found.nameEn;
+      if (found) return (isAr ? found.nameAr : found.nameEn) ?? found.nameAr;
       return paymentMethodLabel(methodId, isAr ? "ar" : "en");
     },
     [catalogPaymentMethods, isAr],
@@ -540,7 +540,7 @@ function SupplierPaymentVouchersPage() {
           phone: v.suppliers?.phone,
           secondaryText:
             v.suppliers?.balance !== undefined
-              ? `الرصيد: ${money(Number(v.suppliers.balance))} ${currencySymbol}`
+              ? `الرصيد: ${money(Number(v.suppliers.balance))}`
               : undefined,
         },
         metadata: [
@@ -843,6 +843,7 @@ function SupplierPaymentVouchersPage() {
             : "Search voucher #, supplier, notes..."
         }
         resultCount={filteredVouchers.length}
+        compactSearch={false}
         activeFilterCount={register.activeFilterCount}
         onFilterOpen={register.openFilter}
         onClearFilters={register.clearFilters}
@@ -1087,7 +1088,7 @@ function SupplierPaymentVouchersPage() {
                   {isAr ? "المبلغ المستحق للمورد حالياً:" : "Current Due Balance:"}
                 </span>
                 <span className="text-sm font-bold font-mono text-rose-600 dark:text-rose-400">
-                  {formatSystemNumber(currentSupplier.balance)} {currencySymbol}
+                  {money(currentSupplier.balance)}
                 </span>
               </div>
               {currentSupplier.balance > 0 && (

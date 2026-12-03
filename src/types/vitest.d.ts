@@ -8,7 +8,7 @@
  * small surface the suite actually uses.
  */
 declare module "vitest" {
-  export interface ViMock extends Fn {}
+  type ViMock = Fn;
   interface Fn {
     (...args: unknown[]): unknown;
   }

@@ -7,10 +7,17 @@ export type RealtimeChannelStatus =
 export type RealtimeSystemState =
   "live" | "syncing" | "reconnecting" | "server_unavailable" | "stale" | "read_only";
 
-export type RealtimePayload<T = any> =
-  T extends Record<string, any>
-    ? RealtimePostgresChangesPayload<T>
-    : RealtimePostgresChangesPayload<any>;
+/**
+ * حمولة حدث realtime.
+ *
+ * `RealtimePostgresChangesPayload` شرطه أن يكون `T` شكلاً بـ `string` واحد؛
+ * تمريره عاماً مع `any` يكسر الاستدلال عند تعميمه في `on()`. حمولة الحدث
+ * التي تُقرأ هنا هي `new`/`old` كمفارقات عامة، لذا نُعمّم عبر `Record`.
+ */
+export type RealtimePayload = RealtimePostgresChangesPayload<Record<string, any>>;
+
+/** طفرة مساعدة: حمولة ذات شكل معروف (للمراجعات في الأنماط الخاصة). */
+export type RealtimePayloadOf<T extends Record<string, any>> = RealtimePostgresChangesPayload<T>;
 
 export interface RealtimeSubscriptionConfig<T extends { id: string | number } = any> {
   domain: string;

@@ -259,7 +259,9 @@ function resolveRow(
 
   const definition: ResolvedPaymentMethod = {
     id: row.id,
-    nameAr: row.name_ar,
+    // الاسم العربي مطلوب في الواجهة العربية؛ إن خلاّ المستأجر هذا الحقل
+    // فالأسم الإنجليزي أفضل من ظهور معرّف تقني لاتيني.
+    nameAr: row.name_ar || row.name_en || row.id,
     nameEn: row.name_en ?? undefined,
     iconKey: row.icon_key,
     isActive: row.is_active,
