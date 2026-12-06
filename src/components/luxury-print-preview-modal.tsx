@@ -99,10 +99,17 @@ function toUnifiedData(
     note: l?.note,
     previousQty: l?.previousQty,
     remainingQty: l?.remainingQty,
+    previousKg: l?.previousKg,
+    remainingKg: l?.remainingKg,
+    currentKg: l?.currentKg,
   }));
 
   return {
     docType: raw.docType || docType,
+    id:
+      raw.id !== undefined && raw.id !== null && String(raw.id).length > 0
+        ? String(raw.id)
+        : undefined,
     title: raw.title || "فاتورة مبيعات",
     number: raw.number || raw.invoice_number || raw.document_number || "—",
     date: raw.date || raw.created_at || new Date().toISOString(),
@@ -242,7 +249,7 @@ export function LuxuryPrintPreviewModal({
 
   const [activePaper, setActivePaper] = useState<PrintPaperId>(initialPaperId);
   const [showBarcode, setShowBarcode] = useState(request?.showBarcode ?? false);
-  const [showQrCode, setShowQrCode] = useState(request?.showQrCode ?? true);
+  const [showQrCode, setShowQrCode] = useState(request?.showQrCode ?? false);
   const [showSignatures, setShowSignatures] = useState(
     request?.showSignatures ??
       request?.settings?.overrides[resolvedDocumentType]?.showSignatures ??
@@ -282,7 +289,7 @@ export function LuxuryPrintPreviewModal({
     setActiveTemplate(initialTemplateId);
     setActivePaper(initialPaperId);
     setShowBarcode(request?.showBarcode ?? false);
-    setShowQrCode(request?.showQrCode ?? true);
+    setShowQrCode(request?.showQrCode ?? false);
     setShowSignatures(
       request?.showSignatures ??
         request?.settings?.overrides[resolvedDocumentType]?.showSignatures ??

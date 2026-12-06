@@ -6,7 +6,11 @@
   productNameWithoutUnit,
   TemplateRendererOptions,
 } from "./types";
-import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
+import {
+  buildDocumentQrPayload,
+  generateBarcodeSvg,
+  generateQrCodeSvg,
+} from "@/lib/printing/barcode-qr";
 import { COMPANY_RIGHTS_TEXT } from "@/lib/printing/footer";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
@@ -89,16 +93,15 @@ export function renderThermalQrTemplate(
     .join("");
 
   // Build electronic verification QR payload
-  const qrPayload = [
-    `Seller: ${companyName}`,
-    `TaxNo: ${companyVat || "N/A"}`,
-    `Invoice: ${doc.number}`,
-    `Date: ${formatPrintedDateTime(doc.date)}`,
-    `Total: ${doc.total || 0} ${c}`,
-    `Tax: ${doc.tax || 0} ${c}`,
-  ].join("\n");
+  const qrPayload = buildDocumentQrPayload({
+    id: doc.id,
+    number: doc.number,
+    date: formatPrintedDateTime(doc.date),
+    total: doc.total || 0,
+    tax: doc.tax || 0,
+  });
 
-  const qrSvg = opts.showQrCode !== false ? generateQrCodeSvg(qrPayload, 115) : "";
+  const qrSvg = opts.showQrCode ? generateQrCodeSvg(qrPayload, 115) : "";
   const barcodeSvg =
     opts.showBarcode !== false && doc.number ? generateBarcodeSvg(doc.number, 32) : "";
 

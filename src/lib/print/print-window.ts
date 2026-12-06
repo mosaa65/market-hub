@@ -24,10 +24,41 @@ export function openPrintWindow(html: string): void {
   }
 
   const cleanup = () => iframe.remove();
+
+  /** ينتظر تحميل الخطوط والصور داخل الـiframe قبل فتح نافذة الطباعة. */
+  const settle = async (): Promise<void> => {
+    const doc = cw.document;
+    if (doc.fonts) {
+      try {
+        await doc.fonts.ready;
+      } catch {
+        // تجاهل — نكمل بالطباعة حتى لو فشل تقرير الخطوط
+      }
+    }
+    const images = Array.from(doc.images);
+    if (images.length > 0) {
+      await Promise.all(
+        images.map((img) => {
+          if (img.complete) return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+          });
+        }),
+      );
+    }
+    // إطارا رسم لضمان اكتمال التخطيط النهائي
+    await new Promise<void>((resolve) =>
+      cw.requestAnimationFrame(() => cw.requestAnimationFrame(() => resolve())),
+    );
+  };
+
   iframe.onload = () => {
-    cw.focus();
-    cw.print();
-    window.setTimeout(cleanup, 1000);
+    void settle().then(() => {
+      cw.focus();
+      cw.print();
+      window.setTimeout(cleanup, 1000);
+    });
   };
   cw.document.open();
   cw.document.write(html);

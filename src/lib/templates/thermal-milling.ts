@@ -7,7 +7,11 @@
   TemplateRendererOptions,
 } from "./types";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
+import {
+  buildDocumentQrPayload,
+  generateBarcodeSvg,
+  generateQrCodeSvg,
+} from "@/lib/printing/barcode-qr";
 import { getCachedCompanyProfile } from "@/lib/printing/company-profile";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
 import { renderInvoiceRightsFooter, UNIVERSAL_FOOTER_CSS } from "@/lib/printing/footer";
@@ -106,15 +110,14 @@ export function renderThermalMillingTemplate(
     })
     .join("");
 
-  const qrPayload = [
-    `Seller: ${companyName}`,
-    `TaxNo: ${companyVat || "N/A"}`,
-    `Invoice: ${doc.number}`,
-    `Date: ${formatPrintedDateTime(doc.date)}`,
-    `Total: ${doc.total || 0} ${c}`,
-  ].join("\n");
+  const qrPayload = buildDocumentQrPayload({
+    id: doc.id,
+    number: doc.number,
+    date: formatPrintedDateTime(doc.date),
+    total: doc.total || 0,
+  });
 
-  const qrHtml = opts.showQrCode !== false ? generateQrCodeSvg(qrPayload, 100) : "";
+  const qrHtml = opts.showQrCode ? generateQrCodeSvg(qrPayload, 100) : "";
   const barcodeHtml =
     opts.showBarcode !== false && doc.number ? generateBarcodeSvg(doc.number, 36) : "";
 

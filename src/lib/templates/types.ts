@@ -78,6 +78,8 @@ export type LooseCustomFieldOptions = CustomFieldOptions & Record<string, unknow
 
 export interface UnifiedDocumentData {
   docType?: DocumentType;
+  /** المعرّف الداخلي للمستند في قاعدة البيانات (للاستخدام في QR والتحقق) */
+  id?: string;
   title: string;
   number: string;
   relatedRef?: string; // رقم الفاتورة أو العملية المرتبطة

@@ -291,10 +291,13 @@ export function downloadPdfBlob(blob: Blob, filename: string): void {
   const a = window.document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.style.display = "none";
   window.document.body.appendChild(a);
   a.click();
+  // إلغاء الرابط لاحقًا: بعض المتصفحات (خصوصًا على الجوال) تبدأ التنزيل
+  // بشكل غير متزامن، والإلغاء الفوري يقطع التنزيل.
   window.document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
 /**
@@ -344,4 +347,6 @@ export async function shareOrDownloadPdf(params: {
   // Direct download fallback
   downloadPdfBlob(blob, filename);
   return "downloaded";
+  // ملاحظة: فشل navigator.share لأي سبب يعيد "downloaded" بحيث يبقى
+  // الملف متاحًا للمستخدم — لا نعتبرها مشاركة ناجحة.
 }

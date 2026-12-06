@@ -13,7 +13,11 @@ import {
   UNIVERSAL_FOOTER_CSS,
 } from "@/lib/printing/footer";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
-import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
+import {
+  buildDocumentQrPayload,
+  generateBarcodeSvg,
+  generateQrCodeSvg,
+} from "@/lib/printing/barcode-qr";
 import { numberToArabicWords } from "./tafqeet";
 
 /**
@@ -544,12 +548,12 @@ export function renderMillingThermalTemplate(
       ? `<img class="company-logo" src="${esc(logoUrl)}" alt="${compName}" />`
       : "";
   const barcodeHtml = opts.showBarcode && doc.number ? generateBarcodeSvg(doc.number, 38) : "";
-  const qrPayload = [
-    `Seller: ${rawCompanyName}`,
-    `Invoice: ${doc.number}`,
-    `Date: ${formatPrintedDateTime(doc.date)}`,
-    `Total: ${doc.total ?? 0} ${c}`,
-  ].join("\n");
+  const qrPayload = buildDocumentQrPayload({
+    id: doc.id,
+    number: doc.number,
+    date: formatPrintedDateTime(doc.date),
+    total: doc.total ?? 0,
+  });
   const qrHtml = opts.showQrCode && doc.number ? generateQrCodeSvg(qrPayload, 72) : "";
 
   const linesHtml = doc.lines

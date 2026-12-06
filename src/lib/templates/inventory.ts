@@ -19,8 +19,8 @@ export function renderInventoryThermalTemplate(
     showMovementInfo: true,
     showSignatures: false,
     showFooter: true,
-    ...options,
     ...doc.options,
+    ...options,
   };
 
   const rows = doc.lines
@@ -133,8 +133,8 @@ export function renderInventoryStandardTemplate(
     showMovementInfo: true,
     showSignatures: false,
     showFooter: true,
-    ...options,
     ...doc.options,
+    ...options,
   };
 
   const rows = doc.lines

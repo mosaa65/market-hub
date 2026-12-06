@@ -46,8 +46,8 @@ export function renderMillingCleanTemplate(
     showFooter: true,
     showBarcode: true,
     showQrCode: false,
-    ...options,
     ...doc.options,
+    ...options,
   };
 
   const companyName =

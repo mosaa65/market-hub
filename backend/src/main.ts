@@ -69,6 +69,29 @@ export async function createNestServer(): Promise<NestFastifyApplication> {
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     });
 
+    // Private Network Access (Chrome 130+): السماح لطلبات loopback→loopback من التطوير المحلي
+    try {
+      const httpAdapter = app.getHttpAdapter();
+      if (httpAdapter?.getInstance) {
+        const instance = httpAdapter.getInstance();
+        instance.addHook("onRequest", async (req: any, reply: any) => {
+          const origin = req.headers["origin"];
+          if (origin) {
+            reply.header("Access-Control-Allow-Origin", origin);
+            reply.header("Access-Control-Allow-Credentials", "true");
+            reply.header("Access-Control-Allow-Private-Network", "true");
+            if (req.method === "OPTIONS") {
+              reply.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+              reply.header("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] || "*");
+              return reply.status(204).send();
+            }
+          }
+        });
+      }
+    } catch {
+      // تجاهل إن لم يتوفر المثيل
+    }
+
     // Global Filters & Pipes
     app.useGlobalFilters(new GlobalExceptionFilter());
     app.useGlobalPipes(new ZodValidationPipe());

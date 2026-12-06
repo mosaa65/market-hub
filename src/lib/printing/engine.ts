@@ -53,6 +53,112 @@ export interface PrintRequest {
   accentColor?: string;
 }
 
+export interface PrintDiagnosticInfo {
+  documentType: PrintingDocumentType;
+  templateId: InvoiceTemplateId;
+  paperId: PrintPaperId;
+  orientation: PrintOrientation;
+  method: PrintMethod;
+  copies: number;
+  theme: string;
+  sources: {
+    /** من أين جاءت قيمة showQrCode: الطلب، تجاوز النوع، الإعداد العام، أو لقطة المستند */
+    showQrCode: string | null;
+    showBarcode: string | null;
+    showSignatures: string | null;
+  };
+  effective: {
+    showQrCode: boolean | undefined;
+    showBarcode: boolean | undefined;
+    showSignatures: boolean | undefined;
+  };
+  docOptionsSnapshot: Record<string, unknown> | undefined;
+}
+
+/**
+ * يعيد تقريرًا بالقيم الفعلية التي سيستخدمها المحرك للمستند الحالي —
+ * لأغراض التشخيص وعرضها في واجهة قبل المعاينة أو الطباعة.
+ */
+export function diagnosePrintRequest(request: PrintRequest): PrintDiagnosticInfo {
+  const settings = request.settings ?? getUnifiedPrintSettings();
+  const type = request.documentType ?? request.doc.docType ?? "customer_invoice";
+  const override = settings.overrides[type];
+  const method = request.method ?? override?.method ?? settings.method;
+  const theme = normalizeTheme(request.theme ?? override?.theme ?? settings.theme);
+
+  const qrSource =
+    request.showQrCode !== undefined
+      ? "request"
+      : override?.showQrCode !== undefined
+        ? "type-override"
+        : settings.showQrCode !== undefined
+          ? "global-settings"
+          : request.doc.options?.showQrCode !== undefined
+            ? "doc-snapshot"
+            : null;
+  const barcodeSource =
+    request.showBarcode !== undefined
+      ? "request"
+      : override?.showBarcode !== undefined
+        ? "type-override"
+        : settings.showBarcode !== undefined
+          ? "global-settings"
+          : request.doc.options?.showBarcode !== undefined
+            ? "doc-snapshot"
+            : null;
+  const signaturesSource =
+    request.showSignatures !== undefined
+      ? "request"
+      : override?.showSignatures !== undefined
+        ? "type-override"
+        : settings.showSignatures !== undefined
+          ? "global-settings"
+          : request.doc.options?.showSignatures !== undefined
+            ? "doc-snapshot"
+            : null;
+
+  return {
+    documentType: type,
+    templateId:
+      request.templateId ??
+      (request.theme
+        ? request.theme === "formal"
+          ? "formal"
+          : request.theme === "luxury"
+            ? "elegant"
+            : "standard"
+        : (override?.templateId ?? "standard")),
+    paperId: request.paperId ?? override?.paperId ?? settings.paperId,
+    orientation: request.orientation ?? override?.orientation ?? settings.orientation,
+    method,
+    copies: request.copies ?? override?.copies ?? settings.copies,
+    theme,
+    sources: {
+      showQrCode: qrSource,
+      showBarcode: barcodeSource,
+      showSignatures: signaturesSource,
+    },
+    effective: {
+      showQrCode:
+        request.showQrCode ??
+        override?.showQrCode ??
+        settings.showQrCode ??
+        request.doc.options?.showQrCode,
+      showBarcode:
+        request.showBarcode ??
+        override?.showBarcode ??
+        settings.showBarcode ??
+        request.doc.options?.showBarcode,
+      showSignatures:
+        request.showSignatures ??
+        override?.showSignatures ??
+        settings.showSignatures ??
+        request.doc.options?.showSignatures,
+    },
+    docOptionsSnapshot: request.doc.options as Record<string, unknown> | undefined,
+  };
+}
+
 function labelsFor(rtl: boolean, labels?: Partial<InvoiceLabels>): InvoiceLabels {
   return {
     invoice: rtl ? "المستند" : "Document",

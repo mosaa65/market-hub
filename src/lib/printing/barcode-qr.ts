@@ -81,6 +81,37 @@ export function generateBarcodeSvg(value: string, height = 44): string {
 }
 
 /**
+ * Builds a standardized QR payload for a printed document.
+ * Keeps the informational lines, but makes the document identity explicit
+ * (id + number) so scanning identifies the exact record, not just text.
+ */
+export function buildDocumentQrPayload(doc: {
+  id?: string | number;
+  number?: string;
+  date?: string;
+  total?: number;
+  tax?: number;
+}): string {
+  const parts: string[] = [];
+  if (doc.id !== undefined && doc.id !== null && String(doc.id).length > 0) {
+    parts.push(`DocID: ${doc.id}`);
+  }
+  if (doc.number) {
+    parts.push(`Invoice: ${doc.number}`);
+  }
+  if (doc.date) {
+    parts.push(`Date: ${doc.date}`);
+  }
+  if (doc.total !== undefined) {
+    parts.push(`Total: ${doc.total}`);
+  }
+  if (doc.tax !== undefined) {
+    parts.push(`Tax: ${doc.tax}`);
+  }
+  return parts.join("\n");
+}
+
+/**
  * Generates an SVG QR Code synchronously for invoices and receipts.
  */
 export function generateQrCodeSvg(text: string, sizePx = 110): string {

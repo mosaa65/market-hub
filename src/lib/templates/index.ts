@@ -71,17 +71,11 @@ export function getTemplateRenderer(
   if (id === "thermal-milling") return renderThermalMillingTemplate;
   if (id === "thermal-qr") return renderThermalQrTemplate;
   if (id === "milling-clean") return renderMillingCleanTemplate;
-  if (id === "milling-master") {
-    return (doc, labels, rtl, options) => {
-      if (
-        options?.paperProfileId?.startsWith("thermal") ||
-        doc.options?.paperSize?.startsWith("thermal")
-      ) {
-        return renderMillingThermalTemplate(doc, labels, rtl, options);
-      }
-      return renderMillingMasterTemplate(doc, labels, rtl, options);
-    };
-  }
+  // "milling-master" يعيد قالب الخدمات/التسليم فقط. لا يوجد تبديل ضمني
+  // إلى "milling-thermal" حسب الورق — القالب يُختار صراحةً لا بالاستنتاج،
+  // حتى لا يرى الموظف قالبًا مختلفًا عمّا اختاره. القالب الحراري يقابله
+  // المعرّف الصريح "milling-thermal".
+  if (id === "milling-master") return renderMillingMasterTemplate;
   if (id === "formal")
     return (doc, labels, rtl, options) => renderFormalTemplate(doc, labels, rtl, options);
 
@@ -194,6 +188,7 @@ registerTemplate(
     id: "thermal-milling",
     // الاسم المؤسسي المعروض — يُحفظ المعرّف "thermal-milling" كما هو
     // لأن الإعدادات والمخازن والتجاوزات المحفوظة تعتمد عليه.
+    // ملاحظة: لا علاقة له بـ "milling-thermal" (قالب سندات المطحنة الحراري).
     nameAr: "قالب الإيصال الحراري الاحترافي",
     nameEn: "Professional Thermal Receipt",
     category: "thermal",
@@ -246,6 +241,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "milling-thermal",
+    // ملاحظة: "milling-thermal" يختلف عن "thermal-milling":
+    // هذا سندات وتذاكر المطحنة، وذاك الإيصال الحراري الاحترافي العام.
     nameAr: "قالب سندات وتذاكر المطحنة الحراري",
     nameEn: "Milling Service Thermal Receipt",
     category: "thermal",
@@ -259,8 +256,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "milling-master",
-    nameAr: "قالب خدمات المطحنة والتسليم المعتمد",
-    nameEn: "Milling Service & Delivery Master",
+    nameAr: "قالب خدمات المطحنة والتسليم المعتمد (A4/A5)",
+    nameEn: "Milling Service & Delivery Master (A4/A5)",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],

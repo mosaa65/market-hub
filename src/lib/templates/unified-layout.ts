@@ -30,7 +30,11 @@ import {
 import { numberToArabicWords } from "./tafqeet";
 import { PRINT_THEMES, deriveThemeTokens, type PrintTheme } from "@/lib/printing/themes";
 import { getCachedCompanyProfile, type CompanyProfile } from "@/lib/printing/company-profile";
-import { generateBarcodeSvg, generateQrCodeSvg } from "@/lib/printing/barcode-qr";
+import {
+  buildDocumentQrPayload,
+  generateBarcodeSvg,
+  generateQrCodeSvg,
+} from "@/lib/printing/barcode-qr";
 import { getUnifiedPrintSettings } from "@/lib/printing/settings";
 import {
   renderUniversalFooter,
@@ -776,16 +780,16 @@ export function renderUnifiedLayout(
     ...options,
   };
 
-  const qrPayload = [
-    `Seller: ${company.name || "Company"}`,
-    `Invoice: ${doc.number}`,
-    `Date: ${formatPrintedDateTime(doc.date)}`,
-    `Total: ${doc.total || 0} ${c}`,
-  ].join("\n");
+  const qrPayload = buildDocumentQrPayload({
+    id: doc.id,
+    number: doc.number,
+    date: formatPrintedDateTime(doc.date),
+    total: doc.total || 0,
+  });
 
   const barcodeSvg =
     opts.showBarcode !== false && doc.number ? generateBarcodeSvg(doc.number, isA5 ? 14 : 18) : "";
-  const qrSvg = opts.showQrCode !== false ? generateQrCodeSvg(qrPayload, isA5 ? 40 : 50) : "";
+  const qrSvg = opts.showQrCode ? generateQrCodeSvg(qrPayload, isA5 ? 40 : 50) : "";
 
   // لقطة المستند (بيانات المنشأة وقت الفاتورة) أولًا، ثم البروفايل —
   // البروفايل نفسه يحمل افتراضيات المنصة عند غياب بيانات المنشأة.
