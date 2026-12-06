@@ -1005,23 +1005,6 @@ export function LuxuryPrintPreviewModal({
             </div>
 
             <div className="hidden shrink-0 space-y-2 border-t border-border/80 bg-muted/30 p-3 md:block">
-              <Button
-                type="button"
-                disabled={isPrinting}
-                onClick={handlePrint}
-                className="h-10 w-full gap-2 rounded-md font-bold"
-              >
-                <Printer className="h-4 w-4" />
-                <span>
-                  طباعة الآن (
-                  {isThermal
-                    ? activePaper === "thermal-80"
-                      ? "80 مم"
-                      : "58 مم"
-                    : activePaper.toUpperCase()}
-                  )
-                </span>
-              </Button>
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
@@ -1070,14 +1053,35 @@ export function LuxuryPrintPreviewModal({
                   <span className="truncate">رسالة نصية</span>
                 </Button>
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={handleModalClose}
-                className="h-9 w-full rounded-md text-muted-foreground"
-              >
-                إغلاق
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  disabled={isPrinting}
+                  onClick={handlePrint}
+                  className="h-10 min-w-0 flex-1 gap-2 rounded-md px-2 font-bold"
+                >
+                  <Printer className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    طباعة الآن (
+                    {isThermal
+                      ? activePaper === "thermal-80"
+                        ? "80 مم"
+                        : "58 مم"
+                      : activePaper.toUpperCase()}
+                    )
+                  </span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleModalClose}
+                  aria-label="إلغاء وإغلاق معاينة الفاتورة"
+                  className="h-10 shrink-0 gap-1 rounded-md px-2 text-xs text-muted-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  إلغاء
+                </Button>
+              </div>
             </div>
 
             <div
