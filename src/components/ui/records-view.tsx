@@ -62,6 +62,8 @@ export interface RecordsViewProps<T> {
   viewMode: RecordsViewMode;
   /** Shared toolbar rendered above the selected record presentation. */
   toolbar?: React.ReactNode;
+  /** Specialized record layouts that retain their domain-specific markup. */
+  customContent?: React.ReactNode;
 
   /* ---- Table mode ---- */
   columns?: DataTableColumn<T>[];
@@ -120,6 +122,7 @@ export function RecordsView<T>({
   getRowId,
   viewMode,
   toolbar,
+  customContent,
   columns,
   sort = null,
   onSortChange,
@@ -147,6 +150,15 @@ export function RecordsView<T>({
 }: RecordsViewProps<T>) {
   const isEmpty = !loading && !error && rows.length === 0;
   const toolbarSurface = toolbar ? <RecordsToolbarSurface>{toolbar}</RecordsToolbarSurface> : null;
+
+  if (customContent !== undefined) {
+    return (
+      <div className={cn("min-w-0", className)}>
+        {toolbarSurface}
+        {customContent}
+      </div>
+    );
+  }
 
   if (error && viewMode !== "table") {
     return (

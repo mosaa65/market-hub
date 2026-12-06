@@ -547,58 +547,6 @@ function CatalogTable({ tab }: { tab: Tab }) {
 
   return (
     <div className="space-y-4">
-      <RecordsToolbar
-        searchValue={q}
-        onSearchChange={setQ}
-        searchPlaceholder={lang === "ar" ? `ابحث في ${tabTitle}` : `Search ${tabTitle}`}
-        resultCount={sorted.length}
-        searchLoading={isFetching && !isLoading}
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        end={
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={sorted.length === 0}
-            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground shadow-xs transition hover:bg-muted hover:text-foreground disabled:opacity-40 active:scale-95"
-          >
-            <Download className="size-3.5" />
-            <span>{lang === "ar" ? "تصدير" : "Export"}</span>
-          </button>
-        }
-        action={
-          <PrimaryAction
-            label={newLabel}
-            icon={<Plus className="size-4" />}
-            onClick={() => openEditor()}
-          />
-        }
-      >
-        {tab === "models" && makesList.length > 0 ? (
-          <div className="flex items-center gap-2">
-            <label className="sr-only" htmlFor="catalog-make-filter">
-              {lang === "ar" ? "تصفية الماركة" : "Filter by make"}
-            </label>
-            <div className="relative">
-              <select
-                id="catalog-make-filter"
-                value={filterMakeId}
-                onChange={(e) => setFilterMakeId(e.target.value)}
-                className="h-10 appearance-none rounded-xl border border-border/80 bg-card px-3 pe-9 text-xs font-medium text-foreground outline-none transition hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">{lang === "ar" ? "جميع الماركات" : "All makes"}</option>
-                {makesList.map((make) => (
-                  <option key={make.id} value={make.id}>
-                    {lang === "ar" ? make.name_ar || make.name : make.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            </div>
-          </div>
-        ) : null}
-      </RecordsToolbar>
-
       {tab === "units" && (
         <QuickAddUnits
           existingNames={existingUnitNames}
@@ -610,6 +558,60 @@ function CatalogTable({ tab }: { tab: Tab }) {
       )}
 
       <RecordsView<Item>
+        toolbar={
+          <RecordsToolbar
+            sticky={false}
+            searchValue={q}
+            onSearchChange={setQ}
+            searchPlaceholder={lang === "ar" ? `ابحث في ${tabTitle}` : `Search ${tabTitle}`}
+            resultCount={sorted.length}
+            searchLoading={isFetching && !isLoading}
+            viewMode={viewMode}
+            onViewModeChange={setViewMode}
+            end={
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={sorted.length === 0}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-muted-foreground shadow-xs transition hover:bg-muted hover:text-foreground disabled:opacity-40 active:scale-95"
+              >
+                <Download className="size-3.5" />
+                <span>{lang === "ar" ? "تصدير" : "Export"}</span>
+              </button>
+            }
+            action={
+              <PrimaryAction
+                label={newLabel}
+                icon={<Plus className="size-4" />}
+                onClick={() => openEditor()}
+              />
+            }
+          >
+            {tab === "models" && makesList.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <label className="sr-only" htmlFor="catalog-make-filter">
+                  {lang === "ar" ? "تصفية الماركة" : "Filter by make"}
+                </label>
+                <div className="relative">
+                  <select
+                    id="catalog-make-filter"
+                    value={filterMakeId}
+                    onChange={(e) => setFilterMakeId(e.target.value)}
+                    className="h-10 appearance-none rounded-xl border border-border/80 bg-card px-3 pe-9 text-xs font-medium text-foreground outline-none transition hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  >
+                    <option value="">{lang === "ar" ? "جميع الماركات" : "All makes"}</option>
+                    {makesList.map((make) => (
+                      <option key={make.id} value={make.id}>
+                        {lang === "ar" ? make.name_ar || make.name : make.name}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute end-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                </div>
+              </div>
+            ) : null}
+          </RecordsToolbar>
+        }
         rows={sorted}
         getRowId={(item) => item.id}
         viewMode={viewMode}

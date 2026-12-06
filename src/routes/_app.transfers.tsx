@@ -44,6 +44,7 @@ import {
   type SortOption,
 } from "@/components/ui/table-toolbar";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
+import { RecordsView } from "@/components/ui/records-view";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { PrimaryAction } from "@/components/ui/primary-action";
@@ -649,287 +650,315 @@ function TransfersPage() {
       </div>
 
       {/* ─── Toolbar: search + filters + sort + view toggle + quick pills ─── */}
-      <div className="pt-2 sm:pt-3.5">
-        <TableToolbar
-          sticky
-          lang={lang}
-          search={{
-            value: query,
-            onValueChange: setQuery,
-            placeholder: t("transfers.search_placeholder"),
-            resultCount: rows.length,
-            loading: isFetching && !isLoading,
-          }}
-          filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-          sort={{
-            options: sortOptions,
-            value: sort?.key ?? "",
-            onValueChange: (v) => setSort(v ? { key: v, direction: "asc" } : null),
-            label: t("transfers.sort.label"),
-          }}
-          viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-          action={
-            <PrimaryAction
-              label={t("transfers.new")}
-              icon={<Plus />}
+      <RecordsView<TransferRow>
+        rows={sortedRows}
+        getRowId={(row) => row.id}
+        viewMode={viewMode}
+        loading={isLoading}
+        error={error instanceof Error ? error : null}
+        onRetry={() => void refetch()}
+        toolbar={
+          <div className="pt-2 sm:pt-3.5">
+            <TableToolbar
+              sticky={false}
+              lang={lang}
+              search={{
+                value: query,
+                onValueChange: setQuery,
+                placeholder: t("transfers.search_placeholder"),
+                resultCount: rows.length,
+                loading: isFetching && !isLoading,
+              }}
+              filters={{
+                definitions: filterDefinitions,
+                values: filters,
+                onValueChange: setFilters,
+              }}
+              sort={{
+                options: sortOptions,
+                value: sort?.key ?? "",
+                onValueChange: (v) => setSort(v ? { key: v, direction: "asc" } : null),
+                label: t("transfers.sort.label"),
+              }}
+              viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+              action={
+                <PrimaryAction
+                  label={t("transfers.new")}
+                  icon={<Plus />}
 
-              onClick={() => setOpen(true)}
-            />
-          }
-        >
-          {/* Quick filters — visible in cards, list AND table alike. */}
-          <QuickFilterBar
-            value={quickFilter}
-            onChange={(id) => setQuickFilter(id as "all")}
-            items={[
-              { id: "all", label: t("transfers.quick.all"), count: rows.length, tone: "primary" },
-              {
-                id: "incoming",
-                label: t("transfers.quick.incoming"),
-                count: rows.filter((r) => r.status === "completed" || r.status === "pending")
-                  .length,
-                tone: "success",
-              },
-              {
-                id: "outgoing",
-                label: t("transfers.quick.outgoing"),
-                count: rows.filter((r) => r.status === "draft" || r.status === "cancelled").length,
-                tone: "info",
-              },
-            ]}
-          />
-        </TableToolbar>
-      </div>
+                  onClick={() => setOpen(true)}
+                />
+              }
+            >
+              {/* Quick filters — visible in cards, list AND table alike. */}
+              <QuickFilterBar
+                value={quickFilter}
+                onChange={(id) => setQuickFilter(id as "all")}
+                items={[
+                  {
+                    id: "all",
+                    label: t("transfers.quick.all"),
+                    count: rows.length,
+                    tone: "primary",
+                  },
+                  {
+                    id: "incoming",
+                    label: t("transfers.quick.incoming"),
+                    count: rows.filter((r) => r.status === "completed" || r.status === "pending")
+                      .length,
+                    tone: "success",
+                  },
+                  {
+                    id: "outgoing",
+                    label: t("transfers.quick.outgoing"),
+                    count: rows.filter((r) => r.status === "draft" || r.status === "cancelled")
+                      .length,
+                    tone: "info",
+                  },
+                ]}
+              />
+            </TableToolbar>
+          </div>
+        }
+        customContent={
+          <>
+            {/* ─── Grid view ─── */}
+            {viewMode === "cards" ? (
+              <div className="space-y-4">
+                {isLoading ? (
+                  <RecordsSkeleton mode="cards" />
+                ) : sortedRows.length === 0 ? (
+                  emptyState
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+                      {sortedRows.map((r) => (
+                        <div
+                          key={r.id}
+                          className={`card-mullak group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-r-4 p-4 transition-all duration-200 sm:p-5 ${
+                            r.status === "completed"
+                              ? "border-r-emerald-500 hover:border-emerald-500/60"
+                              : r.status === "cancelled"
+                                ? "border-r-red-500 hover:border-red-500/60"
+                                : r.status === "draft"
+                                  ? "border-r-muted-foreground/40 hover:border-border"
+                                  : "border-r-amber-500 hover:border-amber-500/60"
+                          }`}
+                        >
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 truncate rounded-md border border-border/60 bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                              {r.transfer_number ?? "—"}
+                            </span>
+                            <StatusBadge tone={statusTone(r.status)} dot>
+                              {statusLabel(r.status)}
+                            </StatusBadge>
+                          </div>
 
-      {/* ─── Grid view ─── */}
-      {viewMode === "cards" ? (
-        <div className="space-y-4">
-          {isLoading ? (
-            <RecordsSkeleton mode="cards" />
-          ) : sortedRows.length === 0 ? (
-            emptyState
-          ) : (
-            <>
-              <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
-                {sortedRows.map((r) => (
-                  <div
-                    key={r.id}
-                    className={`card-mullak group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-r-4 p-4 transition-all duration-200 sm:p-5 ${
-                      r.status === "completed"
-                        ? "border-r-emerald-500 hover:border-emerald-500/60"
-                        : r.status === "cancelled"
-                          ? "border-r-red-500 hover:border-red-500/60"
-                          : r.status === "draft"
-                            ? "border-r-muted-foreground/40 hover:border-border"
-                            : "border-r-amber-500 hover:border-amber-500/60"
-                    }`}
-                  >
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 truncate rounded-md border border-border/60 bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
-                        {r.transfer_number ?? "—"}
-                      </span>
-                      <StatusBadge tone={statusTone(r.status)} dot>
-                        {statusLabel(r.status)}
-                      </StatusBadge>
-                    </div>
+                          <div className="mb-3 space-y-1.5">
+                            <div className="flex items-center gap-1.5 text-xs text-foreground">
+                              <Warehouse className="size-3.5 shrink-0 text-muted-foreground" />
+                              <span className="truncate">
+                                {label(r.from?.name, r.from?.name_ar)}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 ps-1 text-[11px] text-muted-foreground">
+                              <ArrowRightLeft className="size-3 shrink-0 text-primary" />
+                              <span>{t("transfers.to_short")}</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                              <Warehouse className="size-3.5 shrink-0 text-muted-foreground" />
+                              <span className="truncate">{label(r.to?.name, r.to?.name_ar)}</span>
+                            </div>
+                          </div>
 
-                    <div className="mb-3 space-y-1.5">
-                      <div className="flex items-center gap-1.5 text-xs text-foreground">
-                        <Warehouse className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{label(r.from?.name, r.from?.name_ar)}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 ps-1 text-[11px] text-muted-foreground">
-                        <ArrowRightLeft className="size-3 shrink-0 text-primary" />
-                        <span>{t("transfers.to_short")}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                        <Warehouse className="size-3.5 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{label(r.to?.name, r.to?.name_ar)}</span>
-                      </div>
-                    </div>
+                          {r.note && (
+                            <p className="mb-3 line-clamp-1 text-[11px] text-muted-foreground/80">
+                              {r.note}
+                            </p>
+                          )}
 
-                    {r.note && (
-                      <p className="mb-3 line-clamp-1 text-[11px] text-muted-foreground/80">
-                        {r.note}
-                      </p>
-                    )}
-
-                    <div className="mt-auto flex items-end justify-between gap-2 border-t border-border/60 pt-3">
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-medium text-muted-foreground">
-                          {t("transfers.items")}
-                        </p>
-                        <p className="font-mono text-lg font-bold tracking-tight text-foreground">
-                          {itemCount(r).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="text-end">
-                        <p className="text-[10px] font-medium text-muted-foreground">
-                          {t("transfers.qty")}
-                        </p>
-                        <p className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">
-                          {qtyCell(totalQty(r))}
-                        </p>
-                        <p className="font-mono text-[10px] text-muted-foreground/70">
-                          {formatFormalDate(r.created_at, { isRtl: lang === "ar" })}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {hasNextPage && (
-                <div className="flex justify-center pt-4">
-                  <button
-                    onClick={() => void fetchNextPage()}
-                    disabled={isFetchingNextPage}
-                    className="flex items-center gap-2 rounded-2xl border border-border/80 bg-surface px-6 py-2.5 text-xs font-bold text-foreground shadow-sm transition hover:bg-surface-2 active:scale-95 disabled:opacity-50"
-                  >
-                    {isFetchingNextPage ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        <span>{t("transfers.loading_more")}</span>
-                      </>
-                    ) : (
-                      <span>{t("transfers.load_more")}</span>
-                    )}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      ) : viewMode === "list" ? (
-        /* ─── List view ─── */
-        <div className="space-y-3">
-          {isLoading ? (
-            <RecordsSkeleton mode="list" />
-          ) : sortedRows.length === 0 ? (
-            emptyState
-          ) : (
-            <>
-              <div className="space-y-2.5">
-                {sortedRows.map((r) => (
-                  <div
-                    key={r.id}
-                    className="card-mullak group relative flex flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:p-4 md:flex-row md:items-center"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <span
-                        aria-hidden
-                        className={`h-11 w-1.5 shrink-0 rounded-full sm:h-12 ${
-                          r.status === "completed"
-                            ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
-                            : r.status === "cancelled"
-                              ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.45)]"
-                              : r.status === "draft"
-                                ? "bg-muted-foreground/30"
-                                : "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
-                        }`}
-                      />
-                      <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground">
-                        <ArrowRightLeft className="size-5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h4 className="truncate font-mono text-sm font-bold leading-snug text-foreground">
-                            {r.transfer_number ?? "—"}
-                          </h4>
-                          <StatusBadge tone={statusTone(r.status)} dot>
-                            {statusLabel(r.status)}
-                          </StatusBadge>
+                          <div className="mt-auto flex items-end justify-between gap-2 border-t border-border/60 pt-3">
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-medium text-muted-foreground">
+                                {t("transfers.items")}
+                              </p>
+                              <p className="font-mono text-lg font-bold tracking-tight text-foreground">
+                                {itemCount(r).toLocaleString()}
+                              </p>
+                            </div>
+                            <div className="text-end">
+                              <p className="text-[10px] font-medium text-muted-foreground">
+                                {t("transfers.qty")}
+                              </p>
+                              <p className="font-mono text-xs font-semibold tabular-nums text-muted-foreground">
+                                {qtyCell(totalQty(r))}
+                              </p>
+                              <p className="font-mono text-[10px] text-muted-foreground/70">
+                                {formatFormalDate(r.created_at, { isRtl: lang === "ar" })}
+                              </p>
+                            </div>
+                          </div>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                          <span className="inline-flex items-center gap-1 text-[10px]">
-                            <Warehouse className="size-2.5" />
-                            {label(r.from?.name, r.from?.name_ar)}
-                          </span>
-                          <ArrowRightLeft className="size-3 text-primary" />
-                          <span className="inline-flex items-center gap-1 text-[10px]">
-                            <Warehouse className="size-2.5" />
-                            {label(r.to?.name, r.to?.name_ar)}
-                          </span>
-                          {r.note && <span className="truncate text-[10px]">— {r.note}</span>}
-                        </div>
-                      </div>
+                      ))}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-3 border-t border-border/50 pt-2 ps-4 text-xs sm:gap-4 md:border-t-0 md:pt-0">
-                      <span className="hidden sm:inline-flex">
-                        <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
-                      </span>
-                      <div className="text-end">
-                        <p className="font-mono text-base font-bold tracking-tight text-foreground">
-                          {itemCount(r).toLocaleString()}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">{t("transfers.items")}</p>
+                    {hasNextPage && (
+                      <div className="flex justify-center pt-4">
+                        <button
+                          onClick={() => void fetchNextPage()}
+                          disabled={isFetchingNextPage}
+                          className="flex items-center gap-2 rounded-2xl border border-border/80 bg-surface px-6 py-2.5 text-xs font-bold text-foreground shadow-sm transition hover:bg-surface-2 active:scale-95 disabled:opacity-50"
+                        >
+                          {isFetchingNextPage ? (
+                            <>
+                              <Loader2 className="size-4 animate-spin" />
+                              <span>{t("transfers.loading_more")}</span>
+                            </>
+                          ) : (
+                            <span>{t("transfers.load_more")}</span>
+                          )}
+                        </button>
                       </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {hasNextPage && (
-                <div className="flex justify-center pt-4">
-                  <button
-                    onClick={() => void fetchNextPage()}
-                    disabled={isFetchingNextPage}
-                    className="flex items-center gap-2 rounded-2xl border border-border/80 bg-surface px-6 py-2.5 text-xs font-bold text-foreground shadow-sm transition hover:bg-surface-2 active:scale-95 disabled:opacity-50"
-                  >
-                    {isFetchingNextPage ? (
-                      <>
-                        <Loader2 className="size-4 animate-spin" />
-                        <span>{t("transfers.loading_more")}</span>
-                      </>
-                    ) : (
-                      <span>{t("transfers.load_more")}</span>
                     )}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      ) : (
-        /* ─── Classic table view with infinite scroll sentinel ─── */
-        <div className="panel-elevated -mx-1 overflow-hidden rounded-2xl border border-border/70 sm:mx-0">
-          <DataTable
-            className="px-0"
-            columns={columns}
-            rows={displayRows}
-            rowKey={(r) => r.id}
-            loading={isLoading}
-            initialLoading={isLoading}
-            refreshing={isFetching && !isLoading && !isFetchingNextPage}
-            error={(error as Error) ?? null}
-            onRetry={() => refetch()}
-            sort={sort}
-            onSortChange={setSort}
-            infinite
-            hasMore={Boolean(hasNextPage)}
-            onLoadMore={() => {
-              if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-            }}
-            loadingMore={isFetchingNextPage}
-            pageSize={TRANSFERS_PAGE_SIZE}
-            totalCount={rows.length}
-            minWidth={1050}
-            horizontalScroll={tableUsesHorizontalScroll}
-            stickyHeader
-            empty={{
-              icon: <ArrowRightLeft />,
-              title: t("transfers.empty"),
-              description: t("transfers.empty_hint"),
-              action: (
-                <Button size="sm" icon={<Plus />} onClick={() => setOpen(true)}>
-                  {t("transfers.new")}
-                </Button>
-              ),
-            }}
-          />
-        </div>
-      )}
+                  </>
+                )}
+              </div>
+            ) : viewMode === "list" ? (
+              /* ─── List view ─── */
+              <div className="space-y-3">
+                {isLoading ? (
+                  <RecordsSkeleton mode="list" />
+                ) : sortedRows.length === 0 ? (
+                  emptyState
+                ) : (
+                  <>
+                    <div className="space-y-2.5">
+                      {sortedRows.map((r) => (
+                        <div
+                          key={r.id}
+                          className="card-mullak group relative flex flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:p-4 md:flex-row md:items-center"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <span
+                              aria-hidden
+                              className={`h-11 w-1.5 shrink-0 rounded-full sm:h-12 ${
+                                r.status === "completed"
+                                  ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
+                                  : r.status === "cancelled"
+                                    ? "bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.45)]"
+                                    : r.status === "draft"
+                                      ? "bg-muted-foreground/30"
+                                      : "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+                              }`}
+                            />
+                            <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition-all group-hover:scale-105 group-hover:bg-primary group-hover:text-primary-foreground">
+                              <ArrowRightLeft className="size-5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="truncate font-mono text-sm font-bold leading-snug text-foreground">
+                                  {r.transfer_number ?? "—"}
+                                </h4>
+                                <StatusBadge tone={statusTone(r.status)} dot>
+                                  {statusLabel(r.status)}
+                                </StatusBadge>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                                <span className="inline-flex items-center gap-1 text-[10px]">
+                                  <Warehouse className="size-2.5" />
+                                  {label(r.from?.name, r.from?.name_ar)}
+                                </span>
+                                <ArrowRightLeft className="size-3 text-primary" />
+                                <span className="inline-flex items-center gap-1 text-[10px]">
+                                  <Warehouse className="size-2.5" />
+                                  {label(r.to?.name, r.to?.name_ar)}
+                                </span>
+                                {r.note && <span className="truncate text-[10px]">— {r.note}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-3 border-t border-border/50 pt-2 ps-4 text-xs sm:gap-4 md:border-t-0 md:pt-0">
+                            <span className="hidden sm:inline-flex">
+                              <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
+                            </span>
+                            <div className="text-end">
+                              <p className="font-mono text-base font-bold tracking-tight text-foreground">
+                                {itemCount(r).toLocaleString()}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                {t("transfers.items")}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {hasNextPage && (
+                      <div className="flex justify-center pt-4">
+                        <button
+                          onClick={() => void fetchNextPage()}
+                          disabled={isFetchingNextPage}
+                          className="flex items-center gap-2 rounded-2xl border border-border/80 bg-surface px-6 py-2.5 text-xs font-bold text-foreground shadow-sm transition hover:bg-surface-2 active:scale-95 disabled:opacity-50"
+                        >
+                          {isFetchingNextPage ? (
+                            <>
+                              <Loader2 className="size-4 animate-spin" />
+                              <span>{t("transfers.loading_more")}</span>
+                            </>
+                          ) : (
+                            <span>{t("transfers.load_more")}</span>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            ) : (
+              /* ─── Classic table view with infinite scroll sentinel ─── */
+              <div className="panel-elevated -mx-1 overflow-hidden rounded-2xl border border-border/70 sm:mx-0">
+                <DataTable
+                  className="px-0"
+                  columns={columns}
+                  rows={displayRows}
+                  rowKey={(r) => r.id}
+                  loading={isLoading}
+                  initialLoading={isLoading}
+                  refreshing={isFetching && !isLoading && !isFetchingNextPage}
+                  error={(error as Error) ?? null}
+                  onRetry={() => refetch()}
+                  sort={sort}
+                  onSortChange={setSort}
+                  infinite
+                  hasMore={Boolean(hasNextPage)}
+                  onLoadMore={() => {
+                    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+                  }}
+                  loadingMore={isFetchingNextPage}
+                  pageSize={TRANSFERS_PAGE_SIZE}
+                  totalCount={rows.length}
+                  minWidth={1050}
+                  horizontalScroll={tableUsesHorizontalScroll}
+                  stickyHeader
+                  stickyTop="var(--records-toolbar-height, 0px)"
+                  empty={{
+                    icon: <ArrowRightLeft />,
+                    title: t("transfers.empty"),
+                    description: t("transfers.empty_hint"),
+                    action: (
+                      <Button size="sm" icon={<Plus />} onClick={() => setOpen(true)}>
+                        {t("transfers.new")}
+                      </Button>
+                    ),
+                  }}
+                />
+              </div>
+            )}
+          </>
+        }
+      />
 
       <p className="px-1 text-[11px] text-muted-foreground/70">{t("transfers.scope_hint")}</p>
 
