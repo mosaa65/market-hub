@@ -847,9 +847,9 @@ function MillingMillPage() {
                                 </div>
                               </div>
 
-                              {/* حقول الإدخال: الأكياس، الوزن، وزر طحن الكل */}
+                              {/* حقول الإدخال: العدد والوزن وزر طحن الكل */}
                               <div className="flex items-center gap-2 sm:w-7/12 sm:justify-end">
-                                {/* حقل الأكياس */}
+                                {/* حقل العدد */}
                                 <div className="flex-1 sm:max-w-[110px]">
                                   <div className="relative">
                                     <input
@@ -1196,9 +1196,9 @@ function MillingMillPage() {
                             </div>
                           </div>
 
-                          {/* حقول الأكياس والوزن */}
+                          {/* حقول العدد والوزن */}
                           <div className="flex items-center gap-2 sm:w-7/12 sm:justify-end">
-                            {/* حقل أكياس الناتج */}
+                            {/* حقل عدد الناتج */}
                             <div className="flex-1 sm:max-w-[120px]">
                               <div className="relative">
                                 <input

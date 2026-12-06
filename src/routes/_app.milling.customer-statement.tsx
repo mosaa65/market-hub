@@ -1209,7 +1209,7 @@ function QuickMillingModal({
   const maxAvailableBags = initialRow ? Number(initialRow.remaining_bags ?? 0) : 9999;
   const maxAvailableKg = initialRow ? Number(initialRow.remaining_kg ?? 0) : 999999;
 
-  // عند تغيير عدد الأكياس المطحونة — مع احتساب تلقائي للوزن
+  // عند تغيير العدد المطحون — مع احتساب تلقائي للوزن
   function handleBagsOutChange(v: string) {
     setBagsOut(v);
     const b = Number(v) || 0;
@@ -1239,7 +1239,7 @@ function QuickMillingModal({
     setOutputs((prev) => prev.filter((_, i) => i !== index));
   }
 
-  // تعديل سطر ناتج — مع حساب تلقائي للوزن من سعة الصنف (أكياس × سعة)
+  // تعديل سطر ناتج — مع حساب تلقائي للوزن من سعة الصنف
   function updateOutputLine(index: number, field: "itemId" | "bags" | "kg", val: any) {
     setOutputs((prev) =>
       prev.map((line, i) => {

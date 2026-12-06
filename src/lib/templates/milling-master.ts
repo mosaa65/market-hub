@@ -371,8 +371,8 @@ export function renderMillingMasterTemplate(
             isDelivery
               ? `<th style="text-align: center;">المسلَّم الآن</th>
                  <th style="text-align: left;">بيان التسليم والملاحظات</th>`
-              : `<th>المواصفات / العبوة</th>
-                 <th style="text-align: center;">الكمية / الأكياس</th>
+                : `<th>المواصفات</th>
+                  <th style="text-align: center;">العدد</th>
                  <th style="text-align: left;">سعر الوحدة</th>
                  <th style="text-align: left;">الإجمالي</th>`
           }
