@@ -143,13 +143,14 @@ export const browserTransport: PrintTransport = {
     const html = job.output.html;
     if (!html) return { ok: false, copiesSent: 0, reason: "unsupported_output" };
     const copies = Math.max(1, Math.min(20, job.copies || 1));
-    for (let i = 0; i < copies; i += 1) openPrintWindow(html);
+    for (let i = 0; i < copies; i += 1) openPrintWindow(html, { title: job.title });
     return { ok: true, copiesSent: copies };
   },
 };
 
 /**
- * تصدير PDF — يمرّر عبر مربّع حوار المتصفح ويُطلب من المستخدم «حفظ كـ PDF».
+ * تصدير PDF — يمرّر عبر نافذة الطباعة عالية الدقة مع تعيين اسم المستند
+ * ليقترح المتصفح تلقائياً حفظه كـ PDF متقن ومتجه 100%.
  * نسخة واحدة فقط: تكرار النافذة لا ينتج ملفات متعددة.
  */
 export const pdfTransport: PrintTransport = {
@@ -161,27 +162,8 @@ export const pdfTransport: PrintTransport = {
     const html = job.output.html;
     if (!html) return { ok: false, copiesSent: 0, reason: "unsupported_output" };
 
-    // مسار PDF منفصل عن الطباعة المباشرة: يُنشئ ملف PDF فعليًا وينزّله،
-    // ولا يفتح نافذة طباعة المتصفح (فتلك وظيفة browserTransport وحده).
-    try {
-      const { exportUnifiedDocumentToPdf, downloadPdfBlob } = await import("./pdf-export");
-      const paperId = (job.output.paperId ?? "a4") as PrintPaperId;
-      const { blob, filename } = await exportUnifiedDocumentToPdf({
-        html,
-        paperId,
-        filename: job.title,
-        title: job.title,
-      });
-      downloadPdfBlob(blob, filename);
-      return { ok: true, copiesSent: 1 };
-    } catch (err) {
-      return {
-        ok: false,
-        copiesSent: 0,
-        reason: "transport_error",
-        message: err instanceof Error ? err.message : String(err),
-      };
-    }
+    openPrintWindow(html, { title: job.title });
+    return { ok: true, copiesSent: 1 };
   },
 };
 

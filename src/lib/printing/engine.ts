@@ -321,9 +321,13 @@ export async function printUnifiedDocument(
     : 1;
 
   const transportId = transportForMethod(method);
+  const docTitle = request.doc?.title || "مستند";
+  const docNumber =
+    request.doc?.number && request.doc.number !== "—" ? `_${request.doc.number}` : "";
+  const suggestedJobTitle = `${docTitle}${docNumber}`.trim();
   const result = await printWithFallback(
     transportId,
-    { output: { html, paperId: resolvedPaperId }, copies, title: request.doc?.title },
+    { output: { html, paperId: resolvedPaperId }, copies, title: suggestedJobTitle },
     context,
   );
   return result;

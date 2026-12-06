@@ -1252,91 +1252,91 @@ export function SalesPage() {
         </div>
 
         {/* ─── Standard VORTEX TableToolbar: Search + Filters + Sort + View Toggle + Action ─── */}
-        <TableToolbar
-          sticky
-          lang={isRtl ? "ar" : "en"}
-          search={{
-            value: search,
-            onValueChange: setSearch,
-            placeholder: isRtl
-              ? "ابحث برقم الفاتورة، العميل، الهاتف... (/)"
-              : "Search invoice #, customer, phone... (/)",
-            resultCount: totalInvoiceCount ?? filteredRows.length,
-          }}
-          filters={{
-            definitions: salesFilterDefinitions,
-            values: filters,
-            onValueChange: setFilters,
-          }}
-          sort={{
-            options: salesSortOptions,
-            value: sortKey,
-            onValueChange: (value) => {
-              setSortKey(value);
-              // Switching to a preset means the operator no longer wants the
-              // column-header order, so drop it rather than letting the table
-              // keep sorting by a column the dropdown no longer shows.
-              setSort(null);
-            },
-            label: isRtl ? "ترتيب" : "Sort",
-          }}
-          viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-          action={
-            <PrimaryAction
-              label={isRtl ? "فاتورة جديدة" : "New Invoice"}
-              icon={<Plus />}
-
-              onClick={() => void navigate({ to: "/pos" })}
-            />
-          }
-        >
-          {/* Quick Filter Tabs — the shared coloured strip, visible in ALL view modes */}
-          <QuickFilterBar
-            value={statusTab}
-            onChange={(id) => setStatusTab(id as StatusTab)}
-            items={[
-              {
-                id: "all",
-                label: isRtl ? "الكل" : "All",
-                count: totalInvoiceCount ?? rows.length,
-                tone: "primary",
-              },
-              {
-                id: "cash",
-                label: isRtl ? "بيع نقدي" : "Cash sale",
-                count: rows.filter((r) => party(r).isCash).length,
-                tone: "info",
-              },
-              {
-                id: "paid",
-                label: isRtl ? "مسددة" : "Paid",
-                count: metrics.paidCount,
-                tone: "success",
-              },
-              {
-                id: "partial",
-                label: isRtl ? "دفع جزئي" : "Partial",
-                count: metrics.partialCount,
-                tone: "warning",
-              },
-              {
-                id: "unpaid",
-                label: isRtl ? "غير مسددة (آجلة)" : "Unpaid",
-                count: metrics.unpaidCount,
-                tone: "danger",
-              },
-              {
-                id: "cancelled",
-                label: isRtl ? "ملغاة" : "Cancelled",
-                count: metrics.cancelledCount,
-                tone: "danger",
-              },
-            ]}
-          />
-        </TableToolbar>
-
-        {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
         <RecordsView<Invoice>
+          toolbar={
+            <TableToolbar
+              sticky={false}
+              lang={isRtl ? "ar" : "en"}
+              search={{
+                value: search,
+                onValueChange: setSearch,
+                placeholder: isRtl
+                  ? "ابحث برقم الفاتورة، العميل، الهاتف... (/)"
+                  : "Search invoice #, customer, phone... (/)",
+                resultCount: totalInvoiceCount ?? filteredRows.length,
+              }}
+              filters={{
+                definitions: salesFilterDefinitions,
+                values: filters,
+                onValueChange: setFilters,
+              }}
+              sort={{
+                options: salesSortOptions,
+                value: sortKey,
+                onValueChange: (value) => {
+                  setSortKey(value);
+                  // Switching to a preset means the operator no longer wants the
+                  // column-header order, so drop it rather than letting the table
+                  // keep sorting by a column the dropdown no longer shows.
+                  setSort(null);
+                },
+                label: isRtl ? "ترتيب" : "Sort",
+              }}
+              viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+              action={
+                <PrimaryAction
+                  label={isRtl ? "فاتورة جديدة" : "New Invoice"}
+                  icon={<Plus />}
+
+                  onClick={() => void navigate({ to: "/pos" })}
+                />
+              }
+            >
+              {/* Quick Filter Tabs — the shared coloured strip, visible in ALL view modes */}
+              <QuickFilterBar
+                value={statusTab}
+                onChange={(id) => setStatusTab(id as StatusTab)}
+                items={[
+                  {
+                    id: "all",
+                    label: isRtl ? "الكل" : "All",
+                    count: totalInvoiceCount ?? rows.length,
+                    tone: "primary",
+                  },
+                  {
+                    id: "cash",
+                    label: isRtl ? "بيع نقدي" : "Cash sale",
+                    count: rows.filter((r) => party(r).isCash).length,
+                    tone: "info",
+                  },
+                  {
+                    id: "paid",
+                    label: isRtl ? "مسددة" : "Paid",
+                    count: metrics.paidCount,
+                    tone: "success",
+                  },
+                  {
+                    id: "partial",
+                    label: isRtl ? "دفع جزئي" : "Partial",
+                    count: metrics.partialCount,
+                    tone: "warning",
+                  },
+                  {
+                    id: "unpaid",
+                    label: isRtl ? "غير مسددة (آجلة)" : "Unpaid",
+                    count: metrics.unpaidCount,
+                    tone: "danger",
+                  },
+                  {
+                    id: "cancelled",
+                    label: isRtl ? "ملغاة" : "Cancelled",
+                    count: metrics.cancelledCount,
+                    tone: "danger",
+                  },
+                ]}
+              />
+            </TableToolbar>
+          }
           rows={filteredRows}
           getRowId={(inv) => inv.id}
           viewMode={viewMode}

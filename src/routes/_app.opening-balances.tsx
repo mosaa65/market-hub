@@ -801,50 +801,64 @@ export function OpeningBalancesPage() {
         />
       </div>
 
-      <RecordsToolbar
-        searchValue={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
-        resultCount={sortedRows.length}
-        filterLabel="فلترة"
-        activeFilterCount={activeFilterCount}
-        onFilterOpen={() => setFiltersOpen(true)}
-        onClearFilters={() => setFilters({})}
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        onSortOpen={() => setSortOpen(true)}
-        sortActive={Boolean(sort?.key)}
-        sortLabel="ترتيب"
-        columns={openingColumns.available}
-        columnVisibility={openingColumns.visibility}
-        onToggleColumn={openingColumns.toggle}
-        onResetColumns={openingColumns.reset}
-      >
-        <QuickFilterBar
-          value={statusFilter}
-          onChange={(id) => setStatusFilter(id as typeof statusFilter)}
-          ariaLabel="فلترة أرصدة الافتتاح السريعة"
-          items={[
-            { id: "all", label: "الكل", count: openingCounts.total, tone: "primary" },
-            { id: "POSTED", label: "المرحَّلة", count: openingCounts.posted, tone: "success" },
-            { id: "DRAFT", label: "المسودات", count: openingCounts.draft, tone: "warning" },
-            { id: "REVERSED", label: "المعكوسة", count: openingCounts.reversed, tone: "danger" },
-          ]}
-        />
-      </RecordsToolbar>
-
-      <RecordsFilterPanel
-        open={filtersOpen}
-        onClose={() => setFiltersOpen(false)}
-        definitions={openingFilterDefinitions}
-        values={filters}
-        onSubmit={(next) => {
-          setFilters(next);
-          setFiltersOpen(false);
-        }}
-      />
-
       <RecordsView
+        toolbar={
+          <>
+            <RecordsToolbar
+              sticky={false}
+              searchValue={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder="بحث في رقم المستند أو التاريخ أو الملاحظات..."
+              resultCount={sortedRows.length}
+              filterLabel="فلترة"
+              activeFilterCount={activeFilterCount}
+              onFilterOpen={() => setFiltersOpen(true)}
+              onClearFilters={() => setFilters({})}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              onSortOpen={() => setSortOpen(true)}
+              sortActive={Boolean(sort?.key)}
+              sortLabel="ترتيب"
+              columns={openingColumns.available}
+              columnVisibility={openingColumns.visibility}
+              onToggleColumn={openingColumns.toggle}
+              onResetColumns={openingColumns.reset}
+            >
+              <QuickFilterBar
+                value={statusFilter}
+                onChange={(id) => setStatusFilter(id as typeof statusFilter)}
+                ariaLabel="فلترة أرصدة الافتتاح السريعة"
+                items={[
+                  { id: "all", label: "الكل", count: openingCounts.total, tone: "primary" },
+                  {
+                    id: "POSTED",
+                    label: "المرحَّلة",
+                    count: openingCounts.posted,
+                    tone: "success",
+                  },
+                  { id: "DRAFT", label: "المسودات", count: openingCounts.draft, tone: "warning" },
+                  {
+                    id: "REVERSED",
+                    label: "المعكوسة",
+                    count: openingCounts.reversed,
+                    tone: "danger",
+                  },
+                ]}
+              />
+            </RecordsToolbar>
+
+            <RecordsFilterPanel
+              open={filtersOpen}
+              onClose={() => setFiltersOpen(false)}
+              definitions={openingFilterDefinitions}
+              values={filters}
+              onSubmit={(next) => {
+                setFilters(next);
+                setFiltersOpen(false);
+              }}
+            />
+          </>
+        }
         rows={sortedRows}
         getRowId={(row) => row.key}
         viewMode={viewMode}

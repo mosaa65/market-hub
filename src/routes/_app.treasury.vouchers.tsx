@@ -1256,54 +1256,54 @@ export function TreasuryVouchersPage() {
       )}
 
       {/* ─── شريط الأدوات الموحّد: بحث + فلترة + فرز + عرض (نظام السجلات الموحّد) ─── */}
-      <TableToolbar
-        sticky
-        lang={isRtl ? "ar" : "en"}
-        search={{
-          value: searchQuery,
-          onValueChange: setSearchQuery,
-          placeholder: isRtl
-            ? "ابحث برقم السند، الطرف، البيان أو المرجع... (/)"
-            : "Search voucher #, party, memo... (/)",
-          resultCount: sortedVouchers.length,
-        }}
-        filters={{
-          definitions: filterDefinitions,
-          values: filters,
-          onValueChange: setFilters,
-        }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            setTableSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-      >
-        {/* الفلتر السريع الموحّد — مرئي في كل أوضاع العرض */}
-        <QuickFilterBar
-          ariaLabel={isRtl ? "فلترة سريعة بالحالة" : "Quick status filter"}
-          value={statusFilter === "ALL" ? "all" : statusFilter}
-          onChange={(id) =>
-            setFilters((prev) => ({
-              ...prev,
-              status: id === "all" ? undefined : id,
-            }))
-          }
-          items={[
-            { id: "all", label: isRtl ? "كل الحالات" : "All", tone: "primary" },
-            { id: "POSTED", label: isRtl ? "مرحّل" : "Posted", tone: "success" },
-            { id: "DRAFT", label: isRtl ? "مسودات" : "Drafts", tone: "warning" },
-            { id: "REVERSED", label: isRtl ? "ملغاة" : "Reversed", tone: "danger" },
-          ]}
-        />
-      </TableToolbar>
-
-      {/* ─── السجلات: جدول / بطاقات / قائمة عبر RecordsView الموحّد ─── */}
       <RecordsView<TreasuryVoucher>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={isRtl ? "ar" : "en"}
+            search={{
+              value: searchQuery,
+              onValueChange: setSearchQuery,
+              placeholder: isRtl
+                ? "ابحث برقم السند، الطرف، البيان أو المرجع... (/)"
+                : "Search voucher #, party, memo... (/)",
+              resultCount: sortedVouchers.length,
+            }}
+            filters={{
+              definitions: filterDefinitions,
+              values: filters,
+              onValueChange: setFilters,
+            }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setTableSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+          >
+            {/* الفلتر السريع الموحّد — مرئي في كل أوضاع العرض */}
+            <QuickFilterBar
+              ariaLabel={isRtl ? "فلترة سريعة بالحالة" : "Quick status filter"}
+              value={statusFilter === "ALL" ? "all" : statusFilter}
+              onChange={(id) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  status: id === "all" ? undefined : id,
+                }))
+              }
+              items={[
+                { id: "all", label: isRtl ? "كل الحالات" : "All", tone: "primary" },
+                { id: "POSTED", label: isRtl ? "مرحّل" : "Posted", tone: "success" },
+                { id: "DRAFT", label: isRtl ? "مسودات" : "Drafts", tone: "warning" },
+                { id: "REVERSED", label: isRtl ? "ملغاة" : "Reversed", tone: "danger" },
+              ]}
+            />
+          </TableToolbar>
+        }
         rows={sortedVouchers}
         getRowId={(v) => v.id}
         viewMode={viewMode}

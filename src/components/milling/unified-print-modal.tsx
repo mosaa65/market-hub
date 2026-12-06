@@ -1081,7 +1081,9 @@ export function printUnifiedTicket(
   thermalWidth: ThermalWidth = "80mm",
 ): void {
   const html = paper === "thermal" ? renderThermalHtml(data, thermalWidth) : renderA4Html(data);
-  openPrintWindow(html);
+  const docTitle = data.stage === "delivery" ? "سند_تسليم" : "سند_طحن";
+  const docNum = data.ticketNumber ? `_${data.ticketNumber}` : "";
+  openPrintWindow(html, { title: `${docTitle}${docNum}` });
 }
 
 function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80mm"): string {

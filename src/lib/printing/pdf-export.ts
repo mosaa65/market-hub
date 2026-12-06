@@ -17,6 +17,7 @@
  */
 
 import { PRINT_PAPERS, type PrintPaperId, type PrintOrientation } from "./paper";
+import { openPrintWindow } from "../print/print-window";
 
 export interface PdfExportOptions {
   /** The complete standalone HTML document string */
@@ -349,4 +350,17 @@ export async function shareOrDownloadPdf(params: {
   return "downloaded";
   // ملاحظة: فشل navigator.share لأي سبب يعيد "downloaded" بحيث يبقى
   // الملف متاحًا للمستخدم — لا نعتبرها مشاركة ناجحة.
+}
+
+/**
+ * يفتح نافذة المتصفح المخصصة لحفظ المستند كملف PDF عالي الجودة والدقة.
+ * يستفيد من محرك المتصفح الأصلي لضمان خطوط عربية سليمة 100% ورسوميات متجهة.
+ */
+export function printDocumentAsPdf(options: {
+  html: string;
+  filename?: string;
+  title?: string;
+}): void {
+  const cleanTitle = sanitizePdfFilename(options.filename, options.title).replace(/\.pdf$/i, "");
+  openPrintWindow(options.html, { title: cleanTitle });
 }

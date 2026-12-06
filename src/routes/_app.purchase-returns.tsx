@@ -416,40 +416,40 @@ function PurchaseReturnsPage() {
       </div>
 
       {/* ─── Standard VORTEX TableToolbar ─── */}
-      <TableToolbar
-        sticky
-        search={{
-          value: search,
-          onValueChange: setSearch,
-          placeholder: isRtl
-            ? "ابحث برقم المرتجع أو اسم المورد أو الملاحظة..."
-            : "Search return #, supplier or note…",
-          resultCount: filtered.length,
-          loading: isFetching && !isLoading,
-        }}
-        filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-        action={
-          <ToolbarAction
-            label={isRtl ? "إنشاء مرتجع مشتريات" : "Create purchase return"}
-            icon={<Plus />}
-            tone="primary"
-            onClick={() => void navigate({ to: "/purchase-returns/new" })}
+      <RecordsView<PurchaseReturn>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder: isRtl
+                ? "ابحث برقم المرتجع أو اسم المورد أو الملاحظة..."
+                : "Search return #, supplier or note…",
+              resultCount: filtered.length,
+              loading: isFetching && !isLoading,
+            }}
+            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+            action={
+              <ToolbarAction
+                label={isRtl ? "إنشاء مرتجع مشتريات" : "Create purchase return"}
+                icon={<Plus />}
+                tone="primary"
+                onClick={() => void navigate({ to: "/purchase-returns/new" })}
+              />
+            }
           />
         }
-      />
-
-      {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
-      <RecordsView<PurchaseReturn>
         rows={sortedRows}
         getRowId={(r) => r.id}
         viewMode={viewMode}

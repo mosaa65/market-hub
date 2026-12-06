@@ -797,58 +797,64 @@ function GeneralLedgerPage() {
             </span>
           </div>
 
-          <TableToolbar
-            lang={ar ? "ar" : "en"}
-            search={{
-              value: search,
-              onValueChange: setSearch,
-              placeholder: ar
-                ? "ابحث برقم القيد أو البيان أو اسم/كود الحساب أو المبلغ…"
-                : "Search entry #, memo, account or amount…",
-              resultCount: visibleRows.length,
-            }}
-            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-            sort={{ options: sortOptions, value: sortKey, onValueChange: setSortKey }}
-            viewToggle={
-              <RecordsViewToggle
-                value={viewMode}
-                onChange={setViewMode}
-                modes={["table", "cards", "list"]}
-              />
-            }
-          >
-            {ledgerSources.length > 0 ? (
-              <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
-                <button
-                  type="button"
-                  onClick={() => setSourceFilter("ALL")}
-                  className={quietChipClass(sourceFilter === "ALL")}
-                  aria-pressed={sourceFilter === "ALL"}
-                >
-                  <span>{ar ? "كل المصادر" : "All sources"}</span>
-                  <span className="font-mono text-[10px] opacity-75">{rows.length}</span>
-                </button>
-                {ledgerSources.map((source) => {
-                  const active = sourceFilter === source;
-                  const count = rows.filter((r) => r.source_type === source).length;
-                  return (
-                    <button
-                      key={source}
-                      type="button"
-                      onClick={() => setSourceFilter(active ? "ALL" : source)}
-                      className={quietChipClass(active)}
-                      aria-pressed={active}
-                    >
-                      <span>{sourceLabel(source)}</span>
-                      <span className="font-mono text-[10px] opacity-75">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </TableToolbar>
-
           <RecordsView<LedgerRow>
+            toolbar={
+              <TableToolbar
+                sticky={false}
+                lang={ar ? "ar" : "en"}
+                search={{
+                  value: search,
+                  onValueChange: setSearch,
+                  placeholder: ar
+                    ? "ابحث برقم القيد أو البيان أو اسم/كود الحساب أو المبلغ…"
+                    : "Search entry #, memo, account or amount…",
+                  resultCount: visibleRows.length,
+                }}
+                filters={{
+                  definitions: filterDefinitions,
+                  values: filters,
+                  onValueChange: setFilters,
+                }}
+                sort={{ options: sortOptions, value: sortKey, onValueChange: setSortKey }}
+                viewToggle={
+                  <RecordsViewToggle
+                    value={viewMode}
+                    onChange={setViewMode}
+                    modes={["table", "cards", "list"]}
+                  />
+                }
+              >
+                {ledgerSources.length > 0 ? (
+                  <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
+                    <button
+                      type="button"
+                      onClick={() => setSourceFilter("ALL")}
+                      className={quietChipClass(sourceFilter === "ALL")}
+                      aria-pressed={sourceFilter === "ALL"}
+                    >
+                      <span>{ar ? "كل المصادر" : "All sources"}</span>
+                      <span className="font-mono text-[10px] opacity-75">{rows.length}</span>
+                    </button>
+                    {ledgerSources.map((source) => {
+                      const active = sourceFilter === source;
+                      const count = rows.filter((r) => r.source_type === source).length;
+                      return (
+                        <button
+                          key={source}
+                          type="button"
+                          onClick={() => setSourceFilter(active ? "ALL" : source)}
+                          className={quietChipClass(active)}
+                          aria-pressed={active}
+                        >
+                          <span>{sourceLabel(source)}</span>
+                          <span className="font-mono text-[10px] opacity-75">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </TableToolbar>
+            }
             viewMode={viewMode}
             rows={visibleRows}
             getRowId={(row) => row.id}

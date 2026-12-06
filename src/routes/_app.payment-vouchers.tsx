@@ -834,46 +834,49 @@ function SupplierPaymentVouchersPage() {
       </div>
 
       {/* ─── Unified RecordsToolbar (Search, Filter, Sort, View) ─── */}
-      <RecordsToolbar
-        searchValue={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder={
-          isAr
-            ? "البحث برقم السند، اسم المورد، الهاتف أو البيان..."
-            : "Search voucher #, supplier, notes..."
-        }
-        resultCount={filteredVouchers.length}
-        compactSearch={false}
-        activeFilterCount={register.activeFilterCount}
-        onFilterOpen={register.openFilter}
-        onClearFilters={register.clearFilters}
-        onSortOpen={register.openSort}
-        sortActive={register.sortActive}
-        viewMode={viewMode}
-        onViewModeChange={setViewMode}
-        filterChips={
-          <QuickFilterBar
-            ariaLabel={isAr ? "فلترة سريعة بوسيلة الدفع" : "Quick payment filter"}
-            items={[
-              { id: "all", label: isAr ? "كافة السندات" : "All", count: metrics.totalCount },
-              { id: "cash", label: isAr ? "سندات نقدية" : "Cash", count: metrics.cashCount },
-              { id: "bank", label: isAr ? "بنوك ومصارف" : "Bank", count: metrics.bankCount },
-              {
-                id: "wallet",
-                label: isAr ? "محافظ إلكترونية" : "Wallets",
-                count: metrics.walletCount,
-              },
-              { id: "cheque", label: isAr ? "شيكات" : "Cheques", count: metrics.chequeCount },
-            ]}
-            value={activeTab}
-            onChange={setActiveTab}
-          />
-        }
-      />
-      {register.panels}
-
-      {/* ─── Unified RecordsView (Table & Cards Modes) ─── */}
       <RecordsView<SupplierPaymentRecord>
+        toolbar={
+          <>
+            <RecordsToolbar
+              sticky={false}
+              searchValue={searchQuery}
+              onSearchChange={setSearchQuery}
+              searchPlaceholder={
+                isAr
+                  ? "البحث برقم السند، اسم المورد، الهاتف أو البيان..."
+                  : "Search voucher #, supplier, notes..."
+              }
+              resultCount={filteredVouchers.length}
+              compactSearch={false}
+              activeFilterCount={register.activeFilterCount}
+              onFilterOpen={register.openFilter}
+              onClearFilters={register.clearFilters}
+              onSortOpen={register.openSort}
+              sortActive={register.sortActive}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              filterChips={
+                <QuickFilterBar
+                  ariaLabel={isAr ? "فلترة سريعة بوسيلة الدفع" : "Quick payment filter"}
+                  items={[
+                    { id: "all", label: isAr ? "كافة السندات" : "All", count: metrics.totalCount },
+                    { id: "cash", label: isAr ? "سندات نقدية" : "Cash", count: metrics.cashCount },
+                    { id: "bank", label: isAr ? "بنوك ومصارف" : "Bank", count: metrics.bankCount },
+                    {
+                      id: "wallet",
+                      label: isAr ? "محافظ إلكترونية" : "Wallets",
+                      count: metrics.walletCount,
+                    },
+                    { id: "cheque", label: isAr ? "شيكات" : "Cheques", count: metrics.chequeCount },
+                  ]}
+                  value={activeTab}
+                  onChange={setActiveTab}
+                />
+              }
+            />
+            {register.panels}
+          </>
+        }
         rows={filteredVouchers}
         getRowId={(v) => v.id}
         viewMode={viewMode}

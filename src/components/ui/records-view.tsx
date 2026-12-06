@@ -166,6 +166,11 @@ export function RecordsView<T>({
   if (viewMode === "cards" || viewMode === "list") {
     return (
       <div className={cn("min-w-0", className)}>
+        {toolbar ? (
+          <div className="sticky top-0 z-30 rounded-t-[var(--radius-panel)] border-b border-border/60 bg-surface/90 backdrop-blur-xl">
+            <div className="px-3 py-2.5 sm:px-3.5">{toolbar}</div>
+          </div>
+        ) : null}
         {loading && rows.length === 0 ? (
           <RecordsSkeleton mode={viewMode} />
         ) : (

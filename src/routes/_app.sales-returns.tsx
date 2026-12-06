@@ -468,40 +468,40 @@ function SalesReturnsPage() {
       </div>
 
       {/* ─── Standard VORTEX TableToolbar ─── */}
-      <TableToolbar
-        sticky
-        lang={lang}
-        search={{
-          value: search,
-          onValueChange: setSearch,
-          placeholder: isRtl
-            ? "ابحث برقم المرتجع أو اسم العميل أو الملاحظة..."
-            : "Search return #, customer or note…",
-          resultCount: filtered.length,
-          loading: isFetching && !isLoading,
-        }}
-        filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-        action={
-          <PrimaryAction
-            label={isRtl ? "إنشاء مرتجع مبيعات" : "Create sales return"}
-            icon={<Plus />}
-            onClick={() => void navigate({ to: "/sales-returns/new" })}
+      <RecordsView<SalesReturn>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder: isRtl
+                ? "ابحث برقم المرتجع أو اسم العميل أو الملاحظة..."
+                : "Search return #, customer or note…",
+              resultCount: filtered.length,
+              loading: isFetching && !isLoading,
+            }}
+            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+            action={
+              <PrimaryAction
+                label={isRtl ? "إنشاء مرتجع مبيعات" : "Create sales return"}
+                icon={<Plus />}
+                onClick={() => void navigate({ to: "/sales-returns/new" })}
+              />
+            }
           />
         }
-      />
-
-      {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
-      <RecordsView<SalesReturn>
         rows={sortedRows}
         getRowId={(r) => r.id}
         viewMode={viewMode}

@@ -725,99 +725,99 @@ function SuppliersPage() {
       </div>
 
       {/* ─── Standard VORTEX TableToolbar: Search + Filters + Sort + View T */}
-      <TableToolbar
-        sticky
-        lang={lang}
-        search={{
-          value: search,
-          onValueChange: setSearch,
-          placeholder:
-            lang === "ar"
-              ? "ابحث بالاسم، رقم الهاتف، البريد أو العنوان..."
-              : "Search by name, phone, email, address…",
-          resultCount: filtered.length,
-          loading: isFetching && !loading,
-        }}
-        filters={{
-          definitions: supplierFilterDefinitions,
-          values: filters,
-          onValueChange: setFilters,
-        }}
-        sort={{
-          options: supplierSortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            // A preset replaces whatever the table header had selected.
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-        action={
-          <PrimaryAction
-            label={t("suppliers.new")}
-            icon={<Plus />}
-
-            onClick={() => setEdit({})}
-          />
-        }
-      >
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-x-none">
-          {[
-            {
-              id: "all",
-              label: isRtl ? "الكل" : "All",
-              count: rows.length,
-              active: "border-primary bg-primary text-primary-foreground",
-              idle: "border-border/70 bg-surface/70 text-muted-foreground hover:bg-primary/10 hover:text-primary",
-              badge: "bg-primary/10 text-primary",
-            },
-            {
-              id: "payable",
-              label: isRtl ? "مستحق لهم" : "Payable",
-              count: payableCount,
-              active: "border-amber-600 bg-amber-600 text-white",
-              idle: "border-amber-500/25 bg-amber-500/5 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300",
-              badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-            },
-            {
-              id: "advance",
-              label: isRtl ? "دفعات مقدمة" : "Advance",
-              active: "border-emerald-600 bg-emerald-600 text-white",
-              idle: "border-emerald-500/25 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300",
-              badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-            },
-            {
-              id: "active",
-              label: isRtl ? "النشطين" : "Active",
-              count: activeCount,
-              active: "border-sky-600 bg-sky-600 text-white",
-              idle: "border-sky-500/25 bg-sky-500/5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300",
-              badge: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-            },
-          ].map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilterType(f.id as FilterType)}
-              className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${filterType === f.id ? `${f.active} shadow-xs` : f.idle}`}
-            >
-              <span>{f.label}</span>
-              {f.count !== undefined && (
-                <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${filterType === f.id ? "bg-white/20 text-white" : f.badge}`}
-                >
-                  {toSystemDigits(f.count.toString())}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
-      </TableToolbar>
-
-      {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
       <RecordsView<Supplier>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder:
+                lang === "ar"
+                  ? "ابحث بالاسم، رقم الهاتف، البريد أو العنوان..."
+                  : "Search by name, phone, email, address…",
+              resultCount: filtered.length,
+              loading: isFetching && !loading,
+            }}
+            filters={{
+              definitions: supplierFilterDefinitions,
+              values: filters,
+              onValueChange: setFilters,
+            }}
+            sort={{
+              options: supplierSortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                // A preset replaces whatever the table header had selected.
+                setSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+            action={
+              <PrimaryAction
+                label={t("suppliers.new")}
+                icon={<Plus />}
+
+                onClick={() => setEdit({})}
+              />
+            }
+          >
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-x-none">
+              {[
+                {
+                  id: "all",
+                  label: isRtl ? "الكل" : "All",
+                  count: rows.length,
+                  active: "border-primary bg-primary text-primary-foreground",
+                  idle: "border-border/70 bg-surface/70 text-muted-foreground hover:bg-primary/10 hover:text-primary",
+                  badge: "bg-primary/10 text-primary",
+                },
+                {
+                  id: "payable",
+                  label: isRtl ? "مستحق لهم" : "Payable",
+                  count: payableCount,
+                  active: "border-amber-600 bg-amber-600 text-white",
+                  idle: "border-amber-500/25 bg-amber-500/5 text-amber-700 hover:bg-amber-500/10 dark:text-amber-300",
+                  badge: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                },
+                {
+                  id: "advance",
+                  label: isRtl ? "دفعات مقدمة" : "Advance",
+                  active: "border-emerald-600 bg-emerald-600 text-white",
+                  idle: "border-emerald-500/25 bg-emerald-500/5 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300",
+                  badge: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+                },
+                {
+                  id: "active",
+                  label: isRtl ? "النشطين" : "Active",
+                  count: activeCount,
+                  active: "border-sky-600 bg-sky-600 text-white",
+                  idle: "border-sky-500/25 bg-sky-500/5 text-sky-700 hover:bg-sky-500/10 dark:text-sky-300",
+                  badge: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
+                },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilterType(f.id as FilterType)}
+                  className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition ${filterType === f.id ? `${f.active} shadow-xs` : f.idle}`}
+                >
+                  <span>{f.label}</span>
+                  {f.count !== undefined && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono ${filterType === f.id ? "bg-white/20 text-white" : f.badge}`}
+                    >
+                      {toSystemDigits(f.count.toString())}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </TableToolbar>
+        }
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}

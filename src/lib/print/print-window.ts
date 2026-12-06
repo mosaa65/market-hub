@@ -67,7 +67,12 @@ function preparePrintPageSize(
  * so there is exactly one place that owns the print lifecycle.
  */
 
-export function openPrintWindow(html: string): void {
+export interface OpenPrintWindowOptions {
+  /** Suggested title for the document (used as default PDF file name in Save as PDF) */
+  title?: string;
+}
+
+export function openPrintWindow(html: string, options?: OpenPrintWindowOptions): void {
   if (typeof window === "undefined") return;
 
   const paperMatch =
@@ -78,7 +83,7 @@ export function openPrintWindow(html: string): void {
   const initialHeight = initialProfile.heightMm ?? 297;
 
   const iframe = document.createElement("iframe");
-  iframe.setAttribute("title", "print");
+  iframe.setAttribute("title", options?.title || "print");
   iframe.setAttribute("aria-hidden", "true");
   // Set dimensions matching paper profile right from creation so initial layout calculates accurately
   iframe.style.cssText = `position:fixed;top:0;left:0;width:${initialWidth}mm;height:${initialHeight}mm;border:0;opacity:0;pointer-events:none;z-index:-9999;`;
@@ -123,9 +128,21 @@ export function openPrintWindow(html: string): void {
   iframe.onload = () => {
     void settle().then(() => {
       preparePrintPageSize(iframe, cw, detectedPaperId);
+      const cleanTitle = options?.title?.trim();
+      let prevParentTitle: string | null = null;
+      if (cleanTitle) {
+        cw.document.title = cleanTitle;
+        prevParentTitle = document.title;
+        document.title = cleanTitle;
+      }
       cw.focus();
       cw.print();
-      window.setTimeout(cleanup, 1000);
+      if (prevParentTitle !== null) {
+        window.setTimeout(() => {
+          document.title = prevParentTitle!;
+        }, 2000);
+      }
+      window.setTimeout(cleanup, 2000);
     });
   };
   cw.document.open();

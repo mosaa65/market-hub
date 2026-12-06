@@ -1182,105 +1182,106 @@ export function MillingRecordsPage() {
         شريط الأدوات الموحّد + الفلترة السريعة الموحّدة بنفس ترتيب شاشة المنتجات:
         بحث → فلترة → ترتيب → تبديل العرض → تحديث، ثم شرائح الفلترة السريعة تحته.
       */}
-      <div className="pt-2 sm:pt-3.5">
-        <RecordsToolbar
-          searchValue={search}
-          onSearchChange={setSearch}
-          searchPlaceholder={
-            isRtl
-              ? "بحث برقم السند / العميل / الهاتف / الصنف…"
-              : "Search doc #, customer, phone, item…"
-          }
-          resultCount={sortedRows.length}
-          searchLoading={isRefetching && !isLoading}
-          filterLabel={isRtl ? "فلترة" : "Filter"}
-          activeFilterCount={activeFilterCount}
-          onFilterOpen={() => setFiltersOpen(true)}
-          onClearFilters={() => setFilters({})}
-          sortActive={Boolean(sortKey)}
-          sortLabel={isRtl ? "ترتيب" : "Sort"}
-          onSortOpen={() => setSortOpen(true)}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          end={
-            <button
-              type="button"
-              onClick={() => void refetch()}
-              className="inline-flex h-9 items-center justify-center rounded-full border border-border/70 bg-surface/55 px-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
-              title={isRtl ? "تحديث" : "Refresh"}
-            >
-              <RefreshCw
-                className={cn(
-                  "size-3.5",
-                  (isLoading || isRefetching) && "animate-spin text-primary",
-                )}
-              />
-            </button>
-          }
-        >
-          <QuickFilterBar
-            value={statusTab}
-            onChange={(id) => setStatusTab(id as StatusTab)}
-            ariaLabel={isRtl ? "فلترة سندات المطحنة السريعة" : "Milling voucher quick filters"}
-            items={[
-              {
-                id: "all",
-                label: isRtl ? "الكل" : "All",
-                count: metrics.totalCount,
-                tone: "primary",
-              },
-              {
-                id: "intake",
-                label: isRtl ? "سندات الاستلام" : "Intakes",
-                count: metrics.intakeCount,
-                tone: "warning",
-              },
-              {
-                id: "delivery",
-                label: isRtl ? "سندات التسليم" : "Deliveries",
-                count: metrics.deliveryCount,
-                tone: "success",
-              },
-              {
-                id: "unpaid",
-                label: isRtl ? "بانتظار التحصيل (آجل)" : "Pending Due",
-                count: metrics.unpaidCount,
-                tone: "danger",
-              },
-              {
-                id: "paid",
-                label: isRtl ? "مسدد بالكامل" : "Paid",
-                count: metrics.paidCount,
-                tone: "info",
-              },
-            ]}
-          />
-        </RecordsToolbar>
-
-        <RecordsFilterPanel
-          open={filtersOpen}
-          onClose={() => setFiltersOpen(false)}
-          definitions={millingFilterDefinitions}
-          values={filters}
-          onSubmit={(next) => {
-            setFilters(next);
-            setFiltersOpen(false);
-          }}
-        />
-        <RecordsSortPanel
-          open={sortOpen}
-          onClose={() => setSortOpen(false)}
-          options={millingSortOptions}
-          value={sortKey}
-          onSubmit={(value) => {
-            setSortKey(value);
-            setSortOpen(false);
-          }}
-        />
-      </div>
-
-      {/* Main Records List / Table / Cards */}
       <RecordsView<UnifiedMillingRecord>
+        toolbar={
+          <div className="pt-2 sm:pt-3.5">
+            <RecordsToolbar
+              sticky={false}
+              searchValue={search}
+              onSearchChange={setSearch}
+              searchPlaceholder={
+                isRtl
+                  ? "بحث برقم السند / العميل / الهاتف / الصنف…"
+                  : "Search doc #, customer, phone, item…"
+              }
+              resultCount={sortedRows.length}
+              searchLoading={isRefetching && !isLoading}
+              filterLabel={isRtl ? "فلترة" : "Filter"}
+              activeFilterCount={activeFilterCount}
+              onFilterOpen={() => setFiltersOpen(true)}
+              onClearFilters={() => setFilters({})}
+              sortActive={Boolean(sortKey)}
+              sortLabel={isRtl ? "ترتيب" : "Sort"}
+              onSortOpen={() => setSortOpen(true)}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              end={
+                <button
+                  type="button"
+                  onClick={() => void refetch()}
+                  className="inline-flex h-9 items-center justify-center rounded-full border border-border/70 bg-surface/55 px-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                  title={isRtl ? "تحديث" : "Refresh"}
+                >
+                  <RefreshCw
+                    className={cn(
+                      "size-3.5",
+                      (isLoading || isRefetching) && "animate-spin text-primary",
+                    )}
+                  />
+                </button>
+              }
+            >
+              <QuickFilterBar
+                value={statusTab}
+                onChange={(id) => setStatusTab(id as StatusTab)}
+                ariaLabel={isRtl ? "فلترة سندات المطحنة السريعة" : "Milling voucher quick filters"}
+                items={[
+                  {
+                    id: "all",
+                    label: isRtl ? "الكل" : "All",
+                    count: metrics.totalCount,
+                    tone: "primary",
+                  },
+                  {
+                    id: "intake",
+                    label: isRtl ? "سندات الاستلام" : "Intakes",
+                    count: metrics.intakeCount,
+                    tone: "warning",
+                  },
+                  {
+                    id: "delivery",
+                    label: isRtl ? "سندات التسليم" : "Deliveries",
+                    count: metrics.deliveryCount,
+                    tone: "success",
+                  },
+                  {
+                    id: "unpaid",
+                    label: isRtl ? "بانتظار التحصيل (آجل)" : "Pending Due",
+                    count: metrics.unpaidCount,
+                    tone: "danger",
+                  },
+                  {
+                    id: "paid",
+                    label: isRtl ? "مسدد بالكامل" : "Paid",
+                    count: metrics.paidCount,
+                    tone: "info",
+                  },
+                ]}
+              />
+            </RecordsToolbar>
+
+            <RecordsFilterPanel
+              open={filtersOpen}
+              onClose={() => setFiltersOpen(false)}
+              definitions={millingFilterDefinitions}
+              values={filters}
+              onSubmit={(next) => {
+                setFilters(next);
+                setFiltersOpen(false);
+              }}
+            />
+            <RecordsSortPanel
+              open={sortOpen}
+              onClose={() => setSortOpen(false)}
+              options={millingSortOptions}
+              value={sortKey}
+              onSubmit={(value) => {
+                setSortKey(value);
+                setSortOpen(false);
+              }}
+            />
+          </div>
+        }
         viewMode={viewMode}
         cardsGridClassName="grid grid-cols-1 gap-3 min-[520px]:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4"
         rows={sortedRows}

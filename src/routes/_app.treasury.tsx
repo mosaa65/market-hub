@@ -696,40 +696,45 @@ export function TreasuryRegistersPage() {
       </div>
 
       {/* ─── شريط أدوات الجدول والفلاتر والبحث ─── */}
-      <TableToolbar
-        lang={lang}
-        search={{
-          value: query,
-          onValueChange: setQuery,
-          placeholder: isRtl
-            ? "بحث في السند، البيان، الطرف المقابل، أو الوعاء..."
-            : "Search reference, description, party or vessel...",
-        }}
-        filters={{
-          definitions: filterDefinitions,
-          values: filters,
-          onValueChange: setFilters,
-        }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: setSortKey,
-        }}
-        end={
-          <div className="flex items-center gap-2">
-            <RecordsColumnPicker
-              columns={TREASURY_REGISTERS_COLUMNS.columns}
-              visibility={colVis.visibility}
-              onToggle={colVis.toggle}
-              onReset={colVis.reset}
-            />
-            <RecordsViewToggle value={viewMode} onChange={setViewMode} modes={["table", "cards"]} />
-          </div>
-        }
-      />
-
-      {/* ─── جدول وسجل الحركات ─── */}
       <RecordsView<TreasuryMovementRow>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            search={{
+              value: query,
+              onValueChange: setQuery,
+              placeholder: isRtl
+                ? "بحث في السند، البيان، الطرف المقابل، أو الوعاء..."
+                : "Search reference, description, party or vessel...",
+            }}
+            filters={{
+              definitions: filterDefinitions,
+              values: filters,
+              onValueChange: setFilters,
+            }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: setSortKey,
+            }}
+            end={
+              <div className="flex items-center gap-2">
+                <RecordsColumnPicker
+                  columns={TREASURY_REGISTERS_COLUMNS.columns}
+                  visibility={colVis.visibility}
+                  onToggle={colVis.toggle}
+                  onReset={colVis.reset}
+                />
+                <RecordsViewToggle
+                  value={viewMode}
+                  onChange={setViewMode}
+                  modes={["table", "cards"]}
+                />
+              </div>
+            }
+          />
+        }
         viewMode={viewMode}
         rows={filteredMovements}
         columns={columns}

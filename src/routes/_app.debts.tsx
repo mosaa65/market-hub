@@ -814,85 +814,91 @@ function DebtsPage() {
       </div>
 
       {/* ─── شريط السجلات الموحّد: بحث + فلترة + ترتيب + عرض ─── */}
-      <div className="pt-2 sm:pt-3.5">
-        <RecordsToolbar
-          searchValue={search}
-          onSearchChange={setSearch}
-          searchPlaceholder={t("debts.search_customer")}
-          resultCount={filteredRows.length}
-          searchLoading={loading}
-          filterLabel={isAr ? "فلترة" : "Filter"}
-          activeFilterCount={countActiveFilters(filters)}
-          onFilterOpen={() => setFiltersOpen(true)}
-          onClearFilters={() => {
-            setFilters({});
-            setSearch("");
-            setQuickFilter("all");
-          }}
-          sortActive={Boolean(sort)}
-          sortLabel={isAr ? "ترتيب" : "Sort"}
-          onSortOpen={() => setSortOpen(true)}
-          viewMode={viewMode as RecordsViewMode}
-          onViewModeChange={setViewMode}
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void load()}
-              disabled={loading}
-              className="h-9 rounded-full border-border/80 px-3 text-xs font-medium"
-            >
-              {t("common.refresh")}
-            </Button>
-          }
-        >
-          {/* شرائح سريعة — تظهر في الأوضاع الثلاثة دائمًا */}
-          <QuickFilterBar
-            ariaLabel={t("debts.subtitle")}
-            items={[
-              { id: "all", label: t("debts.filter.all"), tone: "primary", count: allRows.length },
-              {
-                id: "debt",
-                label: t("debts.filter.debtors"),
-                tone: "warning",
-                count: totals.debtors,
-              },
-              {
-                id: "over_limit",
-                label: t("debts.filter.over_limit"),
-                tone: "danger",
-                count: totals.overLimit,
-              },
-            ]}
-            value={quickFilter}
-            onChange={(id) => setQuickFilter(id as typeof quickFilter)}
-          />
-        </RecordsToolbar>
-
-        <RecordsFilterPanel
-          open={filtersOpen}
-          onClose={() => setFiltersOpen(false)}
-          definitions={filterDefinitions}
-          values={filters}
-          onSubmit={(next) => {
-            setFilters(next);
-            setFiltersOpen(false);
-          }}
-        />
-        <RecordsSortPanel
-          open={sortOpen}
-          onClose={() => setSortOpen(false)}
-          options={sortOptions}
-          value={sort?.key ?? ""}
-          onSubmit={(value) => {
-            setSort(value ? { key: value, direction: sort?.direction ?? "asc" } : null);
-            setSortOpen(false);
-          }}
-        />
-      </div>
-
-      {/* ─── عرض السجلات: بطاقات / قائمة / جدول ─── */}
       <RecordsView<DebtRow>
+        toolbar={
+          <div className="pt-2 sm:pt-3.5">
+            <RecordsToolbar
+              sticky={false}
+              searchValue={search}
+              onSearchChange={setSearch}
+              searchPlaceholder={t("debts.search_customer")}
+              resultCount={filteredRows.length}
+              searchLoading={loading}
+              filterLabel={isAr ? "فلترة" : "Filter"}
+              activeFilterCount={countActiveFilters(filters)}
+              onFilterOpen={() => setFiltersOpen(true)}
+              onClearFilters={() => {
+                setFilters({});
+                setSearch("");
+                setQuickFilter("all");
+              }}
+              sortActive={Boolean(sort)}
+              sortLabel={isAr ? "ترتيب" : "Sort"}
+              onSortOpen={() => setSortOpen(true)}
+              viewMode={viewMode as RecordsViewMode}
+              onViewModeChange={setViewMode}
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void load()}
+                  disabled={loading}
+                  className="h-9 rounded-full border-border/80 px-3 text-xs font-medium"
+                >
+                  {t("common.refresh")}
+                </Button>
+              }
+            >
+              {/* شرائح سريعة — تظهر في الأوضاع الثلاثة دائمًا */}
+              <QuickFilterBar
+                ariaLabel={t("debts.subtitle")}
+                items={[
+                  {
+                    id: "all",
+                    label: t("debts.filter.all"),
+                    tone: "primary",
+                    count: allRows.length,
+                  },
+                  {
+                    id: "debt",
+                    label: t("debts.filter.debtors"),
+                    tone: "warning",
+                    count: totals.debtors,
+                  },
+                  {
+                    id: "over_limit",
+                    label: t("debts.filter.over_limit"),
+                    tone: "danger",
+                    count: totals.overLimit,
+                  },
+                ]}
+                value={quickFilter}
+                onChange={(id) => setQuickFilter(id as typeof quickFilter)}
+              />
+            </RecordsToolbar>
+
+            <RecordsFilterPanel
+              open={filtersOpen}
+              onClose={() => setFiltersOpen(false)}
+              definitions={filterDefinitions}
+              values={filters}
+              onSubmit={(next) => {
+                setFilters(next);
+                setFiltersOpen(false);
+              }}
+            />
+            <RecordsSortPanel
+              open={sortOpen}
+              onClose={() => setSortOpen(false)}
+              options={sortOptions}
+              value={sort?.key ?? ""}
+              onSubmit={(value) => {
+                setSort(value ? { key: value, direction: sort?.direction ?? "asc" } : null);
+                setSortOpen(false);
+              }}
+            />
+          </div>
+        }
         rows={filteredRows}
         getRowId={(r) => r.id}
         viewMode={viewMode as RecordsViewMode}

@@ -30,10 +30,9 @@ import {
   type PrintPaperId,
   type PrintTheme,
   type PrintingDocumentType,
-  exportUnifiedDocumentToPdf,
-  shareOrDownloadPdf,
-  downloadPdfBlob,
+  sanitizePdfFilename,
 } from "@/lib/printing";
+import { openPrintWindow } from "@/lib/print/print-window";
 import type { InvoiceLabels } from "@/lib/templates/types";
 import type { UnifiedDocumentData, InvoiceTemplateId } from "@/lib/templates";
 // import html2pdf from "html2pdf.js"; // Prevent SSR evaluation
@@ -564,68 +563,85 @@ export function LuxuryPrintPreviewModal({
     window.open(renderedInvoiceMessage.smsUrl, "_blank", "noopener,noreferrer");
   };
 
-  const generatePdf = async () => {
-    const rawNumber = String(unifiedDoc.number || "").trim();
-    const docTitle = String(modalTitle || unifiedDoc.title || "مستند").trim();
-    const cleanFileName = rawNumber
-      ? `${docTitle}_${rawNumber}`
-      : `${docTitle}_${new Date().toISOString().slice(0, 10)}`;
-
-    return await exportUnifiedDocumentToPdf({
-      html: previewHtml,
-      paperId: activePaper,
-      orientation: "portrait",
-      filename: cleanFileName,
-      title: `${docTitle} ${rawNumber}`.trim(),
-      shareText: renderedInvoiceMessage.text,
-    });
-  };
-
   const handlePdfShare = async () => {
     setIsSharingPdf(true);
     try {
-      const { file, blob, filename } = await generatePdf();
-      const status = await shareOrDownloadPdf({
-        file,
-        blob,
-        filename,
-        title: `${unifiedDoc.title || "مستند"} ${unifiedDoc.number || ""}`.trim(),
-        text: renderedInvoiceMessage.text,
-        rtl,
-      });
+      const rawNumber = String(unifiedDoc.number || "").trim();
+      const docTitle = String(modalTitle || unifiedDoc.title || "مستند").trim();
+      const cleanTitle = `${docTitle} ${rawNumber && rawNumber !== "—" ? rawNumber : ""}`.trim();
 
-      if (status === "shared") {
-        toast.success(rtl ? "تم فتح نافذة المشاركة بنجاح" : "Share dialog opened");
-      } else if (status === "downloaded") {
-        toast.success(
-          rtl
-            ? "تم تجهيز وتنزيل ملف الـ PDF بنجاح، يمكنك مشاركته الآن."
-            : "PDF downloaded successfully, you can share it now.",
-        );
+      // 1. إذا كان المتصفح يدعم مشاركة النظام (Web Share API على الجوال والأجهزة الذكية)
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({
+            title: cleanTitle,
+            text: renderedInvoiceMessage.text,
+          });
+          toast.success(rtl ? "تمت المشاركة بنجاح." : "Shared successfully.");
+          return;
+        } catch (err) {
+          if (err instanceof Error && err.name === "AbortError") {
+            return; // إلغاء المستخدم لا يعتبر خطأ
+          }
+        }
       }
+
+      // 2. نسخ ملخص الفاتورة التلقائي للحافظة للمشاركة السريعة
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(renderedInvoiceMessage.text);
+          toast.success(
+            rtl
+              ? "تم نسخ ملخص المستند للحافظة لمشاركته بسهولة."
+              : "Document summary copied to clipboard for easy sharing.",
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      // 3. فتح نافذة الطباعة عالية الدقة للمشاركة أو الحفظ كـ PDF متقن
+      const cleanFileName =
+        rawNumber && rawNumber !== "—"
+          ? `${docTitle}_${rawNumber}`
+          : `${docTitle}_${new Date().toISOString().slice(0, 10)}`;
+      openPrintWindow(previewHtml, { title: cleanFileName });
+      toast.info(
+        rtl
+          ? "يمكنك اختيار «حفظ بتنسيق PDF» أو مشاركته كملف من خيارات الطباعة."
+          : "You can select 'Save as PDF' or share as file from print options.",
+        { duration: 6000 },
+      );
     } catch (error) {
-      if (!(error instanceof Error) || error.name !== "AbortError") {
-        const message = error instanceof Error ? error.message : "خطأ غير متوقع";
-        console.error("PDF share error:", error);
-        toast.error(`تعذر تجهيز ملف الـ PDF: ${message}`);
-      }
+      const message = error instanceof Error ? error.message : "خطأ غير متوقع";
+      console.error("PDF share error:", error);
+      toast.error(`تعذر تجهيز المشاركة: ${message}`);
     } finally {
       setIsSharingPdf(false);
     }
   };
 
-  const handlePdfDownload = async () => {
+  const handlePdfDownload = () => {
     setIsDownloadingPdf(true);
     try {
-      const { blob, filename } = await generatePdf();
-      downloadPdfBlob(blob, filename);
-      toast.success(
-        rtl ? "تم تنزيل ملف الـ PDF بنجاح على جهازك." : "PDF file downloaded successfully.",
+      const rawNumber = String(unifiedDoc.number || "").trim();
+      const docTitle = String(modalTitle || unifiedDoc.title || "مستند").trim();
+      const cleanFileName =
+        rawNumber && rawNumber !== "—"
+          ? `${docTitle}_${rawNumber}`
+          : `${docTitle}_${new Date().toISOString().slice(0, 10)}`;
+
+      openPrintWindow(previewHtml, { title: cleanFileName });
+      toast.info(
+        rtl
+          ? "لحفظ المستند بأعلى جودة متجهة وبنط واضح: اختر «حفظ بتنسيق PDF» من نافذة الطباعة."
+          : "To save as high-quality vector PDF: Select 'Save as PDF' in the print dialog.",
+        { duration: 6000 },
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "خطأ غير متوقع";
       console.error("PDF download error:", error);
-      toast.error(`تعذر تنزيل ملف الـ PDF: ${message}`);
+      toast.error(`تعذر فتح نافذة حفظ الـ PDF: ${message}`);
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -1012,10 +1028,10 @@ export function LuxuryPrintPreviewModal({
                   disabled={isSharingPdf || isDownloadingPdf}
                   onClick={handlePdfShare}
                   className="h-9 w-full justify-center gap-1.5 rounded-md text-xs font-semibold"
-                  title="مشاركة ملف PDF عبر التطبيقات"
+                  title="مشاركة تفاصيل الفاتورة ومستند الـ PDF"
                 >
                   <Share2 className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-                  <span className="truncate">{isSharingPdf ? "جارٍ التجهيز…" : "مشاركة PDF"}</span>
+                  <span className="truncate">{isSharingPdf ? "جارٍ المشاركة…" : "مشاركة"}</span>
                 </Button>
                 <Button
                   type="button"
@@ -1023,11 +1039,11 @@ export function LuxuryPrintPreviewModal({
                   disabled={isSharingPdf || isDownloadingPdf}
                   onClick={handlePdfDownload}
                   className="h-9 w-full justify-center gap-1.5 rounded-md text-xs font-semibold"
-                  title="تنزيل ملف PDF مباشرة على جهازك"
+                  title="حفظ كملف PDF عالي الجودة (Save as PDF)"
                 >
                   <Download className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
                   <span className="truncate">
-                    {isDownloadingPdf ? "جارٍ التنزيل…" : "تنزيل PDF"}
+                    {isDownloadingPdf ? "جارٍ الفتح…" : "حفظ / تنزيل PDF"}
                   </span>
                 </Button>
               </div>
@@ -1107,8 +1123,8 @@ export function LuxuryPrintPreviewModal({
                 type="button"
                 disabled={isSharingPdf || isDownloadingPdf}
                 onClick={handlePdfShare}
-                aria-label={isSharingPdf ? "جارٍ تجهيز ملف PDF" : "مشاركة ملف PDF"}
-                title={isSharingPdf ? "جارٍ تجهيز PDF" : "مشاركة PDF"}
+                aria-label={isSharingPdf ? "جارٍ المشاركة…" : "مشاركة الفاتورة"}
+                title={isSharingPdf ? "جارٍ المشاركة…" : "مشاركة الفاتورة"}
                 className="flex size-11 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-50 text-sky-700 transition hover:bg-sky-100 active:scale-[0.98] disabled:opacity-50 dark:bg-sky-950/30 dark:text-sky-400"
               >
                 <Share2 className="size-4.5" />
@@ -1117,8 +1133,8 @@ export function LuxuryPrintPreviewModal({
                 type="button"
                 disabled={isSharingPdf || isDownloadingPdf}
                 onClick={handlePdfDownload}
-                aria-label={isDownloadingPdf ? "جارٍ تنزيل ملف PDF" : "تنزيل ملف PDF"}
-                title={isDownloadingPdf ? "جارٍ التنزيل…" : "تنزيل PDF مباشر"}
+                aria-label={isDownloadingPdf ? "جارٍ الفتح…" : "حفظ / تنزيل PDF"}
+                title={isDownloadingPdf ? "جارٍ الفتح…" : "حفظ كملف PDF عالي الجودة"}
                 className="flex size-11 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100 active:scale-[0.98] disabled:opacity-50 dark:bg-indigo-950/30 dark:text-indigo-400"
               >
                 <Download className="size-4.5" />

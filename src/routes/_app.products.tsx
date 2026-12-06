@@ -1217,6 +1217,62 @@ function ProductsPage() {
   /* Stable retry callback for the error state. */
   const retryProducts = useCallback(() => void refetch(), [refetch]);
 
+  const productToolbar = (
+    <RecordsToolbar
+      sticky={false}
+      searchValue={query}
+      onSearchChange={setQuery}
+      searchPlaceholder={lang === "ar" ? "ابحث في المنتجات" : "Search products"}
+      resultCount={sortedRows.length}
+      searchLoading={isFetching && !isLoading}
+      filterLabel={lang === "ar" ? "فلترة" : "Filter"}
+      activeFilterCount={countActiveFilters(filters)}
+      onFilterOpen={() => setFiltersOpen(true)}
+      onClearFilters={() => setFilters({})}
+      sortActive={Boolean(sort)}
+      sortLabel={lang === "ar" ? "ترتيب" : "Sort"}
+      onSortOpen={() => setSortOpen(true)}
+      viewMode={viewMode}
+      onViewModeChange={setViewMode}
+      columns={productColumns.available}
+      columnVisibility={productColumns.visibility}
+      onToggleColumn={productColumns.toggle}
+      onResetColumns={productColumns.reset}
+    >
+      <QuickFilterBar
+        value={quickFilter}
+        onChange={(id) => setQuickFilter(id as typeof quickFilter)}
+        ariaLabel={lang === "ar" ? "فلترة المنتجات السريعة" : "Product quick filters"}
+        items={[
+          {
+            id: "all",
+            label: lang === "ar" ? "الكل" : "All",
+            count: productCount ?? products.length,
+            tone: "primary",
+          },
+          {
+            id: "active",
+            label: lang === "ar" ? "النشطة" : "Active",
+            count: activeCount,
+            tone: "success",
+          },
+          {
+            id: "inactive",
+            label: lang === "ar" ? "غير النشطة" : "Inactive",
+            count: inactiveCount,
+            tone: "info",
+          },
+          {
+            id: "has_min_stock",
+            label: lang === "ar" ? "له حد أدنى" : "Has threshold",
+            count: hasMinStockCount,
+            tone: "warning",
+          },
+        ]}
+      />
+    </RecordsToolbar>
+  );
+
   return (
     <div className="space-y-4 pb-12">
       <PageHeader
@@ -1312,82 +1368,12 @@ function ProductsPage() {
       </div>
 
       {/* ─── Unified records toolbar: search + filters + sort + view + columns ─── */}
-      <div className="pt-2 sm:pt-3.5">
-        <RecordsToolbar
-          searchValue={query}
-          onSearchChange={setQuery}
-          searchPlaceholder={lang === "ar" ? "ابحث في المنتجات" : "Search products"}
-          // The number beside search must be the MATCH count, not the
-          // server-side catalogue total — showing the total made an empty
-          // search look like it had results.
-          resultCount={sortedRows.length}
-          searchLoading={isFetching && !isLoading}
-          filterLabel={lang === "ar" ? "فلترة" : "Filter"}
-          activeFilterCount={countActiveFilters(filters)}
-          onFilterOpen={() => setFiltersOpen(true)}
-          onClearFilters={() => setFilters({})}
-          sortActive={Boolean(sort)}
-          sortLabel={lang === "ar" ? "ترتيب" : "Sort"}
-          onSortOpen={() => setSortOpen(true)}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          columns={productColumns.available}
-          columnVisibility={productColumns.visibility}
-          onToggleColumn={productColumns.toggle}
-          onResetColumns={productColumns.reset}
-          /*
-            لا زر إضافة هنا.
-
-            كان «منتج جديد» يظهر مرّتين: زرًا في ترويسة الصفحة وزرًا في شريط
-            السجلات. ثم صار الثاني زرًّا أيقونيًّا بجانب الفلترة والترتيب،
-            فقرئ كأداة عرض لا كإجراء إنشاء. الآن زر الإضافة **واحد فقط**
-            في أعلى الصفحة، واضحًا باقترانه باسم المنتج.
-          */
-        >
-          {/*
-            Quick segments render OUTSIDE any view-mode condition. They used to
-            be wrapped in `viewMode === "grid" && ...`, so switching to list or
-            table silently dropped the status filter row — the plan requires
-            the filter bar to appear equally in all three modes (§9.3).
-
-            يستخدم الآن `QuickFilterBar` الموحّد بدل شرائح مصنوعة يدويًّا في هذه
-            الشاشة: الشريط اليدوي كان رماديًا بلا لون، فبدا «الكل» و«غير النشطة»
-            متطابقين في الشكل. الموحّد يعطي كل شريحة لونها الدلالي (أخضر
-            للنشطة، رمادي محايد لغير النشطة، كهرمان لتحدب الطلب).
-          */}
-          <QuickFilterBar
-            value={quickFilter}
-            onChange={(id) => setQuickFilter(id as typeof quickFilter)}
-            ariaLabel={lang === "ar" ? "فلترة المنتجات السريعة" : "Product quick filters"}
-            items={[
-              {
-                id: "all",
-                label: lang === "ar" ? "الكل" : "All",
-                count: productCount ?? products.length,
-                tone: "primary",
-              },
-              {
-                id: "active",
-                label: lang === "ar" ? "النشطة" : "Active",
-                count: activeCount,
-                tone: "success",
-              },
-              {
-                id: "inactive",
-                label: lang === "ar" ? "غير النشطة" : "Inactive",
-                count: inactiveCount,
-                tone: "info",
-              },
-              {
-                id: "has_min_stock",
-                label: lang === "ar" ? "له حد أدنى" : "Has threshold",
-                count: hasMinStockCount,
-                tone: "warning",
-              },
-            ]}
-          />
-        </RecordsToolbar>
-
+      {viewMode !== "table" ? (
+        <div className="sticky top-0 z-30 rounded-t-[var(--radius-panel)] border-b border-border/60 bg-surface/90 pt-2 backdrop-blur-xl sm:pt-3.5">
+          {productToolbar}
+        </div>
+      ) : null}
+      <div>
         {/* Shared panels: bottom sheet on phones, small anchored panel on
          *  desktop. Committing only on "Apply" means choosing five filters
          *  costs one refetch, not five. */}
@@ -1890,9 +1876,10 @@ function ProductsPage() {
         </div>
       ) : (
         /* ─── Classic Table View: Original DataTable with column headers & full layout ─── */
-        <div className="panel-elevated -mx-1 sm:mx-0 overflow-hidden rounded-2xl border border-border/70">
+        <div className="panel-elevated -mx-1 sm:mx-0 overflow-clip rounded-2xl border border-border/70">
           <DataTable
             className="px-0"
+            toolbar={productToolbar}
             columns={columns}
             rows={sortedRows}
             rowKey={(p) => p.id}

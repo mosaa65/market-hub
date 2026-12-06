@@ -521,72 +521,72 @@ function WarehousesPage() {
       </div>
 
       {/* ─── Standard VORTEX TableToolbar: search + filters + sort + view + add ─── */}
-      <TableToolbar
-        sticky
-        lang={lang}
-        search={{
-          value: q,
-          onValueChange: setQ,
-          placeholder: isRtl
-            ? "ابحث بالاسم أو الرمز أو العنوان..."
-            : "Search by name, code or address…",
-          resultCount: filtered.length,
-          loading: isFetching && !isLoading,
-        }}
-        filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            // A preset replaces whatever the table header had selected.
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-        action={
-          <PrimaryAction
-            label={t("warehouses.new")}
-            icon={<Plus />}
-
-            onClick={openNew}
-          />
-        }
-      >
-        <QuickFilterBar
-          ariaLabel={isRtl ? "فلاتر سريعة للمستودعات" : "Warehouse quick filters"}
-          value={quickFilter}
-          onChange={(id) => setQuickFilter(id as QuickFilter)}
-          items={[
-            { id: "all", label: isRtl ? "الكل" : "All", count: data.length, tone: "primary" },
-            {
-              id: "active",
-              label: isRtl ? "النشطة" : "Active",
-              count: activeCount,
-              tone: "success",
-            },
-            {
-              id: "inactive",
-              label: isRtl ? "غير النشطة" : "Inactive",
-              count: inactiveCount,
-              tone: "warning",
-            },
-            {
-              id: "default",
-              label: isRtl ? "الافتراضي" : "Default",
-              count: defaultCount,
-              tone: "info",
-            },
-          ]}
-        />
-      </TableToolbar>
-
-      {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
       <RecordsView<Row>
         rows={sortedRows}
         getRowId={(r) => r.id}
         viewMode={viewMode}
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            search={{
+              value: q,
+              onValueChange: setQ,
+              placeholder: isRtl
+                ? "ابحث بالاسم أو الرمز أو العنوان..."
+                : "Search by name, code or address…",
+              resultCount: filtered.length,
+              loading: isFetching && !isLoading,
+            }}
+            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                // A preset replaces whatever the table header had selected.
+                setSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+            action={
+              <PrimaryAction
+                label={t("warehouses.new")}
+                icon={<Plus />}
+
+                onClick={openNew}
+              />
+            }
+          >
+            <QuickFilterBar
+              ariaLabel={isRtl ? "فلاتر سريعة للمستودعات" : "Warehouse quick filters"}
+              value={quickFilter}
+              onChange={(id) => setQuickFilter(id as QuickFilter)}
+              items={[
+                { id: "all", label: isRtl ? "الكل" : "All", count: data.length, tone: "primary" },
+                {
+                  id: "active",
+                  label: isRtl ? "النشطة" : "Active",
+                  count: activeCount,
+                  tone: "success",
+                },
+                {
+                  id: "inactive",
+                  label: isRtl ? "غير النشطة" : "Inactive",
+                  count: inactiveCount,
+                  tone: "warning",
+                },
+                {
+                  id: "default",
+                  label: isRtl ? "الافتراضي" : "Default",
+                  count: defaultCount,
+                  tone: "info",
+                },
+              ]}
+            />
+          </TableToolbar>
+        }
         loading={isLoading}
         refreshing={isFetching && !isLoading}
         error={error}

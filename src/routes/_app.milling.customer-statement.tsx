@@ -931,68 +931,83 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
         </div>
 
         {/* ─── شريط الأدوات الموحد: بحث + فلاتر + ترتيب + تبديل العرض + إجراء رئيسي ─── */}
-        <TableToolbar
-          sticky
-          search={{
-            value: searchTerm,
-            onValueChange: setSearchTerm,
-            placeholder: "ابحث بالعميل، الصنف، الكود، المستودع…",
-            resultCount: filteredRows.length,
-          }}
-          filters={{
-            definitions: custodyFilterDefinitions,
-            values: custodyFilters,
-            onValueChange: setCustodyFilters,
-          }}
-          sort={{
-            options: custodySortOptions,
-            value: sortKey,
-            onValueChange: setSortKey,
-          }}
-          viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-          action={
-            mode === "milling" ? (
-              <PrimaryAction
-                label="طحن أمانة"
-                icon={<Cog />}
-                onClick={() => {
-                  setSelectedRow(null);
-                  setMillingModalOpen(true);
-                }}
-              />
-            ) : (
-              <PrimaryAction
-                label="تسليم نواتج"
-                icon={<PackageCheck />}
-                onClick={() => {
-                  setSelectedRow(null);
-                  setDeliveryModalOpen(true);
-                }}
-              />
-            )
-          }
-        >
-          {/* أزرار التصفية السريعة الموحدة (QuickFilterBar) — مرئية في كل أنماط العرض */}
-          <QuickFilterBar
-            items={[
-              { id: "ALL", label: "جميع السجلات", count: rawRows.length },
-              { id: "ACTIVE", label: "أرصدة متبقية نشطة", count: counts.active, tone: "success" },
-              ...(mode === "milling"
-                ? ([
-                    { id: "RAW", label: "حبوب خام (للطحن)", count: counts.raw, tone: "warning" },
-                  ] as const)
-                : ([
-                    { id: "OUTPUT", label: "نواتج (للتسليم)", count: counts.output, tone: "info" },
-                  ] as const)),
-              { id: "ZERO", label: "مصفاة بالكامل", count: counts.zero, tone: "danger" },
-            ]}
-            value={typeFilter}
-            onChange={(id) => setTypeFilter(id as TypeFilter)}
-          />
-        </TableToolbar>
-
-        {/* ─── سجلات الأمانات: عرض موحد (جدول / بطائق / قائمة) عبر RecordsView ─── */}
         <RecordsView<CustodyStatementRow>
+          toolbar={
+            <TableToolbar
+              sticky={false}
+              search={{
+                value: searchTerm,
+                onValueChange: setSearchTerm,
+                placeholder: "ابحث بالعميل، الصنف، الكود، المستودع…",
+                resultCount: filteredRows.length,
+              }}
+              filters={{
+                definitions: custodyFilterDefinitions,
+                values: custodyFilters,
+                onValueChange: setCustodyFilters,
+              }}
+              sort={{
+                options: custodySortOptions,
+                value: sortKey,
+                onValueChange: setSortKey,
+              }}
+              viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+              action={
+                mode === "milling" ? (
+                  <PrimaryAction
+                    label="طحن أمانة"
+                    icon={<Cog />}
+                    onClick={() => {
+                      setSelectedRow(null);
+                      setMillingModalOpen(true);
+                    }}
+                  />
+                ) : (
+                  <PrimaryAction
+                    label="تسليم نواتج"
+                    icon={<PackageCheck />}
+                    onClick={() => {
+                      setSelectedRow(null);
+                      setDeliveryModalOpen(true);
+                    }}
+                  />
+                )
+              }
+            >
+              {/* أزرار التصفية السريعة الموحدة (QuickFilterBar) — مرئية في كل أنماط العرض */}
+              <QuickFilterBar
+                items={[
+                  { id: "ALL", label: "جميع السجلات", count: rawRows.length },
+                  {
+                    id: "ACTIVE",
+                    label: "أرصدة متبقية نشطة",
+                    count: counts.active,
+                    tone: "success",
+                  },
+                  ...(mode === "milling"
+                    ? ([
+                        {
+                          id: "RAW",
+                          label: "حبوب خام (للطحن)",
+                          count: counts.raw,
+                          tone: "warning",
+                        },
+                      ] as const)
+                    : ([
+                        {
+                          id: "OUTPUT",
+                          label: "نواتج (للتسليم)",
+                          count: counts.output,
+                          tone: "info",
+                        },
+                      ] as const)),
+                  { id: "ZERO", label: "مصفاة بالكامل", count: counts.zero, tone: "danger" },
+                ]}
+                value={typeFilter}
+                onChange={(id) => setTypeFilter(id as TypeFilter)}
+              />
+            </TableToolbar>
+          }
           rows={filteredRows}
           getRowId={(r) => `${r.customer_id}-${r.item_id}-${r.warehouse_id}`}
           viewMode={viewMode}

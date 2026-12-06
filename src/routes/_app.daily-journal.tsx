@@ -591,63 +591,73 @@ function DailyJournalPage() {
           />
         </section>
 
-        <TableToolbar
-          lang={lang}
-          search={{
-            value: search,
-            onValueChange: setSearch,
-            placeholder: ar
-              ? "ابحث برقم القيد أو البيان أو اسم/كود الحساب أو المبلغ…"
-              : "Search entry #, memo, account name/code or amount…",
-            resultCount: visibleRows.length,
-          }}
-          filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-          sort={{ options: sortOptions, value: sortValue, onValueChange: onToolbarSort }}
-          viewToggle={
-            <RecordsViewToggle value={viewMode} onChange={setViewMode} modes={["table", "cards"]} />
-          }
-          end={
-            <RecordsColumnPicker
-              columns={DAILY_JOURNAL_COLUMNS.columns}
-              visibility={colVis.visibility}
-              onToggle={colVis.toggle}
-              onReset={colVis.reset}
-            />
-          }
-        >
-          {sourceCounts.length > 1 ? (
-            <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
-              <button
-                type="button"
-                onClick={() => setFilters(({ source: _source, ...rest }) => rest)}
-                className={quietChipClass(!activeSource)}
-                aria-pressed={!activeSource}
-              >
-                {ar ? "الكل" : "All"}
-                <span className="font-mono opacity-70">{rows.length}</span>
-              </button>
-              {sourceCounts.map(([key, count]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() =>
-                    setFilters((prev) => ({
-                      ...prev,
-                      source: activeSource === key ? undefined : key,
-                    }))
-                  }
-                  className={quietChipClass(activeSource === key)}
-                  aria-pressed={activeSource === key}
-                >
-                  {key === MANUAL_SOURCE ? sourceLabel(null) : sourceLabel(key)}
-                  <span className="font-mono opacity-70">{count}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </TableToolbar>
-
         <RecordsView<JournalRow>
+          toolbar={
+            <TableToolbar
+              sticky={false}
+              lang={lang}
+              search={{
+                value: search,
+                onValueChange: setSearch,
+                placeholder: ar
+                  ? "ابحث برقم القيد أو البيان أو اسم/كود الحساب أو المبلغ…"
+                  : "Search entry #, memo, account name/code or amount…",
+                resultCount: visibleRows.length,
+              }}
+              filters={{
+                definitions: filterDefinitions,
+                values: filters,
+                onValueChange: setFilters,
+              }}
+              sort={{ options: sortOptions, value: sortValue, onValueChange: onToolbarSort }}
+              viewToggle={
+                <RecordsViewToggle
+                  value={viewMode}
+                  onChange={setViewMode}
+                  modes={["table", "cards"]}
+                />
+              }
+              end={
+                <RecordsColumnPicker
+                  columns={DAILY_JOURNAL_COLUMNS.columns}
+                  visibility={colVis.visibility}
+                  onToggle={colVis.toggle}
+                  onReset={colVis.reset}
+                />
+              }
+            >
+              {sourceCounts.length > 1 ? (
+                <div className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
+                  <button
+                    type="button"
+                    onClick={() => setFilters(({ source: _source, ...rest }) => rest)}
+                    className={quietChipClass(!activeSource)}
+                    aria-pressed={!activeSource}
+                  >
+                    {ar ? "الكل" : "All"}
+                    <span className="font-mono opacity-70">{rows.length}</span>
+                  </button>
+                  {sourceCounts.map(([key, count]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() =>
+                        setFilters((prev) => ({
+                          ...prev,
+                          source: activeSource === key ? undefined : key,
+                        }))
+                      }
+                      className={quietChipClass(activeSource === key)}
+                      aria-pressed={activeSource === key}
+                    >
+                      {key === MANUAL_SOURCE ? sourceLabel(null) : sourceLabel(key)}
+                      <span className="font-mono opacity-70">{count}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </TableToolbar>
+          }
           viewMode={viewMode}
           rows={visibleRows}
           getRowId={(row) => row.id}

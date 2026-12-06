@@ -607,77 +607,77 @@ function BatchesPage() {
       </div>
 
       {/* ─── Standard VORTEX TableToolbar ─── */}
-      <TableToolbar
-        sticky
-        lang={lang}
-        search={{
-          value: search,
-          onValueChange: setSearch,
-          placeholder: t("batches.search"),
-          resultCount: filtered.length,
-          loading: isFetching && !isLoading,
-        }}
-        filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-        action={
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setOpenSettingsDialog(true)}
-              className="h-9 gap-1.5 text-xs font-semibold"
-            >
-              <Settings2 className="size-4 text-muted-foreground" />
-              <span>{isRtl ? "إعدادات الدفعات" : "Batch Settings"}</span>
-            </Button>
-
-            <PrimaryAction
-              label={t("batches.new")}
-              icon={<Plus />}
-              onClick={() => setOpenAddDialog(true)}
-            />
-          </div>
-        }
-      >
-        <QuickFilterBar
-          value={quickFilter}
-          onChange={(id) => setQuickFilter(id as QuickFilter)}
-          items={[
-            { id: "all", label: isRtl ? "الكل" : "All", count: counts.total, tone: "primary" },
-            {
-              id: "valid",
-              label: isRtl ? "صالح" : t("batches.status.valid"),
-              count: counts.valid,
-              tone: "success",
-            },
-            {
-              id: "soon",
-              label: isRtl ? "قريب الانتهاء" : t("batches.status.soon"),
-              count: counts.soon,
-              tone: "warning",
-            },
-            {
-              id: "expired",
-              label: isRtl ? "منتهي" : t("batches.status.expired"),
-              count: counts.expired,
-              tone: "danger",
-            },
-          ]}
-        />
-      </TableToolbar>
-
-      {/* ─── Records: cards / list / classic table ─── */}
       <RecordsView<Batch>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            search={{
+              value: search,
+              onValueChange: setSearch,
+              placeholder: t("batches.search"),
+              resultCount: filtered.length,
+              loading: isFetching && !isLoading,
+            }}
+            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+            action={
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setOpenSettingsDialog(true)}
+                  className="h-9 gap-1.5 text-xs font-semibold"
+                >
+                  <Settings2 className="size-4 text-muted-foreground" />
+                  <span>{isRtl ? "إعدادات الدفعات" : "Batch Settings"}</span>
+                </Button>
+
+                <PrimaryAction
+                  label={t("batches.new")}
+                  icon={<Plus />}
+                  onClick={() => setOpenAddDialog(true)}
+                />
+              </div>
+            }
+          >
+            <QuickFilterBar
+              value={quickFilter}
+              onChange={(id) => setQuickFilter(id as QuickFilter)}
+              items={[
+                { id: "all", label: isRtl ? "الكل" : "All", count: counts.total, tone: "primary" },
+                {
+                  id: "valid",
+                  label: isRtl ? "صالح" : t("batches.status.valid"),
+                  count: counts.valid,
+                  tone: "success",
+                },
+                {
+                  id: "soon",
+                  label: isRtl ? "قريب الانتهاء" : t("batches.status.soon"),
+                  count: counts.soon,
+                  tone: "warning",
+                },
+                {
+                  id: "expired",
+                  label: isRtl ? "منتهي" : t("batches.status.expired"),
+                  count: counts.expired,
+                  tone: "danger",
+                },
+              ]}
+            />
+          </TableToolbar>
+        }
         rows={sortedRows}
         getRowId={(r) => r.id}
         viewMode={viewMode}

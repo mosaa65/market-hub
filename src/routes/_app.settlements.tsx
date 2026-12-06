@@ -941,44 +941,44 @@ function SettlementsPage() {
       </div>
 
       {/* ─── Standard VORTEX TableToolbar ─── */}
-      <TableToolbar
-        sticky
-        lang={lang}
-        search={{
-          value: query,
-          onValueChange: setQuery,
-          placeholder: isRtl
-            ? "بحث في المنتج أو المستودع أو المستخدم أو السبب"
-            : "Search product, warehouse, user or reason",
-          resultCount: filtered.length,
-          loading: isFetching && !isLoading,
-        }}
-        filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
-        sort={{
-          options: sortOptions,
-          value: sortKey,
-          onValueChange: (value) => {
-            setSortKey(value);
-            setSort(null);
-          },
-          label: isRtl ? "ترتيب" : "Sort",
-        }}
-        viewToggle={
-          <>
-            <RealtimeStatusNotice status={realtimeStatus} lang={lang} />
-            <RecordsViewToggle value={viewMode} onChange={setViewMode} />
-            <RecordsColumnPicker
-              columns={settlementColumns.available}
-              visibility={settlementColumns.visibility}
-              onToggle={settlementColumns.toggle}
-              onReset={settlementColumns.reset}
-            />
-          </>
-        }
-      />
-
-      {/* ─── Records: cards / list / classic table — shared scaffold ─── */}
       <RecordsView<SettlementRow>
+        toolbar={
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            search={{
+              value: query,
+              onValueChange: setQuery,
+              placeholder: isRtl
+                ? "بحث في المنتج أو المستودع أو المستخدم أو السبب"
+                : "Search product, warehouse, user or reason",
+              resultCount: filtered.length,
+              loading: isFetching && !isLoading,
+            }}
+            filters={{ definitions: filterDefinitions, values: filters, onValueChange: setFilters }}
+            sort={{
+              options: sortOptions,
+              value: sortKey,
+              onValueChange: (value) => {
+                setSortKey(value);
+                setSort(null);
+              },
+              label: isRtl ? "ترتيب" : "Sort",
+            }}
+            viewToggle={
+              <>
+                <RealtimeStatusNotice status={realtimeStatus} lang={lang} />
+                <RecordsViewToggle value={viewMode} onChange={setViewMode} />
+                <RecordsColumnPicker
+                  columns={settlementColumns.available}
+                  visibility={settlementColumns.visibility}
+                  onToggle={settlementColumns.toggle}
+                  onReset={settlementColumns.reset}
+                />
+              </>
+            }
+          />
+        }
         rows={sortedRows}
         getRowId={(row) => row.id}
         viewMode={viewMode}

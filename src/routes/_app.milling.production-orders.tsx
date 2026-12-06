@@ -778,50 +778,50 @@ export function ProductionOrderHistoryPage() {
         </div>
 
         {/* ─── Standard Unified TableToolbar: Search + Filters + Sort + View Toggle + Action ─── */}
-        <TableToolbar
-          sticky
-          lang={isRtl ? "ar" : "en"}
-          search={{
-            value: search,
-            onValueChange: setSearch,
-            placeholder: isRtl
-              ? "ابحث برقم التشغيلة، المستودع أو الملاحظات... (/)"
-              : "Search run #, warehouse, or notes... (/)",
-            resultCount: filteredRows.length,
-          }}
-          filters={{
-            definitions: filterDefinitions,
-            values: filters,
-            onValueChange: setFilters,
-          }}
-          sort={{
-            options: sortOptions,
-            value: sortKey,
-            onValueChange: (value) => {
-              setSortKey(value);
-              setSort(null);
-            },
-            label: isRtl ? "ترتيب" : "Sort",
-          }}
-          viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-          action={
-            <PrimaryAction
-              label={isRtl ? "تشغيلة جديدة" : "New Run"}
-              icon={<Plus />}
-              onClick={() => void navigate({ to: "/production" })}
-            />
-          }
-        >
-          {/* شريط الفلاتر السريعة الملونة المشترك بين كل أنماط العرض */}
-          <QuickFilterBar
-            value={statusTab}
-            onChange={(id) => setStatusTab(id as StatusFilterTab)}
-            items={quickFilterItems}
-          />
-        </TableToolbar>
-
-        {/* ─── RecordsView: Cards (Grid) / List / Classic Table ─── */}
         <RecordsView<ProductionOrderSummary>
+          toolbar={
+            <TableToolbar
+              sticky={false}
+              lang={isRtl ? "ar" : "en"}
+              search={{
+                value: search,
+                onValueChange: setSearch,
+                placeholder: isRtl
+                  ? "ابحث برقم التشغيلة، المستودع أو الملاحظات... (/)"
+                  : "Search run #, warehouse, or notes... (/)",
+                resultCount: filteredRows.length,
+              }}
+              filters={{
+                definitions: filterDefinitions,
+                values: filters,
+                onValueChange: setFilters,
+              }}
+              sort={{
+                options: sortOptions,
+                value: sortKey,
+                onValueChange: (value) => {
+                  setSortKey(value);
+                  setSort(null);
+                },
+                label: isRtl ? "ترتيب" : "Sort",
+              }}
+              viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+              action={
+                <PrimaryAction
+                  label={isRtl ? "تشغيلة جديدة" : "New Run"}
+                  icon={<Plus />}
+                  onClick={() => void navigate({ to: "/production" })}
+                />
+              }
+            >
+              {/* شريط الفلاتر السريعة الملونة المشترك بين كل أنماط العرض */}
+              <QuickFilterBar
+                value={statusTab}
+                onChange={(id) => setStatusTab(id as StatusFilterTab)}
+                items={quickFilterItems}
+              />
+            </TableToolbar>
+          }
           rows={filteredRows}
           getRowId={(order) => order.id}
           viewMode={viewMode}
