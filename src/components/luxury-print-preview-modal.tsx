@@ -979,26 +979,28 @@ export function LuxuryPrintPreviewModal({
 
               <section className="space-y-2">
                 <h4 className="text-xs font-bold text-muted-foreground">محتوى الفاتورة</h4>
-                <button
-                  type="button"
-                  onClick={() => setShowBarcode((prev) => !prev)}
-                  aria-pressed={showBarcode}
-                  className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs font-medium transition-colors ${showBarcode ? "border-primary/30 bg-primary/5 text-foreground" : "border-border text-muted-foreground"}`}
-                >
-                  <span>الباركود</span>
-                  <span className="text-[11px]">{showBarcode ? "مفعّل" : "متوقف"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowQrCode((prev) => !prev)}
-                  aria-pressed={showQrCode}
-                  className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-xs font-medium transition-colors ${showQrCode ? "border-primary/30 bg-primary/5 text-foreground" : "border-border text-muted-foreground"}`}
-                >
-                  <span className="flex items-center gap-2">
-                    <QrCode className="h-3.5 w-3.5" /> رمز QR
-                  </span>
-                  <span className="text-[11px]">{showQrCode ? "مفعّل" : "متوقف"}</span>
-                </button>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBarcode((prev) => !prev)}
+                    aria-pressed={showBarcode}
+                    className={`flex min-w-0 items-center justify-between gap-1 rounded-md border px-2 py-2 text-xs font-medium transition-colors ${showBarcode ? "border-primary/30 bg-primary/5 text-foreground" : "border-border text-muted-foreground"}`}
+                  >
+                    <span>الباركود</span>
+                    <span className="shrink-0 text-[11px]">{showBarcode ? "مفعّل" : "متوقف"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrCode((prev) => !prev)}
+                    aria-pressed={showQrCode}
+                    className={`flex min-w-0 items-center justify-between gap-1 rounded-md border px-2 py-2 text-xs font-medium transition-colors ${showQrCode ? "border-primary/30 bg-primary/5 text-foreground" : "border-border text-muted-foreground"}`}
+                  >
+                    <span className="flex items-center gap-1">
+                      <QrCode className="h-3.5 w-3.5 shrink-0" /> رمز QR
+                    </span>
+                    <span className="shrink-0 text-[11px]">{showQrCode ? "مفعّل" : "متوقف"}</span>
+                  </button>
+                </div>
               </section>
             </div>
 
@@ -1046,26 +1048,28 @@ export function LuxuryPrintPreviewModal({
                   </span>
                 </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!renderedInvoiceMessage.canSendWhatsApp}
-                onClick={handleWhatsAppShare}
-                className="h-9 w-full justify-start gap-2 rounded-md text-emerald-700 hover:text-emerald-800"
-              >
-                <WhatsAppIcon className="h-4 w-4" />
-                <span>مشاركة عبر واتساب</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!renderedInvoiceMessage.canSendSms}
-                onClick={handleSmsShare}
-                className="h-9 w-full justify-start gap-2 rounded-md"
-              >
-                <MessageSquareText data-icon="inline-start" aria-hidden="true" />
-                <span>رسالة نصية</span>
-              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!renderedInvoiceMessage.canSendWhatsApp}
+                  onClick={handleWhatsAppShare}
+                  className="h-9 min-w-0 justify-center gap-1 rounded-md px-2 text-xs text-emerald-700 hover:text-emerald-800"
+                >
+                  <WhatsAppIcon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">واتساب</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!renderedInvoiceMessage.canSendSms}
+                  onClick={handleSmsShare}
+                  className="h-9 min-w-0 justify-center gap-1 rounded-md px-2 text-xs"
+                >
+                  <MessageSquareText data-icon="inline-start" aria-hidden="true" />
+                  <span className="truncate">رسالة نصية</span>
+                </Button>
+              </div>
               <Button
                 type="button"
                 variant="ghost"

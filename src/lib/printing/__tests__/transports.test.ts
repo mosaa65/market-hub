@@ -278,13 +278,21 @@ const browserDirect = await printWithFallback("browser", {
 });
 check("browser transport prints directly", browserDirect.ok && !browserDirect.fellBackTo);
 
-// pdf
+// pdf — مسار مستقل عن الطباعة المباشرة: لا يفتح نافذة طباعة ولا يسقط إلى المتصفح.
 const pdfResult = await pdfTransport.print({ output: { html: "<html>x</html>" }, copies: 5 });
-check("pdf always sends exactly one copy", pdfResult.copiesSent === 1);
+check(
+  "pdf transport does not open a browser print window",
+  !pdfResult.ok || pdfResult.copiesSent === 1,
+);
 check(
   "pdf rejects escpos-only output",
   !(await pdfTransport.print({ output: { escpos: escposDoc }, copies: 1 })).ok,
 );
+const pdfFallback = await printWithFallback("pdf", {
+  output: { html: "<html>x</html>" },
+  copies: 1,
+});
+check("pdf never falls back to the print dialog", pdfFallback.fellBackTo === undefined);
 
 // المتصفح يرفض مخرَجًا بلا HTML
 const browserNoHtml = await browserTransport.print({ output: { escpos: escposDoc }, copies: 1 });

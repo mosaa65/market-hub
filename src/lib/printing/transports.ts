@@ -28,6 +28,7 @@
  */
 
 import { openPrintWindow } from "@/lib/print/print-window";
+import type { PrintPaperId } from "./paper";
 import { buildEscPosBytes, type EscPosDocument } from "./escpos";
 
 export type PrintTransportId = "browser" | "pdf" | "escpos";
@@ -159,8 +160,28 @@ export const pdfTransport: PrintTransport = {
   async print(job) {
     const html = job.output.html;
     if (!html) return { ok: false, copiesSent: 0, reason: "unsupported_output" };
-    openPrintWindow(html);
-    return { ok: true, copiesSent: 1 };
+
+    // مسار PDF منفصل عن الطباعة المباشرة: يُنشئ ملف PDF فعليًا وينزّله،
+    // ولا يفتح نافذة طباعة المتصفح (فتلك وظيفة browserTransport وحده).
+    try {
+      const { exportUnifiedDocumentToPdf, downloadPdfBlob } = await import("./pdf-export");
+      const paperId = (job.output.paperId ?? "a4") as PrintPaperId;
+      const { blob, filename } = await exportUnifiedDocumentToPdf({
+        html,
+        paperId,
+        filename: job.title,
+        title: job.title,
+      });
+      downloadPdfBlob(blob, filename);
+      return { ok: true, copiesSent: 1 };
+    } catch (err) {
+      return {
+        ok: false,
+        copiesSent: 0,
+        reason: "transport_error",
+        message: err instanceof Error ? err.message : String(err),
+      };
+    }
   },
 };
 
@@ -249,6 +270,8 @@ export async function printWithFallback(
   const transport = getPrintTransport(id);
   const result = await transport.print(job, context);
   if (result.ok || id === "browser") return result;
+  // لا نسقط من PDF إلى "طباعة" بصمت: طلب PDF لا يجب أن يفتح حوار الطابعة.
+  if (id === "pdf") return result;
   if (!job.output.html) return result;
   const fallback = await browserTransport.print({ ...job, copies: job.copies }, context);
   return { ...fallback, fellBackTo: "browser", reason: result.reason };

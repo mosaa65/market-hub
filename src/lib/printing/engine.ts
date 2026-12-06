@@ -314,6 +314,7 @@ export async function printUnifiedDocument(
   if (!adapter) return { ok: false, copiesSent: 0, reason: "transport_error" };
 
   const html = renderUnifiedDocument(request);
+  const resolvedPaperId: PrintPaperId = request.paperId ?? override?.paperId ?? settings.paperId;
   const resolvedCopies = request.copies ?? override?.copies ?? settings.copies;
   const copies = adapter.capabilities.supportsCopies
     ? Math.max(1, Math.min(20, resolvedCopies))
@@ -322,7 +323,7 @@ export async function printUnifiedDocument(
   const transportId = transportForMethod(method);
   const result = await printWithFallback(
     transportId,
-    { output: { html }, copies, title: request.doc?.title },
+    { output: { html, paperId: resolvedPaperId }, copies, title: request.doc?.title },
     context,
   );
   return result;
