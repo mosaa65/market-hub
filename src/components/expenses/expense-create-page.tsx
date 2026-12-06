@@ -411,16 +411,25 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
         note: header.note.trim() || null,
         tax_mode: "NONE" as const,
         tax_recoverable: false,
-        submit: isSubmitForApproval,
+        submit: isSubmitForApproval || isDirectPost,
+        silent: isDirectPost,
         idempotency_key: idempotencyKeyRef.current,
       });
 
-      if (isDirectPost && created?.id && created.status === "DRAFT") {
+      if (isDirectPost && created?.id) {
+        if (created.status !== "SUBMITTED") {
+          throw new Error(
+            ar
+              ? "تعذر إرسال المصروف للاعتماد قبل الصرف المباشر"
+              : "Expense was not submitted for approval before direct payment",
+          );
+        }
         const approved = await mutations.decide.mutateAsync({
           id: created.id,
           approve: true,
           version: created.version,
           reason: ar ? "صرف واعتماد مباشر بصلاحية الإدارة" : "Direct approval by management",
+          silent: true,
         });
         await mutations.post.mutateAsync({
           id: created.id,
@@ -434,6 +443,7 @@ export function ExpenseCreatePage({ initialCategoryId }: { initialCategoryId?: s
           accountLabel: null,
           paymentDate: header.expense_date,
           referenceNo: settlement.reference || null,
+          silent: true,
         });
       }
 

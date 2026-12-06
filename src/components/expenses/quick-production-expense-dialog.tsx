@@ -168,7 +168,7 @@ export function QuickProductionExpenseDialog({
         warehouse_id: warehouseId || null,
         cost_center_id: null,
         description: description.trim(),
-        submit: !canDirectApproveAndPost,
+        submit: true,
         tax_mode: "NONE",
         tax_recoverable: false,
         costing_scope: "MANUFACTURING",

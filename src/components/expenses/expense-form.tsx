@@ -460,7 +460,7 @@ export function ExpenseFormDialog({
       canPostNow &&
       canDirectApproveAndPost &&
       ownerDraftOverride;
-    const submitForApproval = submit && !directDraftPost;
+    const submitForApproval = submit;
     const effectiveReason =
       ownerDraftReason.trim() ||
       (ar
@@ -523,17 +523,26 @@ export function ExpenseFormDialog({
         const created = await mutations.create.mutateAsync({
           ...payload,
           submit: submitForApproval,
+          silent: directDraftPost,
           idempotency_key: idempotencyKeyRef.current,
         });
 
         // التدفق المعتاد: إرسال للاعتماد ثم الترحيل. المدير أو المالك المخول
         // يستطيع اختيار الاعتماد والترحيل المباشر مع توثيق ذلك في سجل التدقيق.
-        if (directDraftPost && created?.id && created.status === "DRAFT") {
+        if (directDraftPost && created?.id) {
+          if (created.status !== "SUBMITTED") {
+            throw new Error(
+              ar
+                ? "تعذر إرسال المصروف للاعتماد قبل الترحيل المباشر"
+                : "Expense was not submitted for approval before direct posting",
+            );
+          }
           const approved = await mutations.decide.mutateAsync({
             id: created.id,
             approve: true,
             version: created.version,
             reason: effectiveReason,
+            silent: true,
           });
           await mutations.post.mutateAsync({
             id: created.id,
@@ -547,6 +556,7 @@ export function ExpenseFormDialog({
             accountLabel: accountLabel || null,
             paymentDate: header.expense_date,
             referenceNo: settlement.reference || null,
+            silent: true,
           });
         } else if (isCashPayment && submit && canApproveNow && !directDraftPost) {
           toast.info(
