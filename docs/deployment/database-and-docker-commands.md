@@ -154,7 +154,7 @@ if (-not $entry) { throw 'POSTGRES_PASSWORD غير موجود' }
 $env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
 try {
   npx supabase db push --dry-run `
-    --db-url 'postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable'
+    --db-url 'postgresql://postgres@127.0.0.1:5433/postgres?sslmode=disable'
 } finally {
   Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
 }
@@ -172,7 +172,7 @@ if (-not $entry) { throw 'POSTGRES_PASSWORD غير موجود' }
 $env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
 try {
   npx supabase db push `
-    --db-url 'postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable'
+    --db-url 'postgresql://postgres@127.0.0.1:5433/postgres?sslmode=disable'
 } finally {
   Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
 }

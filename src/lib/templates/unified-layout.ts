@@ -368,13 +368,21 @@ function themeCss(
     .corporate-brand-block {
       display: flex;
       flex-direction: column;
-      align-items: flex-end;
+      align-items: flex-start;
       gap: 2px;
       min-width: 0;
       text-align: right;
       direction: rtl;
     }
-    .corporate-center-block { display:flex; flex-direction:column; align-items:center; gap:3px; min-width:0; text-align:center; }
+    .corporate-center-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 0;
+      text-align: center;
+    }
     .corporate-english-block { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0; text-align:left; direction:ltr; }
     .corporate-logo-box {
       width: ${corporateLogoBoxSize};
@@ -403,6 +411,7 @@ function themeCss(
       display: flex;
       gap: 8px;
       flex-wrap: wrap;
+      justify-content: flex-start;
     }
     .corporate-doc-block {
       display: flex;
@@ -410,6 +419,7 @@ function themeCss(
       align-items: flex-start;
       gap: 3px;
       text-align: left;
+      direction: ltr;
       min-width: 0;
     }
     .corporate-doc-info {
@@ -975,11 +985,11 @@ export function renderUnifiedLayout(
 
         <!-- اليسار: بيانات المنشأة الإنجليزية -->
         <div class="corporate-doc-block">
-          ${qrSvg && !isLuxury ? `<div class="luxury-qr-box" style="margin-bottom: 6px;">${qrSvg}</div>` : ""}
           ${opts.showCompanyInfo && englishName ? `<div class="corporate-brand-name" dir="ltr">${esc(englishName)}</div>` : ""}
-          ${opts.showCompanyInfo && companyVat ? `<div class="corporate-brand-details" dir="ltr">Tax ID: ${esc(companyVat)}</div>` : ""}
-          ${opts.showCompanyInfo && companyPhone ? `<div class="corporate-brand-details" dir="ltr">Phone: ${esc(companyPhone)}</div>` : ""}
+          ${opts.showCompanyInfo && companyVat ? `<div class="corporate-brand-details" dir="ltr">Tax ID: <b dir="ltr">${esc(companyVat)}</b></div>` : ""}
+          ${opts.showCompanyInfo && companyPhone ? `<div class="corporate-brand-details" dir="ltr">Phone: <b dir="ltr">${esc(companyPhone)}</b></div>` : ""}
           ${opts.showCompanyInfo && companyEmail ? `<div class="corporate-brand-details" dir="ltr">${esc(companyEmail)}</div>` : ""}
+          ${qrSvg && !isLuxury ? `<div class="luxury-qr-box" style="margin-top: 4px;">${qrSvg}</div>` : ""}
         </div>
       </div>
     </header>
