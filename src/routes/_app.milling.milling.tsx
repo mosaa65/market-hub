@@ -472,12 +472,12 @@ function MillingMillPage() {
         ref={formScopeRef}
         data-form-nav-scope
         dir="rtl"
-        className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-2.5 max-w-[1650px] w-full mx-auto"
+        className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain lg:overflow-hidden p-2 pb-app-safe sm:p-2.5 lg:pb-2.5 max-w-[1650px] w-full mx-auto"
       >
         {/* ─── الكاونتر الرئيسي: شبكة التشغيل (يمين) + سلة الميزان والاعتماد (يسار) ─── */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-hidden">
+        <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:overflow-hidden">
           {/* الجانب الأيمن: العميل والمستودع + الحبوب المستهلكة + النواتج المعبأة (7 أعمدة) */}
-          <div className="lg:col-span-7 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
+          <div className="lg:col-span-7 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
             {/* ترويسة بطاقة الطحن */}
             <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
               <div className="flex items-center gap-2">
@@ -608,7 +608,7 @@ function MillingMillPage() {
             </div>
 
             {/* منطقة العمل القابلة للتمرير الداخلي: الحبوب المستهلكة + النواتج */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3.5">
+            <div className="p-3 space-y-3.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               {/* ─── 1. الحبوب المستهلكة من رصيد العميل ─── */}
               <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1318,7 +1318,7 @@ function MillingMillPage() {
           </div>
 
           {/* ─── الجانب الأيسر: سلة ميزان الطحن والتوازن والفاقد وزر الحفظ (5 أعمدة) ─── */}
-          <div className="lg:col-span-5 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
+          <div className="lg:col-span-5 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
             {/* ترويسة السلة */}
             <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
               <div className="flex items-center gap-2">
@@ -1348,7 +1348,7 @@ function MillingMillPage() {
             </div>
 
             {/* جسم السلة القابل للتمرير */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+            <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               {/* بطاقة المعادلة الفيزيائية والمطابقة بتصميم راقٍ وثيم خفيف */}
               <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-3 shadow-2xs dark:border-primary/30 dark:bg-primary/[0.08]">
                 <div className="flex items-center justify-between">
@@ -1570,7 +1570,7 @@ function MillingMillPage() {
             </div>
 
             {/* الجزء السفلي المثبت في السلة: ملخص الأوزان وزر الاعتماد */}
-            <div className="shrink-0 space-y-2 border-t border-border/80 bg-card p-3">
+            <div className="sticky bottom-0 z-20 shrink-0 space-y-2 rounded-b-2xl border-t border-border/80 bg-card/95 p-3 shadow-[0_-6px_16px_-10px_oklch(0_0_0/0.25)] backdrop-blur lg:static lg:rounded-none lg:bg-card lg:shadow-none">
               {/* بطاقة ملخص الإجماليات */}
               <div className="rounded-xl border border-border/80 bg-muted/30 p-2.5 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between">

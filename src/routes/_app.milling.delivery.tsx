@@ -476,12 +476,12 @@ function MillingDeliveryPage() {
         ref={formScopeRef}
         data-form-nav-scope
         dir="rtl"
-        className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-2.5 max-w-[1650px] w-full mx-auto"
+        className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain lg:overflow-hidden p-2 pb-app-safe sm:p-2.5 lg:pb-2.5 max-w-[1650px] w-full mx-auto"
       >
         {/* شبكة الكاونتر الموحدة: تفاصيل الصرف (يمين) + سلة التسليم والاعتماد (يسار) */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-hidden">
+        <div className="grid grid-cols-1 gap-2.5 lg:min-h-0 lg:flex-1 lg:grid-cols-12 lg:overflow-hidden">
           {/* الجانب الأيمن (7 أعمدة): العميل والمستودع + بنود التسليم */}
-          <div className="lg:col-span-7 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
+          <div className="lg:col-span-7 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
             {/* ترويسة بطاقة التسليم */}
             <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
               <div className="flex items-center gap-2">
@@ -613,7 +613,7 @@ function MillingDeliveryPage() {
             </div>
 
             {/* منطقة العمل القابلة للتمرير الداخلي: بنود التسليم */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+            <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               {/* شريط البحث في أرصدة الحبوب ونواتج العميل المتاحة */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -996,7 +996,7 @@ function MillingDeliveryPage() {
           </div>
 
           {/* الجانب الأيسر (5 أعمدة): سلة الصرف وسند التسليم المعتمد */}
-          <div className="lg:col-span-5 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
+          <div className="lg:col-span-5 flex flex-col lg:h-full lg:min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs lg:overflow-hidden">
             {/* ترويسة السلة */}
             <div className="flex items-center justify-between border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
               <div className="flex items-center gap-2">
@@ -1012,7 +1012,7 @@ function MillingDeliveryPage() {
             </div>
 
             {/* محتوى السلة القابل للتمرير */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
+            <div className="p-3 space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
               {/* بطاقة الإحصائيات التنفيذية */}
               <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/[0.07] via-emerald-500/[0.03] to-transparent p-3.5">
                 <div className="grid grid-cols-3 gap-2 text-center divide-x divide-x-reverse divide-border/60">
@@ -1156,7 +1156,7 @@ function MillingDeliveryPage() {
             </div>
 
             {/* شريط الإجراءات الثابت بالأسفل مع زر الاعتماد */}
-            <div className="shrink-0 border-t border-border/70 p-3 bg-surface/50 space-y-2">
+            <div className="sticky bottom-0 z-20 shrink-0 space-y-2 rounded-b-2xl border-t border-border/70 bg-card/95 p-3 shadow-[0_-6px_16px_-10px_oklch(0_0_0/0.25)] backdrop-blur lg:static lg:rounded-none lg:bg-surface/50 lg:shadow-none">
               <button
                 ref={submitButtonRef}
                 type="button"
