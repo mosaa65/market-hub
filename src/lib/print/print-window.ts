@@ -1,36 +1,61 @@
-import { PRINT_PAPERS, thermalPageSizeCss, type PrintPaperId } from "../printing/paper";
+import {
+  PRINT_PAPERS,
+  thermalPageSizeCss,
+  type PrintPaperId,
+  type PrintPaperProfile,
+} from "../printing/paper";
 
-function prepareThermalPageSize(iframe: HTMLIFrameElement, printWindow: Window): void {
-  const doc = printWindow.document;
+function detectPrintPaper(
+  doc: Document,
+  fallbackId: PrintPaperId = "a4",
+): {
+  paperId: PrintPaperId;
+  profile: PrintPaperProfile;
+} {
   const profileStyle = doc.querySelector<HTMLElement>(
-    'style[data-paper-id^="thermal-"], style[data-print-profile^="thermal-"]',
+    "style[data-paper-id], style[data-print-profile]",
   );
-  const rawPaperId = profileStyle?.dataset.paperId ?? profileStyle?.dataset.printProfile;
-  if (rawPaperId !== "thermal-58" && rawPaperId !== "thermal-80") return;
+  const rawPaperId = (profileStyle?.dataset.paperId ?? profileStyle?.dataset.printProfile) as
+    PrintPaperId | undefined;
+  const paperId: PrintPaperId = rawPaperId && PRINT_PAPERS[rawPaperId] ? rawPaperId : fallbackId;
+  return { paperId, profile: PRINT_PAPERS[paperId] };
+}
 
-  const paperId: PrintPaperId = rawPaperId;
-  const profile = PRINT_PAPERS[paperId];
+function preparePrintPageSize(
+  iframe: HTMLIFrameElement,
+  printWindow: Window,
+  fallbackId: PrintPaperId = "a4",
+): void {
+  const doc = printWindow.document;
+  const { paperId, profile } = detectPrintPaper(doc, fallbackId);
 
+  // Set the iframe dimensions to match the actual physical paper profile so layout
+  // and media queries settle at the proper dimensions instead of wrapping inside 1px.
   iframe.style.width = `${profile.widthMm}mm`;
+  if (profile.heightMm) {
+    iframe.style.height = `${profile.heightMm}mm`;
+  }
   void doc.documentElement.getBoundingClientRect();
 
-  const applyPageSize = () => {
-    const contentHeightPx = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
-    const css = thermalPageSizeCss(paperId, contentHeightPx);
-    if (!css) return;
+  if (profile.thermal) {
+    const applyPageSize = () => {
+      const contentHeightPx = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+      const css = thermalPageSizeCss(paperId, contentHeightPx);
+      if (!css) return;
 
-    let style = doc.querySelector<HTMLStyleElement>("style[data-thermal-print-page]");
-    if (!style) {
-      style = doc.createElement("style");
-      style.media = "print";
-      style.dataset.thermalPrintPage = "true";
-      doc.head.appendChild(style);
-    }
-    style.textContent = css;
-  };
+      let style = doc.querySelector<HTMLStyleElement>("style[data-thermal-print-page]");
+      if (!style) {
+        style = doc.createElement("style");
+        style.media = "print";
+        style.dataset.thermalPrintPage = "true";
+        doc.head.appendChild(style);
+      }
+      style.textContent = css;
+    };
 
-  applyPageSize();
-  printWindow.addEventListener("beforeprint", applyPageSize);
+    applyPageSize();
+    printWindow.addEventListener("beforeprint", applyPageSize);
+  }
 }
 
 /**
@@ -45,11 +70,18 @@ function prepareThermalPageSize(iframe: HTMLIFrameElement, printWindow: Window):
 export function openPrintWindow(html: string): void {
   if (typeof window === "undefined") return;
 
+  const paperMatch =
+    html.match(/data-paper-id="([^"]+)"/i) ?? html.match(/data-print-profile="([^"]+)"/i);
+  const detectedPaperId = (paperMatch?.[1] as PrintPaperId) || "a4";
+  const initialProfile = PRINT_PAPERS[detectedPaperId] ?? PRINT_PAPERS.a4;
+  const initialWidth = initialProfile.widthMm;
+  const initialHeight = initialProfile.heightMm ?? 297;
+
   const iframe = document.createElement("iframe");
   iframe.setAttribute("title", "print");
   iframe.setAttribute("aria-hidden", "true");
-  iframe.style.cssText =
-    "position:fixed;inset:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+  // Set dimensions matching paper profile right from creation so initial layout calculates accurately
+  iframe.style.cssText = `position:fixed;top:0;left:0;width:${initialWidth}mm;height:${initialHeight}mm;border:0;opacity:0;pointer-events:none;z-index:-9999;`;
   document.body.appendChild(iframe);
 
   const cw = iframe.contentWindow;
@@ -90,7 +122,7 @@ export function openPrintWindow(html: string): void {
 
   iframe.onload = () => {
     void settle().then(() => {
-      prepareThermalPageSize(iframe, cw);
+      preparePrintPageSize(iframe, cw, detectedPaperId);
       cw.focus();
       cw.print();
       window.setTimeout(cleanup, 1000);

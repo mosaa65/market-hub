@@ -23,6 +23,7 @@ import { getCommunicationSettings } from "@/lib/communication/settings";
 import { formatPrintedDateTime } from "@/lib/printing/date-time";
 import { numberToArabicWords } from "@/lib/templates/tafqeet";
 import { generateBarcodeSvg } from "@/lib/printing/barcode-qr";
+import { openPrintWindow } from "@/lib/print/print-window";
 import type { MillingDocumentDetails } from "@/lib/milling";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
 import { toast } from "sonner";
@@ -1079,33 +1080,8 @@ export function printUnifiedTicket(
   paper: "thermal" | "a4",
   thermalWidth: ThermalWidth = "80mm",
 ): void {
-  const iframe = document.createElement("iframe");
-  iframe.style.position = "fixed";
-  iframe.style.right = "0";
-  iframe.style.bottom = "0";
-  iframe.style.width = "0";
-  iframe.style.height = "0";
-  iframe.style.border = "0";
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc) return;
-
   const html = paper === "thermal" ? renderThermalHtml(data, thermalWidth) : renderA4Html(data);
-
-  doc.open();
-  doc.write(html);
-  doc.close();
-
-  iframe.contentWindow?.focus();
-  setTimeout(() => {
-    iframe.contentWindow?.print();
-    setTimeout(() => {
-      if (document.body.contains(iframe)) {
-        document.body.removeChild(iframe);
-      }
-    }, 1500);
-  }, 250);
+  openPrintWindow(html);
 }
 
 function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80mm"): string {

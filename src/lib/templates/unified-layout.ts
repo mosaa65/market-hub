@@ -79,10 +79,10 @@ function themeCss(
    * → صفحة ثانية شبه فارغة في كل طباعة. القيمة الجديدة تجعل "صفحة واحدة
    * دائمًا" هي السلوك المضمون مهما كانت العناصر مرئية أم لا.
    */
-  /* الحد الأدنى للارتفاع يجب أن يبقى أقل من المساحة المتاحة بعد هوامش @page
-   * التي يحقنها المحرك (A4: ‎297−10−12=275مم، A5: ‎210−8−10=192مم). لو تساوى
-   * الحد مع المساحة أو تجاوزها انزلق سطر واحد إلى صفحة ثانية — hence 272/190. */
-  const containerMinHeight = isA5 ? "190mm" : "272mm";
+  /* الحد الأدنى للارتفاع يوفر هامش أمان كافٍ عن المساحة المتاحة بعد هوامش @page
+   * (A4: ‎297−10−12=275مم، A5: ‎210−8−10=192مم) لمنع انزلاق الفوتر إلى صفحة ثانية فارغة
+   * حتى مع تباين أبعاد الخطوط ومقاييس الشاشات (Windows DPI scaling). */
+  const containerMinHeight = isA5 ? "170mm" : "250mm";
   const headerPadding = isA5 ? "6px 8px" : "10px 14px";
   const logoBoxSize = isA5 ? "54px" : "76px";
   const companyTitleSize = isA5 ? "13.5px" : "17.5px";
@@ -129,7 +129,7 @@ function themeCss(
 
     @page {
       size: ${isA5 ? "A5 portrait" : "A4 portrait"};
-      margin: ${isA5 ? "4mm" : "6mm"};
+      margin: ${isA5 ? "8mm 8mm 10mm 8mm" : "10mm 10mm 12mm 10mm"};
     }
     ${UNIVERSAL_FOOTER_CSS}
 

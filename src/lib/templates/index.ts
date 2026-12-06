@@ -422,32 +422,7 @@ export function printDocument(
   }
 
   const html = renderDocumentHTML(doc, templateId, labels, rtl, options, paperProfileId);
-
-  const iframe = document.createElement("iframe");
-  iframe.style.cssText =
-    "position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;border:0;visibility:hidden;";
-  document.body.appendChild(iframe);
-
-  const cw = iframe.contentWindow!;
-  cw.document.open();
-  cw.document.write(html);
-  cw.document.close();
-
-  const delay = templateId === "elegant" ? 550 : 250;
-  setTimeout(() => {
-    try {
-      cw.focus();
-      cw.print();
-    } finally {
-      setTimeout(() => {
-        try {
-          document.body.removeChild(iframe);
-        } catch {
-          /* already removed */
-        }
-      }, 2000);
-    }
-  }, delay);
+  openPrintWindow(html);
 }
 
 /**

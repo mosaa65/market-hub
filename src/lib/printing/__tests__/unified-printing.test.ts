@@ -885,7 +885,7 @@ const a5LayoutHtml = renderUnifiedDocument({
   paperId: "a5",
   templateId: "standard",
 });
-check("A5 paper profile applies A5 container min-height", a5LayoutHtml.includes("190mm"));
+check("A5 paper profile applies A5 container min-height", a5LayoutHtml.includes("170mm"));
 
 /* ── Invoice Redesign & Architectural Audit Tests ── */
 /* ── Invoice Redesign & Architectural Audit Tests ── */
