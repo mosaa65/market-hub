@@ -198,7 +198,7 @@ export function ProductFormDialog({
   const [salePrice, setSalePrice] = useState<number | null>(null);
   const [minStock, setMinStock] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
-  const [isActive, setIsActive] = useState(true);
+  const [isActive, setIsActive] = useState(false);
   const [skuManual, setSkuManual] = useState(false);
   const [sku, setSku] = useState("");
 
@@ -269,7 +269,7 @@ export function ProductFormDialog({
       setSalePrice(null);
       setMinStock(null);
       setNotes("");
-      setIsActive(true);
+      setIsActive(false);
       setSku("");
       setSkuManual(false);
     }

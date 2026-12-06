@@ -91,7 +91,8 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 > - **ممنوع نهائياً** تمرير علم `--no-cache` لأي أمر بناء.
 > - **ممنوع نهائياً** تشغيل `docker builder prune -a` أو `docker system prune -a`؛ ذلك يمسح أرشيف npm بالكامل ويجبر Docker على سحب مئات الميجابايت من الإنترنت.
 > - **ممنوع نهائياً** حذف فاليومات `nexora_*` أو فاليومات قاعدة بيانات Supabase.
-> - طالما لم يتم تعديل `package.json` أو `package-lock.json`، فإن عملية البناء تتم محلياً في ثوانٍ معدودة وبدون استهلاك أي إنترنت.
+> - استخدم `--pull=false` لتفادي سحب صورة Node الأساسية؛ هذا الخيار لا يمنع `npm ci` من استخدام الإنترنت إذا لم تكن الحزم المطلوبة متوفرة في كاش npm.
+> - عند بقاء `package.json` و`package-lock.json` دون تغيير، يعيد Docker استخدام طبقة تثبيت الحزم المخزنة متى كانت موجودة. لا تحذف كاش البناء أو كاش npm.
 
 عند تعديل أي كود في الفرونت إند أو الباكند وتريد تطبيقه على بيئة الإنتاج في Docker:
 
@@ -99,21 +100,21 @@ docker compose --project-name supabase --env-file deploy/supabase-stack/.env `
 ```powershell
 docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build backend
+  -f deploy/compose.local-production.override.yaml build --pull=false backend
 ```
 
 ### ب. بناء صورة الفرونت إند (Frontend / App):
 ```powershell
 docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build app
+  -f deploy/compose.local-production.override.yaml build --pull=false app
 ```
 
 ### ج. بناء الصورتين معاً دفعة واحدة:
 ```powershell
 docker compose --env-file deploy/.env.local-production `
   -f deploy/compose.production.yaml `
-  -f deploy/compose.local-production.override.yaml build app backend
+  -f deploy/compose.local-production.override.yaml build --pull=false app backend
 ```
 
 ### د. تشغيل التطبيق والباكند بعد البناء فوراً (بدون لمس Supabase):
