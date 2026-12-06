@@ -56,6 +56,7 @@ import { money as formatMoney } from "@/lib/format";
 import { ItemRoleBadge } from "@/components/item-role-badge";
 import { formatFormalDateTime } from "@/lib/format-preferences";
 import { VortexMetricCard } from "@/components/vortex-ui";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
 export const Route = createFileRoute("/_app/inventory")({
   head: () => ({ meta: [{ title: "Inventory — Vortex ERP" }] }),
@@ -185,7 +186,11 @@ function InventoryPage() {
    * This guarantees that even newly added products or products currently at 0 stock
    * appear in the inventory list as "out of stock" instead of vanishing completely.
    */
-  const { data: allWarehouses, isFetching: isFetchingProductIds } = useQuery({
+  const {
+    data: allWarehouses,
+    isLoading: isLoadingProductIds,
+    isFetching: isFetchingProductIds,
+  } = useQuery({
     queryKey: ["inventory", "item-ids"],
     queryFn: async () => {
       const { data, error: idsError } = await (supabase.from("products") as any)
@@ -334,6 +339,7 @@ function InventoryPage() {
   // id list already held in the cache — no second aggregate query, and no
   // full positions payload beyond the ids the pagination needs anyway.
   const totalCount = allWarehouses?.length ?? 0;
+  const initialInventoryLoading = isLoadingProductIds || isLoading;
 
   // Stock value is a separate aggregate: instead of the catalogue's initial
   // cost_price, the weighted average comes from the actual cost layers the
@@ -675,9 +681,10 @@ function InventoryPage() {
           const qty = qtyFor(r);
           const decomp = decomposedFor(r, qty);
           return (
-            <div className="flex flex-col items-end">
+            <div className="w-full text-right" dir="rtl">
               <span
-                className={`font-mono text-xs font-bold tabular-nums ${tone} inline-flex items-center gap-1`}
+                className={`inline-flex max-w-full items-center justify-start gap-1 font-mono text-xs font-bold tabular-nums ${tone}`}
+                dir="rtl"
               >
                 {decomp.hasPackaging ? (
                   <span>{decomp.text}</span>
@@ -850,7 +857,7 @@ function InventoryPage() {
                 onValueChange: setQuery,
                 placeholder: t("inventory.search"),
                 resultCount: totalCount ?? displayRows.length,
-                loading: isFetching && !isLoading,
+                loading: isFetchingProductIds || (isFetching && !isLoading),
               }}
               filters={{
                 definitions: filterDefinitions,
@@ -892,7 +899,7 @@ function InventoryPage() {
             </TableToolbar>
           </div>
         }
-        loading={isLoading}
+        loading={initialInventoryLoading}
         refreshing={isFetching && !isLoading && !isFetchingNextPage}
         error={error}
         onRetry={() => void refetch()}
@@ -1280,6 +1287,36 @@ function InventoryItemDetailsSheet({
 
   const smartCost = avgCost.data?.avg_cost ?? avgCost.data?.fallback ?? null;
   const stockValue = canSeeCost && smartCost != null ? qty * smartCost : null;
+  const unitLabel =
+    (isRtl ? row.unit?.name_ar || row.unit?.name : row.unit?.name || row.unit?.name_ar) ??
+    row.unit?.short_name ??
+    "";
+  const minimum = Number(row.min_stock) || 0;
+  const stockTone =
+    qty < 0 || qty <= 0 ? "danger" : minimum > 0 && qty <= minimum * 1.2 ? "warning" : "success";
+  const stockLabel =
+    qty < 0
+      ? isRtl
+        ? "رصيد سالب"
+        : "Negative stock"
+      : qty <= 0
+        ? isRtl
+          ? "نفد المخزون"
+          : "Out of stock"
+        : minimum > 0 && qty <= minimum
+          ? isRtl
+            ? "أقل من الحد الأدنى"
+            : "Below minimum"
+          : minimum > 0 && qty <= minimum * 1.2
+            ? isRtl
+              ? "قريب من الحد الأدنى"
+              : "Near minimum"
+            : isRtl
+              ? "متوفر"
+              : "In stock";
+  const quantityParts = row.uoms?.length ? decomposeStock(qty, row.uoms, unitLabel) : [];
+  const hasPackaging =
+    quantityParts.length > 1 || (quantityParts.length === 1 && quantityParts[0].factor > 1);
 
   /* أحدث حركات الصنف (كل المستودعات أو المستودع المحدد) */
   const movements = useQuery<MovementLite[]>({
@@ -1351,99 +1388,103 @@ function InventoryItemDetailsSheet({
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-end bg-black/65 backdrop-blur-xs animate-in fade-in duration-200"
-      onClick={onClose}
-    >
-      <div
-        className="relative h-full w-full max-w-2xl border-s border-border/80 bg-background/95 backdrop-blur-md p-5 sm:p-6 shadow-2xl overflow-y-auto animate-in slide-in-from-left duration-200"
-        onClick={(e) => e.stopPropagation()}
-        dir="rtl"
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent
+        side="left"
+        dir={isRtl ? "rtl" : "ltr"}
+        className="flex h-dvh w-full flex-col gap-0 overflow-hidden border-s border-border/80 bg-background/95 p-0 shadow-2xl backdrop-blur-xl sm:max-w-xl"
       >
-        <div className="absolute -top-10 -right-10 size-40 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
-
-        {/* الترويسة */}
-        <div className="flex items-start justify-between pb-4 border-b border-border/60">
-          <div className="flex items-center gap-3.5">
-            <div className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary border border-primary/20 shadow-sm">
+        <div className="shrink-0 border-b border-border/60 bg-muted/20 p-5 pe-14 sm:p-6 sm:pe-14">
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary shadow-xs">
               <Package className="size-6" />
             </div>
-            <div>
-              <h3 className="text-lg font-bold text-foreground">
-                {isRtl ? row.name_ar || row.name : row.name || row.name_ar}
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {isRtl
-                  ? "بطاقة الصنف المخزني — الرصيد والتكلفة والحركات"
-                  : "Item card — stock, cost & movements"}
-              </p>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <SheetTitle className="min-w-0 text-base font-black text-foreground sm:text-lg">
+                  {isRtl ? row.name_ar || row.name : row.name || row.name_ar}
+                </SheetTitle>
+                <StatusBadge tone={stockTone} dot>
+                  {stockLabel}
+                </StatusBadge>
+              </div>
+              <SheetDescription className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                {row.sku ? <span className="font-mono">{row.sku}</span> : null}
+                {row.sku && row.barcode ? <span aria-hidden>·</span> : null}
+                {row.barcode ? <span className="font-mono">{row.barcode}</span> : null}
+                {!row.sku && !row.barcode
+                  ? isRtl
+                    ? "تفاصيل الرصيد والتكلفة والحركات"
+                    : "Stock, cost and movement details"
+                  : null}
+              </SheetDescription>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid size-9 place-items-center rounded-full bg-surface-2 text-muted-foreground hover:text-foreground transition cursor-pointer"
-            title={isRtl ? "إغلاق" : "Close"}
-          >
-            <X className="size-4" />
-          </button>
         </div>
 
-        {/* مؤشرات سريعة */}
-        <div className="mt-5 grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
-            <div className="text-[11px] font-medium text-muted-foreground">
-              {isRtl ? "الرصيد الحالي" : "On hand"}
-            </div>
-            <div className="mt-1 font-mono text-xl font-bold text-foreground">{qtyCell(qty)}</div>
-            <div className="mt-0.5 text-[10px] text-muted-foreground">
-              {(isRtl
-                ? row.unit?.name_ar || row.unit?.name
-                : row.unit?.name || row.unit?.name_ar) ??
-                row.unit?.short_name ??
-                ""}
-            </div>
-          </div>
-          <div className="rounded-xl border border-border/70 bg-surface/60 p-3.5">
-            <div className="text-[11px] font-medium text-muted-foreground">
-              {isRtl ? "تكلفة الوحدة (متوسط مرجح)" : "Unit cost (weighted avg)"}
-            </div>
-            <div className="mt-1 font-mono text-xl font-bold text-emerald-600 dark:text-emerald-400">
-              {canSeeCost ? (smartCost != null ? formatMoney(smartCost) : "—") : "•••"}
-            </div>
-            <div className="mt-0.5 text-[10px] text-muted-foreground">
-              {isRtl ? "من طبقات التكلفة الفعلية" : "from actual cost layers"}
-            </div>
-          </div>
-          {canSeeCost && (
-            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3.5 col-span-2">
-              <div className="text-[11px] font-medium text-muted-foreground">
-                {isRtl ? "قيمة المخزون للتكلفة الحالية" : "Stock value at current cost"}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4 custom-scrollbar sm:p-6">
+          <section className="rounded-2xl border border-primary/20 bg-primary/[0.045] p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {isRtl ? "الرصيد المتاح" : "Available stock"}
+                </p>
+                <p
+                  className="mt-1 font-mono text-3xl font-black leading-tight text-foreground"
+                  dir="rtl"
+                >
+                  {hasPackaging
+                    ? formatDecomposed(quantityParts, isRtl ? "ar" : "en")
+                    : qtyCell(qty)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {unitLabel || (isRtl ? "الوحدة الأساسية" : "Base unit")}
+                  <span className="mx-1.5" aria-hidden>
+                    ·
+                  </span>
+                  {isRtl ? "في المستودع المحدد" : "in selected warehouse"}
+                </p>
               </div>
-              <div className="mt-1 font-mono text-xl font-bold text-emerald-600 dark:text-emerald-400">
-                {stockValue != null ? formatMoney(stockValue) : "—"}
-              </div>
-              <div className="mt-0.5 text-[10px] text-muted-foreground">
-                {qtyCell(qty)} × {smartCost != null ? formatMoney(smartCost) : "—"}
+              <div className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/15 bg-background/70 text-primary">
+                <Warehouse className="size-5" />
               </div>
             </div>
-          )}
-        </div>
+            <div className="mt-4 flex items-center justify-between gap-3 border-t border-primary/10 pt-3 text-xs">
+              <span className="text-muted-foreground">
+                {isRtl ? "الحد الأدنى" : "Minimum level"}
+              </span>
+              <span className="font-mono font-bold text-foreground" dir="rtl">
+                {qtyCell(minimum)} {unitLabel}
+              </span>
+            </div>
+          </section>
 
-        {/* معلومات الصنف */}
-        <div className="mt-5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            {isRtl ? "بيانات الصنف" : "Item info"}
-          </h4>
-          <div className="mt-2 divide-y divide-border/60 rounded-2xl border border-border/70 bg-surface/50 text-xs overflow-hidden">
-            {infoRows.map((info) => (
-              <div key={info.label} className="flex items-center justify-between p-3">
-                <span className="text-muted-foreground">{info.label}</span>
-                <span className="font-semibold text-foreground">{info.value}</span>
+          {canSeeCost ? (
+            <section className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl border border-border/70 bg-card p-3.5">
+                <p className="text-[11px] font-semibold text-muted-foreground">
+                  {isRtl ? "متوسط تكلفة الوحدة" : "Weighted unit cost"}
+                </p>
+                <p className="mt-2 font-mono text-base font-black text-emerald-600 dark:text-emerald-400">
+                  {avgCost.isLoading ? "…" : smartCost != null ? formatMoney(smartCost) : "—"}
+                </p>
               </div>
-            ))}
-            <div className="flex items-center justify-between p-3">
-              <span className="text-muted-foreground">{isRtl ? "الدور" : "Role"}</span>
+              <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.045] p-3.5">
+                <p className="text-[11px] font-semibold text-muted-foreground">
+                  {isRtl ? "قيمة الرصيد" : "Stock value"}
+                </p>
+                <p className="mt-2 font-mono text-base font-black text-emerald-600 dark:text-emerald-400">
+                  {stockValue != null ? formatMoney(stockValue) : "—"}
+                </p>
+              </div>
+            </section>
+          ) : null}
+
+          <section>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-foreground">
+                {isRtl ? "بيانات الصنف" : "Item information"}
+              </h4>
               <ItemRoleBadge
                 itemClass={row.item_class}
                 itemNature={row.item_nature}
@@ -1451,92 +1492,115 @@ function InventoryItemDetailsSheet({
                 isRtl={isRtl}
               />
             </div>
-          </div>
-        </div>
+            <dl className="grid grid-cols-2 gap-2">
+              {infoRows.map((info) => (
+                <div
+                  key={info.label}
+                  className="min-w-0 rounded-xl border border-border/60 bg-card px-3 py-2.5"
+                >
+                  <dt className="text-[10px] font-medium text-muted-foreground">{info.label}</dt>
+                  <dd className="mt-1 truncate text-xs font-semibold text-foreground" dir="auto">
+                    {info.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
 
-        {/* أحدث الحركات */}
-        <div className="mt-5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            {isRtl ? "أحدث حركات الصنف" : "Recent movements"}
-          </h4>
-          {movements.isLoading ? (
-            <p className="mt-2 p-4 text-center text-xs text-muted-foreground">
-              {isRtl ? "جارٍ تحميل الحركات…" : "Loading movements…"}
-            </p>
-          ) : !movements.data?.length ? (
-            <p className="mt-2 rounded-2xl border border-border/70 bg-surface/50 p-4 text-center text-xs text-muted-foreground">
-              {isRtl ? "لا توجد حركات مسجلة لهذا الصنف بعد." : "No movements recorded yet."}
-            </p>
-          ) : (
-            <div className="mt-2 divide-y divide-border/60 rounded-2xl border border-border/70 bg-surface/50 text-xs overflow-hidden">
-              {movements.data.map((movement) => {
-                const positive = Number(movement.quantity) >= 0;
-                const total =
-                  movement.total_cost != null
-                    ? Number(movement.total_cost)
-                    : movement.unit_cost != null
-                      ? Math.abs(Number(movement.quantity) * Number(movement.unit_cost))
-                      : null;
-                return (
-                  <div key={movement.id} className="flex items-center justify-between gap-3 p-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span
+          <section>
+            <div className="mb-2 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-foreground">
+                {isRtl ? "آخر الحركات" : "Recent movements"}
+              </h4>
+              <span className="text-[10px] text-muted-foreground">
+                {movements.data?.length ?? 0}
+              </span>
+            </div>
+            {movements.isLoading ? (
+              <div
+                className="space-y-2"
+                aria-label={isRtl ? "جارٍ تحميل الحركات" : "Loading movements"}
+              >
+                {[0, 1, 2].map((item) => (
+                  <div key={item} className="h-14 animate-pulse rounded-xl bg-muted/60" />
+                ))}
+              </div>
+            ) : !movements.data?.length ? (
+              <div className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-xs text-muted-foreground">
+                {isRtl ? "لا توجد حركات مسجلة لهذا الصنف بعد." : "No movements recorded yet."}
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60 overflow-hidden rounded-xl border border-border/70 bg-card">
+                {movements.data.map((movement) => {
+                  const positive = Number(movement.quantity) >= 0;
+                  const total =
+                    movement.total_cost != null
+                      ? Number(movement.total_cost)
+                      : movement.unit_cost != null
+                        ? Math.abs(Number(movement.quantity) * Number(movement.unit_cost))
+                        : null;
+                  const movementWarehouse = isRtl
+                    ? movement.warehouses?.name_ar || movement.warehouses?.name
+                    : movement.warehouses?.name || movement.warehouses?.name_ar;
+                  return (
+                    <div
+                      key={movement.id}
+                      className="flex items-center justify-between gap-3 px-3 py-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "inline-flex rounded-md px-2 py-1 text-[10px] font-bold",
+                              positive
+                                ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                : "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+                            )}
+                          >
+                            {movementLabel(movement.movement_type)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 truncate text-[10px] text-muted-foreground">
+                            <MapPin className="size-3 shrink-0" />
+                            {movementWarehouse ?? "—"}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-[10px] text-muted-foreground">
+                          {formatFormalDateTime(movement.created_at, { isRtl }).full}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-end" dir="rtl">
+                        <p
                           className={cn(
-                            "inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[9px] font-bold",
+                            "font-mono text-sm font-bold tabular-nums",
                             positive
-                              ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                              : "border-rose-500/25 bg-rose-500/10 text-rose-600 dark:text-rose-300",
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : "text-rose-600 dark:text-rose-400",
                           )}
                         >
-                          {movementLabel(movement.movement_type)}
-                        </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {(isRtl
-                            ? movement.warehouses?.name_ar || movement.warehouses?.name
-                            : movement.warehouses?.name || movement.warehouses?.name_ar) ?? "—"}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                        {formatFormalDateTime(movement.created_at, { isRtl }).full}
+                          {positive ? "+" : ""}
+                          {qtyCell(Number(movement.quantity))}
+                        </p>
+                        {canSeeCost && total != null ? (
+                          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+                            {formatMoney(total)}
+                          </p>
+                        ) : null}
                       </div>
                     </div>
-                    <div className="text-end shrink-0">
-                      <div
-                        className={cn(
-                          "font-mono text-sm font-bold",
-                          positive
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : "text-rose-600 dark:text-rose-400",
-                        )}
-                      >
-                        {positive ? "+" : ""}
-                        {qtyCell(Number(movement.quantity))}
-                      </div>
-                      {canSeeCost && total != null && (
-                        <div className="font-mono text-[10px] text-muted-foreground">
-                          {formatMoney(total)}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
 
-        {/* التذييل */}
-        <div className="mt-5 border-t border-border/60 pt-4 flex items-center justify-between gap-2">
-          <Button variant="outline" size="sm" onClick={onClose}>
-            {isRtl ? "إغلاق" : "Close"}
-          </Button>
-          <Button size="sm" onClick={onAdjust}>
-            <ArrowUpDown className="size-3.5" />
+        <div className="shrink-0 border-t border-border/60 bg-background/95 p-4 sm:px-6">
+          <Button className="w-full" onClick={onAdjust}>
+            <ArrowUpDown className="size-4" />
             {isRtl ? "تسوية المخزون" : "Adjust stock"}
           </Button>
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
