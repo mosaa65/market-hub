@@ -818,6 +818,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/purchase-pos" ||
     pathname.startsWith("/purchase-pos/") ||
     pathname === "/purchase-invoice" ||
+    pathname === "/expenses/new" ||
     pathname === "/sales-invoice" ||
     pathname.startsWith("/sales-invoice/") ||
     pathname === "/production" ||
