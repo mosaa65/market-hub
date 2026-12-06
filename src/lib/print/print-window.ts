@@ -1,3 +1,38 @@
+import { PRINT_PAPERS, thermalPageSizeCss, type PrintPaperId } from "../printing/paper";
+
+function prepareThermalPageSize(iframe: HTMLIFrameElement, printWindow: Window): void {
+  const doc = printWindow.document;
+  const profileStyle = doc.querySelector<HTMLElement>(
+    'style[data-paper-id^="thermal-"], style[data-print-profile^="thermal-"]',
+  );
+  const rawPaperId = profileStyle?.dataset.paperId ?? profileStyle?.dataset.printProfile;
+  if (rawPaperId !== "thermal-58" && rawPaperId !== "thermal-80") return;
+
+  const paperId: PrintPaperId = rawPaperId;
+  const profile = PRINT_PAPERS[paperId];
+
+  iframe.style.width = `${profile.widthMm}mm`;
+  void doc.documentElement.getBoundingClientRect();
+
+  const applyPageSize = () => {
+    const contentHeightPx = Math.max(doc.documentElement.scrollHeight, doc.body.scrollHeight);
+    const css = thermalPageSizeCss(paperId, contentHeightPx);
+    if (!css) return;
+
+    let style = doc.querySelector<HTMLStyleElement>("style[data-thermal-print-page]");
+    if (!style) {
+      style = doc.createElement("style");
+      style.media = "print";
+      style.dataset.thermalPrintPage = "true";
+      doc.head.appendChild(style);
+    }
+    style.textContent = css;
+  };
+
+  applyPageSize();
+  printWindow.addEventListener("beforeprint", applyPageSize);
+}
+
 /**
  * Shared print-window plumbing.
  *
@@ -55,6 +90,7 @@ export function openPrintWindow(html: string): void {
 
   iframe.onload = () => {
     void settle().then(() => {
+      prepareThermalPageSize(iframe, cw);
       cw.focus();
       cw.print();
       window.setTimeout(cleanup, 1000);

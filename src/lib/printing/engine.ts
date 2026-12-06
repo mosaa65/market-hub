@@ -267,7 +267,7 @@ export function renderUnifiedDocument(request: PrintRequest): string {
   return html
     .replace(
       "</head>",
-      `<style data-unified-print="true">${paperCss(profile, orientation)}</style></head>`,
+      `<style data-unified-print="true" data-paper-id="${paperId}">${paperCss(profile, orientation)}</style></head>`,
     )
     .replace(/<body([^>]*)>/i, "<body>");
 }

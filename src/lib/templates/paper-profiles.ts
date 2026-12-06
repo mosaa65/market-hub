@@ -67,9 +67,7 @@ export function paperProfileForLegacySize(size: PaperSize): PaperProfileId {
 }
 
 export function paperCss(profile: PaperProfile): string {
-  const size = profile.heightMm
-    ? `${profile.widthMm}mm ${profile.heightMm}mm`
-    : `${profile.widthMm}mm auto`;
+  const size = profile.heightMm ? `size:${profile.widthMm}mm ${profile.heightMm}mm;` : "";
   const { top, right, bottom, left } = profile.margins;
-  return `@page{size:${size};margin:${top}mm ${right}mm ${bottom}mm ${left}mm;}html,body{--print-paper-width:${profile.widthMm}mm;}`;
+  return `@page{${size}margin:${top}mm ${right}mm ${bottom}mm ${left}mm;}html,body{--print-paper-width:${profile.widthMm}mm;}`;
 }

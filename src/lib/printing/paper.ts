@@ -40,7 +40,7 @@ export const PRINT_PAPERS: Record<PrintPaperId, PrintPaperProfile> = {
     widthMm: 80,
     heightMm: null,
     orientation: "portrait",
-    marginsMm: { top: 3, right: 4, bottom: 4, left: 4 },
+    marginsMm: { top: 0, right: 0, bottom: 0, left: 0 },
     thermal: true,
   },
   "thermal-58": {
@@ -50,7 +50,7 @@ export const PRINT_PAPERS: Record<PrintPaperId, PrintPaperProfile> = {
     widthMm: 58,
     heightMm: null,
     orientation: "portrait",
-    marginsMm: { top: 2, right: 3, bottom: 3, left: 3 },
+    marginsMm: { top: 0, right: 0, bottom: 0, left: 0 },
     thermal: true,
   },
 };
@@ -60,7 +60,16 @@ export function paperCss(profile: PrintPaperProfile, orientation = profile.orien
     orientation === "landscape" && profile.heightMm ? profile.heightMm : profile.widthMm;
   const height =
     orientation === "landscape" && profile.heightMm ? profile.widthMm : profile.heightMm;
-  const size = height ? `${width}mm ${height}mm` : `${width}mm auto`;
+  const size = height ? `size:${width}mm ${height}mm;` : "";
   const m = profile.marginsMm;
-  return `@page{size:${size};margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;} :root{--print-width:${width}mm;--print-paper-width:${width}mm;}`;
+  return `@page{${size}margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;} :root{--print-width:${width}mm;--print-paper-width:${width}mm;}`;
+}
+
+export function thermalPageSizeCss(paperId: PrintPaperId, contentHeightPx: number): string | null {
+  const profile = PRINT_PAPERS[paperId];
+  if (!profile.thermal || !Number.isFinite(contentHeightPx)) return null;
+
+  const contentHeightMm = Math.ceil((Math.max(contentHeightPx, 300) * 25.4) / 96);
+  const pageHeightMm = Math.max(30, contentHeightMm + 3);
+  return `@page{size:${profile.widthMm}mm ${pageHeightMm}mm;margin:0mm;}`;
 }

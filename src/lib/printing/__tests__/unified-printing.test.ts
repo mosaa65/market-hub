@@ -5,7 +5,7 @@
  * Runs with: npx tsx src/lib/printing/__tests__/unified-printing.test.ts
  */
 
-import { PRINT_PAPERS, paperCss, type PrintPaperId } from "../paper";
+import { PRINT_PAPERS, paperCss, thermalPageSizeCss, type PrintPaperId } from "../paper";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,8 +64,14 @@ const landscapeCss = paperCss(PRINT_PAPERS.a4, "landscape");
 check("portrait paper css uses width then height", portraitCss.includes("210mm 297mm"));
 check("landscape paper css swaps dimensions", landscapeCss.includes("297mm 210mm"));
 check(
-  "thermal paper css uses auto height",
-  paperCss(PRINT_PAPERS["thermal-80"]).includes("80mm auto"),
+  "thermal profile leaves page height for measured print setup",
+  !paperCss(PRINT_PAPERS["thermal-80"]).includes("auto") &&
+    paperCss(PRINT_PAPERS["thermal-58"]).includes("margin:0mm 0mm 0mm 0mm"),
+);
+check(
+  "thermal page css uses valid measured dimensions",
+  thermalPageSizeCss("thermal-58", 600) === "@page{size:58mm 162mm;margin:0mm;}" &&
+    thermalPageSizeCss("thermal-80", 600) === "@page{size:80mm 162mm;margin:0mm;}",
 );
 check(
   "thermal paper css provides both current and legacy width variables",
@@ -596,6 +602,10 @@ check(
   "engine honours thermal-58 paper for current and legacy template variables",
   engineThermal.includes("--print-width:58mm") &&
     engineThermal.includes("--print-paper-width:58mm"),
+);
+check(
+  "engine exposes selected thermal paper to the print window",
+  engineThermal.includes('data-paper-id="thermal-58"'),
 );
 
 const engineLandscape = renderUnifiedDocument({
