@@ -846,58 +846,56 @@ function InventoryPage() {
         getRowId={(r) => r.id}
         viewMode={viewMode}
         toolbar={
-          <div className="pt-2 sm:pt-3.5">
-            <TableToolbar
-              sticky={false}
-              lang={lang}
-              countMode="total"
-              loadedCount={displayRows.length}
-              search={{
-                value: query,
-                onValueChange: setQuery,
-                placeholder: t("inventory.search"),
-                resultCount: totalCount ?? displayRows.length,
-                loading: isFetchingProductIds || (isFetching && !isLoading),
-              }}
-              filters={{
-                definitions: filterDefinitions,
-                values: filters,
-                onValueChange: (v) => {
-                  setFilters(v);
-                  const w = typeof v.warehouse === "string" ? v.warehouse : "";
-                  if (w) setWarehouseId(w);
+          <TableToolbar
+            sticky={false}
+            lang={lang}
+            countMode="total"
+            loadedCount={displayRows.length}
+            search={{
+              value: query,
+              onValueChange: setQuery,
+              placeholder: t("inventory.search"),
+              resultCount: totalCount ?? displayRows.length,
+              loading: isFetchingProductIds || (isFetching && !isLoading),
+            }}
+            filters={{
+              definitions: filterDefinitions,
+              values: filters,
+              onValueChange: (v) => {
+                setFilters(v);
+                const w = typeof v.warehouse === "string" ? v.warehouse : "";
+                if (w) setWarehouseId(w);
+              },
+            }}
+            sort={{
+              options: sortOptions,
+              value: sort?.key ?? "",
+              onValueChange: (v) => setSort(v ? { key: v, direction: "asc" } : null),
+              label: lang === "ar" ? "ترتيب" : "Sort",
+            }}
+            viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
+          >
+            <QuickFilterBar
+              value={quickFilter}
+              onChange={(id) => setQuickFilter(id as "all")}
+              items={[
+                {
+                  id: "all",
+                  label: t("inventory.quick.all"),
+                  count: totalCount ?? rows.length,
+                  tone: "primary",
                 },
-              }}
-              sort={{
-                options: sortOptions,
-                value: sort?.key ?? "",
-                onValueChange: (v) => setSort(v ? { key: v, direction: "asc" } : null),
-                label: lang === "ar" ? "ترتيب" : "Sort",
-              }}
-              viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
-            >
-              <QuickFilterBar
-                value={quickFilter}
-                onChange={(id) => setQuickFilter(id as "all")}
-                items={[
-                  {
-                    id: "all",
-                    label: t("inventory.quick.all"),
-                    count: totalCount ?? rows.length,
-                    tone: "primary",
-                  },
-                  { id: "low", label: t("inventory.quick.low"), count: kpi.low, tone: "warning" },
-                  { id: "out", label: t("inventory.quick.out"), count: kpi.out, tone: "danger" },
-                  {
-                    id: "healthy",
-                    label: t("inventory.quick.healthy"),
-                    count: Math.max(0, rows.length - kpi.low - kpi.out),
-                    tone: "success",
-                  },
-                ]}
-              />
-            </TableToolbar>
-          </div>
+                { id: "low", label: t("inventory.quick.low"), count: kpi.low, tone: "warning" },
+                { id: "out", label: t("inventory.quick.out"), count: kpi.out, tone: "danger" },
+                {
+                  id: "healthy",
+                  label: t("inventory.quick.healthy"),
+                  count: Math.max(0, rows.length - kpi.low - kpi.out),
+                  tone: "success",
+                },
+              ]}
+            />
+          </TableToolbar>
         }
         loading={initialInventoryLoading}
         refreshing={isFetching && !isLoading && !isFetchingNextPage}

@@ -437,8 +437,10 @@ check(
     referenceMillingReceipt.includes("+967772217218"),
 );
 check(
-  "reference receipt calculates bag size and net weight",
-  referenceMillingReceipt.includes("200 كيس × 25 كجم") &&
+  "reference receipt displays a unitless count and net weight",
+  referenceMillingReceipt.includes("العدد:") &&
+    referenceMillingReceipt.includes(">200</strong>") &&
+    !referenceMillingReceipt.includes("200 كيس") &&
     referenceMillingReceipt.includes("5,000 كجم"),
 );
 const referenceOrder = [
@@ -448,7 +450,7 @@ const referenceOrder = [
   "العميل:",
   "تفاصيل الحبوب المستلمة:",
   "نوع الحبوب:",
-  "الكمية والأكياس:",
+  "العدد:",
   "الوزن الصافي:",
 ];
 check(

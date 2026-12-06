@@ -83,6 +83,7 @@ import {
   type SortOption,
 } from "@/components/ui/table-toolbar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
+import { RecordsToolbarSurface } from "@/components/ui/records-toolbar-surface";
 import { PrimaryAction } from "@/components/ui/primary-action";
 import { RecordsSkeleton, RecordsEmpty } from "@/components/ui/records-states";
 import { LoadMoreFooter } from "@/components/ui/records-view";
@@ -1369,9 +1370,7 @@ function ProductsPage() {
 
       {/* ─── Unified records toolbar: search + filters + sort + view + columns ─── */}
       {viewMode !== "table" ? (
-        <div className="sticky top-0 z-30 rounded-t-[var(--radius-panel)] border-b border-border/60 bg-surface/90 pt-2 backdrop-blur-xl sm:pt-3.5">
-          {productToolbar}
-        </div>
+        <RecordsToolbarSurface>{productToolbar}</RecordsToolbarSurface>
       ) : null}
       <div>
         {/* Shared panels: bottom sheet on phones, small anchored panel on

@@ -351,7 +351,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.canSendWhatsApp);
   });
 
-  it("renders custody grain intake displaying the grain type name, bags, and weight", () => {
+  it("renders custody grain intake displaying the grain type, count, and weight without a bag unit", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
       company: {
@@ -385,7 +385,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("REC-202611-0022"));
     assert.ok(rendered.text.includes("علي محمد"));
     assert.ok(rendered.text.includes("🌾 *الحبوب المستلمة:*"));
-    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10 كيس"));
+    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10"));
+    assert.ok(!rendered.text.includes("بُر أحمر بلدي: 10 كيس"));
     assert.ok(!rendered.text.includes("50 كجم للكيس"));
     assert.ok(!rendered.text.includes("نوفمبر"));
     assert.ok(rendered.text.includes("2026/11/10"));
@@ -724,7 +725,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(!rendered.text.includes("250 كجم"));
   });
 
-  it("keeps the bag unit for raw-grain custody deliveries", () => {
+  it("omits the bag unit from raw-grain custody deliveries", () => {
     const ctx = buildUnifiedContext({
       event: "milling_document_share",
       language: "ar",
@@ -743,8 +744,8 @@ describe("Communication Engine — Template Engine & Styles", () => {
     });
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
-    assert.ok(rendered.text.includes("قمح بلدي: 2 كيس"));
-    assert.ok(rendered.text.includes("قمح بلدي: 2 كيس"));
+    assert.ok(rendered.text.includes("قمح بلدي: 2"));
+    assert.ok(!rendered.text.includes("قمح بلدي: 2 كيس"));
     assert.ok(!rendered.text.includes("المتبقي طرفنا: 1"));
   });
 

@@ -596,7 +596,7 @@ export function UnifiedPrintModal({
 
               {/* تفاصيل عملية الطحن أو الاستلام أو التسليم */}
               {isIntake ? (
-                /* الاستلام والأكياس والسعة (حل مشكلة 20 كيس سعة 50 والإجمالي) */
+                /* سجل الاستلام يعرض العدد والوزن دون لاحقة وحدة للعدد. */
                 <div className="space-y-2 border-b border-dashed border-slate-300 pb-3">
                   <div className="font-black text-slate-900 text-[11.5px] flex items-center justify-between">
                     <span>تفاصيل الحبوب المستلمة:</span>
@@ -630,9 +630,9 @@ export function UnifiedPrintModal({
                           <span className="font-black text-slate-950">{g.name}</span>
                         </div>
                         <div className="flex justify-between items-center">
-                          <span className="text-slate-600">الكمية والأكياس:</span>
+                          <span className="text-slate-600">العدد:</span>
                           <span className="font-black text-slate-900 font-mono">
-                            {g.bags} كيس{g.bagSizeKg ? ` × ${g.bagSizeKg} كجم` : ""}
+                            {g.bags}
                           </span>
                         </div>
                         <div className="flex justify-between items-center">
@@ -692,7 +692,7 @@ export function UnifiedPrintModal({
                     <div className="flex justify-between font-black text-slate-900">
                       <span>الحبوب المستهلكة:</span>
                       <span className="font-mono">
-                        {data.bagCount} كيس ({data.totalWeightKg?.toLocaleString()} كجم)
+                        {data.bagCount} ({data.totalWeightKg?.toLocaleString()} كجم)
                       </span>
                     </div>
                   </div>
@@ -901,7 +901,7 @@ export function UnifiedPrintModal({
                       <tr>
                         <th className="p-3">نوع الحبوب</th>
                         <th className="p-3">ملاحظات الطحن</th>
-                        <th className="p-3 text-center">الكمية والأكياس</th>
+                        <th className="p-3 text-center">العدد</th>
                         <th className="p-3 text-center">الوزن الصافي</th>
                         <th className="p-3 text-left">المبلغ</th>
                       </tr>
@@ -913,7 +913,7 @@ export function UnifiedPrintModal({
                           {data.millingTypeLabel || "—"}
                         </td>
                         <td className="p-3 text-center font-mono font-black">
-                          {data.bagCount} كيس{data.bagSizeKg ? ` × ${data.bagSizeKg} كجم` : ""}
+                          {data.bagCount}
                         </td>
                         <td className="p-3 text-center font-mono font-black text-slate-950">
                           {(data.totalWeightKg || 0).toLocaleString()} كجم
@@ -1181,7 +1181,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
       (g) => `
   <div class="box">
     <div class="flex"><span>نوع الحبوب:</span><span class="bold">${g.name}</span></div>
-    <div class="flex"><span>الكمية والأكياس:</span><span class="bold">${g.bags} كيس${g.bagSizeKg ? ` × ${g.bagSizeKg} كجم` : ""}</span></div>
+    <div class="flex"><span>العدد:</span><span class="bold">${g.bags}</span></div>
     <div class="flex"><span>الوزن الصافي:</span><span class="bold">${(g.kg || 0).toLocaleString()} كجم</span></div>
   </div>`,
     )
@@ -1210,7 +1210,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
         : `
   <div class="bold" style="margin-bottom: 4px;">تفاصيل الحبوب المطحونة والنواتج:</div>
   <div class="box">
-    <div class="flex"><span>الحبوب المستهلكة:</span><span class="bold">${d.bagCount} كيس (${(d.totalWeightKg || 0).toLocaleString()} كجم)</span></div>
+    <div class="flex"><span>الحبوب المستهلكة:</span><span class="bold">${d.bagCount} (${(d.totalWeightKg || 0).toLocaleString()} كجم)</span></div>
   </div>
   ${
     d.items
@@ -1339,7 +1339,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
       <tr>
         <th>نوع الحبوب</th>
         <th>ملاحظات الطحن</th>
-        <th style="text-align: center;">الكمية والأكياس</th>
+        <th style="text-align: center;">العدد</th>
         <th style="text-align: center;">الوزن الصافي</th>
         <th style="text-align: left;">المبلغ</th>
       </tr>
@@ -1360,7 +1360,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
           (g) => `
       <tr>
         <td><strong>${g.name}</strong></td>
-        <td style="text-align: center;">${g.bags} كيس${g.bagSizeKg ? ` × ${g.bagSizeKg} كجم` : ""}</td>
+        <td style="text-align: center;">${g.bags}</td>
         <td style="text-align: center;"><strong>${(g.kg || 0).toLocaleString()} كجم</strong></td>
         <td style="text-align: left; font-weight: bold;">${(d.millingFeeTotal || 0).toLocaleString()} ر.ي</td>
       </tr>`,

@@ -293,10 +293,10 @@ export function MillingDocumentWorkflow({
                 </div>
                 <div className="flex items-center gap-3 font-mono">
                   <span>
-                    المستلم: {fmtNum(g.bagsReceived)} كيس / {fmtNum(g.kgReceived)} كجم
+                    المستلم: {fmtNum(g.bagsReceived)} / {fmtNum(g.kgReceived)} كجم
                   </span>
                   <span className="font-bold text-foreground">
-                    المتبقي للطحن: {fmtNum(g.bagsRemaining)} كيس / {fmtNum(g.kgRemaining)} كجم
+                    المتبقي للطحن: {fmtNum(g.bagsRemaining)} / {fmtNum(g.kgRemaining)} كجم
                   </span>
                 </div>
               </div>
@@ -356,7 +356,7 @@ export function MillingDocumentWorkflow({
                 </MillingField>
 
                 <div className="grid grid-cols-2 gap-3">
-                  <MillingField label="الأكياس المطحونة">
+                  <MillingField label="العدد المطحون">
                     <QuantityInput
                       value={bagsOut === "" ? null : Number(bagsOut)}
                       onValueChange={(v) => setBagsOut(v == null ? "" : String(v))}
@@ -386,7 +386,7 @@ export function MillingDocumentWorkflow({
                         {fmtNum(
                           Math.max(0, selectedGrainOpt.bagsRemaining - (Number(bagsOut) || 0)),
                         )}{" "}
-                        كيس (
+                        (
                         {fmtNum(Math.max(0, selectedGrainOpt.kgRemaining - (Number(kgOut) || 0)))}{" "}
                         كجم)
                       </span>
@@ -621,8 +621,8 @@ function LinesEditor({
             decimals={0}
             min={0}
             emptyAsZero
-            placeholder="أكياس"
-            aria-label="أكياس"
+            placeholder="العدد"
+            aria-label="العدد"
             value={line.bags || null}
             onValueChange={(v) => update(index, { bags: v ?? 0 })}
           />

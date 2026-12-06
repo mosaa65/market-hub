@@ -1479,7 +1479,7 @@ function PurchasesPage() {
                 </div>
               ) : (
                 /* ─── Classic Table View: same DataTable as products/sales ─── */
-                <div className="panel-elevated -mx-1 overflow-hidden rounded-2xl border border-border/70 sm:mx-0">
+                <div className="panel-elevated -mx-1 overflow-clip rounded-2xl border border-border/70 sm:mx-0">
                   <DataTable
                     className="px-0"
                     columns={columns}

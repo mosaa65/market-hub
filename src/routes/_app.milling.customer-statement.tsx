@@ -470,10 +470,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       sortValue: (r) => Number(r.received_bags),
       cell: (r) => (
         <div className="tabular-nums space-y-1 px-3 text-muted-foreground">
-          <div>
-            {fmtNum(r.received_bags)}
-            {r.item_class === "RAW_MATERIAL" ? " كيس" : ""}
-          </div>
+          <div>{fmtNum(r.received_bags)}</div>
           <div className="text-[10px]">({fmtNum(r.received_kg)} كجم)</div>
         </div>
       ),
@@ -488,10 +485,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
       sortValue: (r) => Number(r.issued_bags),
       cell: (r) => (
         <div className="tabular-nums space-y-1 px-3 text-muted-foreground">
-          <div>
-            {fmtNum(r.issued_bags)}
-            {r.item_class === "RAW_MATERIAL" ? " كيس" : ""}
-          </div>
+          <div>{fmtNum(r.issued_bags)}</div>
           <div className="text-[10px]">({fmtNum(r.issued_kg)} كجم)</div>
         </div>
       ),
@@ -515,7 +509,6 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
           <div className="tabular-nums space-y-1 px-1">
             <span className="text-sm font-black text-primary">
               {fmtNum(remB)}
-              {r.item_class === "RAW_MATERIAL" ? " كيس" : ""}
             </span>
             <div className="text-[11px] font-bold text-foreground">{fmtNum(remK)} كجم</div>
           </div>
@@ -640,7 +633,6 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
                   <span className="text-xl font-black text-primary">
                     {fmtNum(remB)}{" "}
                     {isRaw && (
-                      <span className="text-xs font-semibold text-muted-foreground">كيس</span>
                     )}
                   </span>
                   <div className="text-xs font-bold text-foreground">{fmtNum(remK)} كجم</div>
@@ -654,21 +646,19 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
             <div>
               <span className="block text-muted-foreground">المستلم (وارد):</span>
               <div className="mt-0.5 font-bold text-foreground">
-                {fmtNum(r.received_bags)}
-                {r.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(r.received_kg)} كجم)
+                {fmtNum(r.received_bags)} ({fmtNum(r.received_kg)} كجم)
               </div>
             </div>
             <div className="border-x border-border/50 px-2">
               <span className="block text-muted-foreground">المنصرف (مطحون):</span>
               <div className="mt-0.5 font-bold text-foreground">
-                {fmtNum(r.issued_bags)}
-                {r.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(r.issued_kg)} كجم)
+                {fmtNum(r.issued_bags)} ({fmtNum(r.issued_kg)} كجم)
               </div>
             </div>
             <div>
               <span className="block text-muted-foreground">الرصيد الحالي:</span>
               <div className="mt-0.5 font-bold text-primary">
-                {isZero ? "مصفاة" : `${fmtNum(remB)}${isRaw ? " كيس" : ""} (${fmtNum(remK)} كجم)`}
+                {isZero ? "مصفاة" : `${fmtNum(remB)} (${fmtNum(remK)} كجم)`}
               </div>
             </div>
           </div>
@@ -754,7 +744,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
             ) : (
               <strong className="font-black text-primary">
                 {fmtNum(remB)}
-                {isRaw ? " كيس" : ""} ({fmtNum(remK)} كجم)
+                ({fmtNum(remK)} كجم)
               </strong>
             )}
           </div>
@@ -1464,7 +1454,7 @@ function QuickMillingModal({
               <span className="font-semibold text-muted-foreground">رصيد الحبوب المتاح للطحن:</span>
               <div className="flex items-center gap-2">
                 <span className="font-bold text-amber-700 dark:text-amber-300">
-                  {fmtNum(initialRow.remaining_bags)} كيس
+                  {fmtNum(initialRow.remaining_bags)}
                 </span>
                 <span>•</span>
                 <span className="font-bold text-foreground">
@@ -1474,23 +1464,23 @@ function QuickMillingModal({
             </div>
           )}
 
-          {/* كمية الحبوب المطحونة (أكياس ووزن) */}
+          {/* كمية الحبوب المطحونة (عدد ووزن) */}
           <div className="rounded-xl border border-border/80 bg-surface-2/40 p-3.5 space-y-3">
             <div className="flex items-center justify-between text-xs font-bold text-foreground">
               <span>كمية الحبوب المراد طحنها (المنصرف من الخام):</span>
               <span className="text-[11px] font-normal text-muted-foreground">
-                الأكياس والوزن مستقلان — الوزن من الميزان
+                العدد والوزن مستقلان — الوزن من الميزان
               </span>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <MillingField label="عدد الأكياس المطحونة *">
+              <MillingField label="العدد المطحون *">
                 <QuantityInput
                   decimals={0}
                   min={1}
                   max={maxAvailableBags}
                   placeholder="0"
-                  aria-label="عدد الأكياس المطحونة"
+                  aria-label="العدد المطحون"
                   value={bagsOut === "" ? null : Number(bagsOut)}
                   onValueChange={(v) => handleBagsOutChange(v == null ? "" : String(v))}
                   className="font-bold text-amber-600 dark:text-amber-400"
@@ -1524,7 +1514,7 @@ function QuickMillingModal({
             {/* ترويسة أعمدة النواتج */}
             <div className="grid grid-cols-12 gap-2 px-2 py-1 text-[11px] font-bold text-muted-foreground bg-muted/50 rounded-lg">
               <div className="col-span-5">صنف الناتج المستخرج</div>
-              <div className="col-span-3 text-center">الأكياس</div>
+              <div className="col-span-3 text-center">العدد</div>
               <div className="col-span-3 text-center">الوزن (كجم)</div>
               <div className="col-span-1 text-center">حذف</div>
             </div>
@@ -1552,13 +1542,13 @@ function QuickMillingModal({
                     />
                   </div>
 
-                  {/* عدد الأكياس */}
+                  {/* العدد */}
                   <div className="col-span-3">
                     <QuantityInput
                       decimals={0}
                       min={0}
                       placeholder="0"
-                      aria-label="عدد الأكياس"
+                      aria-label="العدد"
                       value={line.bags === "" ? null : Number(line.bags)}
                       onValueChange={(v) =>
                         updateOutputLine(idx, "bags", v == null ? "" : String(v))
@@ -1761,7 +1751,7 @@ function QuickDeliveryModal({
             deliveredKg: delKg,
             remainingBags: remBags,
             remainingKg: remKg,
-            unit: initialRow?.item_class === "RAW_MATERIAL" ? "كيس" : "",
+            unit: "",
             note: notes.trim() || undefined,
           },
         ],
@@ -1861,7 +1851,7 @@ function QuickDeliveryModal({
                   الرصيد المتاح للتسليم
                 </span>
                 <div className="font-black tabular-nums text-emerald-700 dark:text-emerald-300">
-                  {fmtNum(initialRow.remaining_bags)} كيس ({fmtNum(initialRow.remaining_kg)} كجم)
+                  {fmtNum(initialRow.remaining_bags)} ({fmtNum(initialRow.remaining_kg)} كجم)
                 </div>
               </div>
             </div>
@@ -1886,13 +1876,13 @@ function QuickDeliveryModal({
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <MillingField label="عدد الأكياس المسلمة">
+              <MillingField label="العدد المسلّم">
                 <QuantityInput
                   decimals={0}
                   min={1}
                   max={maxBags}
                   placeholder="0"
-                  aria-label="عدد الأكياس المسلمة"
+                  aria-label="العدد المسلّم"
                   value={bags === "" ? null : Number(bags)}
                   onValueChange={(v) => {
                     const strVal = v == null ? "" : String(v);
@@ -2028,7 +2018,7 @@ function CustomerCustodyHistoryModal({
       lines: lines.map((l: any) => ({
         product: `${l.entry_type === "INTAKE" ? "استلام" : l.entry_type === "MILLING" ? "طحن" : "تسليم"} [${l.doc_number || "—"}]`,
         qty: Number(l.bags_in || l.bags_out || 0),
-        unit: row.item_class === "RAW_MATERIAL" ? "كيس" : "",
+        unit: "",
         price: 0,
         total: 0,
         note: `${Number(l.kg_in || l.kg_out || 0)} كجم | ${l.notes || ""}`,
@@ -2037,7 +2027,7 @@ function CustomerCustodyHistoryModal({
       total: 0,
       paid: 0,
       balance: 0,
-      notes: `الرصيد المتبقي الحالي في المستودع: ${fmtNum(row.remaining_bags)}${row.item_class === "RAW_MATERIAL" ? " كيس" : ""} (${fmtNum(row.remaining_kg)} كجم). أمانات عينية خاصة بالعميل.`,
+      notes: `الرصيد المتبقي الحالي في المستودع: ${fmtNum(row.remaining_bags)} (${fmtNum(row.remaining_kg)} كجم). أمانات عينية خاصة بالعميل.`,
     };
     onPrint(doc);
   }
@@ -2100,8 +2090,7 @@ function CustomerCustodyHistoryModal({
               إجمالي الوارد (مستلم)
             </span>
             <p className="font-bold text-foreground text-sm leading-tight">
-              {fmtNum(row.received_bags)}
-              {row.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(row.received_kg)} كجم)
+              {fmtNum(row.received_bags)} ({fmtNum(row.received_kg)} كجم)
             </p>
           </div>
           <div className="flex flex-col items-center justify-center gap-1 rounded-xl bg-muted/40 p-3 text-center">
@@ -2109,15 +2098,13 @@ function CustomerCustodyHistoryModal({
               إجمالي المنصرف (صادر)
             </span>
             <p className="font-bold text-foreground text-sm leading-tight">
-              {fmtNum(row.issued_bags)}
-              {row.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(row.issued_kg)} كجم)
+              {fmtNum(row.issued_bags)} ({fmtNum(row.issued_kg)} كجم)
             </p>
           </div>
           <div className="flex flex-col items-center justify-center gap-1 rounded-xl border border-primary/20 bg-primary/5 p-3 text-center">
             <span className="block text-[11px] font-bold text-primary">الرصيد المتبقي حالياً</span>
             <p className="font-black text-primary text-base leading-tight">
-              {fmtNum(row.remaining_bags)}
-              {row.item_class === "RAW_MATERIAL" && " كيس"} ({fmtNum(row.remaining_kg)} كجم)
+              {fmtNum(row.remaining_bags)} ({fmtNum(row.remaining_kg)} كجم)
             </p>
           </div>
         </div>
@@ -2199,12 +2186,12 @@ function CustomerCustodyHistoryModal({
                     </td>
                     <td className="px-3 py-2.5 text-center tabular-nums font-semibold text-emerald-600">
                       {Number(l.bags_in) > 0 || Number(l.kg_in) > 0
-                        ? `${fmtNum(l.bags_in)}${row.item_class === "RAW_MATERIAL" ? " كيس" : ""} (${fmtNum(l.kg_in)} كجم)`
+                        ? `${fmtNum(l.bags_in)} (${fmtNum(l.kg_in)} كجم)`
                         : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-center tabular-nums font-semibold text-rose-600">
                       {Number(l.bags_out) > 0 || Number(l.kg_out) > 0
-                        ? `${fmtNum(l.bags_out)}${row.item_class === "RAW_MATERIAL" ? " كيس" : ""} (${fmtNum(l.kg_out)} كجم)`
+                        ? `${fmtNum(l.bags_out)} (${fmtNum(l.kg_out)} كجم)`
                         : "—"}
                     </td>
                     <td className="px-3 py-2.5 text-muted-foreground text-[11px]">

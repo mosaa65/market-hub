@@ -379,7 +379,7 @@ function MillingDeliveryPage() {
           itemClass: b?.item_class,
           deliveredBags: delBags,
           deliveredKg: delKg,
-          unit: b?.item_class === "RAW_MATERIAL" ? "كيس" : "",
+          unit: "",
         };
       });
 
@@ -734,7 +734,6 @@ function MillingDeliveryPage() {
                             <div className="text-end font-mono text-xs">
                               <span className="font-bold">
                                 {fmtNum(item.bags_balance)}
-                                {item.item_class === "RAW_MATERIAL" && " كيس"}
                               </span>
                               <span className="ms-1 text-[11px] text-muted-foreground">
                                 ({fmtNum(item.kg_balance)} كجم)
@@ -767,8 +766,7 @@ function MillingDeliveryPage() {
                       >
                         <span>{b.name_ar}</span>
                         <span className="text-[10px] opacity-75 font-mono">
-                          ({fmtNum(b.bags_balance)}
-                          {b.item_class === "RAW_MATERIAL" && " كيس"})
+                          ({fmtNum(b.bags_balance)})
                         </span>
                       </button>
                     ))}
@@ -862,7 +860,6 @@ function MillingDeliveryPage() {
                                 <span>المتاح: </span>
                                 <span className="font-bold font-mono text-foreground">
                                   {fmtNum(balBags)}
-                                  {b?.item_class === "RAW_MATERIAL" && " كيس"}
                                 </span>
                                 <span className="text-[10px] font-mono ms-1">
                                   ({fmtNum(balKg)} كجم)
@@ -893,7 +890,7 @@ function MillingDeliveryPage() {
                           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 items-center">
                             <div className="space-y-1">
                               <label className="text-[10px] font-semibold text-muted-foreground block">
-                                الأكياس المسلّمة (كيس)
+                                العدد المسلّم
                               </label>
                               <input
                                 ref={(el) => {
@@ -962,8 +959,7 @@ function MillingDeliveryPage() {
                                     : "text-foreground",
                                 )}
                               >
-                                {fmtNum(remBags)}
-                                {b?.item_class === "RAW_MATERIAL" && " كيس"} · {fmtNum(remKg)} كجم
+                                {fmtNum(remBags)} · {fmtNum(remKg)} كجم
                                 {remBags === 0 && remKg === 0 && (
                                   <span className="ms-1 text-[10px] font-bold text-emerald-600">
                                     (خالص)
@@ -988,7 +984,7 @@ function MillingDeliveryPage() {
               </span>
               <div className="flex items-center gap-3 font-mono font-bold">
                 <span>
-                  الأكياس: <span className="text-primary">{fmtNum(totalBags)}</span>
+                  العدد: <span className="text-primary">{fmtNum(totalBags)}</span>
                 </span>
                 <span>
                   الوزن:{" "}
@@ -1022,12 +1018,11 @@ function MillingDeliveryPage() {
                 <div className="grid grid-cols-3 gap-2 text-center divide-x divide-x-reverse divide-border/60">
                   <div>
                     <span className="text-[11px] font-medium text-muted-foreground block">
-                      الأكياس المسلّمة
+                      العدد المسلّم
                     </span>
                     <span className="text-xl font-black font-mono text-emerald-700 dark:text-emerald-300">
                       {fmtNum(totalBags)}
                     </span>
-                    <span className="text-[10px] text-muted-foreground block">كيس</span>
                   </div>
                   <div>
                     <span className="text-[11px] font-medium text-muted-foreground block">

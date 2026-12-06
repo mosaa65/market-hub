@@ -807,7 +807,7 @@ function MillingIntakePage() {
                           >
                             <span className="font-semibold text-foreground">{b.name_ar}:</span>
                             <span className="font-bold text-primary">
-                              {fmtNum(b.bags_balance)} كيس
+                              {fmtNum(b.bags_balance)}
                             </span>
                             <span className="text-muted-foreground">
                               ({fmtNum(b.kg_balance)} كجم)
@@ -943,18 +943,6 @@ function MillingIntakePage() {
                               )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                              {grain.package_weight_kg ? (
-                                <span
-                                  className={cn(
-                                    "text-[10px] font-semibold px-2 py-0.5 rounded-full",
-                                    isHighlighted
-                                      ? "bg-white/20 text-white"
-                                      : "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-                                  )}
-                                >
-                                  {grain.package_weight_kg} كجم / كيس
-                                </span>
-                              ) : null}
                               <span
                                 className={cn(
                                   "text-[10px]",
@@ -1017,7 +1005,7 @@ function MillingIntakePage() {
                   <div className="hidden sm:flex items-center justify-between px-3 text-[11px] font-bold text-muted-foreground">
                     <div className="w-5/12">نوع الحبوب المستلمة</div>
                     <div className="w-7/12 flex items-center justify-end gap-2">
-                      <div className="flex-1 max-w-[130px] text-center">عدد الأكياس</div>
+                      <div className="flex-1 max-w-[130px] text-center">العدد</div>
                       <div className="flex-1 max-w-[140px] text-center">الوزن الفعلي (كجم)</div>
                       <div className="w-8 text-center">حذف</div>
                     </div>
@@ -1046,11 +1034,6 @@ function MillingIntakePage() {
                               <span className="font-bold text-xs text-foreground truncate">
                                 {itemName}
                               </span>
-                              {pkgWeight ? (
-                                <span className="rounded-md border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.2 text-[10px] font-bold text-amber-700 dark:text-amber-300">
-                                  {pkgWeight} كجم/كيس
-                                </span>
-                              ) : null}
                             </div>
                             {selectedItem?.sku && (
                               <span className="font-mono text-[10px] text-muted-foreground">
@@ -1087,9 +1070,6 @@ function MillingIntakePage() {
                                 placeholder="0"
                                 className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
                               />
-                              <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
-                                كيس
-                              </span>
                             </div>
                           </div>
 
@@ -1153,7 +1133,7 @@ function MillingIntakePage() {
                 </span>
                 <span>•</span>
                 <span className="text-muted-foreground">
-                  الأكياس: <strong className="text-foreground">{fmtNum(totalBags)}</strong> كيس
+                  العدد: <strong className="text-foreground">{fmtNum(totalBags)}</strong>
                 </span>
                 <span>•</span>
                 <span className="text-muted-foreground">
@@ -1412,7 +1392,7 @@ function MillingIntakePage() {
 
               {/* بطاقة الإجماليات بنمط POS Totals Card */}
               <PosTotalsCard
-                countLabel="الأكياس المستلمة"
+                countLabel="العدد المستلم"
                 count={totalBags}
                 rows={[
                   {

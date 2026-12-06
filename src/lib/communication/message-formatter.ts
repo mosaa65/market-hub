@@ -332,10 +332,9 @@ function extractMessageData(
       if (fields.showQuantities) {
         if (isDelivery) {
           (milling?.items ?? []).forEach((item) => {
-            const bagUnit = item.itemClass === "RAW_MATERIAL" ? (ar ? " كيس" : " bags") : "";
             const countText =
               item.bags != null && Number(item.bags) > 0
-                ? `${number(item.bags, language)}${bagUnit}`
+                ? number(item.bags, language)
                 : item.weightKg != null
                   ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
                   : null;
@@ -350,7 +349,7 @@ function extractMessageData(
             milling.grainLines.forEach((g) => {
               const countText =
                 g.bags != null && Number(g.bags) > 0
-                  ? `${number(g.bags, language)} ${ar ? "كيس" : "bags"}`
+                  ? number(g.bags, language)
                   : g.weightKg != null
                     ? `${number(g.weightKg, language)} ${ar ? "كجم" : "kg"}`
                     : null;
@@ -361,7 +360,7 @@ function extractMessageData(
           } else if (milling?.grainType || milling?.bagCount != null) {
             const countText =
               milling.bagCount != null && Number(milling.bagCount) > 0
-                ? `${number(milling.bagCount, language)} ${ar ? "كيس" : "bags"}`
+                ? number(milling.bagCount, language)
                 : milling.totalWeightKg != null
                   ? `${number(milling.totalWeightKg, language)} ${ar ? "كجم" : "kg"}`
                   : null;
@@ -372,7 +371,7 @@ function extractMessageData(
             milling.items.forEach((item) => {
               const countText =
                 item.bags != null && Number(item.bags) > 0
-                  ? `${number(item.bags, language)} ${ar ? "كيس" : "bags"}`
+                    ? number(item.bags, language)
                   : item.weightKg != null
                     ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
                     : null;
@@ -423,7 +422,7 @@ function extractMessageData(
             sumRemKg += Number(b.remainingWeightKg) || 0;
             const countText =
               b.remainingBags > 0
-                ? `${number(b.remainingBags, language)}${b.itemClass === "RAW_MATERIAL" ? ` ${ar ? "كيس" : "bags"}` : ""}${
+                ? `${number(b.remainingBags, language)}${
                     b.remainingWeightKg > 0
                       ? ` (${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"})`
                       : ""

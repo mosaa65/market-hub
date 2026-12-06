@@ -280,8 +280,8 @@ export function MillingRecordsPage() {
           total_intake_kg: totalIntakeKg,
           total_delivered_bags: totalDeliveredBags,
           total_delivered_kg: totalDeliveredKg,
-          intake_summary: intakeNames ? `${intakeNames} (${totalIntakeBags} كيس)` : "",
-          delivery_summary: deliveryNames ? `${deliveryNames} (${totalDeliveredBags} كيس)` : "",
+          intake_summary: intakeNames ? `${intakeNames} (${totalIntakeBags})` : "",
+          delivery_summary: deliveryNames ? `${deliveryNames} (${totalDeliveredBags})` : "",
           invoice_id: inv?.id || doc.sales_invoice_id || null,
           invoice_number: inv?.invoice_number || null,
           invoice_status: inv?.status || null,
@@ -341,7 +341,7 @@ export function MillingRecordsPage() {
           total_delivered_bags: totalBags,
           total_delivered_kg: totalKg,
           intake_summary: "",
-          delivery_summary: names ? `${names} (${totalBags} كيس)` : "",
+          delivery_summary: names ? `${names} (${totalBags})` : "",
           invoice_id: null,
           invoice_number: null,
           invoice_status: null,
@@ -805,7 +805,7 @@ export function MillingRecordsPage() {
         lines: record.lines.map((l) => ({
           product: l.item_name,
           qty: l.bags_in > 0 ? l.bags_in : l.bags_out > 0 ? l.bags_out : l.kg_in || l.kg_out,
-          unit: l.bags_in > 0 || l.bags_out > 0 ? "كيس" : "كجم",
+          unit: l.bags_in > 0 || l.bags_out > 0 ? "" : "كجم",
           price: 0,
           total: 0,
           note: l.kg_in > 0 ? `${l.kg_in} كجم` : l.kg_out > 0 ? `${l.kg_out} كجم` : undefined,
@@ -949,7 +949,7 @@ export function MillingRecordsPage() {
             return (
               <div className="text-xs">
                 <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                  {r.total_intake_bags} {isRtl ? "كيس" : "bags"}
+                  {r.total_intake_bags}
                 </span>
                 {r.total_intake_kg > 0 && (
                   <span className="text-muted-foreground text-[11px]">
@@ -969,7 +969,7 @@ export function MillingRecordsPage() {
             return (
               <div className="text-xs">
                 <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                  {r.total_delivered_bags} {isRtl ? "كيس" : "bags"}
+                  {r.total_delivered_bags}
                 </span>
                 {r.total_delivered_kg > 0 && (
                   <span className="text-muted-foreground text-[11px]">
@@ -988,11 +988,11 @@ export function MillingRecordsPage() {
           return (
             <div className="text-xs">
               <span className="font-mono font-bold text-amber-600">
-                وارد {r.total_intake_bags} كيس
+                وارد {r.total_intake_bags}
               </span>
               {" · "}
               <span className="font-mono font-bold text-emerald-600">
-                منصرف {r.total_delivered_bags} كيس
+                منصرف {r.total_delivered_bags}
               </span>
             </div>
           );
@@ -1154,7 +1154,7 @@ export function MillingRecordsPage() {
         <VortexMetricCard
           currency={false}
           title={isRtl ? "الحبوب المستلمة" : "Grains Received"}
-          value={`${metrics.totalIntakeBags.toLocaleString()} ${isRtl ? "كيس" : "bags"}`}
+          value={metrics.totalIntakeBags.toLocaleString()}
           subtitle={
             isRtl
               ? `إجمالي ${metrics.totalIntakeKg.toLocaleString()} كجم`
@@ -1167,7 +1167,7 @@ export function MillingRecordsPage() {
         <VortexMetricCard
           currency={false}
           title={isRtl ? "النواتج المسلّمة" : "Outputs Delivered"}
-          value={`${metrics.totalDeliveredBags.toLocaleString()} ${isRtl ? "كيس" : "bags"}`}
+          value={metrics.totalDeliveredBags.toLocaleString()}
           subtitle={
             isRtl
               ? `إجمالي ${metrics.totalDeliveredKg.toLocaleString()} كجم`
@@ -1381,7 +1381,7 @@ export function MillingRecordsPage() {
                         <span>{isRtl ? "الحبوب المستلمة:" : "Intake:"}</span>
                       </span>
                       <span className="font-mono font-bold text-foreground">
-                        {r.total_intake_bags} {isRtl ? "كيس" : "bags"}
+                        {r.total_intake_bags}
                         {r.total_intake_kg > 0 && ` (${r.total_intake_kg.toLocaleString()} كجم)`}
                       </span>
                     </div>
@@ -1394,7 +1394,7 @@ export function MillingRecordsPage() {
                         <span>{isRtl ? "النواتج المسلمة:" : "Delivered:"}</span>
                       </span>
                       <span className="font-mono font-bold text-foreground">
-                        {r.total_delivered_bags} {isRtl ? "كيس" : "bags"}
+                        {r.total_delivered_bags}
                         {r.total_delivered_kg > 0 &&
                           ` (${r.total_delivered_kg.toLocaleString()} كجم)`}
                       </span>
@@ -1521,8 +1521,8 @@ export function MillingRecordsPage() {
                   <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                     <span>
                       {isIntakeDoc
-                        ? `وارد: ${r.total_intake_bags} كيس`
-                        : `منصرف: ${r.total_delivered_bags} كيس`}
+                        ? `وارد: ${r.total_intake_bags}`
+                        : `منصرف: ${r.total_delivered_bags}`}
                     </span>
                     <span>📍 {r.warehouse_name}</span>
                     <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />

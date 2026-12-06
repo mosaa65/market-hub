@@ -561,11 +561,12 @@ export function renderMillingThermalTemplate(
         .map((l, idx) => {
           const isCustody =
             (l.price === 0 || l.price === undefined) && (l.total === 0 || l.total === undefined);
+          const displayedUnit = isCustody || isDelivery ? "" : l.unit || "";
           return `
       <div class="hairline-row" style="${idx < doc.lines.length - 1 ? "border-bottom: 1px solid rgba(0, 0, 0, 0.08);" : ""}">
         <div style="font-weight: 800; font-size: 12px; color: #000;">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
         <div style="display:flex; justify-content:space-between; font-size: 11px; margin-top: 2px;">
-          <span>${l.qty} ${esc(l.unit || "")}${!isCustody && !isDelivery ? ` × ${money(l.price)}` : ""}</span>
+          <span>${l.qty}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}${!isCustody && !isDelivery ? ` × ${money(l.price)}` : ""}</span>
           <span style="font-weight:800; color: ${isCustody ? "#059669" : "#000"};">
             ${isCustody ? (isDelivery ? "تسليم للعميل" : "حبوب مستلمة") : !isDelivery ? money(l.total) : "تسليم"}
           </span>
@@ -573,8 +574,8 @@ export function renderMillingThermalTemplate(
         ${
           !isDelivery && l.previousQty !== undefined
             ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 2px;">
-                <span>السابق: ${l.previousQty} ${esc(l.unit || "")}</span>
-                <span style="color: #b45309; font-weight: bold;">المتبقي: ${l.remainingQty ?? 0} ${esc(l.unit || "")}</span>
+                <span>السابق: ${l.previousQty}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}</span>
+                <span style="color: #b45309; font-weight: bold;">المتبقي: ${l.remainingQty ?? 0}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}</span>
               </div>`
             : ""
         }
@@ -605,15 +606,14 @@ export function renderMillingThermalTemplate(
         const quantity = Number(line.qty) || 0;
         const weight = Number(line.remainingKg ?? line.currentKg ?? 0);
         const isBagQuantity = line.unit === "كيس";
-        const bagSize = isBagQuantity && quantity > 0 && weight > 0 ? weight / quantity : 0;
         const quantityText = isBagQuantity
-          ? `${formatReceiptNumber(quantity)} كيس${bagSize ? ` × ${formatReceiptNumber(bagSize)} كجم` : ""}`
+          ? formatReceiptNumber(quantity)
           : `${formatReceiptNumber(quantity)} ${esc(line.unit || "كجم")}`;
         const weightText = `${formatReceiptNumber(weight || (line.unit === "كجم" ? quantity : 0))} كجم`;
 
         return `<div class="grain-card">
           <div class="grain-detail-row"><span>نوع الحبوب:</span><strong>${esc(grainName)}</strong></div>
-          <div class="grain-detail-row"><span>الكمية والأكياس:</span><strong dir="auto">${quantityText}</strong></div>
+          <div class="grain-detail-row"><span>العدد:</span><strong dir="auto">${quantityText}</strong></div>
           <div class="grain-detail-row"><span>الوزن الصافي:</span><strong dir="auto">${weightText}</strong></div>
         </div>`;
       })

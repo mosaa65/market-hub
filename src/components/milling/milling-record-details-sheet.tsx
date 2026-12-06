@@ -360,7 +360,7 @@ export function MillingRecordDetailsSheet({
                   </div>
                   <div className="flex items-center gap-3 text-xs font-bold text-amber-700 dark:text-amber-300">
                     <span>
-                      {record.total_intake_bags} {isRtl ? "كيس" : "bags"}
+                      {record.total_intake_bags}
                     </span>
                     <span>·</span>
                     <span>
@@ -377,7 +377,7 @@ export function MillingRecordDetailsSheet({
                           {isRtl ? "نوع الحبوب" : "Grain Item"}
                         </th>
                         <th className="px-4 py-2.5 text-center font-bold">
-                          {isRtl ? "عدد الأكياس" : "Bags"}
+                          {isRtl ? "العدد" : "Count"}
                         </th>
                         <th className="px-4 py-2.5 text-end font-bold">
                           {isRtl ? "الوزن الإجمالي" : "Weight (kg)"}
@@ -392,7 +392,7 @@ export function MillingRecordDetailsSheet({
                         <tr key={line.id || idx} className="hover:bg-muted/20">
                           <td className="px-4 py-3 font-bold text-foreground">{line.item_name}</td>
                           <td className="px-4 py-3 text-center font-mono font-bold text-amber-600 dark:text-amber-400">
-                            {line.bags_in} {isRtl ? "كيس" : "bags"}
+                            {line.bags_in}
                           </td>
                           <td className="px-4 py-3 text-end font-mono font-bold text-foreground">
                             {line.kg_in
@@ -422,7 +422,7 @@ export function MillingRecordDetailsSheet({
                   </div>
                   <div className="flex items-center gap-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
                     <span>
-                      {record.total_delivered_bags} {isRtl ? "كيس" : "bags"}
+                      {record.total_delivered_bags}
                     </span>
                     <span>·</span>
                     <span>
@@ -439,7 +439,7 @@ export function MillingRecordDetailsSheet({
                           {isRtl ? "صنف الناتج" : "Product"}
                         </th>
                         <th className="px-4 py-2.5 text-center font-bold">
-                          {isRtl ? "الأكياس المسلمة" : "Delivered Bags"}
+                          {isRtl ? "العدد المسلّم" : "Delivered count"}
                         </th>
                         <th className="px-4 py-2.5 text-end font-bold">
                           {isRtl ? "الوزن المسلم" : "Delivered Weight"}
@@ -454,7 +454,7 @@ export function MillingRecordDetailsSheet({
                         <tr key={line.id || idx} className="hover:bg-muted/20">
                           <td className="px-4 py-3 font-bold text-foreground">{line.item_name}</td>
                           <td className="px-4 py-3 text-center font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            {line.bags_out} {isRtl ? "كيس" : "bags"}
+                            {line.bags_out}
                           </td>
                           <td className="px-4 py-3 text-end font-mono font-bold text-foreground">
                             {line.kg_out

@@ -349,7 +349,7 @@ function MillingPerformancePage() {
                 icon={<Scale className="h-4 w-4" />}
                 label="الكميات المطحونة"
                 value={`${fmtNum(totals.milledKg)} كجم`}
-                sub={`${fmtNum(totals.milledBags)} كيس`}
+                sub={fmtNum(totals.milledBags)}
                 tone="green"
               />
               <KpiCard
@@ -381,7 +381,7 @@ function MillingPerformancePage() {
                       <th className="py-2 text-left font-semibold">المستندات</th>
                       <th className="py-2 text-left font-semibold">إيراد الأجور</th>
                       <th className="py-2 text-left font-semibold">كجم مطحون</th>
-                      <th className="py-2 text-left font-semibold">أكياس مطحونة</th>
+                      <th className="py-2 text-left font-semibold">العدد</th>
                       <th className="py-2 text-left font-semibold">المصروفات</th>
                       <th className="py-2 text-left font-semibold">الصافي</th>
                     </tr>

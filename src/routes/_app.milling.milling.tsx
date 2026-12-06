@@ -619,7 +619,7 @@ function MillingMillPage() {
                     </h4>
                   </div>
                   <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                    {fmtNum(currentMilledKg)} كجم · {fmtNum(currentMilledBags)} كيس
+                    {fmtNum(currentMilledKg)} كجم · {fmtNum(currentMilledBags)}
                   </span>
                 </div>
 
@@ -761,7 +761,7 @@ function MillingMillPage() {
                                           : "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
                                       )}
                                     >
-                                      المتاح: {fmtNum(b.bags_balance)} كيس ({fmtNum(b.kg_balance)}{" "}
+                                      المتاح: {fmtNum(b.bags_balance)} ({fmtNum(b.kg_balance)}{" "}
                                       كجم)
                                     </span>
                                     <span
@@ -797,7 +797,7 @@ function MillingMillPage() {
                             <Plus className="size-2.5 text-amber-600" />
                             <span>{b.name_ar}</span>
                             <span className="text-[10px] text-muted-foreground">
-                              ({fmtNum(b.bags_balance)} كيس)
+                              ({fmtNum(b.bags_balance)})
                             </span>
                           </button>
                         ))}
@@ -841,7 +841,7 @@ function MillingMillPage() {
                                     <span>
                                       المتاح:{" "}
                                       <strong className="text-foreground">{fmtNum(maxBags)}</strong>{" "}
-                                      كيس ({fmtNum(maxKg)} كجم)
+                                      ({fmtNum(maxKg)} كجم)
                                     </span>
                                   </div>
                                 </div>
@@ -880,7 +880,6 @@ function MillingMillPage() {
                                       )}
                                     />
                                     <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
-                                      كيس
                                     </span>
                                   </div>
                                 </div>
@@ -965,7 +964,7 @@ function MillingMillPage() {
                     </h4>
                   </div>
                   <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    {fmtNum(totalProducedKg)} كجم · {fmtNum(totalProducedBags)} كيس
+                    {fmtNum(totalProducedKg)} كجم · {fmtNum(totalProducedBags)}
                   </span>
                 </div>
 
@@ -1100,7 +1099,7 @@ function MillingMillPage() {
                                         : "border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                                     )}
                                   >
-                                    {cap} كجم / كيس
+                                    {cap} كجم
                                   </span>
                                 ) : null}
                                 <span
@@ -1155,7 +1154,7 @@ function MillingMillPage() {
                     <div className="hidden sm:flex items-center justify-between px-3 text-[11px] font-bold text-muted-foreground">
                       <div className="w-5/12">صنف الناتج المعبأ</div>
                       <div className="w-7/12 flex items-center justify-end gap-2">
-                        <div className="flex-1 max-w-[120px] text-center">أكياس الناتج</div>
+                        <div className="flex-1 max-w-[120px] text-center">العدد</div>
                         <div className="flex-1 max-w-[135px] text-center">الوزن الفعلي (كجم)</div>
                         <div className="w-8 text-center">حذف</div>
                       </div>
@@ -1185,7 +1184,7 @@ function MillingMillPage() {
                                 </span>
                                 {pkgCap ? (
                                   <span className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                                    {pkgCap} كجم/كيس
+                                    {pkgCap} كجم
                                   </span>
                                 ) : null}
                               </div>
@@ -1225,7 +1224,6 @@ function MillingMillPage() {
                                   className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
                                 />
                                 <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
-                                  كيس
                                 </span>
                               </div>
                             </div>
@@ -1295,13 +1293,13 @@ function MillingMillPage() {
                 <span className="text-muted-foreground">
                   حبوب مطحونة:{" "}
                   <strong className="text-foreground">{fmtNum(currentMilledKg)}</strong> كجم (
-                  {fmtNum(currentMilledBags)} كيس)
+                  {fmtNum(currentMilledBags)})
                 </span>
                 <span>•</span>
                 <span className="text-muted-foreground">
                   نواتج معبأة:{" "}
                   <strong className="text-foreground">{fmtNum(totalProducedKg)}</strong> كجم (
-                  {fmtNum(totalProducedBags)} كيس)
+                  {fmtNum(totalProducedBags)})
                 </span>
               </div>
               <span
@@ -1382,7 +1380,7 @@ function MillingMillPage() {
                       {fmtNum(currentMilledKg)}
                     </strong>
                     <span className="text-[9px] text-muted-foreground">
-                      كجم ({fmtNum(currentMilledBags)} كيس)
+                      كجم ({fmtNum(currentMilledBags)})
                     </span>
                   </div>
 
@@ -1394,7 +1392,7 @@ function MillingMillPage() {
                       {fmtNum(totalProducedKg)}
                     </strong>
                     <span className="text-[9px] text-muted-foreground">
-                      كجم ({fmtNum(totalProducedBags)} كيس)
+                      كجم ({fmtNum(totalProducedBags)})
                     </span>
                   </div>
 
@@ -1473,7 +1471,7 @@ function MillingMillPage() {
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] font-semibold text-muted-foreground mb-1">
-                      أكياس الفاقد
+                      عدد الفاقد
                     </label>
                     <input
                       type="text"
@@ -1561,7 +1559,7 @@ function MillingMillPage() {
                                 : "text-muted-foreground line-through opacity-70",
                             )}
                           >
-                            {fmtNum(remBags)} كيس ({fmtNum(remKg)} كجم)
+                            {fmtNum(remBags)} ({fmtNum(remKg)} كجم)
                           </span>
                         </div>
                       );
@@ -1578,13 +1576,13 @@ function MillingMillPage() {
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">الحبوب المصروفة:</span>
                   <span className="font-bold text-foreground">
-                    {fmtNum(currentMilledKg)} كجم ({fmtNum(currentMilledBags)} كيس)
+                    {fmtNum(currentMilledKg)} كجم ({fmtNum(currentMilledBags)})
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">النواتج الجاهزة للتسليم:</span>
                   <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                    {fmtNum(totalProducedKg)} كجم ({fmtNum(totalProducedBags)} كيس)
+                    {fmtNum(totalProducedKg)} كجم ({fmtNum(totalProducedBags)})
                   </span>
                 </div>
                 <div className="flex items-center justify-between pt-1 border-t border-border/50">
