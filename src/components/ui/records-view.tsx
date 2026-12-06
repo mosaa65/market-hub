@@ -4,6 +4,7 @@ import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
+import { RecordsToolbarSurface } from "@/components/ui/records-toolbar-surface";
 import {
   RecordsSkeleton,
   RecordsEmpty as SharedRecordsEmpty,
@@ -59,7 +60,7 @@ export interface RecordsViewProps<T> {
 
   /** Selected presentation. */
   viewMode: RecordsViewMode;
-  /** Optional toolbar rendered inside the shared sticky table shell. */
+  /** Shared toolbar rendered above the selected record presentation. */
   toolbar?: React.ReactNode;
 
   /* ---- Table mode ---- */
@@ -145,32 +146,36 @@ export function RecordsView<T>({
   tableRowProps,
 }: RecordsViewProps<T>) {
   const isEmpty = !loading && !error && rows.length === 0;
+  const toolbarSurface = toolbar ? <RecordsToolbarSurface>{toolbar}</RecordsToolbarSurface> : null;
 
   if (error && viewMode !== "table") {
-    return <QueryErrorState error={error} onRetry={onRetry} className={className} />;
+    return (
+      <div className={cn("min-w-0", className)}>
+        {toolbarSurface}
+        <QueryErrorState error={error} onRetry={onRetry} />
+      </div>
+    );
   }
 
   if (isEmpty && viewMode !== "table") {
     return (
-      <SharedRecordsEmpty
-        title={empty?.title ?? "—"}
-        description={empty?.description}
-        icon={empty?.icon}
-        action={empty?.action}
-        hint={empty?.hint}
-        className={className}
-      />
+      <div className={cn("min-w-0", className)}>
+        {toolbarSurface}
+        <SharedRecordsEmpty
+          title={empty?.title ?? "—"}
+          description={empty?.description}
+          icon={empty?.icon}
+          action={empty?.action}
+          hint={empty?.hint}
+        />
+      </div>
     );
   }
 
   if (viewMode === "cards" || viewMode === "list") {
     return (
       <div className={cn("min-w-0", className)}>
-        {toolbar ? (
-          <div className="sticky top-0 z-30 rounded-t-[var(--radius-panel)] border-b border-border/60 bg-surface/90 backdrop-blur-xl">
-            <div className="px-3 py-2.5 sm:px-3.5">{toolbar}</div>
-          </div>
-        ) : null}
+        {toolbarSurface}
         {loading && rows.length === 0 ? (
           <RecordsSkeleton mode={viewMode} />
         ) : (

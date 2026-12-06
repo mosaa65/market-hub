@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/lib/i18n";
 import { EmptyState, Spinner } from "@/components/ui/feedback";
 import { QueryErrorState, InlineRefreshing } from "@/components/ui/connection";
+import { RecordsToolbarSurface } from "@/components/ui/records-toolbar-surface";
 import { useBreakpoint } from "@/design/breakpoints";
 
 /* ------------------------------------------------------------------ */
@@ -532,13 +533,9 @@ export function DataTable<T>({
       style={{ "--ds-sticky-top": stickyOffset } as React.CSSProperties}
     >
       {toolbar ? (
-        <div
-          ref={toolbarRef}
-          className="sticky z-30 rounded-t-[var(--radius-panel)] rounded-b-none border-b border-border/60 bg-surface/90 backdrop-blur-xl"
-          style={{ top: stickyOffset }}
-        >
-          <div className="px-3 py-2.5 sm:px-3.5">{toolbar}</div>
-        </div>
+        <RecordsToolbarSurface top={stickyOffset} surfaceRef={toolbarRef}>
+          {toolbar}
+        </RecordsToolbarSurface>
       ) : null}
 
       {showEmpty ? (
