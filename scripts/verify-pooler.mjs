@@ -1,9 +1,9 @@
 import pg from "pg";
 
 const client = new pg.Client({
-  host: "aws-0-ap-northeast-1.pooler.supabase.com",
-  port: 6543,
-  user: "postgres.kwzqvgdyadylwnvjghqn",
+  host: "aws-0-eu-central-1.pooler.supabase.com",
+  port: 5432,
+  user: "postgres.lnpyovtnedqrmxtrojjs",
   password: process.env.SUPABASE_DB_PASSWORD,
   database: "postgres",
   ssl: { rejectUnauthorized: false },
