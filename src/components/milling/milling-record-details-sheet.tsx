@@ -359,9 +359,7 @@ export function MillingRecordDetailsSheet({
                     </h3>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-bold text-amber-700 dark:text-amber-300">
-                    <span>
-                      {record.total_intake_bags}
-                    </span>
+                    <span>{record.total_intake_bags}</span>
                     <span>·</span>
                     <span>
                       {record.total_intake_kg.toLocaleString()} {isRtl ? "كجم" : "kg"}
@@ -421,9 +419,7 @@ export function MillingRecordDetailsSheet({
                     </h3>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                    <span>
-                      {record.total_delivered_bags}
-                    </span>
+                    <span>{record.total_delivered_bags}</span>
                     <span>·</span>
                     <span>
                       {record.total_delivered_kg.toLocaleString()} {isRtl ? "كجم" : "kg"}

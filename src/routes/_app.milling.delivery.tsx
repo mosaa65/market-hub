@@ -732,9 +732,7 @@ function MillingDeliveryPage() {
                               </span>
                             </div>
                             <div className="text-end font-mono text-xs">
-                              <span className="font-bold">
-                                {fmtNum(item.bags_balance)}
-                              </span>
+                              <span className="font-bold">{fmtNum(item.bags_balance)}</span>
                               <span className="ms-1 text-[11px] text-muted-foreground">
                                 ({fmtNum(item.kg_balance)} كجم)
                               </span>

@@ -914,7 +914,11 @@ export class PurchasingService {
         );
       }
 
-      const blockers = await this.purchasingRepo.checkPurchaseInvoiceBlockers(tx, invoiceId, header);
+      const blockers = await this.purchasingRepo.checkPurchaseInvoiceBlockers(
+        tx,
+        invoiceId,
+        header,
+      );
       if (blockers.length > 0) {
         throw new BusinessRuleError(blockers[0]);
       }

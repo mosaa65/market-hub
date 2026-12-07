@@ -386,8 +386,7 @@ export function MillingDocumentWorkflow({
                         {fmtNum(
                           Math.max(0, selectedGrainOpt.bagsRemaining - (Number(bagsOut) || 0)),
                         )}{" "}
-                        (
-                        {fmtNum(Math.max(0, selectedGrainOpt.kgRemaining - (Number(kgOut) || 0)))}{" "}
+                        ({fmtNum(Math.max(0, selectedGrainOpt.kgRemaining - (Number(kgOut) || 0)))}{" "}
                         كجم)
                       </span>
                       <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300">

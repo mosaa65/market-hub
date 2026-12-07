@@ -59,7 +59,9 @@ export class PurchasingController {
 
   @Put("invoices/:id")
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "تعديل فاتورة مشتريات معتمدة ذرياً مع عكس وإعادة ترحيل القيود والمخزون" })
+  @ApiOperation({
+    summary: "تعديل فاتورة مشتريات معتمدة ذرياً مع عكس وإعادة ترحيل القيود والمخزون",
+  })
   @ApiResponse({ status: 200, description: "تم تعديل فاتورة المشتريات بنجاح" })
   async updatePurchase(
     @CurrentUser() session: ServerSession,

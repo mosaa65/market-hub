@@ -82,7 +82,10 @@ export async function createNestServer(): Promise<NestFastifyApplication> {
             reply.header("Access-Control-Allow-Private-Network", "true");
             if (req.method === "OPTIONS") {
               reply.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-              reply.header("Access-Control-Allow-Headers", req.headers["access-control-request-headers"] || "*");
+              reply.header(
+                "Access-Control-Allow-Headers",
+                req.headers["access-control-request-headers"] || "*",
+              );
               return reply.status(204).send();
             }
           }

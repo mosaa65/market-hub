@@ -682,37 +682,44 @@ export class SalesRepository {
       blockers.push(`الفترة المالية لتاريخ الفاتورة (${header.sale_date}) مقفلة`);
     }
 
-    const [returnsRes, allocRes, directPayRes, openingCreditRes, chequesRes, millingRes, loyaltyRes] =
-      await Promise.all([
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.sales_returns WHERE invoice_id = $1::uuid",
-          [invoiceId],
-        ),
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.customer_payment_allocations WHERE invoice_id = $1::uuid",
-          [invoiceId],
-        ),
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.customer_payments WHERE invoice_id = $1::uuid",
-          [invoiceId],
-        ),
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.customer_opening_credit_allocations WHERE invoice_id = $1::uuid",
-          [invoiceId],
-        ),
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.cheques_register WHERE invoice_id = $1::uuid AND status <> 'CANCELLED'",
-          [invoiceId],
-        ),
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.milling_service_documents WHERE sales_invoice_id = $1::uuid",
-          [invoiceId],
-        ),
-        tx.query<{ cnt: string }>(
-          "SELECT count(*)::text AS cnt FROM public.loyalty_transactions WHERE reference_type = 'sales_invoice' AND reference_id = $1::uuid",
-          [invoiceId],
-        ),
-      ]);
+    const [
+      returnsRes,
+      allocRes,
+      directPayRes,
+      openingCreditRes,
+      chequesRes,
+      millingRes,
+      loyaltyRes,
+    ] = await Promise.all([
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.sales_returns WHERE invoice_id = $1::uuid",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.customer_payment_allocations WHERE invoice_id = $1::uuid",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.customer_payments WHERE invoice_id = $1::uuid",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.customer_opening_credit_allocations WHERE invoice_id = $1::uuid",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.cheques_register WHERE invoice_id = $1::uuid AND status <> 'CANCELLED'",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.milling_service_documents WHERE sales_invoice_id = $1::uuid",
+        [invoiceId],
+      ),
+      tx.query<{ cnt: string }>(
+        "SELECT count(*)::text AS cnt FROM public.loyalty_transactions WHERE reference_type = 'sales_invoice' AND reference_id = $1::uuid",
+        [invoiceId],
+      ),
+    ]);
 
     if (Number(returnsRes.rows[0]?.cnt ?? 0) > 0) {
       blockers.push("توجد مرتجعات مبيعات مسجلة على هذه الفاتورة");
@@ -830,9 +837,7 @@ export class SalesRepository {
           AND customer_id = $2::uuid`,
       [invoiceId, customerId],
     );
-    const net = round2(
-      Number(rows[0]?.total_debit ?? 0) - Number(rows[0]?.total_credit ?? 0),
-    );
+    const net = round2(Number(rows[0]?.total_debit ?? 0) - Number(rows[0]?.total_credit ?? 0));
     if (Math.abs(net) <= 0.004) return;
 
     await tx.query(

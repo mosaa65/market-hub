@@ -557,7 +557,8 @@ export class PurchasingRepository {
 
     return {
       voucherId: inlineVoucher.voucher_id,
-      splitMethod: inlineVoucher.split_method as "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL",
+      splitMethod: inlineVoucher.split_method as
+        "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL",
       costItems: costItems.map((c) => ({
         costTypeId: c.cost_type_id,
         description: c.description,
@@ -722,9 +723,7 @@ export class PurchasingRepository {
         Number(b.used_cnt) > 0 ||
         (b.batch_id && Number(b.batch_qty ?? 0) + 0.0005 < Number(b.item_qty))
       ) {
-        blockers.push(
-          `تم صرف أو تخصيص جزء من الدفعة (${b.batch_number ?? "-"}) بعد هذه الفاتورة`,
-        );
+        blockers.push(`تم صرف أو تخصيص جزء من الدفعة (${b.batch_number ?? "-"}) بعد هذه الفاتورة`);
         break;
       }
     }
@@ -852,9 +851,7 @@ export class PurchasingRepository {
     for (const row of rows) {
       if (row.is_system) continue;
       // رصيد المورد = credit - debit؛ للعكس إذا netCredit > 0 نُدرج debit، وإذا < 0 نُدرج credit
-      const netCredit = Number(
-        (Number(row.total_credit) - Number(row.total_debit)).toFixed(2),
-      );
+      const netCredit = Number((Number(row.total_credit) - Number(row.total_debit)).toFixed(2));
       if (Math.abs(netCredit) <= 0.004) continue;
 
       await tx.query(

@@ -392,10 +392,10 @@ function CustomerReceiptsPage() {
       }));
     }
     return [
-      { value: "cash", label: isAr ? "نقدًا" : "Cash" },
-      { value: "bank_transfer", label: isAr ? "تحويل بنكي" : "Bank Transfer" },
-      { value: "mobile_money", label: isAr ? "محفظة إلكترونية" : "Mobile Wallet" },
-      { value: "cheque", label: isAr ? "شيك" : "Cheque" },
+      { value: "cash", label: paymentMethodLabel("cash", isAr ? "ar" : "en") },
+      { value: "bank_transfer", label: paymentMethodLabel("bank_transfer", isAr ? "ar" : "en") },
+      { value: "mobile_money", label: paymentMethodLabel("mobile_money", isAr ? "ar" : "en") },
+      { value: "cheque", label: paymentMethodLabel("cheque", isAr ? "ar" : "en") },
     ];
   }, [catalogPaymentMethods, isAr]);
 
