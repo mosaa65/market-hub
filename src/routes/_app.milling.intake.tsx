@@ -193,7 +193,15 @@ function MillingIntakePage() {
     discount: number;
     total: number;
     paid: number;
+    advanceApplied?: number;
     remaining: number;
+    /** لقطة بند الأجور وطريقة الدفع ورصيد العميل بعد العملية — لرسائل المشاركة. */
+    serviceName?: string;
+    feeQuantity?: number;
+    feeUnit?: string;
+    feeUnitPrice?: number;
+    paymentMethod?: string;
+    customerBalanceAfter?: number;
   } | null>(null);
   const [showWorkflow, setShowWorkflow] = useState(false);
   const [quickGrainDialogOpen, setQuickGrainDialogOpen] = useState(false);
@@ -396,7 +404,12 @@ function MillingIntakePage() {
     customers: customers.data ?? [],
   });
   const isCredit = payment.isCredit;
+  // المدفوع الفعلي = النقد المحصَّل + ما يُسوّى تلقائياً من الرصيد الدائن للعميل.
+  // الخادم يستقبل النقد فقط ويطبّق الرصيد الدائن بنفسه (نفس عقد فاتورة المبيعات)،
+  // وإلا قُيِّد الرصيد الدائن كأنه نقد دخل الصندوق.
   const currentPaid = payment.paid;
+  const advanceApplied = payment.advanceApplied;
+  const cashPaid = Math.max(0, Math.round((currentPaid - advanceApplied) * 100) / 100);
   const remainingDue = payment.remaining;
 
   // مساعدة سريعة لتسديد كامل المبلغ أو جعله آجلاً
@@ -449,7 +462,7 @@ function MillingIntakePage() {
         feeQuantity: billedQuantity,
         discount: currentDiscount,
         paymentMethod: toLegacyPaymentValue(paymentMethod),
-        paid: currentPaid,
+        paid: cashPaid,
         paymentSplits: paymentSplits.length > 1 ? paymentSplits : null,
         notes: notes.trim() || undefined,
       });
@@ -480,8 +493,17 @@ function MillingIntakePage() {
         subtotal: currentSubtotal,
         discount: currentDiscount,
         total: grandTotal,
-        paid: currentPaid,
-        remaining: remainingDue,
+        paid: res.data?.paid ?? currentPaid,
+        advanceApplied: res.data?.advance_applied ?? advanceApplied,
+        remaining: res.data?.remaining ?? remainingDue,
+        serviceName: serviceItem.data?.name_ar || serviceItem.data?.name || "أجور الطحن",
+        feeQuantity: billedQuantity,
+        feeUnit: billingUnitLabel,
+        feeUnitPrice:
+          billedQuantity > 0 ? Math.round((currentSubtotal / billedQuantity) * 100) / 100 : 0,
+        paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,
+        // رصيد العميل بعد الفاتورة (يشمل الآجل الجديد وما سُوّي من رصيده الدائن).
+        customerBalanceAfter: selectedCustomer ? payment.projectedBalance : undefined,
       });
 
       // تحميل التفاصيل فوراً لتجهيز الفاتورة الفاخرة للطباعة والمشاركة
@@ -599,11 +621,37 @@ function MillingIntakePage() {
       grainLines: effectiveIntakeGrainLines,
       bagCount: effectiveIntakeGrainLines.reduce((sum, g) => sum + g.bags, 0),
       totalWeightKg: effectiveIntakeGrainLines.reduce((sum, g) => sum + g.weightKg, 0),
+      serviceLines:
+        savedTotals && savedTotals.subtotal > 0
+          ? [
+              {
+                name: savedTotals.serviceName || "أجور الطحن",
+                quantity: savedTotals.feeQuantity ?? null,
+                unit: savedTotals.feeUnit ?? null,
+                unitPrice: savedTotals.feeUnitPrice ?? null,
+                total: savedTotals.subtotal,
+              },
+            ]
+          : undefined,
+      subtotal: effectiveFinancials.subtotal,
+      discount: savedTotals?.discount ?? 0,
       grandTotal: effectiveFinancials.total,
       paidAmount: effectiveFinancials.paid,
+      advanceApplied: savedTotals?.advanceApplied ?? 0,
       remainingAmount: effectiveFinancials.remaining,
+      paymentMethod: savedTotals?.paymentMethod ?? null,
     };
-  }, [createdDocument, effectiveGrainTypeName, effectiveIntakeGrainLines, effectiveFinancials]);
+  }, [
+    createdDocument,
+    effectiveGrainTypeName,
+    effectiveIntakeGrainLines,
+    effectiveFinancials,
+    savedTotals,
+  ]);
+
+  // رصيد العميل في الرسالة = رصيده بعد هذه الفاتورة، لا الرصيد المخزَّن قبلها.
+  const shareCustomerBalance =
+    savedTotals?.customerBalanceAfter ?? Number(selectedCustomer?.balance ?? 0);
 
   // إعادة ضبط الكاونتر لاستلام جديد
   function handleResetCounter() {
@@ -1410,9 +1458,18 @@ function MillingIntakePage() {
                 highlightRows={[
                   {
                     label: "المبلغ المدفوع",
-                    value: `${fmtNum(currentPaid)} ${currencySymbol}`,
+                    value: `${fmtNum(cashPaid)} ${currencySymbol}`,
                     className: "text-emerald-600 dark:text-emerald-400 font-semibold",
                   },
+                  ...(advanceApplied > 0
+                    ? [
+                        {
+                          label: "المخصوم من رصيد العميل الدائن",
+                          value: `${fmtNum(advanceApplied)} ${currencySymbol}`,
+                          className: "text-sky-600 dark:text-sky-400 font-semibold",
+                        },
+                      ]
+                    : []),
                   ...(remainingDue > 0
                     ? [
                         {
@@ -1510,7 +1567,7 @@ function MillingIntakePage() {
                   id: selectedCustomer?.id || activeDetails?.customer_id || "",
                   name: selectedCustomer?.name || activeDetails?.customers?.name || "",
                   phone: selectedCustomer?.phone || activeDetails?.customers?.phone || undefined,
-                  balance: Number(selectedCustomer?.balance ?? 0),
+                  balance: shareCustomerBalance,
                 }
               : null
           }
@@ -1563,14 +1620,14 @@ function MillingIntakePage() {
                   id: selectedCustomer.id,
                   name: selectedCustomer.name,
                   phone: selectedCustomer.phone || undefined,
-                  balance: Number(selectedCustomer.balance ?? 0),
+                  balance: shareCustomerBalance,
                 }
               : activeDetails?.customers
                 ? {
                     id: activeDetails.customer_id,
                     name: activeDetails.customers.name,
                     phone: activeDetails.customers.phone || undefined,
-                    balance: 0,
+                    balance: shareCustomerBalance,
                   }
                 : undefined
           }

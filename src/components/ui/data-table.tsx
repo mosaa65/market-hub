@@ -376,7 +376,19 @@ export function DataTable<T>({
    */
   const stickyOffset = stickyTop ?? "0px";
   const isScrollable = Boolean(horizontalScroll || minWidth);
-  const detachedHeader = isScrollable && stickyHeader;
+  /*
+   * The body wrapper is ALWAYS an `overflow-x-auto` scroller (a phone must be
+   * able to pan a wide table). Per the CSS overflow rules that makes it a
+   * scroll container on both axes, so a `position: sticky` <thead> inside it
+   * pins to that wrapper — not to the page — and its `top` offset (the toolbar
+   * height) pushes the header DOWN over the first rows. That is the "floating
+   * header / empty band" regression seen on every RecordsView table that did
+   * not opt into `minWidth`/`horizontalScroll` (receipt & payment vouchers…).
+   *
+   * A sticky header therefore always uses the detached, scroll-synchronised
+   * header that lives outside the panning body.
+   */
+  const detachedHeader = stickyHeader;
 
   // Hooks must run before any early return, so the width geometry lives above
   // the error branch (react-hooks/rules-of-hooks).

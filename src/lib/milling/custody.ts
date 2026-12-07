@@ -163,6 +163,11 @@ export interface MillingServiceDocumentCreated {
   billing_basis?: string | null;
   fee_per_unit?: number | null;
   fee_quantity?: number | null;
+  /** المدفوع الفعلي (نقد + رصيد دائن مُسوّى) كما اعتمده الخادم. */
+  paid?: number;
+  /** ما سُوّي تلقائياً من الرصيد الدائن المسبق للعميل. */
+  advance_applied?: number;
+  remaining?: number;
 }
 
 export interface MillingDocumentLine {

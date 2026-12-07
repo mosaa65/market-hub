@@ -658,14 +658,12 @@ function SupplierPaymentVouchersPage() {
           const { sourceDesc } = resolveVoucherVessel(v);
           return (
             <div className="flex flex-col items-start gap-0.5 py-0.5">
-              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-                <PaymentMethodChip
-                  value={v.payment_method}
-                  note={v.notes}
-                  lang={isAr ? "ar" : "en"}
-                  className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
-                />
-              </span>
+              <PaymentMethodChip
+                value={v.payment_method}
+                note={v.notes}
+                lang={isAr ? "ar" : "en"}
+                className="whitespace-nowrap rounded-lg border border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+              />
               {sourceDesc && (
                 <span className="max-w-[150px] truncate ps-1 text-[10px] text-muted-foreground">
                   {sourceDesc}

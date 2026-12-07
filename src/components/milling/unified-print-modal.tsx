@@ -81,6 +81,11 @@ export interface UnifiedTicketPrintData {
   paidAmount: number;
   remainingAmount: number;
   paymentMethodLabel?: string;
+  /** بند الأجور كما فُوتر — لرسائل المشاركة (الكمية × سعر الوحدة). */
+  feeQuantity?: number;
+  feeUnit?: string;
+  feeUnitPrice?: number;
+  paymentMethod?: string;
 
   // Company and Notes
   notes?: string;
@@ -185,6 +190,10 @@ export function documentDetailsToTicketData(
     paidAmount,
     remainingAmount,
     paymentMethodLabel: methodLabelAr,
+    feeQuantity: Number(details.fee_quantity ?? 0) || undefined,
+    feeUnit: details.billing_basis === "PER_KG" ? "كجم" : details.billing_basis ? "كيس" : undefined,
+    feeUnitPrice: Number(details.fee_per_unit ?? 0) || undefined,
+    paymentMethod: inv?.payment_method || undefined,
     notes: (details as any).notes || undefined,
     // اسم المنشأة من إعدادات المنشأة (company_settings) حصراً — بلا أسماء
     // عشوائية من الكود. الحقول الفارغة تُعرض فارغة كما هي.
@@ -352,9 +361,24 @@ export function UnifiedPrintModal({
       bagCount: data.bagCount,
       bagSizeKg: data.bagSizeKg,
       totalWeightKg: data.totalWeightKg,
+      serviceLines:
+        Number(data.millingFeeTotal ?? 0) > 0
+          ? [
+              {
+                name: "أجور الطحن",
+                quantity: data.feeQuantity ?? null,
+                unit: data.feeUnit ?? null,
+                unitPrice: data.feeUnitPrice ?? null,
+                total: data.millingFeeTotal ?? null,
+              },
+            ]
+          : undefined,
+      subtotal: data.millingFeeTotal ?? null,
+      discount: data.discount ?? 0,
       grandTotal: data.grandTotal,
       paidAmount: data.paidAmount,
       remainingAmount: data.remainingAmount,
+      paymentMethod: data.paymentMethod ?? null,
       items: data.items?.map((item) => ({
         name: item.name,
         bags: item.bags,
@@ -631,9 +655,7 @@ export function UnifiedPrintModal({
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-slate-600">العدد:</span>
-                          <span className="font-black text-slate-900 font-mono">
-                            {g.bags}
-                          </span>
+                          <span className="font-black text-slate-900 font-mono">{g.bags}</span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-slate-600">الوزن الصافي:</span>
@@ -912,9 +934,7 @@ export function UnifiedPrintModal({
                         <td className="p-3 text-amber-700 font-bold">
                           {data.millingTypeLabel || "—"}
                         </td>
-                        <td className="p-3 text-center font-mono font-black">
-                          {data.bagCount}
-                        </td>
+                        <td className="p-3 text-center font-mono font-black">{data.bagCount}</td>
                         <td className="p-3 text-center font-mono font-black text-slate-950">
                           {(data.totalWeightKg || 0).toLocaleString()} كجم
                         </td>

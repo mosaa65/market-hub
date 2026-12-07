@@ -323,10 +323,29 @@ function extractMessageData(
       const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
       const dateVal = safeFormatDate(milling?.date ?? invoice?.date, language);
-      const rawStatus = milling?.status ?? context.millingStatus;
+      // «حالة الدفع» في الرسالة تعني حالة سداد الأجور، لا مرحلة المستند.
+      const hasFees = !isDelivery && Number(milling?.grandTotal ?? 0) > 0;
+      const feeRemaining = Number(milling?.remainingAmount ?? 0);
+      const feePaid = Number(milling?.paidAmount ?? 0);
+      const rawStatus = hasFees
+        ? feeRemaining <= 0
+          ? "paid"
+          : feePaid > 0
+            ? "partial"
+            : "unpaid"
+        : (milling?.status ?? context.millingStatus);
       const statusStr = ar
         ? translateStatusToArabic(rawStatus)
         : translateStatusToEnglish(rawStatus);
+      const methodStr =
+        hasFees && milling?.paymentMethod
+          ? translatePaymentMethodForLanguage(
+              milling.paymentMethod,
+              language,
+              context.paymentMethodOverrides,
+              milling.paymentMethodId,
+            )
+          : null;
 
       const itemsLines: string[] = [];
       if (fields.showQuantities) {
@@ -371,7 +390,7 @@ function extractMessageData(
             milling.items.forEach((item) => {
               const countText =
                 item.bags != null && Number(item.bags) > 0
-                    ? number(item.bags, language)
+                  ? number(item.bags, language)
                   : item.weightKg != null
                     ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
                     : null;
@@ -398,6 +417,33 @@ function extractMessageData(
                 ? "🌾 *الحبوب المستلمة:*"
                 : "🌾 *Received grain:*",
           lines: itemsLines,
+        });
+      }
+
+      // بنود الأجور — نفس منطق أصناف فاتورة المبيعات: الكمية حسب «عرض الكميات»،
+      // وسعر الوحدة وإجمالي البند حسب «أسعار الأصناف» (منفصل عن إجمالي الفاتورة).
+      if (hasFees && fields.showInvoiceItems && milling?.serviceLines?.length) {
+        const serviceLines = milling.serviceLines.map((line) => {
+          const unit = safeLine(line.unit);
+          const qty =
+            fields.showQuantities && line.quantity != null && Number(line.quantity) > 0
+              ? `${number(line.quantity, language)}${unit ? ` ${unit}` : ""}`
+              : "";
+          const unitPrice =
+            fields.showItemPrices && line.unitPrice != null && Number(line.unitPrice) > 0
+              ? amount(line.unitPrice)
+              : "";
+          const lineTotal = fields.showItemPrices && line.total != null ? amount(line.total) : "";
+          const qtyPrice = qty && unitPrice ? `${qty} × ${unitPrice}` : qty || unitPrice;
+          const details = [qtyPrice, lineTotal && qtyPrice ? `= ${lineTotal}` : lineTotal]
+            .filter(Boolean)
+            .join(" ");
+          const name = safeLine(line.name) || (ar ? "أجور الطحن" : "Milling fee");
+          return `• ${name}${details ? `: ${details}` : ""}`;
+        });
+        contentSections.push({
+          title: ar ? "🧾 *بنود الأجور:*" : "🧾 *Service charges:*",
+          lines: serviceLines,
         });
       }
 
@@ -446,15 +492,36 @@ function extractMessageData(
       }
 
       const financialSummary: Array<{ label: string; value: string }> = [];
-      if (fields.showPrices && !isDelivery && milling?.grandTotal) {
+      if (fields.showPrices && hasFees && milling?.grandTotal) {
+        const discount = Number(milling.discount ?? 0);
+        if (discount > 0 && milling.subtotal != null) {
+          financialSummary.push({
+            label: ar ? "الأجور قبل الخصم" : "Fees before discount",
+            value: amount(milling.subtotal),
+          });
+          financialSummary.push({
+            label: ar ? "الخصم" : "Discount",
+            value: `−${amount(discount)}`,
+          });
+        }
         financialSummary.push({
           label: ar ? "إجمالي الأجور" : "Total service fees",
           value: amount(milling.grandTotal),
         });
+        const advance = Number(milling.advanceApplied ?? 0);
         if (milling.paidAmount != null) {
+          const cash = Math.max(0, Math.round((Number(milling.paidAmount) - advance) * 100) / 100);
+          if (cash > 0 || advance <= 0) {
+            financialSummary.push({
+              label: ar ? "المدفوع" : "Paid",
+              value: amount(cash),
+            });
+          }
+        }
+        if (advance > 0) {
           financialSummary.push({
-            label: ar ? "المدفوع" : "Paid",
-            value: amount(milling.paidAmount),
+            label: ar ? "المخصوم من رصيدكم الدائن" : "Applied from your credit",
+            value: amount(advance),
           });
         }
         if (fields.showBalances && milling.remainingAmount != null) {
@@ -489,6 +556,7 @@ function extractMessageData(
         referenceNumber: ref,
         dateStr: dateVal,
         statusStr,
+        methodStr,
         contentSections,
         financialSummary: financialSummary.length ? financialSummary : undefined,
         accountBalance,

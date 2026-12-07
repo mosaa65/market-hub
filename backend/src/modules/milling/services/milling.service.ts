@@ -502,6 +502,10 @@ export class MillingService {
     documentNumber: string;
     invoiceId: string | null;
     invoiceNumber: string | null;
+    total: number;
+    paid: number;
+    advanceApplied: number;
+    remaining: number;
   }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertMillingRole(session, tx);
@@ -509,8 +513,16 @@ export class MillingService {
       const gross = round2(input.serviceTotal ?? 0);
       const discount = round2(input.discount ?? 0);
       const total = round2(Math.max(0, gross - discount));
+      // `paid` هنا هو النقد المحصَّل فعلياً فقط. الرصيد الدائن المسبق للعميل يُطبَّق
+      // أدناه على الخادم — نفس عقد فاتورة المبيعات (SalesService.createSale).
       const paid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
       const remaining = round2(total - paid);
+
+      if (input.paymentMethod === "credit" && paid > 0) {
+        throw new BusinessRuleError(
+          "فاتورة أجور بائتمان لا تقبل مبلغًا مدفوعًا — اترك المبلغ صفرًا أو اختر وسيلة دفع فعلية",
+        );
+      }
 
       // فحص الدفع المجزأ مبكراً (عقد القاعدة)
       const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
@@ -526,6 +538,31 @@ export class MillingService {
       if (remaining > 0 && !input.customerId) {
         throw new BusinessRuleError("يجب تحديد عميل للمتبقي الآجل");
       }
+
+      // تسوية الرصيد الدائن المسبق للعميل تلقائياً عند البيع بالآجل + فحص حد الائتمان.
+      let advanceApplied = 0;
+      if (remaining > 0) {
+        await this.salesRepo.customerBalanceLock(tx, input.customerId);
+        const { allowed, currentBalance, creditLimit } =
+          await this.salesRepo.customerCreditLimitAllows(tx, input.customerId, remaining);
+        if (!allowed) {
+          throw new BusinessRuleError(
+            `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remaining}) يتجاوز الحد (${creditLimit})`,
+          );
+        }
+        if (currentBalance < 0) {
+          advanceApplied = round2(Math.min(round2(-currentBalance), remaining));
+        }
+      }
+      const effectivePaid = round2(paid + advanceApplied);
+      const finalRemaining = round2(total - effectivePaid);
+      const invoiceNote =
+        [
+          input.notes?.trim() || null,
+          advanceApplied > 0 ? `[تسوية تلقائية من الرصيد الدائن: ${advanceApplied}]` : null,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
 
       // 1. فاتورة المبيعات لخدمة الطحن (تُنشأ أولاً — sales_invoice_id NOT NULL في المستند)
       const resolvedMethod = await resolveWritablePaymentMethod(
@@ -547,11 +584,16 @@ export class MillingService {
         total,
         paid,
         status: "confirmed",
-        note: input.notes ?? null,
+        note: invoiceNote,
         createdBy: session.userId,
         saleDate: null,
       });
       const invoiceNumber = await this.salesRepo.getInvoiceNumber(tx, invoiceId);
+
+      // يُطبَّق بعد الإدراج حتى لا يرفض مُشغّل الفاتورة الآجلة المدفوع عند الإدراج.
+      if (advanceApplied > 0) {
+        await this.salesRepo.applyAdvanceToSalesInvoice(tx, invoiceId, advanceApplied);
+      }
 
       await this.salesRepo.insertSalesInvoiceItem(tx, {
         invoiceId,
@@ -598,6 +640,8 @@ export class MillingService {
       });
 
       // 4. دفتر العميل للمتبقي + القيد المحاسبي
+      // يُسجَّل المتبقي كاملاً قبل خصم الرصيد الدائن (الرصيد الدائن مسجَّل مسبقاً كدائن في
+      // دفتر العميل وفي 1211)، فيتقاصّ الطرفان داخل الحساب نفسه دون نقد وهمي.
       if (remaining > 0) {
         await this.salesRepo.insertCustomerLedgerEntry(tx, {
           customerId: input.customerId,
@@ -605,7 +649,10 @@ export class MillingService {
           amount: remaining,
           referenceId: invoiceId,
           referenceType: "sales_invoice",
-          notes: `فاتورة خدمة مطحنة آجلة رقم: ${invoiceNumber}`,
+          notes:
+            advanceApplied > 0
+              ? `فاتورة خدمة مطحنة رقم: ${invoiceNumber} (مُسوّاة من رصيد دائن: ${advanceApplied})`
+              : `فاتورة خدمة مطحنة آجلة رقم: ${invoiceNumber}`,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
       }
@@ -677,7 +724,17 @@ export class MillingService {
         }
       }
 
-      return { ok: true, documentId, documentNumber, invoiceId, invoiceNumber };
+      return {
+        ok: true,
+        documentId,
+        documentNumber,
+        invoiceId,
+        invoiceNumber,
+        total,
+        paid: effectivePaid,
+        advanceApplied,
+        remaining: finalRemaining,
+      };
     });
   }
 }
