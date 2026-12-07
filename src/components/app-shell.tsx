@@ -38,7 +38,6 @@ import { useTheme } from "@/lib/theme";
 import { ThemePaletteQuickSwitcher } from "@/components/theme/theme-palette-quick-switcher";
 import { getSidebarSections, type SidebarSection } from "@/lib/navigation";
 import { routeIcon } from "@/lib/navigation/route-icons";
-import { SettingsNav } from "@/components/settings/settings-nav";
 import {
   buildSidebarView,
   useSidebarPreferences,
@@ -276,7 +275,6 @@ const SidebarContents = memo(function SidebarContents({
   });
   const currentSearchParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
   const currentSection = currentSearchParams.get("section");
-  const isSettingsRoute = pathname === "/settings";
   const navigationRef = useRef<HTMLElement | null>(null);
 
   // Navigation belongs to the application itself, not to an individual tenant.
@@ -327,6 +325,16 @@ const SidebarContents = memo(function SidebarContents({
 
   const explorerGroup = preferences.explorerGroup;
   const selectedExplorerGroup = availableFocusGroups.find((group) => group.key === explorerGroup);
+
+  // Explorer view follows navigation: opening a screen from the header search,
+  // a shortcut or a link (e.g. any settings section) shows its own module's
+  // list instead of leaving the user on another module or the module picker.
+  useEffect(() => {
+    if (preferences.mode !== "explorer" || !activeGroupKey) return;
+    if (explorerGroup !== activeGroupKey) update({ explorerGroup: activeGroupKey });
+    // Only react to navigation, not to the user browsing other modules.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, activeGroupKey, preferences.mode]);
   const selectedExplorerStyle = selectedExplorerGroup
     ? getSidebarStyle(selectedExplorerGroup.styleCategory, selectedExplorerGroup.key, preferences)
     : null;
@@ -437,18 +445,7 @@ const SidebarContents = memo(function SidebarContents({
           collapsed ? "px-2 py-3 space-y-2" : "px-3 py-3.5 space-y-2.5",
         )}
       >
-        {isSettingsRoute ? (
-          /* On /settings the same sidebar lists the settings screens. */
-          <SettingsNav
-            isAr={isAr}
-            collapsed={collapsed}
-            iconShape={preferences.iconShape}
-            style={getSidebarStyle("settings", "settings", preferences)}
-            onNavigate={onNavigate}
-          />
-        ) : null}
-        {!isSettingsRoute &&
-          preferences.mode === "explorer" &&
+        {preferences.mode === "explorer" &&
           (explorerGroup ? (
             <>
               <button
@@ -535,7 +532,7 @@ const SidebarContents = memo(function SidebarContents({
               })}
             </div>
           ))}
-        {(isSettingsRoute ? [] : displayGroups).map((sec, secIdx) => {
+        {displayGroups.map((sec, secIdx) => {
           const sectionKey = sec.key;
           const sectionOpen =
             preferences.mode === "explorer" || collapsed ? true : isSectionOpen(sectionKey);
