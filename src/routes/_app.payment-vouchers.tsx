@@ -44,6 +44,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { AmountInput } from "@/components/ui/amount-input";
 import { DynamicPaymentSelector, PaymentMethodChip } from "@/components/ui/payment-method";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
@@ -215,11 +216,17 @@ function SupplierPaymentVouchersPage() {
     try {
       const { data, error } = await (supabase as any)
         .from("suppliers")
-        .select("id, name, phone, balance, is_active")
+        .select("id, name, phone, balance, is_active, is_system, system_key")
         .order("name");
 
       if (!error && data) {
-        const activeList = data.filter((s: any) => s.is_active !== false);
+        const activeList = data.filter(
+          (s: any) =>
+            s.is_active !== false &&
+            !s.is_system &&
+            s.system_key !== "CASH_SUPPLIER" &&
+            !isSystemCashSupplierName(s.name),
+        );
         setSuppliers(
           activeList.map((s: any) => ({
             id: s.id,
@@ -382,6 +389,15 @@ function SupplierPaymentVouchersPage() {
 
     if (!selectedSupplierId) {
       toast.error(isAr ? "يرجى اختيار المورد أو المستفيد أولاً" : "Please select supplier");
+      return;
+    }
+
+    if (currentSupplier && isSystemCashSupplierName(currentSupplier.name)) {
+      toast.error(
+        isAr
+          ? "لا يمكن إصدار سند صرف للمورد النقدي؛ معاملاته فورية ورصيده دائمًا صفر"
+          : "Cannot issue payment voucher for cash supplier",
+      );
       return;
     }
 

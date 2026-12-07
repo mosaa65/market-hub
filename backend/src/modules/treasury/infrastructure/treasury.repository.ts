@@ -302,6 +302,36 @@ export class TreasuryRepository {
     };
   }
 
+  async getSupplierForPayment(
+    tx: PoolClient,
+    supplierId: string,
+  ): Promise<{
+    id: string;
+    name: string;
+    is_system: boolean;
+    system_key: string | null;
+    balance: number;
+  } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      name: string;
+      is_system: boolean | null;
+      system_key: string | null;
+      balance: string | null;
+    }>(
+      "SELECT id, name, coalesce(is_system, false) as is_system, system_key, balance::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",
+      [supplierId],
+    );
+    if (!rows[0]) return null;
+    return {
+      id: rows[0].id,
+      name: rows[0].name,
+      is_system: Boolean(rows[0].is_system),
+      system_key: rows[0].system_key,
+      balance: Number(rows[0].balance ?? 0),
+    };
+  }
+
   async supplierCurrentBalance(tx: PoolClient, supplierId: string): Promise<number> {
     const { rows } = await tx.query<{ balance: string | null }>(
       "SELECT balance::text AS balance FROM public.suppliers WHERE id = $1::uuid FOR UPDATE",

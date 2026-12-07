@@ -33,6 +33,7 @@ import { WhatsAppButton } from "@/components/whatsapp-button";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import { Ltr } from "@/components/ltr-value";
 import { PartyAvatar } from "@/components/commerce/party-picker";
+import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { SupplierMovementsPanel } from "@/components/suppliers/supplier-movements-panel";
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import {
@@ -336,14 +337,16 @@ function SupplierProfilePage() {
               <FileText className="size-4 text-primary" />
               {isAr ? "كشف حساب كامل" : "Statement"}
             </button>
-            <button
-              type="button"
-              onClick={() => setPaymentOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-500/20 active:scale-95"
-            >
-              <Banknote className="size-4" />
-              {isAr ? "سند صرف دفعة" : "New payment voucher"}
-            </button>
+            {!isSystemCashSupplierName(supplier.name) && (
+              <button
+                type="button"
+                onClick={() => setPaymentOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 transition hover:bg-emerald-500/20 active:scale-95"
+              >
+                <Banknote className="size-4" />
+                {isAr ? "سند صرف دفعة" : "New payment voucher"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>

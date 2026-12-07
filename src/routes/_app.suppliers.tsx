@@ -435,10 +435,21 @@ function SuppliersPage() {
       lang,
     });
 
-  const goPayment = useCallback((supplier: Supplier) => {
-    setPaymentSupplier(supplier);
-    setPaymentOpen(true);
-  }, []);
+  const goPayment = useCallback(
+    (supplier: Supplier) => {
+      if (isSystemCashSupplierName(supplier.name)) {
+        toast.error(
+          isRtl
+            ? "لا يمكن إصدار سند صرف للمورد النقدي؛ معاملاته فورية ورصيده دائمًا صفر"
+            : "Cannot issue payment voucher for cash supplier",
+        );
+        return;
+      }
+      setPaymentSupplier(supplier);
+      setPaymentOpen(true);
+    },
+    [isRtl],
+  );
 
   const goStatement = useCallback(
     (supplier: Supplier) => {
@@ -612,18 +623,20 @@ function SuppliersPage() {
         width: "w-[150px]",
         cell: (r) => (
           <div className="inline-flex items-center gap-1.5 pe-2">
-            <IconButton
-              size="sm"
-              variant="outline"
-              tooltip
-              ariaLabel={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
-              icon={<Wallet />}
-              round
-              onClick={(event) => {
-                event.stopPropagation();
-                goPayment(r);
-              }}
-            />
+            {!isSystemCashSupplierName(r.name) && (
+              <IconButton
+                size="sm"
+                variant="outline"
+                tooltip
+                ariaLabel={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
+                icon={<Wallet />}
+                round
+                onClick={(event) => {
+                  event.stopPropagation();
+                  goPayment(r);
+                }}
+              />
+            )}
             <IconButton
               size="sm"
               variant="outline"
@@ -885,11 +898,11 @@ function SuppliersPage() {
         activity={supplierActivity}
         loadingActivity={activityLoading}
         totals={supplierActivityTotals}
-        onPayment={() => {
-          if (selectedSupplier) {
-            goPayment(selectedSupplier);
-          }
-        }}
+        onPayment={
+          selectedSupplier && !isSystemCashSupplierName(selectedSupplier.name)
+            ? () => goPayment(selectedSupplier)
+            : undefined
+        }
         onStatement={() => {
           if (selectedSupplier) {
             void navigate({
@@ -1139,18 +1152,20 @@ function SupplierCard({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <IconButton
-            size="sm"
-            variant="outline"
-            tooltip
-            ariaLabel={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
-            icon={<Wallet className="size-3.5" />}
-            round
-            onClick={(event) => {
-              event.stopPropagation();
-              onPayment(r);
-            }}
-          />
+          {!isSystemCashSupplierName(r.name) && (
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
+              icon={<Wallet className="size-3.5" />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                onPayment(r);
+              }}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -1221,15 +1236,17 @@ function SupplierListRow({
         </div>
 
         <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={() => onPayment(r)}
-            title={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
-            className="flex h-8 items-center gap-1 rounded-lg border border-primary/20 bg-primary/10 px-2.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-95"
-          >
-            <Wallet className="size-3.5" />
-            <span className="hidden md:inline">{isRtl ? "صرف" : "Pay"}</span>
-          </button>
+          {!isSystemCashSupplierName(r.name) && (
+            <button
+              type="button"
+              onClick={() => onPayment(r)}
+              title={isRtl ? "سند صرف دفعة" : "Issue payment voucher"}
+              className="flex h-8 items-center gap-1 rounded-lg border border-primary/20 bg-primary/10 px-2.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground active:scale-95"
+            >
+              <Wallet className="size-3.5" />
+              <span className="hidden md:inline">{isRtl ? "صرف" : "Pay"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onStatement(r)}
