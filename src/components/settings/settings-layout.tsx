@@ -34,8 +34,9 @@ interface SettingsLayoutProps {
  * Settings content area.
  *
  * Desktop: the section opens straight away at the top of the page — no page
- * title, no hub card. Navigation lives in the application sidebar
- * (`SettingsNav`), so this column is 100% content.
+ * title, no hub card. Settings screens are listed by the one unified
+ * application sidebar (same view modes as every other module), so this
+ * column is 100% content.
  *
  * Phone: a compact back button + search row and horizontal tabs stay on top,
  * because the sidebar is a drawer there.
