@@ -99,6 +99,7 @@ export class MillingService {
       const currentBalance = await this.custodyRepo.lockCustodyBalance(
         tx,
         input.customerId,
+        input.warehouseId,
         input.grainItemId,
       );
 
@@ -154,11 +155,14 @@ export class MillingService {
       const currentBalance = await this.custodyRepo.lockCustodyBalance(
         tx,
         input.customerId,
+        input.warehouseId,
         input.itemId,
       );
 
-      // B6: الحاجب بالوزن والأكياس معًا — يفشل إن لم يكن كلاهما كافياً.
-      if (currentBalance.kg < input.kg || (input.bags > 0 && currentBalance.bags < input.bags)) {
+      const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
+
+      // B6: الحاجب بالوزن والأكياس معًا — يفشل إن لم يكن كلاهما كافياً، إلا عند تفعيل التسليم السالب.
+      if (!allowsNegative && (currentBalance.kg < input.kg || (input.bags > 0 && currentBalance.bags < input.bags))) {
         throw new BusinessRuleError(
           `رصيد الأمانات المتاح للتسليم غير كافٍ: المتاح (${currentBalance.kg} كجم / ${currentBalance.bags} كيس)، المطلوب (${input.kg} كجم / ${input.bags} كيس)`,
         );
@@ -211,9 +215,14 @@ export class MillingService {
         const currentBalance = await this.custodyRepo.lockCustodyBalance(
           tx,
           input.customerId,
+          input.warehouseId,
           line.itemId,
         );
-        if (currentBalance.kg < line.kg || (line.bags > 0 && currentBalance.bags < line.bags)) {
+        const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
+        if (
+          !allowsNegative &&
+          (currentBalance.kg < line.kg || (line.bags > 0 && currentBalance.bags < line.bags))
+        ) {
           throw new BusinessRuleError(
             `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح (${currentBalance.kg} كجم / ${currentBalance.bags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
           );
@@ -284,7 +293,12 @@ export class MillingService {
 
       // حاجب مسبق لكل صنف حبوب قبل أي إدراج (ذرّية كاملة)
       for (const g of input.grains) {
-        const balance = await this.custodyRepo.lockCustodyBalance(tx, input.customerId, g.itemId);
+        const balance = await this.custodyRepo.lockCustodyBalance(
+          tx,
+          input.customerId,
+          input.warehouseId,
+          g.itemId,
+        );
         if (balance.kg < g.kg || (g.bags > 0 && balance.bags < g.bags)) {
           throw new BusinessRuleError(
             `رصيد أمانات الحبوب غير كافٍ للطحن: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${g.kg} كجم / ${g.bags} كيس)`,
@@ -346,11 +360,17 @@ export class MillingService {
       }
 
       const customerId = doc.customer_id;
+      const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
       for (const line of input.lines) {
-        const balance = await this.custodyRepo.lockCustodyBalance(tx, customerId, line.itemId);
-        if (balance.kg < line.kg || (line.bags > 0 && balance.bags < line.bags)) {
+        const balance = await this.custodyRepo.lockCustodyBalance(
+          tx,
+          customerId,
+          doc.warehouse_id,
+          line.itemId,
+        );
+        if (!allowsNegative && (balance.kg < line.kg || (line.bags > 0 && balance.bags < line.bags))) {
           throw new BusinessRuleError(
-            `رصيد الأمانات غير كافٍ للتسليم: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
+            `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
           );
         }
       }
@@ -395,6 +415,7 @@ export class MillingService {
         const balance = await this.custodyRepo.lockCustodyBalance(
           tx,
           input.customerId,
+          input.warehouseId,
           input.itemId,
         );
         if (balance.kg < Math.abs(input.kgDelta) || balance.bags < Math.abs(input.bagsDelta)) {
@@ -441,6 +462,7 @@ export class MillingService {
       const balance = await this.custodyRepo.lockCustodyBalance(
         tx,
         doc.customer_id,
+        doc.warehouse_id,
         input.grainItemId,
       );
       if (balance.kg < input.kgOut || balance.bags < input.bagsOut) {
@@ -937,9 +959,14 @@ export class MillingService {
         newByItem.set(ng.itemId, cur);
       }
       for (const [itemId, oldQty] of oldByItem.entries()) {
-        const bal = await this.custodyRepo.lockCustodyBalance(tx, doc.customer_id, itemId);
+        const bal = await this.custodyRepo.lockCustodyBalance(
+          tx,
+          doc.customer_id,
+          doc.warehouse_id,
+          itemId,
+        );
         const addBack =
-          input.customerId === doc.customer_id
+          input.customerId === doc.customer_id && input.warehouseId === doc.warehouse_id
             ? (newByItem.get(itemId) ?? { bags: 0, kg: 0 })
             : { bags: 0, kg: 0 };
         const projectedKg = bal.kg - oldQty.kg + addBack.kg;
@@ -1443,9 +1470,14 @@ export class MillingService {
 
       if (!allowNegative) {
         for (const line of deliveryLines) {
-          const bal = await this.custodyRepo.lockCustodyBalance(tx, input.customerId, line.itemId);
+          const bal = await this.custodyRepo.lockCustodyBalance(
+            tx,
+            input.customerId,
+            input.warehouseId,
+            line.itemId,
+          );
           const reclaimed =
-            input.customerId === voucher.customerId
+            input.customerId === voucher.customerId && input.warehouseId === voucher.warehouseId
               ? (oldDeliveredByItem.get(line.itemId) ?? { bags: 0, kg: 0 })
               : { bags: 0, kg: 0 };
           const effectiveKg = bal.kg + reclaimed.kg;

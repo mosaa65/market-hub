@@ -535,14 +535,15 @@ function extractMessageData(
           milling.fullRemainingBalances.forEach((b) => {
             sumRemBags += Number(b.remainingBags) || 0;
             sumRemKg += Number(b.remainingWeightKg) || 0;
-            const countText =
-              b.remainingBags > 0
-                ? `${number(b.remainingBags, language)}${
-                    b.remainingWeightKg > 0
-                      ? ` (${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"})`
-                      : ""
-                  }`
-                : `${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`;
+            const bagText =
+              Math.abs(Number(b.remainingBags) || 0) > 0.000001
+                ? `${number(b.remainingBags, language)} ${ar ? "كيس" : "bags"}`
+                : "";
+            const kgText =
+              Math.abs(Number(b.remainingWeightKg) || 0) > 0.000001
+                ? `${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`
+                : "";
+            const countText = [bagText, kgText].filter(Boolean).join(" — ");
             custodyLines.push(`• ${safeLine(b.name)}: ${countText}`);
           });
           if (milling.fullRemainingBalances.length > 1) {

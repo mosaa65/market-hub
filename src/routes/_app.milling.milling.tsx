@@ -761,8 +761,7 @@ function MillingMillPage() {
                                           : "border border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-300",
                                       )}
                                     >
-                                      المتاح: {fmtNum(b.bags_balance)} ({fmtNum(b.kg_balance)}{" "}
-                                      كجم)
+                                      المتاح: {fmtNum(b.bags_balance)} ({fmtNum(b.kg_balance)} كجم)
                                     </span>
                                     <span
                                       className={cn(
@@ -879,8 +878,7 @@ function MillingMillPage() {
                                           : "border-border focus:border-amber-500 focus:ring-amber-500/20",
                                       )}
                                     />
-                                    <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
-                                    </span>
+                                    <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground"></span>
                                   </div>
                                 </div>
 
@@ -1223,8 +1221,7 @@ function MillingMillPage() {
                                   placeholder="0"
                                   className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20"
                                 />
-                                <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
-                                </span>
+                                <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground"></span>
                               </div>
                             </div>
 

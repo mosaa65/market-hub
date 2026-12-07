@@ -504,17 +504,26 @@ function MillingDeliveryPage() {
         toast.warning("تم التسليم، لكن تعذر تحديث كشف رصيد العميل.");
       }
 
-      // تجهيز بيانات السند بالكميات المسلّمة فقط.
+      const refreshedData = refreshedBalances.isSuccess ? (refreshedBalances.data ?? []) : [];
       const deliveryLinesPayload = parsedLines.map((l) => {
         const b = balanceFor(l.itemId);
         const delBags = Number(l.bags ?? 0);
         const delKg = Number(l.kg ?? 0);
+        const refreshed = refreshedData.find((row) => row.item_id === l.itemId);
+        const remainingBags = Number(
+          refreshed?.bags_balance ?? Number(b?.bags_balance ?? 0) - delBags,
+        );
+        const remainingKg = Number(refreshed?.kg_balance ?? Number(b?.kg_balance ?? 0) - delKg);
 
         return {
           itemName: b?.name_ar || "صنف ناتج",
           itemClass: b?.item_class,
+          previousBags: remainingBags + delBags,
+          previousKg: remainingKg + delKg,
           deliveredBags: delBags,
           deliveredKg: delKg,
+          remainingBags,
+          remainingKg,
           unit: "",
         };
       });
@@ -534,7 +543,11 @@ function MillingDeliveryPage() {
               remainingWeightKg: Number(balance.kg_balance) || 0,
               itemClass: balance.item_class,
             }))
-            .filter((balance) => balance.remainingBags > 0 || balance.remainingWeightKg > 0)
+            .filter(
+              (balance) =>
+                Math.abs(balance.remainingBags) > 0.000001 ||
+                Math.abs(balance.remainingWeightKg) > 0.000001,
+            )
         : undefined;
 
       setDeliverySuccess({

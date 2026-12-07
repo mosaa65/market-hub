@@ -325,6 +325,16 @@ const SidebarContents = memo(function SidebarContents({
 
   const explorerGroup = preferences.explorerGroup;
   const selectedExplorerGroup = availableFocusGroups.find((group) => group.key === explorerGroup);
+
+  // Explorer view follows navigation: opening a screen from the header search,
+  // a shortcut or a link (e.g. any settings section) shows its own module's
+  // list instead of leaving the user on another module or the module picker.
+  useEffect(() => {
+    if (preferences.mode !== "explorer" || !activeGroupKey) return;
+    if (explorerGroup !== activeGroupKey) update({ explorerGroup: activeGroupKey });
+    // Only react to navigation, not to the user browsing other modules.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, activeGroupKey, preferences.mode]);
   const selectedExplorerStyle = selectedExplorerGroup
     ? getSidebarStyle(selectedExplorerGroup.styleCategory, selectedExplorerGroup.key, preferences)
     : null;
@@ -892,7 +902,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           "hidden md:flex h-full shrink-0 flex-col overflow-hidden transition-all duration-300 ease-in-out",
-          isSettingsRoute && "md:hidden",
 
           collapsed ? "w-[72px]" : "w-64",
 
@@ -961,8 +970,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className={cn(
               "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/40 bg-transparent text-muted-foreground backdrop-blur-sm transition-all duration-300 hover:border-ring/40 hover:bg-surface/40 hover:text-foreground active:scale-95",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              isSettingsRoute && "md:hidden",
-              searchFocused && !isSettingsRoute && "md:hidden lg:grid",
+              searchFocused && "md:hidden lg:grid",
             )}
             title={
               collapsed

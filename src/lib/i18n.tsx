@@ -57,7 +57,7 @@ const en: Dict = {
   "nav.chart_of_accounts": "Chart of Accounts Tree",
   "nav.users": "Users & Roles",
   "nav.notifications": "Notifications",
-  "nav.settings": "Settings",
+  "nav.settings": "All Settings",
   "nav.vortex_ui": "Vortex UI Showcase",
   "nav.plans": "Plans and Subscriptions",
   "nav.platform_admin": "Platform Admin",
@@ -121,17 +121,16 @@ const en: Dict = {
   "nav.settings_company": "Business Profile",
   "nav.settings_billing": "Invoices & Currency",
   "nav.settings_document_numbering": "Document Numbering",
-  "nav.settings_printing": "Printing & Invoice Templates",
+  "nav.settings_printing": "Printing & Templates",
   "nav.settings_payment_methods": "Payment Methods",
-  "nav.settings_activity": "Business Profile",
-  "nav.settings_stock": "Stock & Codes",
-  "nav.settings_numbers": "Numbering System",
+  "nav.settings_activity": "Business Type & Modules",
+  "nav.settings_stock": "Inventory & Valuation",
+  "nav.settings_numbers": "Number Format",
   "nav.settings_appearance": "Appearance & Language",
   "nav.settings_sidebar": "Sidebar Navigation",
-  "nav.settings_backup": "Backup & Security",
+  "nav.settings_backup": "Backup & Restore",
   "nav.settings_plan": "Plan & Subscription",
-  "nav.settings_milling": "Milling Mode",
-  "nav.settings_communication": "Customer Messaging",
+  "nav.settings_communication": "Messages & WhatsApp",
 
   // Records view — the three presentations and their chrome
   "records.view.cards": "Cards",
@@ -1270,7 +1269,7 @@ const ar: Dict = {
   "nav.chart_of_accounts": "دليل الحسابات وأرصدتها",
   "nav.users": "المستخدمون والصلاحيات",
   "nav.notifications": "تنبيهات النظام",
-  "nav.settings": "إعدادات النظام",
+  "nav.settings": "كل الإعدادات",
   "nav.vortex_ui": "المكونات",
   "nav.plans": "الباقات والاشتراكات",
   "nav.production": "تشغيلة الإنتاج",
@@ -1340,17 +1339,16 @@ const ar: Dict = {
   "nav.settings_company": "بيانات المنشأة",
   "nav.settings_billing": "الفواتير والعملة",
   "nav.settings_document_numbering": "ترقيم المستندات",
-  "nav.settings_printing": "الطباعة وقوالب الفواتير",
+  "nav.settings_printing": "الطباعة والقوالب",
   "nav.settings_payment_methods": "طرق الدفع",
   "nav.settings_activity": "تخصيص النشاط",
-  "nav.settings_stock": "المخزون والرموز",
+  "nav.settings_stock": "المخزون والتقييم",
   "nav.settings_numbers": "نظام الأرقام",
   "nav.settings_appearance": "المظهر واللغة",
   "nav.settings_sidebar": "تخصيص القائمة الجانبية",
-  "nav.settings_backup": "النسخ الاحتياطي والأمان",
+  "nav.settings_backup": "النسخ الاحتياطي",
   "nav.settings_plan": "الباقة والاشتراك",
-  "nav.settings_milling": "نمط تشغيل المطحنة",
-  "nav.settings_communication": "رسائل العملاء",
+  "nav.settings_communication": "الرسائل وواتساب",
 
   // عرض السجلات — الأوضاع الثلاثة وأدواتها
   "records.view.cards": "بطاقات",
@@ -2442,6 +2440,11 @@ const dicts: Record<Lang, Dict> = { en, ar };
  */
 export function translatedKeys(lang: Lang): Set<string> {
   return new Set(Object.keys(dicts[lang]));
+}
+
+/** Translation of one key, for tests that compare names across screens. */
+export function translationFor(lang: Lang, key: string): string | undefined {
+  return dicts[lang][key];
 }
 
 interface I18nCtx {

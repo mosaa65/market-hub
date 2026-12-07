@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { ActionButton } from "@/components/ui/action-button";
+import { SettingsSaveBar } from "@/components/settings/settings-blocks";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -36,8 +36,6 @@ import {
   LoaderCircle,
   Plus,
   Receipt,
-  RotateCcw,
-  Save,
   Search,
   Settings2,
   ShoppingBag,
@@ -1130,26 +1128,14 @@ export function PaymentMethodsSection() {
         </>
       )}
 
-      {/* Sticky action bar when dirty */}
-      {isDirty || isSaving ? (
-        <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-40 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-2 rounded-2xl border border-border/80 bg-card/95 p-2.5 shadow-xl backdrop-blur-md">
-          <span className="px-2 text-xs font-semibold text-foreground">
-            {isAr ? "لديك تعديلات غير محفوظة على طرق الدفع" : "You have unsaved changes"}
-          </span>
-          <ActionButton
-            tone="ghost"
-            size="sm"
-            icon={<RotateCcw />}
-            onClick={reset}
-            disabled={isSaving}
-          >
-            {isAr ? "تراجع" : "Revert"}
-          </ActionButton>
-          <ActionButton size="sm" icon={<Save />} onClick={handleSave} loading={isSaving}>
-            {isAr ? "حفظ التغييرات" : "Save changes"}
-          </ActionButton>
-        </div>
-      ) : null}
+      <SettingsSaveBar
+        lang={isAr ? "ar" : "en"}
+        dirty={isDirty}
+        saving={isSaving}
+        message={isAr ? "لديك تعديلات غير محفوظة على طرق الدفع" : "Unsaved payment method changes"}
+        onSave={handleSave}
+        onDiscard={reset}
+      />
 
       <AddPaymentMethodDialog
         open={isAddDialogOpen}

@@ -20,7 +20,7 @@ export const PRINT_PAPERS: Record<PrintPaperId, PrintPaperProfile> = {
     widthMm: 210,
     heightMm: 297,
     orientation: "portrait",
-    marginsMm: { top: 10, right: 10, bottom: 12, left: 10 },
+    marginsMm: { top: 6, right: 8, bottom: 6, left: 8 },
     thermal: false,
   },
   a5: {
@@ -30,7 +30,7 @@ export const PRINT_PAPERS: Record<PrintPaperId, PrintPaperProfile> = {
     widthMm: 148,
     heightMm: 210,
     orientation: "portrait",
-    marginsMm: { top: 8, right: 8, bottom: 10, left: 8 },
+    marginsMm: { top: 5, right: 6, bottom: 5, left: 6 },
     thermal: false,
   },
   "thermal-80": {

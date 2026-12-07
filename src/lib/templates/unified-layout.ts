@@ -69,34 +69,24 @@ function themeCss(
   const isLuxury = theme === "luxury";
 
   // مقاييس متجاوبة ودقيقة بين أحجام A4 و A5 لمنع الانقسام وتداخل الخطوط
-  const baseFontSize = isA5 ? "9px" : "11px";
-  const baseLineHeight = isA5 ? "1.36" : "1.45";
-  const containerPadding = isA5 ? "4mm 6mm" : "8mm 10mm";
-  /*
-   * الارتفاع الأدنى للحاوية لا يتجاوز ما يبقى من الورقة بعد هوامش @page
-   * (A4: 297 − 2×6 = 285مم، A5: 210 − 2×4 = 202مم). كانت القيمة السابقة
-   * 282مم مع padding إضافي 8مم فتجاوزت الحاوية صفحة الـ A4 بقليل
-   * → صفحة ثانية شبه فارغة في كل طباعة. القيمة الجديدة تجعل "صفحة واحدة
-   * دائمًا" هي السلوك المضمون مهما كانت العناصر مرئية أم لا.
-   */
-  /* الحد الأدنى للارتفاع يوفر هامش أمان كافٍ عن المساحة المتاحة بعد هوامش @page
-   * (A4: ‎297−10−12=275مم، A5: ‎210−8−10=192مم) لمنع انزلاق الفوتر إلى صفحة ثانية فارغة
-   * حتى مع تباين أبعاد الخطوط ومقاييس الشاشات (Windows DPI scaling). */
-  const containerMinHeight = isA5 ? "170mm" : "250mm";
-  const headerPadding = isA5 ? "6px 8px" : "10px 14px";
-  const logoBoxSize = isA5 ? "54px" : "76px";
-  const companyTitleSize = isA5 ? "13.5px" : "17.5px";
-  const companySubtitleSize = isA5 ? "8px" : "9.5px";
-  const invoiceTitleSize = isA5 ? "14px" : "18px";
-  const cardPadding = isA5 ? "6px 8px" : "8px 12px";
-  const cardLabelSize = isA5 ? "7.5px" : "8.5px";
-  const cardValueSize = isA5 ? "10px" : "11.5px";
-  const tableThPadding = isA5 ? "5px 6px" : "7px 10px";
-  const tableTdPadding = isA5 ? "4.5px 6px" : "6.5px 10px";
-  const notesPadding = isA5 ? "6px 8px" : "9px 12px";
-  const totalsPadding = isA5 ? "6px 8px" : "9px 12px";
-  const totalAmountSize = isA5 ? "13px" : "16px";
-  const corporateLogoBoxSize = isA5 ? "46px" : "60px";
+  const baseFontSize = isA5 ? "8.5px" : "10px";
+  const baseLineHeight = isA5 ? "1.32" : "1.38";
+  const containerPadding = isA5 ? "3mm 5mm" : "4mm 7mm";
+  const containerMinHeight = isA5 ? "170mm" : "210mm";
+  const headerPadding = isA5 ? "4px 6px" : "6px 10px";
+  const logoBoxSize = isA5 ? "46px" : "60px";
+  const companyTitleSize = isA5 ? "13px" : "16px";
+  const companySubtitleSize = isA5 ? "7.5px" : "8.5px";
+  const invoiceTitleSize = isA5 ? "13px" : "16px";
+  const cardPadding = isA5 ? "4px 6px" : "5px 8px";
+  const cardLabelSize = isA5 ? "7px" : "8px";
+  const cardValueSize = isA5 ? "9px" : "10.5px";
+  const tableThPadding = isA5 ? "4px 5px" : "5px 8px";
+  const tableTdPadding = isA5 ? "3.5px 5px" : "4.5px 8px";
+  const notesPadding = isA5 ? "5px 6px" : "6px 9px";
+  const totalsPadding = isA5 ? "5px 6px" : "6px 9px";
+  const totalAmountSize = isA5 ? "12px" : "14.5px";
+  const corporateLogoBoxSize = isA5 ? "38px" : "48px";
 
   const primaryAccent = t.accent;
   const softAccent = t.accentSoft;
@@ -129,7 +119,7 @@ function themeCss(
 
     @page {
       size: ${isA5 ? "A5 portrait" : "A4 portrait"};
-      margin: ${isA5 ? "8mm 8mm 10mm 8mm" : "10mm 10mm 12mm 10mm"};
+      margin: ${isA5 ? "5mm 6mm 6mm 6mm" : "6mm 8mm 7mm 8mm"};
     }
     ${UNIVERSAL_FOOTER_CSS}
 
@@ -143,8 +133,36 @@ function themeCss(
       padding: ${containerPadding};
       display: flex;
       flex-direction: column;
-      justify-content: space-between;
+      justify-content: flex-start;
       min-height: ${containerMinHeight};
+    }
+
+    @media print {
+      html, body {
+        width: 100% !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+      }
+      .page-container {
+        min-height: auto !important;
+        height: auto !important;
+        padding: ${isA5 ? "2mm 4mm" : "3mm 6mm"} !important;
+        justify-content: flex-start !important;
+      }
+      .luxury-header-wrap,
+      .corporate-header-wrap,
+      .invoice-document-heading,
+      .party-info-grid,
+      .party-info-compact-bar,
+      .bottom-section-grid,
+      .signatures-row,
+      .invoice-code-markers-bottom,
+      .invoice-rights-footer {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
     }
 
     /* ══════════════════════════════════════════════════════════════
@@ -154,7 +172,7 @@ function themeCss(
     .luxury-header-wrap {
       border-bottom: 2px solid var(--print-accent);
       padding-bottom: ${headerPadding};
-      margin-bottom: ${isA5 ? "8px" : "12px"};
+      margin-bottom: ${isA5 ? "5px" : "8px"};
       break-inside: avoid;
       page-break-inside: avoid;
     }
@@ -217,8 +235,8 @@ function themeCss(
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 3px;
-      margin: ${isA5 ? "-2px 0 7px" : "-3px 0 10px"};
+      gap: 2px;
+      margin: ${isA5 ? "-2px 0 4px" : "-2px 0 6px"};
       text-align: center;
       break-inside: avoid;
       page-break-inside: avoid;
@@ -446,14 +464,14 @@ function themeCss(
       background: var(--print-surface);
       border: 1px solid var(--print-line);
       border-radius: 4px;
-      padding: ${isA5 ? "4px 7px" : "6px 10px"};
-      margin-bottom: ${isA5 ? "6px" : "10px"};
+      padding: ${isA5 ? "3px 6px" : "4px 8px"};
+      margin-bottom: ${isA5 ? "4px" : "6px"};
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 6px;
-      font-size: ${isA5 ? "8px" : "9.5px"};
+      gap: 4px;
+      font-size: ${isA5 ? "7.5px" : "9px"};
       break-inside: avoid;
     }
     .party-compact-item {
@@ -474,8 +492,8 @@ function themeCss(
     .party-info-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: ${isA5 ? "6px" : "10px"};
-      margin-bottom: ${isA5 ? "8px" : "12px"};
+      gap: ${isA5 ? "5px" : "8px"};
+      margin-bottom: ${isA5 ? "5px" : "8px"};
       break-inside: avoid;
       page-break-inside: avoid;
     }
@@ -521,8 +539,8 @@ function themeCss(
        ══════════════════════════════════════════════════════════════ */
     .table-container {
       width: 100%;
-      margin-bottom: ${isA5 ? "8px" : "12px"};
-      flex-grow: 1;
+      margin-bottom: ${isA5 ? "4px" : "6px"};
+      flex-grow: 0;
     }
     table.items-table {
       width: 100%;
@@ -570,8 +588,8 @@ function themeCss(
     .bottom-section-grid {
       display: grid;
       grid-template-columns: 1.15fr 0.85fr;
-      gap: ${isA5 ? "8px" : "12px"};
-      margin-bottom: ${isA5 ? "8px" : "12px"};
+      gap: ${isA5 ? "6px" : "8px"};
+      margin-bottom: ${isA5 ? "5px" : "8px"};
       break-inside: avoid;
       page-break-inside: avoid;
     }
@@ -663,19 +681,19 @@ function themeCss(
     .signatures-row {
       display: grid;
       grid-template-columns: 1fr 1fr 1fr;
-      gap: ${isA5 ? "8px" : "14px"};
-      margin-top: ${isA5 ? "6px" : "10px"};
-      margin-bottom: ${isA5 ? "6px" : "10px"};
+      gap: ${isA5 ? "6px" : "10px"};
+      margin-top: ${isA5 ? "4px" : "6px"};
+      margin-bottom: ${isA5 ? "4px" : "6px"};
       break-inside: avoid;
       page-break-inside: avoid;
     }
     .sig-box {
       border: 1px solid var(--print-line);
-      border-radius: 5px;
-      padding: ${isA5 ? "5px 6px" : "8px 10px"};
+      border-radius: 4px;
+      padding: ${isA5 ? "3px 5px" : "4px 7px"};
       text-align: center;
       background: #ffffff;
-      min-height: ${isA5 ? "44px" : "58px"};
+      min-height: ${isA5 ? "36px" : "44px"};
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -697,11 +715,11 @@ function themeCss(
     .stamp-box-area {
       border: 1px dashed var(--print-line);
       border-radius: 4px;
-      height: ${isA5 ? "28px" : "36px"};
+      height: ${isA5 ? "20px" : "26px"};
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: ${isA5 ? "7px" : "8px"};
+      font-size: ${isA5 ? "6.5px" : "7.5px"};
       color: var(--print-muted);
       margin-top: 2px;
     }
@@ -1150,11 +1168,10 @@ export function renderUnifiedLayout(
         : ""
     }
       ${barcodeSvg || qrSvg ? `<div class="invoice-code-markers-bottom">${barcodeSvg ? `<div class="invoice-barcode-bottom">${barcodeSvg}</div>` : ""}${qrSvg ? `<div class="invoice-qr-bottom">${qrSvg}</div>` : ""}</div>` : ""}
+
+      <!-- حقوق منفّذ البرنامج — تظهر مدمجة في نهاية المحتوى دون انقسام لصفحة جديدة -->
+      ${renderInvoiceRightsFooter(rtl)}
   </div>
-
-<!-- حقوق منفّذ البرنامج — ثابتة في نهاية كل مستند، خارج سيطرة إعدادات المنشأة -->
-${renderInvoiceRightsFooter(rtl)}
-
 </div>
 
 </body>

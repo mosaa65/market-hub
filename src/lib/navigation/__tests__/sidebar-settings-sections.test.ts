@@ -10,7 +10,8 @@ import { getRegisteredSettingsSections } from "@/components/settings/settings-re
  * القاموس العربي يُقرأ من مصدر الترجمة نفسه، لا من قائمة مكرّرة هنا —
  * وإلا صار الاختبار يفحص نسخة قد تتقادم بصمت بينما الواجهة تستخدم غيرها.
  */
-import { translatedKeys } from "@/lib/i18n";
+import { translatedKeys, translationFor } from "@/lib/i18n";
+import { ROUTE_BY_ID } from "../route-registry";
 
 const AR_KEYS = translatedKeys("ar");
 
@@ -75,6 +76,32 @@ check(
 /* ── 4) الرابط الجامع نفسه ليس مخفياً ───────────────────────────── */
 
 check("the settings hub is not hidden from the sidebar", !SIDEBAR_HIDDEN_IDS.has("settings"));
+
+/* ── 4ب) اسم واحد للشاشة في كل مكان ─────────────────────────────
+ * عنوان قسم الإعدادات = عنوان مدخل السجل (القائمة الجانبية + بحث الهيدر)
+ * = الترجمة العربية لمفتاحه. أي اختلاف يعني أن المستخدم يرى اسمين لنفس الشاشة.
+ */
+const mismatched = getRegisteredSettingsSections()
+  .filter((section) => {
+    const route = ROUTE_BY_ID[section.routeId];
+    if (!route) return true;
+    if (section.titleAr !== route.titleAr || section.titleEn !== route.titleEn) return true;
+    const arTitle = route.i18nKey ? translationFor("ar", route.i18nKey) : undefined;
+    return Boolean(arTitle && arTitle !== route.titleAr);
+  })
+  .map((section) => section.id);
+
+check(
+  `settings names match the sidebar & header search (mismatched: ${mismatched.join(", ") || "none"})`,
+  mismatched.length === 0,
+);
+
+/* ── 4ج) نمط تشغيل المطحنة أصبح داخل «تخصيص النشاط» فقط ─────── */
+
+check(
+  "milling mode is no longer a separate settings screen",
+  !registeredIds.has("milling-mode") && !ROUTE_BY_ID["milling-mode-settings"],
+);
 
 /* ── 5) كل شاشة إعدادات لها رابط في القائمة (لا قسم محجوب بلا سبب) ── */
 

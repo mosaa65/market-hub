@@ -1710,22 +1710,39 @@ function QuickDeliveryModal({
         notes: notes.trim() || undefined,
       });
     },
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       if (!res.ok) {
         toast.error(res.message || "تعذر تسجيل التسليم.");
         return;
       }
+
       toast.success("تم تسجيل تسليم الأمانة للعميل بنجاح.");
 
       const docNumber = (res.data as string) || `DEL-${Date.now().toString().slice(-6)}`;
       const selectedCust = customers.find((c) => c.id === customerId);
       const selectedWh = warehouses.find((w) => w.id === warehouseId);
-      const prevBags = Number(initialRow?.remaining_bags ?? bags);
-      const prevKg = Number(initialRow?.remaining_kg ?? kg);
       const delBags = Number(bags) || 0;
       const delKg = Number(kg) || 0;
-      const remBags = Math.max(0, prevBags - delBags);
-      const remKg = Math.max(0, prevKg - delKg);
+
+      let prevBags = Number(initialRow?.remaining_bags ?? 0);
+      let prevKg = Number(initialRow?.remaining_kg ?? 0);
+      let remBags = prevBags - delBags;
+      let remKg = prevKg - delKg;
+
+      try {
+        const refreshedStatement = await fetchCustodyStatement(customerId);
+        const actual = refreshedStatement.find(
+          (row) => row.warehouse_id === warehouseId && row.item_id === itemId,
+        );
+        if (actual) {
+          remBags = Number(actual.remaining_bags) || 0;
+          remKg = Number(actual.remaining_kg) || 0;
+          prevBags = remBags + delBags;
+          prevKg = remKg + delKg;
+        }
+      } catch {
+        // يبقى الحساب المحلي كخيار احتياطي إذا تعذر تحديث كشف الأمانات.
+      }
 
       const voucherDoc = buildCustodyDeliveryDoc({
         docNumber,
@@ -1742,6 +1759,7 @@ function QuickDeliveryModal({
             previousKg: prevKg,
             deliveredBags: delBags,
             deliveredKg: delKg,
+           
             remainingBags: remBags,
             remainingKg: remKg,
             unit: "",
