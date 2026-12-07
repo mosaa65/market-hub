@@ -67,7 +67,7 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={isAr ? "سجل المصروفات" : "Expense register"}
+        title={isAr ? "لوحة المصروفات" : "Expense dashboard"}
         subtitle={
           isAr
             ? "متابعة المصروفات والاعتمادات وحالات السداد."
@@ -142,7 +142,7 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
             to={expensePaths.archive as any}
             className="text-xs font-semibold text-primary hover:underline"
           >
-            {isAr ? "عرض أرشيف المصروفات" : "Open expense archive"}
+            {isAr ? "عرض سجل المصروفات" : "Open expense register"}
             <ArrowUpRight className="ms-1 inline size-3.5" aria-hidden="true" />
           </Link>
         </div>
@@ -234,16 +234,16 @@ export function ExpenseQueuePage({ mode }: { mode: "approvals" | "archive" }) {
         ? "اعتماد المصروفات"
         : "Expense approvals"
       : isAr
-        ? "أرشيف المصروفات"
-        : "Expense archive";
+        ? "سجل المصروفات"
+        : "Expense register";
   const pageSubtitle =
     mode === "approvals"
       ? isAr
         ? "راجع المصروفات المرسلة، وافق أو ارفض مع تسجيل السبب."
         : "Review submitted expenses and approve or reject with a reason."
       : isAr
-        ? "ابحث في سجل وأرشيف المصروفات وتاريخ التسويات."
-        : "Search the register and archive of expenses and settlements.";
+        ? "ابحث في سجل وتاريخ المصروفات والتسويات."
+        : "Search the register of expenses and settlements.";
 
   return (
     <div className="space-y-5">
@@ -639,7 +639,7 @@ export function ExpenseGuidePage() {
         </p>
         <p className="rounded-lg bg-muted/50 p-3 font-medium">
           {isAr
-            ? "لا تؤهل بنداً عاماً كاملاً (رواتب إدارية، أجور تشغيل عامة، إيجارات) — لا تُحمّل رواتب الإدارة أو العمالة غير المخصصة لتشغيلة على المخزون."
+            ? "لا تؤهل بنداً عاماً كاملاً (رواتب، أجور تشغيل عامة، إيجارات) — لا تُحمّل رواتب الموظفين أو العمالة غير المخصصة لتشغيلة على المخزون."
             : "Never mark a fully shared item (wages, rent) allocateable — create a partial item such as “Production share of rent” so admin and sales costs are not capitalised into stock."}
         </p>
         <Link

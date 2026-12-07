@@ -35,7 +35,7 @@ const en: Dict = {
   "nav.suppliers": "Suppliers",
   "nav.finance": "Finance",
   "nav.reports": "Reports",
-  "nav.payments": "Customer Payments",
+  "nav.payments": "Receipt Vouchers",
   "nav.debts": "Customer Debts",
   "nav.sales_returns": "Sales Return Register",
   "nav.purchase_returns": "Purchase Return Register",
@@ -1087,7 +1087,8 @@ const en: Dict = {
   "catalog.confirm_delete": "Delete this item?",
 
   // Expenses (ERP expense management module)
-  "nav.expenses": "Expenses",
+  "nav.expenses": "Expenses Dashboard",
+  "nav.expenses_archive": "Expense Register",
   "nav.opening_balances": "Opening Balances Register",
   "nav.opening_balances_create": "Create Opening Entry",
   "nav.opening_parties": "Suppliers & Customers Entry",
@@ -1247,7 +1248,7 @@ const ar: Dict = {
   "nav.suppliers": "الموردون والحسابات",
   "nav.finance": "الخزينة والتدفقات النقدية",
   "nav.reports": "تقارير الأعمال",
-  "nav.payments": "الدفعات وسندات القبض",
+  "nav.payments": "سندات القبض",
   "nav.debts": "ديون وتحصيل العملاء",
   "nav.sales_returns": "سجل مرتجع المبيعات",
   "nav.purchase_returns": "سجل مرتجع المشتريات",
@@ -2298,7 +2299,8 @@ const ar: Dict = {
   "catalog.confirm_delete": "حذف هذا العنصر؟",
 
   // المصروفات (وحدة إدارة المصروفات)
-  "nav.expenses": "سجل المصروفات",
+  "nav.expenses": "لوحة المصروفات",
+  "nav.expenses_archive": "سجل المصروفات",
   "nav.opening_balances": "سجل الأرصدة الافتتاحية",
   "nav.opening_balances_create": "إنشاء القيود الافتتاحية",
   "nav.opening_parties": "قيد الموردين والعملاء",

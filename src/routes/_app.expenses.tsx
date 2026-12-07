@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_app/expenses")({
               ? "approvals"
               : undefined,
   }),
-  head: () => ({ meta: [{ title: "المصروفات — Vortex ERP" }] }),
+  head: () => ({ meta: [{ title: "لوحة المصروفات — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="expenses">
       <ExpensesRouteContent />

@@ -3,7 +3,7 @@ import { ExpenseQueuePage } from "@/components/expenses/expense-workspace-pages"
 import { ModuleGuard } from "@/lib/modules";
 
 export const Route = createFileRoute("/_app/expenses/archive")({
-  head: () => ({ meta: [{ title: "أرشيف وتقارير المصروفات — Vortex ERP" }] }),
+  head: () => ({ meta: [{ title: "سجل المصروفات — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="expenses">
       <ExpenseQueuePage mode="archive" />
