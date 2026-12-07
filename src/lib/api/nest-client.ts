@@ -1150,6 +1150,10 @@ export const nestApi = {
         documentNumber: string;
         invoiceId: string | null;
         invoiceNumber: string | null;
+        total?: number;
+        paid?: number;
+        advanceApplied?: number;
+        remaining?: number;
       }>("milling/documents/service", {
         method: "POST",
         body: JSON.stringify(dto),

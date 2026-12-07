@@ -127,6 +127,19 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
       bagSizeKg: options.milling.bagSizeKg == null ? null : Number(options.milling.bagSizeKg),
       totalWeightKg:
         options.milling.totalWeightKg == null ? null : Number(options.milling.totalWeightKg),
+      serviceLines: options.milling.serviceLines?.map((line) => ({
+        name: line.name || "",
+        quantity: line.quantity == null ? null : Number(line.quantity),
+        unit: line.unit ?? null,
+        unitPrice: line.unitPrice == null ? null : Number(line.unitPrice),
+        total: line.total == null ? null : Number(line.total),
+      })),
+      subtotal: options.milling.subtotal == null ? null : Number(options.milling.subtotal),
+      discount: options.milling.discount == null ? null : Number(options.milling.discount),
+      advanceApplied:
+        options.milling.advanceApplied == null ? null : Number(options.milling.advanceApplied),
+      paymentMethod: options.milling.paymentMethod ?? null,
+      paymentMethodId: options.milling.paymentMethodId ?? null,
       grandTotal: options.milling.grandTotal == null ? null : Number(options.milling.grandTotal),
       paidAmount: options.milling.paidAmount == null ? null : Number(options.milling.paidAmount),
       remainingAmount:
