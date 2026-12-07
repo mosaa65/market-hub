@@ -197,7 +197,7 @@ function FinancePage() {
       to: "/expenses/archive",
       title: ar ? "سجل المصروفات" : "Expense Register",
       desc: ar
-        ? "أرشيف المصروفات التشغيلية والاعتماد وسندات الصرف"
+        ? "سجل المصروفات التشغيلية والاعتماد وسندات الصرف"
         : "Operational expenses and payment register",
       icon: ReceiptText,
       tone: "border-rose-500/20 hover:border-rose-500/50 bg-rose-500/[0.03]",

@@ -833,7 +833,7 @@ export function MillingRecordsPage() {
   const renderRecordStatusBadge = (r: UnifiedMillingRecord) => {
     if (r.record_type === "DELIVERY" || r.status === "DELIVERED") {
       return (
-        <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-emerald-600 dark:text-emerald-400">
           <PackageCheck className="size-3" />
           <span>{isRtl ? "مُسلَّم بالكامل" : "Delivered"}</span>
         </span>
@@ -841,16 +841,16 @@ export function MillingRecordsPage() {
     }
     if (r.status === "PROCESSED") {
       return (
-        <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-amber-600 dark:text-amber-400">
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-amber-600 dark:text-amber-400">
           <Clock className="size-3" />
           <span>{isRtl ? "مطحون (بانتظار التسليم)" : "Processed"}</span>
         </span>
       );
     }
     return (
-      <span className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-sky-600 dark:text-sky-400">
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-start text-xs font-semibold leading-snug text-sky-600 dark:text-sky-400">
         <Inbox className="size-3" />
-        <span>{isRtl ? "الكمية المستلمة" : "Received"}</span>
+        <span>{isRtl ? "مُستلَم (بانتظار الطحن)" : "Received"}</span>
       </span>
     );
   };
@@ -987,9 +987,7 @@ export function MillingRecordsPage() {
           }
           return (
             <div className="text-xs">
-              <span className="font-mono font-bold text-amber-600">
-                وارد {r.total_intake_bags}
-              </span>
+              <span className="font-mono font-bold text-amber-600">وارد {r.total_intake_bags}</span>
               {" · "}
               <span className="font-mono font-bold text-emerald-600">
                 منصرف {r.total_delivered_bags}
@@ -1001,15 +999,14 @@ export function MillingRecordsPage() {
       {
         key: "financials",
         header: isRtl ? "قيمة الأجور / السداد" : "Fees / Payment",
-        align: "end",
         width: "w-[150px]",
         cell: (r) => {
           if (r.total <= 0) {
             return <span className="text-muted-foreground/60 text-[11px]">—</span>;
           }
           return (
-            <div className="flex flex-col items-end">
-              <span className="font-mono text-xs font-bold text-foreground">
+            <div className="flex flex-col items-start gap-0.5">
+              <span className="font-mono text-xs font-bold tabular-nums text-foreground">
                 {toSystemDigits(money(r.total))}
               </span>
               {r.remaining > 0 ? (
@@ -1029,7 +1026,7 @@ export function MillingRecordsPage() {
       {
         key: "status",
         header: isRtl ? "الحالة" : "Status",
-        width: "w-[130px]",
+        width: "w-[200px]",
         cell: (r) => renderRecordStatusBadge(r),
       },
       {
@@ -1287,6 +1284,8 @@ export function MillingRecordsPage() {
         rows={sortedRows}
         loading={isLoading}
         columns={tableColumns}
+        minWidth={1120}
+        horizontalScroll={tableUsesHorizontalScroll}
         getRowId={(r) => r.id}
         onRowClick={(record) => setSelectedRecord(record)}
         renderCard={(r) => {

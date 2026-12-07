@@ -92,7 +92,7 @@ export function renderThermalMillingTemplate(
     <div style="padding: 4px 0; border-bottom: ${idx < doc.lines.length - 1 ? "1px dashed #e2e8f0" : "none"};">
       <div style="font-weight: 700; font-size: 11.5px; color: #0f172a; line-height: 1.3;">${esc(productNameWithoutUnit(l.product, l.unit))}</div>
       <div style="display: flex; justify-content: space-between; align-items: center; font-size: 11px; margin-top: 2px;">
-        <span style="color: #475569;">${toSystemDigits(l.qty)} ${l.unit ? esc(l.unit) : ""}${!isCustody ? ` × ${money(l.price)}` : ""}</span>
+        <span style="color: #475569;">${toSystemDigits(l.qty)}${l.unit ? ` ${esc(l.unit)}` : ""}${!isCustody ? ` × ${money(l.price)}` : ""}</span>
         <span style="font-weight: 700; font-family: monospace; color: ${isCustody ? "#059669" : "#0f172a"}; font-size: ${isCustody ? "10.5px" : "11px"};">
           ${isCustody ? (doc.docType === "delivery_note" ? "تسليم للعميل" : "حبوب مستلمة") : money(l.total)}
         </span>
@@ -100,8 +100,8 @@ export function renderThermalMillingTemplate(
       ${
         l.previousQty !== undefined
           ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 1.5px;">
-              <span>السابق: ${l.previousQty} ${esc(l.unit || "")}</span>
-              <span style="color: #b45309; font-weight: 700;">المتبقي: ${l.remainingQty ?? 0} ${esc(l.unit || "")}</span>
+              <span>السابق: ${toSystemDigits(l.previousQty)}${l.unit ? ` ${esc(l.unit)}` : ""}</span>
+              <span style="color: #b45309; font-weight: 700;">المتبقي: ${toSystemDigits(l.remainingQty ?? 0)}${l.unit ? ` ${esc(l.unit)}` : ""}</span>
             </div>`
           : ""
       }

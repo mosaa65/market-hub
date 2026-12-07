@@ -17,6 +17,7 @@ import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
+import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
@@ -90,19 +91,28 @@ export function SupplierPaymentVoucherDialog({
   const [printOpen, setPrintOpen] = useState(false);
 
   const supplierOptions = useMemo<PaymentVoucherSupplier[]>(() => {
-    if (suppliers && suppliers.length > 0) return suppliers;
-    return supplier ? [supplier] : [];
+    const list = suppliers && suppliers.length > 0 ? suppliers : supplier ? [supplier] : [];
+    return list.filter((s) => !isSystemCashSupplierName(s.name));
   }, [suppliers, supplier]);
 
   useEffect(() => {
     if (!open) return;
+    if (supplier && isSystemCashSupplierName(supplier.name)) {
+      toast.error(
+        isAr
+          ? "لا يمكن إصدار سند صرف للمورد النقدي؛ معاملاته فورية ورصيده دائمًا صفر"
+          : "Cannot issue payment voucher for cash supplier",
+      );
+      onOpenChange(false);
+      return;
+    }
     setSelectedSupplierId(supplier?.id ?? "");
     setAmount("");
     setMethod("cash");
     setSettlement({ method: "cash", paymentMethodId: "cash" });
     setPaymentDate(todayKey());
     setNotes("");
-  }, [open, supplier]);
+  }, [open, supplier, isAr, onOpenChange]);
 
   const currentSupplier = useMemo(
     () =>
@@ -147,6 +157,15 @@ export function SupplierPaymentVoucherDialog({
 
     if (!selectedSupplierId) {
       toast.error(isAr ? "يرجى اختيار المورد أو المستفيد أولاً" : "Please select supplier");
+      return;
+    }
+
+    if (currentSupplier && isSystemCashSupplierName(currentSupplier.name)) {
+      toast.error(
+        isAr
+          ? "لا يمكن إصدار سند صرف للمورد النقدي؛ معاملاته فورية ورصيده دائمًا صفر"
+          : "Cannot issue payment voucher for cash supplier",
+      );
       return;
     }
 

@@ -593,6 +593,21 @@ export class TreasuryService {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
 
+      const supplier = await this.treasuryRepo.getSupplierForPayment(tx, input.supplierId);
+      if (!supplier) {
+        throw new NotFoundError("المورد المحدد غير موجود");
+      }
+      if (
+        supplier.is_system ||
+        supplier.system_key === "CASH_SUPPLIER" ||
+        supplier.name === "مورد نقدي" ||
+        supplier.name.toLowerCase() === "cash supplier"
+      ) {
+        throw new BusinessRuleError(
+          "لا يمكن إصدار سند صرف للمورد النقدي؛ المورد النقدي مشترياته نقدية وفورية دائمًا ورصيده صفر ولا يحمل ذممًا دائنة",
+        );
+      }
+
       const todayStr = businessTodayKey();
       const paymentDate = input.paymentDate ?? todayStr;
       const voucherNumber = await this.treasuryRepo.nextSupplierVoucherNumber(tx);

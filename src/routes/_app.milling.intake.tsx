@@ -1114,7 +1114,7 @@ function MillingIntakePage() {
                                   }
                                 }}
                                 placeholder="0"
-                                className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
+                                className="h-9 w-full rounded-lg border border-border bg-background px-2 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
                               />
                             </div>
                           </div>

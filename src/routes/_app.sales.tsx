@@ -904,7 +904,7 @@ export function SalesPage() {
         key: "status",
         header: t("common.status"),
         sortable: true,
-        width: "w-[110px]",
+        width: "w-[140px]",
         sortValue: (inv) => inv.status,
         cell: (inv) => statusBadge(inv.status),
       },

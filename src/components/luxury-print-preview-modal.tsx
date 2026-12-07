@@ -498,7 +498,14 @@ export function LuxuryPrintPreviewModal({
             status: unifiedDoc.status || "تم التسليم",
             items: docLines.map((l: any) => ({
               name: l.product,
-              bags: l.unit === "كيس" ? l.qty : undefined,
+              bags:
+                l.bags ??
+                (l.unit === "كيس" ||
+                l.previousQty !== undefined ||
+                l.remainingQty !== undefined ||
+                l.currentKg !== undefined
+                  ? l.qty
+                  : undefined),
               weightKg: l.currentKg || (l.unit === "كجم" ? l.qty : undefined),
               remainingBags: l.remainingQty,
               remainingWeightKg: l.remainingKg,
@@ -513,7 +520,11 @@ export function LuxuryPrintPreviewModal({
                 .filter((l: any) => !l.price || String(l.product || "").includes("حبوب"))
                 .map((l: any) => ({
                   name: String(l.product || "").replace(/^حبوب مستلمة:\s*/, ""),
-                  bags: l.unit === "كيس" ? l.qty : undefined,
+                  bags:
+                    l.bags ??
+                    (l.unit === "كيس" || l.remainingKg !== undefined || !l.price
+                      ? l.qty
+                      : undefined),
                   weightKg: l.remainingKg || (l.unit === "كجم" ? l.qty : undefined),
                 })),
               grandTotal: invoiceTotal,
