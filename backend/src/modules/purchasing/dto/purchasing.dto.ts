@@ -75,6 +75,17 @@ export const createPurchaseSchema = z.object({
 
 export class CreatePurchaseDto extends createZodDto(createPurchaseSchema) {}
 
+export const updatePurchaseSchema = createPurchaseSchema.extend({
+  editReason: z
+    .string()
+    .trim()
+    .min(3, { message: "يجب كتابة سبب التعديل (3 أحرف على الأقل)" })
+    .max(500, { message: "سبب التعديل طويل جداً" }),
+  expectedRevision: z.number().int().min(1).optional(),
+});
+
+export class UpdatePurchaseDto extends createZodDto(updatePurchaseSchema) {}
+
 export const returnPurchaseLineSchema = z.object({
   invoiceItemId: z.string().uuid().nullable().optional(),
   productId: z.string().uuid({ message: "معرف الصنف مطلوب" }),

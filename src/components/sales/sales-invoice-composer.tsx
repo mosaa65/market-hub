@@ -29,6 +29,8 @@
  * mill's revenue — the one outcome the custody design exists to prevent.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingBag,
   Wrench,
@@ -44,6 +46,11 @@ import {
   Warehouse as WarehouseIcon,
   User,
   SlidersHorizontal,
+  History,
+  Pencil,
+  ShieldAlert,
+  ArrowRight,
+  ArrowLeft,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -96,6 +103,18 @@ import {
   paymentMethodLabel,
   toLegacyPaymentValue,
 } from "@/lib/payments/payment-methods";
+import {
+  getSaleEditContext,
+  executeUpdateSale,
+  type SaleEditContext,
+} from "@/lib/api/sales-bridge";
+import {
+  InvoiceEditConfirmDialog,
+  type EditSnapshotSummary,
+} from "@/components/invoices/invoice-edit-confirm-dialog";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
+import { QUERY_KEYS, salesKeys } from "@/lib/query-keys";
+import { Button } from "@/components/ui/button";
 
 interface Warehouse {
   id: string;
@@ -165,11 +184,18 @@ function specLabel(spec: ProductSpec, isRtl: boolean): string {
     .join(" • ");
 }
 
-export function SalesInvoiceComposer() {
+export interface SalesInvoiceComposerProps {
+  editInvoiceId?: string;
+}
+
+export function SalesInvoiceComposer({ editInvoiceId }: SalesInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { hasRole, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
   const { isModuleEnabled } = useModules();
   const isRtl = lang === "ar";
+  const isEditMode = Boolean(editInvoiceId);
   const canViewCost =
     isPlatformAdmin ||
     isPlatformSuperadmin ||
@@ -187,6 +213,15 @@ export function SalesInvoiceComposer() {
   const [warehouseId, setWarehouseId] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<SellableProduct[]>([]);
+  const [productsWarehouseId, setProductsWarehouseId] = useState<string | null>(null);
+  const [editContext, setEditContext] = useState<SaleEditContext | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
+  const [editHydrated, setEditHydrated] = useState(false);
+  const [editConfirmOpen, setEditConfirmOpen] = useState(false);
+  const [editReason, setEditReason] = useState("");
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const skipNextAutoPaidRef = useRef(false);
   /**
    * The seeded system cash customer (عميل نقدي, `customers.is_system`) — the one
    * party a walk-in sale is actually booked to.
@@ -286,10 +321,13 @@ export function SalesInvoiceComposer() {
     async (warehouse: string) => {
       if (!warehouse) return;
       try {
-        setProducts(await fetchSellableProducts(warehouse, isRtl ? "ar" : "en", canViewCost));
+        const list = await fetchSellableProducts(warehouse, isRtl ? "ar" : "en", canViewCost);
+        setProducts(list);
+        setProductsWarehouseId(warehouse);
       } catch (err: any) {
         toast.error(err.message ?? (isRtl ? "تعذّر تحميل الأصناف" : "Failed to load products"));
         setProducts([]);
+        setProductsWarehouseId(warehouse);
       }
     },
     [canViewCost, isRtl],
@@ -302,6 +340,218 @@ export function SalesInvoiceComposer() {
   useEffect(() => {
     void loadProducts(warehouseId);
   }, [warehouseId, loadProducts]);
+
+  // تحميل سياق تعديل الفاتورة عند فتح المسار بمعرف الفاتورة editId
+  useEffect(() => {
+    if (!editInvoiceId) {
+      setEditContext(null);
+      setEditLoadError(null);
+      setEditHydrated(false);
+      return;
+    }
+
+    let cancelled = false;
+    setEditLoading(true);
+    setEditLoadError(null);
+    setEditHydrated(false);
+
+    getSaleEditContext(editInvoiceId)
+      .then((ctx) => {
+        if (cancelled) return;
+        setEditContext(ctx);
+        if (ctx.invoice.warehouse_id) {
+          setWarehouseId(ctx.invoice.warehouse_id);
+        }
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setEditLoadError(
+            err?.message ||
+              (isRtl
+                ? "تعذر تحميل بيانات الفاتورة للتعديل"
+                : "Failed to load invoice edit context"),
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEditLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [editInvoiceId, isRtl]);
+
+  // تعبئة بيانات الفاتورة وبنودها بعد جاهزية المستودع والأصناف
+  useEffect(() => {
+    if (!editInvoiceId || !editContext || editHydrated || loading) return;
+    if (productsWarehouseId !== editContext.invoice.warehouse_id) return;
+
+    const inv = editContext.invoice;
+    skipNextAutoPaidRef.current = true;
+    prevSalesTotalRef.current = Number(inv.total || 0);
+
+    setCustomerId(inv.customer_id || cashCustomerId || "");
+    const rawDate = inv.sale_date || inv.created_at || todayKey();
+    setInvoiceDate(String(rawDate).slice(0, 10));
+
+    const invDiscount = Number(inv.discount || 0);
+    setDiscount(invDiscount > 0 ? String(invDiscount) : "");
+
+    const cleanedNote = (inv.note || "").replace(/\s*—?\s*\[تسوية تلقائية[^\]]+\]/g, "").trim();
+    setNote(cleanedNote);
+
+    const uiMethod =
+      inv.payment_method === "split" && editContext.paymentSplits.length > 0
+        ? "split"
+        : inv.payment_method_id || inv.payment_method || "cash";
+
+    if (uiMethod === "split") {
+      setPaymentMethod("split");
+      setPaymentSplits(
+        editContext.paymentSplits.map((s) => ({
+          method: s.method,
+          amount: Number(s.amount || 0),
+          payment_method_id: s.payment_method_id || s.method,
+          reference: s.reference_no || undefined,
+        })),
+      );
+      setSettlement({ method: "split", paymentMethodId: "split" });
+      setPaymentReference("");
+    } else {
+      setPaymentSplits([]);
+      setPaymentMethod(uiMethod);
+      setSettlement({
+        method: inv.payment_method || uiMethod,
+        paymentMethodId: inv.payment_method_id || uiMethod,
+        cashboxId: inv.cashbox_id || undefined,
+        bankAccountId: inv.bank_account_id || undefined,
+        reference: inv.payment_reference || undefined,
+      });
+      setPaymentReference(inv.payment_reference || "");
+    }
+
+    const cashPaidOnInv = Math.max(0, Number(inv.paid || 0) - Number(inv.advance_applied || 0));
+    const isCreditMethod =
+      inv.payment_method === "credit" || getPaymentMethodDefinition(uiMethod)?.isCreditTerm;
+    if (isCreditMethod && cashPaidOnInv <= 0) {
+      setPaid("0");
+    } else {
+      setPaid(String(cashPaidOnInv));
+    }
+
+    const hydratedLines: PosCartLine[] = editContext.items.map((item) => {
+      const matched = item.product_id ? products.find((p) => p.id === item.product_id) : undefined;
+      const enteredQty =
+        item.entered_quantity != null ? Number(item.entered_quantity) : Number(item.quantity || 0);
+      const enteredPrice =
+        item.entered_unit_price != null
+          ? Number(item.entered_unit_price)
+          : Number(item.unit_price || 0);
+
+      if (matched) {
+        const uom =
+          matched.sale_uoms?.find((u) => u.unit_id === (item.uom_id || matched.unit_id)) ??
+          matched.sale_uoms?.find((u) => u.unit_id === matched.unit_id);
+        const derivedFactor =
+          uom?.factor_to_base ??
+          (enteredQty > 0 && Number(item.quantity) > 0 ? Number(item.quantity) / enteredQty : 1);
+        return {
+          key: newLineKey(),
+          product: matched,
+          quantity: String(enteredQty),
+          unitPrice: String(enteredPrice),
+          uomId: item.uom_id ?? matched.unit_id,
+          uomFactor: derivedFactor,
+          uomLabel: uom?.label ?? item.uom_label ?? matched.base_unit_label,
+          quantityStep: uom?.quantity_increment ?? 0.001,
+          batchId: item.batch_id ?? null,
+          batchNumber: item.batch_number ?? null,
+        };
+      }
+
+      const fallbackName =
+        item.description ||
+        (isRtl
+          ? item.product_name_ar || item.product_name
+          : item.product_name || item.product_name_ar) ||
+        (isRtl ? "خدمة" : "Service");
+
+      const fallbackProduct: SellableProduct = {
+        id: item.product_id || "",
+        sku: item.sku || null,
+        barcode: null,
+        name: fallbackName,
+        sale_price: enteredPrice,
+        tax_rate: Number(item.tax_rate || 0),
+        unit_id: item.uom_id || null,
+        item_class: item.product_id ? null : "SERVICE",
+        item_nature: item.product_id ? null : "SERVICE",
+        inventory_policy: item.stock_effect === "NONE" ? "UNTRACKED" : "TRACKED",
+        is_service:
+          item.line_type === "AD_HOC_SERVICE" || item.stock_effect === "NONE" || !item.product_id,
+        tracking: "NONE",
+        batch_dispatch_strategy: null,
+        on_hand: 0,
+        base_unit_label: item.uom_label || null,
+        sale_uoms: [],
+        default_sales_uom_id: item.uom_id || null,
+        default_sales_factor: 1,
+        default_unit_label: item.uom_label || null,
+      };
+
+      return {
+        key: newLineKey(),
+        product: fallbackProduct,
+        quantity: String(enteredQty),
+        unitPrice: String(enteredPrice),
+        uomId: item.uom_id ?? null,
+        uomFactor:
+          enteredQty > 0 && Number(item.quantity) > 0 ? Number(item.quantity) / enteredQty : 1,
+        uomLabel: item.uom_label || null,
+        quantityStep: 0.001,
+        batchId: item.batch_id ?? null,
+        batchNumber: item.batch_number ?? null,
+      };
+    });
+
+    setCart(hydratedLines);
+    setEditHydrated(true);
+  }, [
+    editInvoiceId,
+    editContext,
+    editHydrated,
+    loading,
+    productsWarehouseId,
+    products,
+    cashCustomerId,
+    isRtl,
+  ]);
+
+  // المخزون المحجوز لصالح النسخة الأصلية من الفاتورة عند تعديلها في نفس المستودع
+  const originalBaseQtyByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!editContext || warehouseId !== editContext.invoice.warehouse_id) return map;
+    for (const item of editContext.items) {
+      if (item.product_id && item.stock_effect !== "NONE") {
+        map.set(item.product_id, (map.get(item.product_id) ?? 0) + Number(item.quantity || 0));
+      }
+    }
+    return map;
+  }, [editContext, warehouseId]);
+
+  const effectiveProducts = useMemo(() => {
+    if (!isEditMode || originalBaseQtyByProduct.size === 0) return products;
+    return products.map((product) => {
+      const extra = originalBaseQtyByProduct.get(product.id) ?? 0;
+      return extra > 0 ? { ...product, on_hand: product.on_hand + extra } : product;
+    });
+  }, [isEditMode, originalBaseQtyByProduct, products]);
+
+  const availableOnHand = useCallback(
+    (product: SellableProduct) => product.on_hand + (originalBaseQtyByProduct.get(product.id) ?? 0),
+    [originalBaseQtyByProduct],
+  );
 
   /* --------------------------------------------------------------- POS */
 
@@ -342,7 +592,7 @@ export function SalesInvoiceComposer() {
         const reservedBase = cart
           .filter((line) => line.product.id === product.id)
           .reduce((sum, line) => sum + (Number(line.quantity) || 0) * (line.uomFactor ?? 1), 0);
-        if (product.on_hand - reservedBase < selectedFactor) {
+        if (availableOnHand(product) - reservedBase < selectedFactor) {
           toast.error(
             isRtl
               ? `المخزون المتاح لا يكفي لإضافة ${product.name}`
@@ -370,7 +620,7 @@ export function SalesInvoiceComposer() {
         },
       ]);
     },
-    [allowNegativeSales, batchSettings, cart, isRtl, warehouseId],
+    [allowNegativeSales, availableOnHand, batchSettings, cart, isRtl, warehouseId],
   );
 
   function changeLineUom(index: number, unitId: string | null) {
@@ -411,7 +661,7 @@ export function SalesInvoiceComposer() {
           : sum + (Number(other.quantity) || 0) * (other.uomFactor ?? 1),
       0,
     );
-    const availableForLine = Math.max(0, line.product.on_hand - reservedByOtherLines);
+    const availableForLine = Math.max(0, availableOnHand(line.product) - reservedByOtherLines);
     const availableInNewUom = availableForLine / newFactor;
 
     if (hasTrackedStock(line.product) && !allowNegativeSales && nextQty > availableInNewUom) {
@@ -494,7 +744,7 @@ export function SalesInvoiceComposer() {
         0,
       );
       const requestedBase = quantity * (line.uomFactor ?? 1);
-      const availableBase = line.product.on_hand - reservedByOtherLines;
+      const availableBase = availableOnHand(line.product) - reservedByOtherLines;
       if (quantity > 0 && requestedBase > availableBase + 1e-8) {
         toast.error(
           isRtl
@@ -563,23 +813,33 @@ export function SalesInvoiceComposer() {
 
   const lines: InvoiceLine[] = useMemo(
     () =>
-      cart.map((l) => ({
-        kind: "catalog" as const,
-        product_id: l.product.id,
-        // The specification rides on the line name so it is visible on the
-        // printed invoice and in the register, rather than being lost the
-        // moment the cashier closes the screen.
-        name: l.spec ? `${l.product.name} — ${specLabel(l.spec, isRtl)}` : l.product.name,
-        sku: l.product.sku,
-        quantity: Number(l.quantity) || 0,
-        unit_price: Number(l.unitPrice) || 0,
-        tax_rate: Number(l.product.tax_rate) || 0,
-        is_service: isServiceProduct(l.product),
-        uom_id: l.uomId ?? null,
-        unit_label: l.uomLabel ?? null,
-        batch_id: l.batchId ?? null,
-        batch_number: l.batchNumber ?? null,
-      })),
+      cart.map((l) =>
+        !l.product.id
+          ? {
+              kind: "service" as const,
+              name: l.product.name,
+              quantity: Number(l.quantity) || 0,
+              unit_price: Number(l.unitPrice) || 0,
+              tax_rate: Number(l.product.tax_rate) || 0,
+            }
+          : {
+              kind: "catalog" as const,
+              product_id: l.product.id,
+              // The specification rides on the line name so it is visible on the
+              // printed invoice and in the register, rather than being lost the
+              // moment the cashier closes the screen.
+              name: l.spec ? `${l.product.name} — ${specLabel(l.spec, isRtl)}` : l.product.name,
+              sku: l.product.sku,
+              quantity: Number(l.quantity) || 0,
+              unit_price: Number(l.unitPrice) || 0,
+              tax_rate: Number(l.product.tax_rate) || 0,
+              is_service: isServiceProduct(l.product),
+              uom_id: l.uomId ?? null,
+              unit_label: l.uomLabel ?? null,
+              batch_id: l.batchId ?? null,
+              batch_number: l.batchNumber ?? null,
+            },
+      ),
     [cart, isRtl],
   );
 
@@ -603,17 +863,23 @@ export function SalesInvoiceComposer() {
   // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة في السداد النقدي / الفوري
   const prevSalesTotalRef = useRef(total);
   useEffect(() => {
+    if (isEditMode && !editHydrated) return;
+    if (skipNextAutoPaidRef.current) {
+      skipNextAutoPaidRef.current = false;
+      prevSalesTotalRef.current = total;
+      return;
+    }
     const isCredit = getPaymentMethodDefinition(paymentMethod)?.isCreditTerm;
     if (isCredit) {
       if (paid !== "0") setPaid("0");
-    } else {
+    } else if (paymentMethod !== "split") {
       // إذا كان الحقل فارغاً أو مساوياً للإجمالي السابق، يُعبأ تلقائياً بالقيمة الجديدة
       if (paid === "" || paid === String(prevSalesTotalRef.current)) {
         setPaid(total > 0 ? String(total) : "");
       }
     }
     prevSalesTotalRef.current = total;
-  }, [total, paymentMethod]);
+  }, [total, paymentMethod, isEditMode, editHydrated, paid]);
 
   // P1-4: the payment arithmetic is the shared panel's, not this screen's.
   const payment = usePaymentPanel({
@@ -624,6 +890,65 @@ export function SalesInvoiceComposer() {
   const effectivePaid = payment.paid;
   const cashPaid = Math.max(0, payment.paid - payment.advanceApplied);
   const remaining = payment.remaining;
+
+  const beforeSnapshotSummary = useMemo<EditSnapshotSummary | null>(() => {
+    if (!editContext) return null;
+    const inv = editContext.invoice;
+    const origCustomer = customers.find((c) => c.id === inv.customer_id);
+    const origTotal = Number(inv.total || 0);
+    const origPaid = Number(inv.paid || 0);
+    const origRemaining = Math.max(0, Math.round((origTotal - origPaid) * 100) / 100);
+    return {
+      partyName: origCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in"),
+      date: (inv.sale_date || inv.created_at || "").slice(0, 10),
+      paymentLabel: pmLabel(inv.payment_method_id || inv.payment_method || "cash", isRtl),
+      lineCount: editContext.items.length,
+      subtotal: Number(inv.subtotal || 0),
+      discount: Number(inv.discount || 0),
+      total: origTotal,
+      paid: origPaid,
+      remaining: origRemaining,
+    };
+  }, [editContext, customers, isRtl]);
+
+  const afterSnapshotSummary = useMemo<EditSnapshotSummary>(() => {
+    const resolvedMethodLabel =
+      paymentMethod === "split" && paymentSplits.length > 1
+        ? isRtl
+          ? "دفع بأكثر من طريقة"
+          : "Split payment"
+        : settlement.bankAccountName
+          ? `${pmLabel(paymentMethod, isRtl)} (${settlement.bankAccountName})`
+          : settlement.cashboxName
+            ? `${pmLabel(paymentMethod, isRtl)} (${settlement.cashboxName})`
+            : pmLabel(paymentMethod, isRtl);
+
+    return {
+      partyName: selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in"),
+      date: invoiceDate,
+      paymentLabel: resolvedMethodLabel,
+      lineCount: lines.length,
+      subtotal,
+      discount: discountN,
+      total,
+      paid: effectivePaid,
+      remaining,
+    };
+  }, [
+    selectedCustomer,
+    invoiceDate,
+    paymentMethod,
+    paymentSplits.length,
+    settlement.bankAccountName,
+    settlement.cashboxName,
+    isRtl,
+    lines.length,
+    subtotal,
+    discountN,
+    total,
+    effectivePaid,
+    remaining,
+  ]);
 
   /* ------------------------------------------------------------ submit */
 
@@ -680,6 +1005,22 @@ export function SalesInvoiceComposer() {
       return toast.error(
         payment.blockingReason ?? (isRtl ? "بيانات دفع غير صالحة" : "Invalid payment"),
       );
+    }
+
+    if (isEditMode) {
+      if (!editContext || !editHydrated) {
+        return toast.error(
+          isRtl ? "انتظر اكتمال تحميل بيانات الفاتورة" : "Invoice data is still loading",
+        );
+      }
+      if (!editContext.canEdit) {
+        return toast.error(
+          editContext.blockers?.[0] ??
+            (isRtl ? "لا يمكن تعديل هذه الفاتورة حالياً" : "This invoice cannot be edited"),
+        );
+      }
+      setEditConfirmOpen(true);
+      return;
     }
 
     setSubmitting(true);
@@ -828,6 +1169,155 @@ export function SalesInvoiceComposer() {
   }
   submitRef.current = submit;
 
+  async function confirmEditSubmit() {
+    if (!editInvoiceId || !editContext || submitting) return;
+    if (editReason.trim().length < 3) {
+      toast.error(isRtl ? "يرجى كتابة سبب التعديل (3 أحرف على الأقل)" : "Enter an edit reason");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const effectiveSplits =
+        paymentMethod === "split" && paymentSplits.length > 1 ? paymentSplits : null;
+      const resolvedLegacyMethod = toLegacyPaymentValue(effectiveSplits ? "split" : paymentMethod);
+
+      const composedNote =
+        [
+          effectiveSplits
+            ? `[${isRtl ? "الدفع بأكثر من طريقة" : "Split"}: ${effectiveSplits
+                .map(
+                  (line) =>
+                    `${paymentMethodLabel(line.method, isRtl ? "ar" : "en")}: ${money(line.amount)}`,
+                )
+                .join(" | ")}]`
+            : "",
+          paymentReference.trim() && !note.includes(paymentReference.trim())
+            ? `${isRtl ? "مرجع الحوالة" : "Transfer ref"}: ${paymentReference.trim()}`
+            : "",
+          note,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
+
+      const updated = await executeUpdateSale(editInvoiceId, {
+        warehouseId,
+        customerId: partyId || null,
+        saleDate: invoiceDate,
+        paymentMethod: resolvedLegacyMethod,
+        paid: cashPaid,
+        discount: discountN,
+        note: composedNote,
+        cashboxId: settlement.cashboxId || null,
+        bankAccountId: settlement.bankAccountId || null,
+        paymentMethodId: settlement.paymentMethodId || (effectiveSplits ? "split" : paymentMethod),
+        paymentReference: settlement.reference || paymentReference || null,
+        paymentSplits: effectiveSplits
+          ? effectiveSplits.map((s) => ({
+              method: s.method,
+              amount: s.amount,
+              paymentMethodId: s.payment_method_id,
+              reference: s.reference ?? null,
+            }))
+          : null,
+        items: cart.map((l) => ({
+          productId: l.product.id || null,
+          quantity: Number(l.quantity) || 0,
+          unitPrice: Number(l.unitPrice) || 0,
+          taxRate: Number(l.product.tax_rate) || 0,
+          isService: l.product.id ? isServiceProduct(l.product) : true,
+          name: l.spec ? `${l.product.name} — ${specLabel(l.spec, isRtl)}` : l.product.name,
+          batchId: l.batchId ?? null,
+          batchNumber: l.batchNumber ?? null,
+          uomId: l.uomId ?? null,
+        })),
+        editReason: editReason.trim(),
+        expectedRevision: editContext.invoice.revision_count,
+      });
+
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.invoices });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.customers });
+      void queryClient.invalidateQueries({ queryKey: salesKeys.all });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(warehouseId) });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.costLayers });
+
+      const customerName = selectedCustomer?.name || (isRtl ? "عميل نقدي" : "Walk-in");
+      const warehouse = warehouses.find((w) => w.id === warehouseId);
+      const doc: InvoiceDoc = {
+        title: isRtl ? "فاتورة مبيعات (معدّلة)" : "Sales Invoice (Revised)",
+        number: updated.invoiceNumber,
+        date: invoiceDate,
+        partyLabel: isRtl ? "العميل" : "Bill To",
+        partyName: customerName,
+        warehouse: hasMultiWarehouse
+          ? isRtl
+            ? warehouse?.name_ar || warehouse?.name
+            : warehouse?.name
+          : undefined,
+        payment: afterSnapshotSummary.paymentLabel,
+        status:
+          updated.remaining > 0
+            ? updated.paid > 0
+              ? isRtl
+                ? "جزئي"
+                : "Partial"
+              : isRtl
+                ? "آجل"
+                : "Unpaid"
+            : isRtl
+              ? "مدفوع"
+              : "Paid",
+        subtotal,
+        tax: 0,
+        discount: discountN,
+        total: updated.total,
+        paid: updated.paid,
+        lines: lines.map((l) => ({
+          product: l.name,
+          unit: l.kind === "catalog" ? l.unit_label || undefined : undefined,
+          qty: Number(l.quantity),
+          price: Number(l.unit_price),
+          total: Math.round(lineTotal(l) * 100) / 100,
+        })),
+        company: undefined,
+      };
+
+      setLastInvoice({
+        id: updated.invoiceId,
+        number: updated.invoiceNumber,
+        total: updated.total,
+        paid: updated.paid,
+        paymentMethod: effectiveSplits ? "split" : paymentMethod,
+        doc,
+      });
+      setEditConfirmOpen(false);
+      setEditReason("");
+      setSuccessModalOpen(true);
+
+      toast.success(
+        isRtl
+          ? `تم حفظ تعديل الفاتورة ${updated.invoiceNumber} (v${toSystemDigits(updated.revisionNumber)})`
+          : `Saved invoice ${updated.invoiceNumber} edit (v${updated.revisionNumber})`,
+      );
+
+      // تحديث سياق التعديل بالنسخة الجديدة دون إعادة تعبئة النماذج قسراً
+      getSaleEditContext(editInvoiceId)
+        .then((fresh) => setEditContext(fresh))
+        .catch(() => {});
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          translateRpcError(
+            err,
+            isRtl ? "ar" : "en",
+            isRtl ? "تعذّر حفظ تعديل الفاتورة" : "Failed to save invoice edit",
+          ),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function printLast(template: InvoiceTemplate) {
     if (!lastInvoice) return;
     printInvoice(
@@ -922,6 +1412,84 @@ export function SalesInvoiceComposer() {
          * داخليًا فقط، فالنموذج بأكمله يسع الشاشة مهما كان طول الجدول.
          */}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:overflow-hidden">
+          {isEditMode && (
+            <div className="shrink-0 space-y-2 border-b border-border/70 bg-amber-500/[0.06] px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
+                    <Pencil className="size-3.5" />
+                    {isRtl ? "تعديل فاتورة مبيعات معتمدة" : "Editing Approved Sales Invoice"}
+                  </span>
+                  {editContext?.invoice.invoice_number && (
+                    <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                      #{toSystemDigits(editContext.invoice.invoice_number)} · v
+                      {toSystemDigits(editContext.invoice.revision_count)}
+                    </span>
+                  )}
+                  {(editLoading || !editHydrated) && !editLoadError && (
+                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                      {isRtl ? "جاري تحميل بيانات الفاتورة..." : "Loading invoice data..."}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {editContext && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setRevisionsOpen(true)}
+                      className="h-8 rounded-xl gap-1.5 text-xs"
+                    >
+                      <History className="size-3.5" />
+                      <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void navigate({ to: "/sales" })}
+                    className="h-8 rounded-xl gap-1.5 text-xs"
+                  >
+                    {isRtl ? (
+                      <ArrowRight className="size-3.5" />
+                    ) : (
+                      <ArrowLeft className="size-3.5" />
+                    )}
+                    <span>{isRtl ? "العودة للمبيعات" : "Back to Sales"}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {editLoadError && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="size-4 shrink-0" />
+                  <span>{editLoadError}</span>
+                </div>
+              )}
+
+              {editContext && !editContext.canEdit && (
+                <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <ShieldAlert className="size-4 shrink-0" />
+                    <span>
+                      {isRtl
+                        ? "لا يمكن تعديل هذه الفاتورة للأسباب التالية:"
+                        : "This invoice cannot be edited for the following reasons:"}
+                    </span>
+                  </div>
+                  <ul className="list-disc ps-5 space-y-0.5">
+                    {editContext.blockers.map((blocker, idx) => (
+                      <li key={idx}>{blocker}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
           <div
             ref={rootRef}
             data-form-nav-scope
@@ -982,10 +1550,10 @@ export function SalesInvoiceComposer() {
                 <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3">
                   <div ref={finderRef} className="shrink-0">
                     <InvoiceProductFinder
-                      products={products}
+                      products={effectiveProducts}
                       isRtl={isRtl}
                       allowNegativeSales={allowNegativeSales}
-                      disabled={loading}
+                      disabled={loading || (isEditMode && !editHydrated)}
                       onPick={addProduct}
                       onTabForward={() =>
                         // Tab من البحث يقفز إلى أول خلية كمية في الجدول مباشرة.
@@ -1000,7 +1568,7 @@ export function SalesInvoiceComposer() {
                     className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar"
                     data-line-grid
                   >
-                    {loading ? (
+                    {loading || (isEditMode && !editHydrated && !editLoadError) ? (
                       <div className="flex min-h-[220px] items-center justify-center gap-3 rounded-xl border border-border/70 bg-surface/50 text-muted-foreground">
                         <Loader2 className="size-5 animate-spin text-primary" />
                         <span className="text-sm">
@@ -1108,11 +1676,17 @@ export function SalesInvoiceComposer() {
                   totalQuantity={cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0)}
                   onNewCustomer={() => setCustomerDialogOpen(true)}
                   submitting={submitting}
-                  canSubmit={lines.length > 0 && total > 0 && payment.isPayable}
+                  canSubmit={
+                    lines.length > 0 &&
+                    total > 0 &&
+                    payment.isPayable &&
+                    (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
+                  }
                   onSubmit={() => void submit()}
                   onPreviewQuotation={openSalesQuotation}
                   note={note}
                   onNoteChange={setNote}
+                  isEditMode={isEditMode}
                 />
               </div>
             </div>
@@ -1133,7 +1707,13 @@ export function SalesInvoiceComposer() {
             data-mobile-summary-submit
             data-form-nav
             onClick={() => void submit()}
-            disabled={lines.length === 0 || total <= 0 || !payment.isPayable || submitting}
+            disabled={
+              lines.length === 0 ||
+              total <= 0 ||
+              !payment.isPayable ||
+              submitting ||
+              (isEditMode && (!editContext?.canEdit || !editHydrated))
+            }
             className="inline-flex h-11 min-w-44 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
           >
             {submitting ? (
@@ -1141,7 +1721,15 @@ export function SalesInvoiceComposer() {
             ) : (
               <CheckCircle2 className="size-4" />
             )}
-            <span>{isRtl ? "إصدار الفاتورة" : "Post invoice"}</span>
+            <span>
+              {isEditMode
+                ? isRtl
+                  ? "مراجعة وحفظ التعديل"
+                  : "Review & Save Edit"
+                : isRtl
+                  ? "إصدار الفاتورة"
+                  : "Post invoice"}
+            </span>
           </button>
         </div>
 
@@ -1189,8 +1777,21 @@ export function SalesInvoiceComposer() {
 
         <OperationSuccessModal
           open={successModalOpen}
-          onClose={() => setSuccessModalOpen(false)}
-          title={isRtl ? "تم إصدار الفاتورة بنجاح" : "Invoice Issued Successfully"}
+          onClose={() => {
+            setSuccessModalOpen(false);
+            if (isEditMode) {
+              void navigate({ to: "/sales" });
+            }
+          }}
+          title={
+            isEditMode
+              ? isRtl
+                ? "تم حفظ تعديل الفاتورة بنجاح"
+                : "Invoice Edit Saved Successfully"
+              : isRtl
+                ? "تم إصدار الفاتورة بنجاح"
+                : "Invoice Issued Successfully"
+          }
           amount={lastInvoice?.total}
           referenceNumber={lastInvoice?.number}
           customer={
@@ -1208,7 +1809,7 @@ export function SalesInvoiceComposer() {
               ? {
                   id: lastInvoice.id,
                   invoiceNumber: lastInvoice.number,
-                  date: todayKey(),
+                  date: isEditMode ? invoiceDate : todayKey(),
                   subtotal: lastInvoice.total,
                   total: lastInvoice.total,
                   paid: lastInvoice.paid,
@@ -1245,6 +1846,33 @@ export function SalesInvoiceComposer() {
             setLuxuryPreviewOpen(true);
           }}
         />
+
+        {editContext && beforeSnapshotSummary && (
+          <InvoiceEditConfirmDialog
+            open={editConfirmOpen}
+            onOpenChange={setEditConfirmOpen}
+            invoiceNumber={editContext.invoice.invoice_number}
+            currentRevision={editContext.invoice.revision_count}
+            type="sale"
+            before={beforeSnapshotSummary}
+            after={afterSnapshotSummary}
+            editReason={editReason}
+            onEditReasonChange={setEditReason}
+            submitting={submitting}
+            onConfirm={() => void confirmEditSubmit()}
+          />
+        )}
+
+        {editInvoiceId && editContext && (
+          <InvoiceRevisionsDrawer
+            open={revisionsOpen}
+            onOpenChange={setRevisionsOpen}
+            type="sale"
+            invoiceId={editInvoiceId}
+            invoiceNumber={editContext.invoice.invoice_number}
+            initialRevisions={editContext.revisions}
+          />
+        )}
 
         {lastInvoice && (
           <LuxuryPrintPreviewModal

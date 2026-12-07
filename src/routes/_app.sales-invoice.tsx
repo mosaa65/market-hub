@@ -10,10 +10,18 @@ import { SalesInvoiceComposer } from "@/components/sales/sales-invoice-composer"
  * المسار هنا لا يحمل إلا الترويسة والحراسة.
  */
 export const Route = createFileRoute("/_app/sales-invoice")({
-  head: () => ({ meta: [{ title: "إنشاء فاتورة مبيعات — فورتيكس ERP" }] }),
-  component: () => (
-    <ModuleGuard moduleId="core">
-      <SalesInvoiceComposer />
-    </ModuleGuard>
-  ),
+  head: () => ({ meta: [{ title: "فاتورة مبيعات — فورتيكس ERP" }] }),
+  validateSearch: (search: Record<string, unknown>): { editId?: string } => ({
+    editId: typeof search.editId === "string" && search.editId ? search.editId : undefined,
+  }),
+  component: SalesInvoiceRoutePage,
 });
+
+function SalesInvoiceRoutePage() {
+  const { editId } = Route.useSearch();
+  return (
+    <ModuleGuard moduleId="core">
+      <SalesInvoiceComposer editInvoiceId={editId} />
+    </ModuleGuard>
+  );
+}

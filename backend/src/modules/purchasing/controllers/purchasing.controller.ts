@@ -1,10 +1,25 @@
-import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from "@nestjs/common";
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Param,
+  ParseUUIDPipe,
+  Body,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
 import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
 import { ServerSession } from "../../../core/auth/session-context";
 import { PurchasingService } from "../services/purchasing.service";
-import { CreatePurchaseDto, CreatePurchaseReturnDto } from "../dto/purchasing.dto";
+import {
+  CreatePurchaseDto,
+  CreatePurchaseReturnDto,
+  UpdatePurchaseDto,
+} from "../dto/purchasing.dto";
 
 @ApiTags("Purchasing")
 @ApiBearerAuth()
@@ -19,6 +34,39 @@ export class PurchasingController {
   @ApiResponse({ status: 201, description: "تم إنشاء فاتورة المشتريات بنجاح" })
   async createPurchase(@CurrentUser() session: ServerSession, @Body() dto: CreatePurchaseDto) {
     const result = await this.purchasingService.createPurchase(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Get("invoices/:id/edit-context")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "جلب بيانات فاتورة المشتريات للتعديل مع فحص الأهلية وسجل المراجعات" })
+  async getPurchaseEditContext(
+    @CurrentUser() session: ServerSession,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.purchasingService.getPurchaseEditContext(session, id);
+  }
+
+  @Get("invoices/:id/revisions")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "جلب سجل تعديلات فاتورة المشتريات" })
+  async getPurchaseRevisions(
+    @CurrentUser() session: ServerSession,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.purchasingService.getPurchaseRevisions(session, id);
+  }
+
+  @Put("invoices/:id")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل فاتورة مشتريات معتمدة ذرياً مع عكس وإعادة ترحيل القيود والمخزون" })
+  @ApiResponse({ status: 200, description: "تم تعديل فاتورة المشتريات بنجاح" })
+  async updatePurchase(
+    @CurrentUser() session: ServerSession,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdatePurchaseDto,
+  ) {
+    const result = await this.purchasingService.updatePurchase(session, id, dto);
     return { ok: true, ...result };
   }
 

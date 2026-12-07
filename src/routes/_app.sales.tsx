@@ -38,8 +38,12 @@ import {
   Loader2,
   Scale,
   ShoppingBag,
+  Pencil,
+  History,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { PageHeader } from "@/components/page-header";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { AmountInput } from "@/components/ui/amount-input";
@@ -135,6 +139,9 @@ interface Invoice {
   warehouse_id: string | null;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
+  revision_count?: number;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
   customers: CustomerInfo | null;
   warehouses: { name: string; name_ar: string | null } | null;
 }
@@ -170,6 +177,8 @@ export function SalesPage() {
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { hasRole } = useAuth();
+  const canEditInvoices = hasRole("accountant");
   const { cashboxes } = useCashboxes();
   const { accounts: bankAccounts } = useCompanyBankAccounts();
 
@@ -204,6 +213,10 @@ export function SalesPage() {
   const [loadingLines, setLoadingLines] = useState(false);
   const [printDoc, setPrintDoc] = useState<InvoiceDoc | null>(null);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
+  const [revisionsTarget, setRevisionsTarget] = useState<{
+    id: string;
+    number: string;
+  } | null>(null);
 
   // Quick Collection Sheet State
   const [collectionOpen, setCollectionOpen] = useState(false);
@@ -216,6 +229,25 @@ export function SalesPage() {
   } | null>(null);
 
   const isRtl = lang === "ar";
+
+  const canEditInvoiceRow = useCallback(
+    (inv: Invoice) =>
+      canEditInvoices &&
+      inv.status !== "draft" &&
+      inv.status !== "cancelled" &&
+      inv.status !== "returned",
+    [canEditInvoices],
+  );
+
+  const openEditInvoice = useCallback(
+    (inv: Invoice) => {
+      void navigate({
+        to: "/sales-invoice/new",
+        search: { editId: inv.id },
+      });
+    },
+    [navigate],
+  );
 
   /** Party name + whether it is the seeded cash party (walk-in). */
   const party = useCallback(
@@ -260,7 +292,7 @@ export function SalesPage() {
       const { data, error } = await supabase
         .from("sales_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,is_system),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .range(from, to);
@@ -774,9 +806,16 @@ export function SalesPage() {
         sortValue: (inv) => inv.invoice_number,
         cell: (inv) => (
           <div className="flex flex-col py-0.5">
-            <span className="truncate font-mono text-xs font-bold text-foreground">
-              {inv.invoice_number}
-            </span>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="truncate font-mono text-xs font-bold text-foreground">
+                {inv.invoice_number}
+              </span>
+              {(inv.revision_count ?? 1) > 1 && (
+                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0 font-mono text-[9px] font-bold text-amber-600 dark:text-amber-400">
+                  v{toSystemDigits(inv.revision_count ?? 1)}
+                </span>
+              )}
+            </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
           </div>
         ),
@@ -915,13 +954,41 @@ export function SalesPage() {
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: "w-[128px]",
+        width: "w-[168px]",
         cell: (inv) => {
           const total = Number(inv.total) || 0;
           const paid = Number(inv.paid) || 0;
           const remaining = Math.max(0, total - paid);
           return (
             <div className="inline-flex items-center gap-1.5 pe-2">
+              {canEditInvoiceRow(inv) && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                  icon={<Pencil />}
+                  round
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openEditInvoice(inv);
+                  }}
+                />
+              )}
+              {(inv.revision_count ?? 1) > 1 && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel={isRtl ? "سجل التعديلات" : "Revision history"}
+                  icon={<History />}
+                  round
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                  }}
+                />
+              )}
               {remaining > 0 && inv.status !== "cancelled" && (
                 <IconButton
                   size="sm"
@@ -956,7 +1023,7 @@ export function SalesPage() {
 
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRtl, hasMultiWarehouse, t, resolveInvoiceVessel]);
+  }, [isRtl, hasMultiWarehouse, t, resolveInvoiceVessel, canEditInvoices]);
 
   // Filter & Sort Rows
   const filteredRows = useMemo(() => {
@@ -1415,6 +1482,20 @@ export function SalesPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
                         <div className="shrink-0">{statusBadge(inv.status)}</div>
+                        {(inv.revision_count ?? 1) > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                            title={isRtl ? "عرض سجل التعديلات" : "View revisions"}
+                          >
+                            <History className="size-2.5" />
+                            <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1501,7 +1582,10 @@ export function SalesPage() {
 
                 {/* Actions Row */}
                 <div
-                  className="mt-3.5 grid grid-cols-4 place-items-center gap-1 border-t border-border/60 pt-3"
+                  className={cn(
+                    "mt-3.5 grid place-items-center gap-1 border-t border-border/60 pt-3",
+                    canEditInvoiceRow(inv) ? "grid-cols-5" : "grid-cols-4",
+                  )}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="contents">
@@ -1558,6 +1642,17 @@ export function SalesPage() {
                     >
                       <Eye className="size-5" />
                     </button>
+                    {canEditInvoiceRow(inv) && (
+                      <button
+                        type="button"
+                        onClick={() => openEditInvoice(inv)}
+                        aria-label={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                        className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/5 text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/15 sm:size-10"
+                        title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                      >
+                        <Pencil className="size-4" />
+                      </button>
+                    )}
                   </div>
 
                   {remaining > 0 && inv.status !== "cancelled" ? (
@@ -1608,6 +1703,19 @@ export function SalesPage() {
                         {inv.invoice_number}
                       </span>
                       <div className="shrink-0">{statusBadge(inv.status)}</div>
+                      {(inv.revision_count ?? 1) > 1 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                        >
+                          <History className="size-2.5" />
+                          <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
+                        </button>
+                      )}
                       {pmChip(
                         inv.payment_method,
                         inv.note,
@@ -1727,6 +1835,16 @@ export function SalesPage() {
                     >
                       <MessageSquare className="h-4 w-4" />
                     </button>
+                    {canEditInvoiceRow(inv) && (
+                      <button
+                        type="button"
+                        onClick={() => openEditInvoice(inv)}
+                        className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition"
+                        title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openInvoice(inv)}
@@ -1890,6 +2008,9 @@ export function SalesPage() {
                   note: selected.note,
                   warehouseName: whName(selected.warehouses),
                   vesselName: resolveInvoiceVessel(selected),
+                  revision_count: selected.revision_count,
+                  last_edited_at: selected.last_edited_at,
+                  last_edit_reason: selected.last_edit_reason,
                 }
               : null
           }
@@ -1931,8 +2052,34 @@ export function SalesPage() {
               setSelected(null);
             }
           }}
+          onEditInvoice={
+            selected && canEditInvoiceRow(selected)
+              ? () => {
+                  const target = selected;
+                  setSelected(null);
+                  openEditInvoice(target);
+                }
+              : undefined
+          }
+          onViewRevisions={
+            selected
+              ? () => {
+                  setRevisionsTarget({ id: selected.id, number: selected.invoice_number });
+                }
+              : undefined
+          }
           copyInvoiceNumber={copyInvoiceNumber}
           copiedInvoiceId={copiedInvoiceId}
+        />
+
+        <InvoiceRevisionsDrawer
+          open={Boolean(revisionsTarget)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setRevisionsTarget(null);
+          }}
+          type="sale"
+          invoiceId={revisionsTarget?.id ?? null}
+          invoiceNumber={revisionsTarget?.number ?? null}
         />
 
         {/* Luxury Print Preview Modal */}

@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
   CheckCircle2,
   FileText,
+  History,
   Loader2,
+  Pencil,
   Printer,
   Receipt,
+  ShieldAlert,
   ShoppingBag,
   SlidersHorizontal,
   Truck,
@@ -33,10 +40,22 @@ import { WarehousePicker, type WarehouseOption } from "@/components/warehouse/wa
 import { WarehouseFormDialog } from "@/components/warehouse/warehouse-form-dialog";
 import { SupplierFormDialog } from "@/components/contacts/supplier-form-dialog";
 import { toLegacyPaymentValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
-import { executePurchase } from "@/lib/api/purchasing-bridge";
+import {
+  executePurchase,
+  executeUpdatePurchase,
+  getPurchaseEditContext,
+  type PurchaseEditContext,
+} from "@/lib/api/purchasing-bridge";
 import type { PrintRequest } from "@/lib/printing";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
+import {
+  InvoiceEditConfirmDialog,
+  type EditSnapshotSummary,
+} from "@/components/invoices/invoice-edit-confirm-dialog";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
+import { Button } from "@/components/ui/button";
+import { purchaseKeys, QUERY_KEYS } from "@/lib/query-keys";
 import {
   PurchaseProductFinder,
   type PurchasableProduct,
@@ -58,10 +77,16 @@ interface SavedPurchaseInvoice {
   doc: InvoiceDoc;
 }
 
-export function PurchaseInvoiceComposer() {
+export interface PurchaseInvoiceComposerProps {
+  editInvoiceId?: string;
+}
+
+export function PurchaseInvoiceComposer({ editInvoiceId }: PurchaseInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const isRtl = lang === "ar";
+  const isEditMode = Boolean(editInvoiceId);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const scopeRef = useFormNavigationScope<HTMLDivElement>();
   const finderRef = useRef<HTMLDivElement>(null);
 
@@ -110,9 +135,17 @@ export function PurchaseInvoiceComposer() {
   const [lastInvoice, setLastInvoice] = useState<SavedPurchaseInvoice | null>(null);
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
 
-  // Loading
+  // Loading & Edit state
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [editContext, setEditContext] = useState<PurchaseEditContext | null>(null);
+  const [editLoading, setEditLoading] = useState(false);
+  const [editLoadError, setEditLoadError] = useState<string | null>(null);
+  const [editHydrated, setEditHydrated] = useState(false);
+  const [editConfirmOpen, setEditConfirmOpen] = useState(false);
+  const [editReason, setEditReason] = useState("");
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const skipNextAutoPaidRef = useRef(false);
 
   // Load Data
   const loadData = useCallback(async () => {
@@ -206,15 +239,15 @@ export function PurchaseInvoiceComposer() {
 
       const supplierRows = (suppliersRes.data ?? []) as SummarySupplier[];
       setSuppliers(supplierRows);
-      if (!supplierId && supplierRows.length) {
+      if (supplierRows.length) {
         const cashSupplier = supplierRows.find((s) => s.is_system) || supplierRows[0];
-        setSupplierId(cashSupplier.id);
+        setSupplierId((current) => current || cashSupplier.id);
       }
 
       const whRows = (whRes.data ?? []) as WarehouseOption[];
       setWarehouses(whRows);
-      if (!warehouseId && whRows.length) {
-        setWarehouseId(whRows[0].id);
+      if (whRows.length) {
+        setWarehouseId((current) => current || whRows[0].id);
       }
 
       // Fetch product UOMs and company costs
@@ -355,11 +388,192 @@ export function PurchaseInvoiceComposer() {
     } finally {
       setLoading(false);
     }
-  }, [isRtl, supplierId, warehouseId]);
+  }, [isRtl]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // تحميل سياق تعديل فاتورة المشتريات عند تمرير editId
+  useEffect(() => {
+    if (!editInvoiceId) {
+      setEditContext(null);
+      setEditLoadError(null);
+      setEditHydrated(false);
+      return;
+    }
+
+    let cancelled = false;
+    setEditLoading(true);
+    setEditLoadError(null);
+    setEditHydrated(false);
+
+    getPurchaseEditContext(editInvoiceId)
+      .then((ctx) => {
+        if (cancelled) return;
+        setEditContext(ctx);
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setEditLoadError(
+            err?.message ||
+              (isRtl
+                ? "تعذر تحميل بيانات فاتورة المشتريات للتعديل"
+                : "Failed to load purchase invoice edit context"),
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setEditLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [editInvoiceId, isRtl]);
+
+  // تعبئة النموذج بالكامل من سياق التعديل بعد جاهزية البيانات الأساسية
+  useEffect(() => {
+    if (!editInvoiceId || !editContext || editHydrated || loading) return;
+
+    const inv = editContext.invoice;
+    skipNextAutoPaidRef.current = true;
+    prevPurchaseTotalRef.current = Number(inv.total || 0);
+
+    if (inv.warehouse_id) setWarehouseId(inv.warehouse_id);
+    if (inv.supplier_id) setSupplierId(inv.supplier_id);
+
+    const rawDate = inv.invoice_date || inv.created_at || todayKey();
+    setInvoiceDate(String(rawDate).slice(0, 10));
+
+    const invDiscount = Number(inv.discount || 0);
+    setDiscount(invDiscount > 0 ? String(invDiscount) : "");
+
+    const cleanedNote = (inv.note || "").replace(/\s*—?\s*\[تسوية تلقائية[^\]]+\]/g, "").trim();
+    setNote(cleanedNote);
+
+    const uiMethod = inv.payment_method_id || inv.payment_method || "cash";
+    setPaymentMethod(uiMethod);
+    setSettlement({
+      method: inv.payment_method || uiMethod,
+      paymentMethodId: inv.payment_method_id || uiMethod,
+      cashboxId: inv.cashbox_id || undefined,
+      bankAccountId: inv.bank_account_id || undefined,
+      reference: inv.payment_reference || undefined,
+    });
+
+    const cashPaidOnInv = Math.max(0, Number(inv.paid || 0) - Number(inv.advance_applied || 0));
+    if (uiMethod === "credit" && cashPaidOnInv <= 0) {
+      setPaid("0");
+    } else {
+      setPaid(String(cashPaidOnInv));
+    }
+
+    const hydratedCart: PurchaseCartLine[] = editContext.items.map((item, idx) => {
+      const matched = item.product_id ? products.find((p) => p.id === item.product_id) : undefined;
+      const enteredQty =
+        item.entered_quantity != null ? Number(item.entered_quantity) : Number(item.quantity || 0);
+      const enteredCost =
+        item.entered_unit_cost != null
+          ? Number(item.entered_unit_cost)
+          : Number(item.unit_cost || 0);
+
+      if (matched) {
+        const uom =
+          matched.purchase_uoms.find((u) => u.unit_id === (item.uom_id || matched.unit_id)) ??
+          matched.purchase_uoms.find((u) => u.unit_id === matched.unit_id);
+        const derivedFactor =
+          uom?.factor_to_base ??
+          (enteredQty > 0 && Number(item.quantity) > 0 ? Number(item.quantity) / enteredQty : 1);
+        return {
+          lineKey: `edit-${item.id}-${idx}`,
+          product: matched,
+          quantity: enteredQty,
+          unitPrice: enteredCost,
+          uomId: item.uom_id ?? matched.unit_id,
+          uomFactor: derivedFactor,
+          uomLabel: uom?.label ?? item.uom_label ?? matched.base_unit_label ?? "",
+          quantityIncrement: uom?.quantity_increment ?? 1,
+          batchNumber: item.batch_number ?? undefined,
+          expiryDate: item.expiry_date ?? undefined,
+        };
+      }
+
+      const fallbackName =
+        (isRtl
+          ? item.product_name_ar || item.product_name
+          : item.product_name || item.product_name_ar) || (isRtl ? "صنف" : "Item");
+
+      const fallbackProduct: PurchasableProduct = {
+        id: item.product_id || "",
+        sku: item.sku || null,
+        barcode: null,
+        name: fallbackName,
+        cost_price: enteredCost,
+        base_cost_price: enteredCost,
+        tax_rate: Number(item.tax_rate || 0),
+        unit_id: item.uom_id || null,
+        item_class: null,
+        on_hand: 0,
+        base_unit_label: item.uom_label || null,
+        purchase_uoms: [],
+        default_purchase_uom_id: item.uom_id || null,
+        default_purchase_factor: 1,
+        default_unit_label: item.uom_label || null,
+        tracking: (item.tracking as "NONE" | "BATCH" | "SERIAL" | null) ?? "NONE",
+      };
+
+      return {
+        lineKey: `edit-${item.id}-${idx}`,
+        product: fallbackProduct,
+        quantity: enteredQty,
+        unitPrice: enteredCost,
+        uomId: item.uom_id ?? null,
+        uomFactor:
+          enteredQty > 0 && Number(item.quantity) > 0 ? Number(item.quantity) / enteredQty : 1,
+        uomLabel: item.uom_label || "",
+        quantityIncrement: 1,
+        batchNumber: item.batch_number ?? undefined,
+        expiryDate: item.expiry_date ?? undefined,
+      };
+    });
+
+    setCart(hydratedCart);
+
+    if (editContext.inlineLandedCosts && editContext.inlineLandedCosts.costItems.length > 0) {
+      const sm = editContext.inlineLandedCosts.splitMethod;
+      setLandedSplitMethod(sm === "BY_QUANTITY" || sm === "BY_WEIGHT" ? sm : "BY_VALUE");
+      setLandedCosts(
+        editContext.inlineLandedCosts.costItems.map((cost, idx) => {
+          const matchedType = costTypes.find((ct) => ct.id === cost.costTypeId);
+          const pm: "credit" | "cash" | "bank" =
+            cost.paymentMethod === "cash" || cost.paymentMethod === "bank"
+              ? cost.paymentMethod
+              : "credit";
+          return {
+            id:
+              typeof crypto !== "undefined" && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `lc-${Date.now()}-${idx}`,
+            costTypeId: cost.costTypeId || matchedType?.id || "",
+            costTypeCode: matchedType?.code || "OTHER",
+            description: cost.description || "",
+            supplierId: cost.supplierId ?? "",
+            amount: String(cost.amount),
+            taxRate: Number(cost.taxRate || 0),
+            paymentMethod: pm,
+            cashboxId: cost.cashboxId,
+            bankAccountId: cost.bankAccountId,
+            paymentReference: cost.paymentReference,
+          };
+        }),
+      );
+    } else {
+      setLandedCosts([]);
+    }
+
+    setEditHydrated(true);
+  }, [editInvoiceId, editContext, editHydrated, loading, products, costTypes, isRtl]);
 
   // Focus finder
   const focusFinder = useCallback(() => {
@@ -417,6 +631,12 @@ export function PurchaseInvoiceComposer() {
   // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة
   const prevPurchaseTotalRef = useRef(total);
   useEffect(() => {
+    if (isEditMode && !editHydrated) return;
+    if (skipNextAutoPaidRef.current) {
+      skipNextAutoPaidRef.current = false;
+      prevPurchaseTotalRef.current = total;
+      return;
+    }
     if (paymentMethod === "credit") {
       if (paid !== "0") setPaid("0");
     } else {
@@ -425,7 +645,7 @@ export function PurchaseInvoiceComposer() {
       }
     }
     prevPurchaseTotalRef.current = total;
-  }, [total, paymentMethod, paid]);
+  }, [total, paymentMethod, paid, isEditMode, editHydrated]);
 
   // Adding product to cart
   const handlePickProduct = useCallback(
@@ -668,6 +888,54 @@ export function PurchaseInvoiceComposer() {
   const selectedWarehouse = warehouses.find((w) => w.id === warehouseId);
   const cashSupplier = suppliers.find((s) => s.is_system);
 
+  const beforeSnapshotSummary = useMemo<EditSnapshotSummary | null>(() => {
+    if (!editContext) return null;
+    const inv = editContext.invoice;
+    const origSupplier = suppliers.find((s) => s.id === inv.supplier_id);
+    const origTotal = Number(inv.total || 0);
+    const origPaid = Number(inv.paid || 0);
+    const origRemaining = Math.max(0, Math.round((origTotal - origPaid) * 100) / 100);
+    return {
+      partyName: origSupplier?.name || (isRtl ? "مورد غير محدد" : "Supplier"),
+      date: (inv.invoice_date || inv.created_at || "").slice(0, 10),
+      paymentLabel: paymentMethodLabel(
+        inv.payment_method_id || inv.payment_method || "cash",
+        isRtl ? "ar" : "en",
+      ),
+      lineCount: editContext.items.length,
+      subtotal: Number(inv.subtotal || 0),
+      discount: Number(inv.discount || 0),
+      total: origTotal,
+      paid: origPaid,
+      remaining: origRemaining,
+    };
+  }, [editContext, suppliers, isRtl]);
+
+  const afterSnapshotSummary = useMemo<EditSnapshotSummary>(() => {
+    return {
+      partyName: selectedSupplier?.name || (isRtl ? "مورد غير محدد" : "Supplier"),
+      date: invoiceDate,
+      paymentLabel: paymentMethodLabel(paymentMethod, isRtl ? "ar" : "en"),
+      lineCount: cart.length,
+      subtotal,
+      discount: discountNum,
+      total,
+      paid: paidNum,
+      remaining,
+    };
+  }, [
+    selectedSupplier,
+    invoiceDate,
+    paymentMethod,
+    isRtl,
+    cart.length,
+    subtotal,
+    discountNum,
+    total,
+    paidNum,
+    remaining,
+  ]);
+
   // Submit purchase
   const handleSubmit = async () => {
     if (submitting) return;
@@ -721,6 +989,22 @@ export function PurchaseInvoiceComposer() {
           ? "المورد النقدي لا يحمل ديناً — ادفع كامل المبلغ أو اختر مورداً مسجلاً"
           : "Cash supplier cannot carry debt — pay in full or pick a registered supplier",
       );
+    }
+
+    if (isEditMode) {
+      if (!editContext || !editHydrated) {
+        return toast.error(
+          isRtl ? "انتظر اكتمال تحميل بيانات الفاتورة" : "Invoice data is still loading",
+        );
+      }
+      if (!editContext.canEdit) {
+        return toast.error(
+          editContext.blockers?.[0] ??
+            (isRtl ? "لا يمكن تعديل هذه الفاتورة حالياً" : "This invoice cannot be edited"),
+        );
+      }
+      setEditConfirmOpen(true);
+      return;
     }
 
     setSubmitting(true);
@@ -879,6 +1163,143 @@ export function PurchaseInvoiceComposer() {
     }
   };
 
+  const confirmEditSubmit = async () => {
+    if (!editInvoiceId || !editContext || submitting) return;
+    if (editReason.trim().length < 3) {
+      toast.error(isRtl ? "يرجى كتابة سبب التعديل (3 أحرف على الأقل)" : "Enter an edit reason");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const validLandedCosts = landedCosts.filter((c) => Number(c.amount) > 0);
+      const updated = await executeUpdatePurchase(editInvoiceId, {
+        warehouseId,
+        supplierId,
+        invoiceDate,
+        paymentMethod: toLegacyPaymentValue(paymentMethod),
+        paid: paidNum,
+        discount: discountNum,
+        note: note || null,
+        cashboxId: settlement.cashboxId || null,
+        bankAccountId: settlement.bankAccountId || null,
+        paymentReference: settlement.reference || settlement.paymentReference || null,
+        paymentMethodId: settlement.paymentMethodId || paymentMethod,
+        taxRecoverable: editContext.invoice.tax_recoverable,
+        inlineLandedCosts:
+          validLandedCosts.length > 0
+            ? {
+                splitMethod: landedSplitMethod,
+                costItems: validLandedCosts.map((cost) => ({
+                  costTypeId:
+                    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                      cost.costTypeId,
+                    )
+                      ? cost.costTypeId
+                      : null,
+                  description: cost.description.trim() || cost.costTypeCode || "Landed cost",
+                  supplierId: cost.supplierId?.trim() ? cost.supplierId : null,
+                  amount: Math.round(Number(cost.amount) * 100) / 100,
+                  taxRate: Number(cost.taxRate) || 0,
+                  paymentMethod: cost.paymentMethod,
+                  cashboxId: cost.cashboxId || null,
+                  bankAccountId: cost.bankAccountId || null,
+                  paymentReference: cost.paymentReference || null,
+                })),
+              }
+            : null,
+        items: cart.map((l) => ({
+          productId: l.product.id,
+          quantity: Number(l.quantity) || 0,
+          unitCost: Number(l.unitPrice) || 0,
+          uomId: l.uomId,
+          taxRate: Number(l.product.tax_rate) || 0,
+          batchNumber: l.batchNumber?.trim() || null,
+          expiryDate: l.expiryDate || null,
+        })),
+        editReason: editReason.trim(),
+        expectedRevision: editContext.invoice.revision_count,
+      });
+
+      void queryClient.invalidateQueries({ queryKey: purchaseKeys.list() });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.suppliers });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory(warehouseId) });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.costLayers });
+
+      const doc: InvoiceDoc = {
+        title: isRtl ? "فاتورة مشتريات (معدّلة)" : "Purchase Invoice (Revised)",
+        number: updated.invoiceNumber,
+        date: invoiceDate,
+        partyLabel: isRtl ? "المورد" : "Supplier",
+        partyName: selectedSupplier?.name || "",
+        partyPhone: selectedSupplier?.phone || undefined,
+        warehouse: isRtl
+          ? selectedWarehouse?.name_ar || selectedWarehouse?.name
+          : selectedWarehouse?.name,
+        payment: paymentMethodLabel(paymentMethod, isRtl ? "ar" : "en"),
+        status: isCredit
+          ? isRtl
+            ? "آجل"
+            : "Credit"
+          : updated.remaining > 0
+            ? isRtl
+              ? "جزئي"
+              : "Partial"
+            : isRtl
+              ? "مدفوع"
+              : "Paid",
+        lines: cart.map((line) => ({
+          product: line.product.name,
+          unit: line.uomLabel || undefined,
+          qty: Number(line.quantity) || 0,
+          price: Number(line.unitPrice) || 0,
+          total:
+            Math.round((Number(line.quantity) || 0) * (Number(line.unitPrice) || 0) * 100) / 100,
+        })),
+        subtotal,
+        tax: 0,
+        discount: discountNum,
+        total: updated.total,
+        paid: updated.paid,
+        balance: updated.remaining,
+        notes: note || undefined,
+      };
+
+      setLastInvoice({
+        id: updated.invoiceId,
+        number: updated.invoiceNumber,
+        total: updated.total,
+        doc,
+      });
+
+      setEditConfirmOpen(false);
+      setEditReason("");
+      playSuccessChime();
+      toast.success(
+        isRtl
+          ? `تم حفظ تعديل فاتورة المشتريات ${updated.invoiceNumber} (v${toSystemDigits(updated.revisionNumber)})`
+          : `Saved purchase invoice ${updated.invoiceNumber} edit (v${updated.revisionNumber})`,
+      );
+      setSuccessModalOpen(true);
+
+      getPurchaseEditContext(editInvoiceId)
+        .then((fresh) => setEditContext(fresh))
+        .catch(() => {});
+    } catch (err: any) {
+      console.error(err);
+      toast.error(
+        err?.message ||
+          translateRpcError(
+            err,
+            isRtl ? "ar" : "en",
+            isRtl ? "تعذر حفظ تعديل فاتورة المشتريات" : "Failed to update purchase invoice",
+          ),
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const printLast = (template: InvoiceTemplate) => {
     if (!lastInvoice) return;
     printInvoice(
@@ -960,25 +1381,101 @@ export function PurchaseInvoiceComposer() {
         data-form-nav-scope
         className="flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto lg:overflow-hidden p-0"
       >
+        {isEditMode && (
+          <div className="shrink-0 space-y-2 border-b border-border/70 bg-amber-500/[0.06] px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2.5 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
+                  <Pencil className="size-3.5" />
+                  {isRtl ? "تعديل فاتورة مشتريات معتمدة" : "Editing Approved Purchase Invoice"}
+                </span>
+                {editContext?.invoice.invoice_number && (
+                  <span className="rounded-lg border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-bold text-primary">
+                    #{toSystemDigits(editContext.invoice.invoice_number)} · v
+                    {toSystemDigits(editContext.invoice.revision_count)}
+                  </span>
+                )}
+                {(editLoading || !editHydrated) && !editLoadError && (
+                  <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    {isRtl ? "جاري تحميل بيانات الفاتورة..." : "Loading invoice data..."}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {editContext && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRevisionsOpen(true)}
+                    className="h-8 rounded-xl gap-1.5 text-xs"
+                  >
+                    <History className="size-3.5" />
+                    <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void navigate({ to: "/purchases" })}
+                  className="h-8 rounded-xl gap-1.5 text-xs"
+                >
+                  {isRtl ? <ArrowRight className="size-3.5" /> : <ArrowLeft className="size-3.5" />}
+                  <span>{isRtl ? "العودة للمشتريات" : "Back to Purchases"}</span>
+                </Button>
+              </div>
+            </div>
+
+            {editLoadError && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{editLoadError}</span>
+              </div>
+            )}
+
+            {editContext && !editContext.canEdit && (
+              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 space-y-1">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <ShieldAlert className="size-4 shrink-0" />
+                  <span>
+                    {isRtl
+                      ? "لا يمكن تعديل هذه الفاتورة للأسباب التالية:"
+                      : "This invoice cannot be edited for the following reasons:"}
+                  </span>
+                </div>
+                <ul className="list-disc ps-5 space-y-0.5">
+                  {editContext.blockers.map((blocker, idx) => (
+                    <li key={idx}>{blocker}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
         {lastInvoice && (
           <div className="flex shrink-0 items-center justify-end gap-2 px-2 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                setLandedCostInvoiceForLast({
-                  id: lastInvoice.id,
-                  invoice_number: lastInvoice.number,
-                  total: lastInvoice.total,
-                  supplier_id: supplierId || undefined,
-                  warehouse_id: warehouseId || undefined,
-                });
-                setLandedCostOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 transition hover:bg-amber-500/20"
-            >
-              <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
-              <span>{isRtl ? "إضافة تكاليف شحن للفاتورة" : "Add Landed Costs"}</span>
-            </button>
+            {!isEditMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLandedCostInvoiceForLast({
+                    id: lastInvoice.id,
+                    invoice_number: lastInvoice.number,
+                    total: lastInvoice.total,
+                    supplier_id: supplierId || undefined,
+                    warehouse_id: warehouseId || undefined,
+                  });
+                  setLandedCostOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300 transition hover:bg-amber-500/20"
+              >
+                <Truck className="size-3.5 text-amber-600 dark:text-amber-400" />
+                <span>{isRtl ? "إضافة تكاليف شحن للفاتورة" : "Add Landed Costs"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setLuxuryPreviewOpen(true)}
@@ -1080,7 +1577,7 @@ export function PurchaseInvoiceComposer() {
                     <PurchaseProductFinder
                       products={products}
                       isRtl={isRtl}
-                      disabled={loading}
+                      disabled={loading || (isEditMode && !editHydrated)}
                       onPick={handlePickProduct}
                       onTabForward={() => {
                         const firstInput = scopeRef.current?.querySelector(
@@ -1098,7 +1595,7 @@ export function PurchaseInvoiceComposer() {
                       value={warehouseId}
                       onChange={setWarehouseId}
                       lang={isRtl ? "ar" : "en"}
-                      disabled={loading}
+                      disabled={loading || (isEditMode && !editHydrated)}
                       compactOnSmall
                       className="h-11"
                     />
@@ -1133,7 +1630,7 @@ export function PurchaseInvoiceComposer() {
 
                 {/* Lines Grid */}
                 <div className="min-h-0 overflow-visible lg:overflow-auto lg:flex-1">
-                  {loading ? (
+                  {loading || (isEditMode && !editHydrated && !editLoadError) ? (
                     <div className="flex h-72 items-center justify-center rounded-2xl border border-border/80 bg-surface/50">
                       <Loader2 className="size-7 animate-spin text-primary" />
                     </div>
@@ -1258,7 +1755,11 @@ export function PurchaseInvoiceComposer() {
                 lineCount={cart.length}
                 totalQuantity={totalQuantity}
                 submitting={submitting}
-                canSubmit={cart.length > 0 && !submitting}
+                canSubmit={
+                  cart.length > 0 &&
+                  !submitting &&
+                  (!isEditMode || Boolean(editContext?.canEdit && editHydrated))
+                }
                 onSubmit={handleSubmit}
                 onPreviewQuotation={openPurchaseQuotation}
                 note={note}
@@ -1269,6 +1770,7 @@ export function PurchaseInvoiceComposer() {
                 landedCostsTotal={totalLandedCosts}
                 landedCostsCount={landedCosts.length}
                 onOpenLandedCosts={() => setActiveSection("costs")}
+                isEditMode={isEditMode}
               />
             </div>
           </div>
@@ -1318,8 +1820,21 @@ export function PurchaseInvoiceComposer() {
         {/* Operation Success Modal */}
         <OperationSuccessModal
           open={successModalOpen}
-          onClose={() => setSuccessModalOpen(false)}
-          title={isRtl ? "تم تسجيل فاتورة المشتريات بنجاح" : "Purchase Invoice Recorded"}
+          onClose={() => {
+            setSuccessModalOpen(false);
+            if (isEditMode) {
+              void navigate({ to: "/purchases" });
+            }
+          }}
+          title={
+            isEditMode
+              ? isRtl
+                ? "تم حفظ تعديل فاتورة المشتريات بنجاح"
+                : "Purchase Invoice Edit Saved"
+              : isRtl
+                ? "تم تسجيل فاتورة المشتريات بنجاح"
+                : "Purchase Invoice Recorded"
+          }
           amount={lastInvoice?.total}
           referenceNumber={lastInvoice?.number}
           customer={
@@ -1337,7 +1852,7 @@ export function PurchaseInvoiceComposer() {
               ? {
                   id: lastInvoice.id,
                   invoiceNumber: lastInvoice.number,
-                  date: todayKey(),
+                  date: isEditMode ? invoiceDate : todayKey(),
                   subtotal: lastInvoice.total,
                   total: lastInvoice.total,
                   paid: paidNum,
@@ -1351,6 +1866,33 @@ export function PurchaseInvoiceComposer() {
             setLuxuryPreviewOpen(true);
           }}
         />
+
+        {editContext && beforeSnapshotSummary && (
+          <InvoiceEditConfirmDialog
+            open={editConfirmOpen}
+            onOpenChange={setEditConfirmOpen}
+            invoiceNumber={editContext.invoice.invoice_number}
+            currentRevision={editContext.invoice.revision_count}
+            type="purchase"
+            before={beforeSnapshotSummary}
+            after={afterSnapshotSummary}
+            editReason={editReason}
+            onEditReasonChange={setEditReason}
+            submitting={submitting}
+            onConfirm={() => void confirmEditSubmit()}
+          />
+        )}
+
+        {editInvoiceId && editContext && (
+          <InvoiceRevisionsDrawer
+            open={revisionsOpen}
+            onOpenChange={setRevisionsOpen}
+            type="purchase"
+            invoiceId={editInvoiceId}
+            invoiceNumber={editContext.invoice.invoice_number}
+            initialRevisions={editContext.revisions}
+          />
+        )}
 
         {/* Luxury Print Preview Modal */}
         {lastInvoice && (

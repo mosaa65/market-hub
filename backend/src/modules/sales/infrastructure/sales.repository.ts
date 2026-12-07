@@ -168,14 +168,15 @@ export class SalesRepository {
       uomId?: string | null;
       lineType?: string | null;
       stockEffect?: string | null;
+      description?: string | null;
     },
   ): Promise<string> {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_invoice_items
          (invoice_id, product_id, quantity, unit_price, tax, total, batch_id, batch_number, uom_id,
-          line_type, stock_effect)
+          line_type, stock_effect, description)
        VALUES ($1::uuid, $2::uuid, $3::numeric, $4::numeric, $5::numeric, $6::numeric, $7::uuid, $8, $9::uuid,
-               $10, $11)
+               $10, $11, $12)
        RETURNING id::text AS id`,
       [
         item.invoiceId,
@@ -189,6 +190,7 @@ export class SalesRepository {
         item.uomId ?? null,
         item.lineType ?? null,
         item.stockEffect ?? null,
+        item.description ?? null,
       ],
     );
     return rows[0].id;
@@ -281,14 +283,13 @@ export class SalesRepository {
     customerId: string,
     incrementalDebit: number,
   ): Promise<{ allowed: boolean; currentBalance: number; creditLimit: number }> {
-    const pool = this.pgService.getPool();
-    const { rows } = await pool.query<{
+    const { rows } = await tx.query<{
       credit_limit: string | null;
       balance: string | null;
     }>(
       `SELECT coalesce(c.credit_limit, 0) AS credit_limit,
               coalesce(c.balance, 0) AS balance
-         FROM public.customers c WHERE c.id = $1`,
+         FROM public.customers c WHERE c.id = $1::uuid`,
       [customerId],
     );
     const row = rows[0];
@@ -554,5 +555,456 @@ export class SalesRepository {
       return rows[0]?.code ?? "1101";
     }
     return "1101";
+  }
+
+  async lockSalesInvoiceForEdit(tx: PoolClient, invoiceId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      invoice_number: string;
+      customer_id: string | null;
+      warehouse_id: string;
+      status: string;
+      payment_status: string;
+      subtotal: string;
+      discount: string;
+      tax: string;
+      total: string;
+      paid: string;
+      advance_applied: string;
+      payment_method: string;
+      cashbox_id: string | null;
+      bank_account_id: string | null;
+      payment_method_id: string | null;
+      payment_reference: string | null;
+      note: string | null;
+      created_at: string;
+      sale_date: string;
+      revision_count: number;
+      last_edited_at: string | null;
+      last_edited_by: string | null;
+      last_edit_reason: string | null;
+    }>(
+      `SELECT id::text, invoice_number, customer_id::text, warehouse_id::text,
+              status::text, payment_status::text,
+              subtotal::text, discount::text, tax::text, total::text, paid::text,
+              coalesce(advance_applied, 0)::text AS advance_applied,
+              payment_method::text, cashbox_id::text, bank_account_id::text,
+              payment_method_id, payment_reference, note,
+              created_at::text, (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS sale_date,
+              coalesce(revision_count, 1) AS revision_count,
+              last_edited_at::text, last_edited_by::text, last_edit_reason
+         FROM public.sales_invoices
+        WHERE id = $1::uuid
+        FOR UPDATE`,
+      [invoiceId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async getSalesInvoiceItemsSnapshot(tx: PoolClient, invoiceId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      product_id: string | null;
+      quantity: string;
+      entered_quantity: string | null;
+      unit_price: string;
+      entered_unit_price: string | null;
+      discount: string;
+      tax: string;
+      total: string;
+      description: string | null;
+      line_type: string | null;
+      stock_effect: string | null;
+      uom_id: string | null;
+      batch_id: string | null;
+      batch_number: string | null;
+      product_name: string | null;
+      product_name_ar: string | null;
+      sku: string | null;
+      tax_rate: string | null;
+      uom_label: string | null;
+    }>(
+      `SELECT sii.id::text, sii.product_id::text, sii.quantity::text,
+              sii.entered_quantity::text, sii.unit_price::text, sii.entered_unit_price::text,
+              sii.discount::text, sii.tax::text, sii.total::text,
+              sii.description, sii.line_type, sii.stock_effect,
+              sii.uom_id::text, sii.batch_id::text, sii.batch_number,
+              p.name AS product_name, p.name_ar AS product_name_ar, p.sku,
+              p.tax_rate::text,
+              coalesce(u.name_ar, u.name) AS uom_label
+         FROM public.sales_invoice_items sii
+         LEFT JOIN public.products p ON p.id = sii.product_id
+         LEFT JOIN public.units u ON u.id = sii.uom_id
+        WHERE sii.invoice_id = $1::uuid
+        ORDER BY sii.id ASC`,
+      [invoiceId],
+    );
+    return rows;
+  }
+
+  async getSalesPaymentSplitsSnapshot(tx: PoolClient, invoiceId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      method: string;
+      payment_method_id: string | null;
+      cashbox_id: string | null;
+      bank_account_id: string | null;
+      amount: string;
+      reference_no: string | null;
+    }>(
+      `SELECT id::text, method::text, payment_method_id, cashbox_id::text, bank_account_id::text,
+              amount::text, reference_no
+         FROM public.customer_payment_splits
+        WHERE invoice_id = $1::uuid
+        ORDER BY id ASC`,
+      [invoiceId],
+    );
+    return rows;
+  }
+
+  async checkSalesInvoiceBlockers(
+    tx: PoolClient,
+    invoiceId: string,
+    header: { status: string; sale_date: string },
+  ): Promise<string[]> {
+    const blockers: string[] = [];
+
+    if (["draft", "cancelled", "reversed"].includes(header.status)) {
+      blockers.push("لا يمكن تعديل فاتورة مسودة أو ملغاة أو معكوسة");
+    }
+
+    const { rows: periodRows } = await tx.query<{ status: string | null }>(
+      `SELECT status::text FROM public.fiscal_periods
+        WHERE $1::date BETWEEN start_date AND end_date LIMIT 1`,
+      [header.sale_date],
+    );
+    if (periodRows[0]?.status === "CLOSED") {
+      blockers.push(`الفترة المالية لتاريخ الفاتورة (${header.sale_date}) مقفلة`);
+    }
+
+    const [returnsRes, allocRes, directPayRes, openingCreditRes, chequesRes, millingRes, loyaltyRes] =
+      await Promise.all([
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.sales_returns WHERE invoice_id = $1::uuid",
+          [invoiceId],
+        ),
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.customer_payment_allocations WHERE invoice_id = $1::uuid",
+          [invoiceId],
+        ),
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.customer_payments WHERE invoice_id = $1::uuid",
+          [invoiceId],
+        ),
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.customer_opening_credit_allocations WHERE invoice_id = $1::uuid",
+          [invoiceId],
+        ),
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.cheques_register WHERE invoice_id = $1::uuid AND status <> 'CANCELLED'",
+          [invoiceId],
+        ),
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.milling_service_documents WHERE sales_invoice_id = $1::uuid",
+          [invoiceId],
+        ),
+        tx.query<{ cnt: string }>(
+          "SELECT count(*)::text AS cnt FROM public.loyalty_transactions WHERE reference_type = 'sales_invoice' AND reference_id = $1::uuid",
+          [invoiceId],
+        ),
+      ]);
+
+    if (Number(returnsRes.rows[0]?.cnt ?? 0) > 0) {
+      blockers.push("توجد مرتجعات مبيعات مسجلة على هذه الفاتورة");
+    }
+    if (
+      Number(allocRes.rows[0]?.cnt ?? 0) > 0 ||
+      Number(directPayRes.rows[0]?.cnt ?? 0) > 0 ||
+      Number(openingCreditRes.rows[0]?.cnt ?? 0) > 0
+    ) {
+      blockers.push("توجد سندات قبض أو تخصيصات سداد مرتبطة بهذه الفاتورة");
+    }
+    if (Number(chequesRes.rows[0]?.cnt ?? 0) > 0) {
+      blockers.push("يوجد شيك مسجل ومرتبط بهذه الفاتورة");
+    }
+    if (Number(millingRes.rows[0]?.cnt ?? 0) > 0) {
+      blockers.push("الفاتورة مرتبطة بمستند خدمة طحن");
+    }
+    if (Number(loyaltyRes.rows[0]?.cnt ?? 0) > 0) {
+      blockers.push("توجد حركات نقاط ولاء مرتبطة بهذه الفاتورة");
+    }
+
+    return blockers;
+  }
+
+  async restoreSalesBatchesAndDeleteItems(tx: PoolClient, invoiceId: string): Promise<void> {
+    const { rows: allocs } = await tx.query<{
+      batch_id: string;
+      quantity: string;
+    }>(
+      `SELECT a.batch_id::text, a.quantity::text
+         FROM public.sales_invoice_item_batch_allocations a
+         JOIN public.sales_invoice_items sii ON sii.id = a.sales_invoice_item_id
+         JOIN public.product_batches pb ON pb.id = a.batch_id
+        WHERE sii.invoice_id = $1::uuid
+        FOR UPDATE OF pb`,
+      [invoiceId],
+    );
+
+    for (const alloc of allocs) {
+      await tx.query(
+        `UPDATE public.product_batches
+            SET quantity = round(quantity + $2::numeric, 3),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [alloc.batch_id, alloc.quantity],
+      );
+    }
+
+    await tx.query(
+      `DELETE FROM public.sales_invoice_item_batch_allocations a
+        USING public.sales_invoice_items sii
+        WHERE a.sales_invoice_item_id = sii.id
+          AND sii.invoice_id = $1::uuid`,
+      [invoiceId],
+    );
+
+    await tx.query("DELETE FROM public.sales_invoice_items WHERE invoice_id = $1::uuid", [
+      invoiceId,
+    ]);
+  }
+
+  async getActiveSalesMovementsToReverse(tx: PoolClient, invoiceId: string) {
+    const { rows } = await tx.query<{
+      product_id: string;
+      warehouse_id: string;
+      signed_qty: string;
+      avg_unit_cost: string | null;
+    }>(
+      `SELECT sm.product_id::text,
+              sm.warehouse_id::text,
+              sum(sm.quantity)::text AS signed_qty,
+              CASE WHEN sum(sm.quantity) <> 0 AND sum(coalesce(sm.total_cost, 0)) > 0
+                   THEN round(sum(coalesce(sm.total_cost, 0)) / abs(sum(sm.quantity)), 4)::text
+                   ELSE NULL END AS avg_unit_cost
+         FROM public.stock_movements sm
+        WHERE sm.source_type = 'sales_invoice'
+          AND sm.source_id = $1::uuid
+        GROUP BY sm.product_id, sm.warehouse_id
+       HAVING sum(sm.quantity) <> 0`,
+      [invoiceId],
+    );
+    return rows;
+  }
+
+  async markSalesMovementsSuperseded(tx: PoolClient, invoiceId: string): Promise<void> {
+    await tx.query("SELECT set_config('app.stock_engine', 'on', true)");
+    try {
+      await tx.query(
+        `UPDATE public.stock_movements
+            SET source_type = 'sales_invoice_superseded'
+          WHERE source_type = 'sales_invoice'
+            AND source_id = $1::uuid`,
+        [invoiceId],
+      );
+    } finally {
+      await tx.query("SELECT set_config('app.stock_engine', 'off', true)");
+    }
+  }
+
+  async reverseSalesCustomerLedger(
+    tx: PoolClient,
+    invoiceId: string,
+    customerId: string | null,
+    invoiceNumber: string,
+    revisionNumber: number,
+    editReason: string,
+  ): Promise<void> {
+    if (!customerId) return;
+    const { rows } = await tx.query<{ total_debit: string; total_credit: string }>(
+      `SELECT coalesce(sum(debit), 0)::text AS total_debit,
+              coalesce(sum(credit), 0)::text AS total_credit
+         FROM public.customer_ledger
+        WHERE reference_type = 'sales_invoice'
+          AND reference_id = $1::uuid
+          AND customer_id = $2::uuid`,
+      [invoiceId, customerId],
+    );
+    const net = round2(
+      Number(rows[0]?.total_debit ?? 0) - Number(rows[0]?.total_credit ?? 0),
+    );
+    if (Math.abs(net) <= 0.004) return;
+
+    await tx.query(
+      `INSERT INTO public.customer_ledger
+         (customer_id, entry_type, reference_type, reference_id, note, occurred_at, debit, credit, source_key)
+       VALUES ($1::uuid, 'adjustment', 'sales_invoice', $2::uuid, $3, now(), $4::numeric, $5::numeric, $6)`,
+      [
+        customerId,
+        invoiceId,
+        `عكس أثر تعديل فاتورة بيع ${invoiceNumber} (مراجعة ${revisionNumber}): ${editReason}`,
+        net < 0 ? String(Math.abs(net)) : "0",
+        net > 0 ? String(net) : "0",
+        `SINV-REV-${invoiceId}-r${revisionNumber}`,
+      ],
+    );
+    await this.recalculateCustomerBalance(tx, customerId);
+  }
+
+  async deleteSalesPaymentSplits(tx: PoolClient, invoiceId: string): Promise<void> {
+    await tx.query("DELETE FROM public.customer_payment_splits WHERE invoice_id = $1::uuid", [
+      invoiceId,
+    ]);
+  }
+
+  async updateSalesInvoiceHeader(
+    tx: PoolClient,
+    args: {
+      invoiceId: string;
+      customerId: string | null;
+      warehouseId: string;
+      paymentMethod: string;
+      cashboxId: string | null;
+      bankAccountId: string | null;
+      paymentMethodId: string | null;
+      paymentReference: string | null;
+      subtotal: number;
+      tax: number;
+      discount: number;
+      total: number;
+      paid: number;
+      advanceApplied: number;
+      note: string | null;
+      saleDate?: string | null;
+      revisionCount: number;
+      editedBy: string;
+      editReason: string;
+    },
+  ): Promise<void> {
+    const paymentMethod = await resolveWritablePaymentMethod(
+      tx,
+      args.paymentMethodId ?? args.paymentMethod,
+      "sales",
+    );
+    const effectivePaid = round2(args.paid + args.advanceApplied);
+    await tx.query(
+      `UPDATE public.sales_invoices
+          SET customer_id = $2::uuid,
+              warehouse_id = $3::uuid,
+              payment_method = $4::public.payment_method,
+              cashbox_id = $5::uuid,
+              bank_account_id = $6::uuid,
+              payment_method_id = $7,
+              payment_reference = $8,
+              subtotal = $9::numeric,
+              tax = $10::numeric,
+              discount = $11::numeric,
+              total = $12::numeric,
+              paid = $13::numeric,
+              advance_applied = $14::numeric,
+              payment_status = public.derive_payment_status($15::numeric, $12::numeric),
+              status = 'confirmed'::public.invoice_status,
+              note = $16,
+              created_at = coalesce($17::timestamptz, created_at),
+              revision_count = $18::int,
+              last_edited_at = now(),
+              last_edited_by = $19::uuid,
+              last_edit_reason = $20,
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [
+        args.invoiceId,
+        args.customerId,
+        args.warehouseId,
+        paymentMethod,
+        args.cashboxId,
+        args.bankAccountId,
+        args.paymentMethodId,
+        args.paymentReference,
+        String(args.subtotal),
+        String(args.tax),
+        String(args.discount),
+        String(args.total),
+        String(effectivePaid),
+        String(args.advanceApplied),
+        String(effectivePaid),
+        args.note,
+        resolveBusinessTimestamp(args.saleDate),
+        args.revisionCount,
+        args.editedBy,
+        args.editReason,
+      ],
+    );
+  }
+
+  async insertInvoiceRevision(
+    tx: PoolClient,
+    args: {
+      documentType: "sales_invoice" | "purchase_invoice";
+      documentId: string;
+      documentNumber: string;
+      revisionNumber: number;
+      editReason: string;
+      editedBy: string;
+      beforeSnapshot: Record<string, unknown>;
+      afterSnapshot: Record<string, unknown>;
+      reversedJournalEntryId: string | null;
+      newJournalEntryId: string | null;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.invoice_revisions
+         (document_type, document_id, document_number, revision_number, edit_reason, edited_by,
+          before_snapshot, after_snapshot, reversed_journal_entry_id, new_journal_entry_id)
+       VALUES ($1, $2::uuid, $3, $4::int, $5, $6::uuid, $7::jsonb, $8::jsonb, $9::uuid, $10::uuid)
+       RETURNING id::text AS id`,
+      [
+        args.documentType,
+        args.documentId,
+        args.documentNumber,
+        args.revisionNumber,
+        args.editReason,
+        args.editedBy,
+        JSON.stringify(args.beforeSnapshot),
+        JSON.stringify(args.afterSnapshot),
+        args.reversedJournalEntryId,
+        args.newJournalEntryId,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async getInvoiceRevisions(
+    tx: PoolClient,
+    documentType: "sales_invoice" | "purchase_invoice",
+    documentId: string,
+  ) {
+    const { rows } = await tx.query<{
+      id: string;
+      document_type: string;
+      document_id: string;
+      document_number: string;
+      revision_number: number;
+      edit_reason: string;
+      edited_by: string | null;
+      editor_name: string | null;
+      edited_at: string;
+      before_snapshot: Record<string, unknown>;
+      after_snapshot: Record<string, unknown>;
+      reversed_journal_entry_id: string | null;
+      new_journal_entry_id: string | null;
+    }>(
+      `SELECT r.id::text, r.document_type, r.document_id::text, r.document_number,
+              r.revision_number, r.edit_reason, r.edited_by::text,
+              coalesce(p.full_name, p.email, r.edited_by::text) AS editor_name,
+              r.edited_at::text, r.before_snapshot, r.after_snapshot,
+              r.reversed_journal_entry_id::text, r.new_journal_entry_id::text
+         FROM public.invoice_revisions r
+         LEFT JOIN public.profiles p ON p.id = r.edited_by
+        WHERE r.document_type = $1 AND r.document_id = $2::uuid
+        ORDER BY r.revision_number DESC`,
+      [documentType, documentId],
+    );
+    return rows;
   }
 }

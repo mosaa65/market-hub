@@ -3,10 +3,11 @@
  *
  * جسر موحد لفواتير ومرتجعات المشتريات:
  *  1. يحاول إرسال الطلب إلى خادم NestJS Fastify المستقل أولاً عبر `nestApi.purchasing`.
- *  2. إذا تعذر الوصول لخادم NestJS المستقل، يعود تلقائياً (Graceful Fallback) إلى
- *     الدوال المدمجة دون تعطيل المعاملات.
+ *  2. إذا تعذر الوصول لخادم NestJS المستقل في الإنشاء/المرتجع فقط، يعود إلى الدوال المدمجة.
+ *  3. تعديل الفاتورة المعتمدة يتم حصرياً عبر NestJS Atomic Transaction لضمان عكس القيود والمخزون والمراجعة.
  */
 import { nestApi } from "@/lib/api/nest-client";
+import type { InvoiceRevisionRecord } from "@/lib/api/sales-bridge";
 import { createPurchaseFn } from "@/functions/purchasing/create-purchase";
 import { createPurchaseReturnFn } from "@/functions/purchasing/create-purchase-return";
 
@@ -23,6 +24,7 @@ export interface CreatePurchaseUnifiedArgs {
   bankAccountId?: string | null;
   paymentReference?: string | null;
   paymentMethodId?: string | null;
+  taxRecoverable?: boolean;
   inlineLandedCosts?: {
     splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
     costItems: Array<{
@@ -59,6 +61,24 @@ export interface CreatePurchaseUnifiedArgs {
   }>;
 }
 
+export type PurchaseEditContext = Awaited<ReturnType<typeof nestApi.purchasing.getEditContext>>;
+
+export interface UpdatePurchaseUnifiedArgs extends CreatePurchaseUnifiedArgs {
+  editReason: string;
+  expectedRevision?: number;
+}
+
+export interface UpdatePurchaseUnifiedResult {
+  invoiceId: string;
+  invoiceNumber: string;
+  revisionNumber: number;
+  total: number;
+  paid: number;
+  remaining: number;
+  reversedJournalEntryId: string | null;
+  newJournalEntryId: string | null;
+}
+
 export async function executePurchase(args: CreatePurchaseUnifiedArgs): Promise<{
   invoiceId: string;
   invoiceNumber?: string;
@@ -87,6 +107,53 @@ export async function executePurchase(args: CreatePurchaseUnifiedArgs): Promise<
 
   const res = await createPurchaseFn({ data: args as any });
   return { invoiceId: res.invoiceId };
+}
+
+export async function getPurchaseEditContext(invoiceId: string): Promise<PurchaseEditContext> {
+  return nestApi.purchasing.getEditContext(invoiceId);
+}
+
+export async function getPurchaseRevisions(invoiceId: string): Promise<InvoiceRevisionRecord[]> {
+  const res = await nestApi.purchasing.getRevisions(invoiceId);
+  return res.revisions ?? [];
+}
+
+export async function executeUpdatePurchase(
+  invoiceId: string,
+  args: UpdatePurchaseUnifiedArgs,
+): Promise<UpdatePurchaseUnifiedResult> {
+  const normalizedInlineCosts = args.inlineLandedCosts?.costItems?.length
+    ? {
+        splitMethod: args.inlineLandedCosts.splitMethod,
+        costItems: args.inlineLandedCosts.costItems.map((c) => ({
+          costTypeId: c.costTypeId ?? null,
+          description: c.description,
+          supplierId: c.supplierId ?? null,
+          amount: Number(c.amount),
+          taxRate: c.taxRate ?? 0,
+          paymentMethod: c.paymentMethod ?? "cash",
+          cashboxId: c.cashboxId ?? null,
+          bankAccountId: c.bankAccountId ?? null,
+          paymentReference: c.paymentReference ?? null,
+          sourceExpenseId: c.sourceExpenseId ?? null,
+        })),
+      }
+    : null;
+
+  const res = await nestApi.purchasing.updatePurchase(invoiceId, {
+    ...args,
+    inlineLandedCosts: normalizedInlineCosts,
+  });
+  return {
+    invoiceId: res.invoiceId,
+    invoiceNumber: res.invoiceNumber,
+    revisionNumber: res.revisionNumber,
+    total: res.total,
+    paid: res.paid,
+    remaining: res.remaining,
+    reversedJournalEntryId: res.reversedJournalEntryId,
+    newJournalEntryId: res.newJournalEntryId,
+  };
 }
 
 export async function executePurchaseReturn(args: {

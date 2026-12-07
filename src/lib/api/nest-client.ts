@@ -140,6 +140,10 @@ export const nestApi = {
       warehouseId: string;
       customerId?: string | null;
       paymentMethod: string;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentMethodId?: string | null;
+      paymentReference?: string | null;
       paid?: number | null;
       discount?: number | null;
       note?: string | null;
@@ -158,6 +162,7 @@ export const nestApi = {
         unitPrice: number;
         taxRate?: number | null;
         isService?: boolean;
+        name?: string | null;
         batchId?: string | null;
         batchNumber?: string | null;
         uomId?: string | null;
@@ -172,6 +177,157 @@ export const nestApi = {
         remaining: number;
       }>("sales", {
         method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    getEditContext: (invoiceId: string) =>
+      request<{
+        ok: true;
+        invoice: {
+          id: string;
+          invoice_number: string;
+          customer_id: string | null;
+          warehouse_id: string;
+          status: string;
+          payment_status: string;
+          subtotal: string;
+          discount: string;
+          tax: string;
+          total: string;
+          paid: string;
+          advance_applied: string;
+          payment_method: string;
+          cashbox_id: string | null;
+          bank_account_id: string | null;
+          payment_method_id: string | null;
+          payment_reference: string | null;
+          note: string | null;
+          created_at: string;
+          sale_date: string;
+          revision_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edit_reason: string | null;
+        };
+        items: Array<{
+          id: string;
+          product_id: string | null;
+          quantity: string;
+          entered_quantity: string | null;
+          unit_price: string;
+          entered_unit_price: string | null;
+          discount: string;
+          tax: string;
+          total: string;
+          description: string | null;
+          line_type: string | null;
+          stock_effect: string | null;
+          uom_id: string | null;
+          batch_id: string | null;
+          batch_number: string | null;
+          product_name: string | null;
+          product_name_ar: string | null;
+          sku: string | null;
+          tax_rate: string | null;
+          uom_label: string | null;
+        }>;
+        paymentSplits: Array<{
+          id: string;
+          method: string;
+          payment_method_id: string | null;
+          cashbox_id: string | null;
+          bank_account_id: string | null;
+          amount: string;
+          reference_no: string | null;
+        }>;
+        canEdit: boolean;
+        blockers: string[];
+        revisions: Array<{
+          id: string;
+          document_type: string;
+          document_id: string;
+          document_number: string;
+          revision_number: number;
+          edit_reason: string;
+          edited_by: string | null;
+          edited_by_name: string | null;
+          edited_at: string;
+          before_snapshot: Record<string, any>;
+          after_snapshot: Record<string, any>;
+          reversed_journal_entry_id: string | null;
+          new_journal_entry_id: string | null;
+        }>;
+      }>(`sales/${invoiceId}/edit-context`),
+
+    getRevisions: (invoiceId: string) =>
+      request<{
+        ok: true;
+        revisions: Array<{
+          id: string;
+          document_type: string;
+          document_id: string;
+          document_number: string;
+          revision_number: number;
+          edit_reason: string;
+          edited_by: string | null;
+          edited_by_name: string | null;
+          edited_at: string;
+          before_snapshot: Record<string, any>;
+          after_snapshot: Record<string, any>;
+          reversed_journal_entry_id: string | null;
+          new_journal_entry_id: string | null;
+        }>;
+      }>(`sales/${invoiceId}/revisions`),
+
+    updateSale: (
+      invoiceId: string,
+      dto: {
+        warehouseId: string;
+        customerId?: string | null;
+        paymentMethod: string;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentMethodId?: string | null;
+        paymentReference?: string | null;
+        paid?: number | null;
+        discount?: number | null;
+        note?: string | null;
+        saleDate?: string | null;
+        paymentSplits?: Array<{
+          method: string;
+          amount: number;
+          paymentMethodId?: string | null;
+          cashboxId?: string | null;
+          bankAccountId?: string | null;
+          reference?: string | null;
+        }> | null;
+        items: Array<{
+          productId?: string | null;
+          quantity: number;
+          unitPrice: number;
+          taxRate?: number | null;
+          isService?: boolean;
+          name?: string | null;
+          batchId?: string | null;
+          batchNumber?: string | null;
+          uomId?: string | null;
+        }>;
+        editReason: string;
+        expectedRevision?: number;
+      },
+    ) =>
+      request<{
+        ok: true;
+        invoiceId: string;
+        invoiceNumber: string;
+        revisionNumber: number;
+        total: number;
+        paid: number;
+        remaining: number;
+        reversedJournalEntryId: string | null;
+        newJournalEntryId: string | null;
+      }>(`sales/${invoiceId}`, {
+        method: "PUT",
         body: JSON.stringify(dto),
       }),
 
@@ -463,6 +619,193 @@ export const nestApi = {
         remaining: number;
       }>("purchasing/invoices", {
         method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    getEditContext: (invoiceId: string) =>
+      request<{
+        ok: true;
+        invoice: {
+          id: string;
+          invoice_number: string;
+          supplier_id: string | null;
+          warehouse_id: string;
+          status: string;
+          payment_status: string;
+          subtotal: string;
+          discount: string;
+          tax: string;
+          total: string;
+          paid: string;
+          advance_applied: string;
+          payment_method: string | null;
+          cashbox_id: string | null;
+          bank_account_id: string | null;
+          payment_method_id: string | null;
+          payment_reference: string | null;
+          note: string | null;
+          tax_recoverable: boolean;
+          additional_costs_total: string;
+          landed_cost_status: string;
+          created_at: string;
+          invoice_date: string;
+          revision_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edit_reason: string | null;
+        };
+        items: Array<{
+          id: string;
+          product_id: string | null;
+          quantity: string;
+          entered_quantity: string | null;
+          unit_cost: string;
+          entered_unit_cost: string | null;
+          discount: string;
+          tax: string;
+          total: string;
+          line_type: string | null;
+          stock_effect: string | null;
+          uom_id: string | null;
+          batch_number: string | null;
+          expiry_date: string | null;
+          allocated_additional_cost: string;
+          effective_unit_cost: string | null;
+          product_name: string | null;
+          product_name_ar: string | null;
+          sku: string | null;
+          tax_rate: string | null;
+          tracking: string | null;
+          uom_label: string | null;
+        }>;
+        paymentSplits: Array<{
+          id: string;
+          method: string;
+          payment_method_id: string | null;
+          cashbox_id: string | null;
+          bank_account_id: string | null;
+          amount: string;
+          reference: string | null;
+        }>;
+        inlineLandedCosts: {
+          voucherId: string;
+          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+          costItems: Array<{
+            costTypeId: string | null;
+            description: string;
+            supplierId: string | null;
+            amount: number;
+            taxRate: number;
+            paymentMethod: string;
+            cashboxId: string | null;
+            bankAccountId: string | null;
+            paymentReference: string | null;
+            sourceExpenseId: string | null;
+          }>;
+        } | null;
+        canEdit: boolean;
+        blockers: string[];
+        revisions: Array<{
+          id: string;
+          document_type: string;
+          document_id: string;
+          document_number: string;
+          revision_number: number;
+          edit_reason: string;
+          edited_by: string | null;
+          edited_by_name: string | null;
+          edited_at: string;
+          before_snapshot: Record<string, any>;
+          after_snapshot: Record<string, any>;
+          reversed_journal_entry_id: string | null;
+          new_journal_entry_id: string | null;
+        }>;
+      }>(`purchasing/invoices/${invoiceId}/edit-context`),
+
+    getRevisions: (invoiceId: string) =>
+      request<{
+        ok: true;
+        revisions: Array<{
+          id: string;
+          document_type: string;
+          document_id: string;
+          document_number: string;
+          revision_number: number;
+          edit_reason: string;
+          edited_by: string | null;
+          edited_by_name: string | null;
+          edited_at: string;
+          before_snapshot: Record<string, any>;
+          after_snapshot: Record<string, any>;
+          reversed_journal_entry_id: string | null;
+          new_journal_entry_id: string | null;
+        }>;
+      }>(`purchasing/invoices/${invoiceId}/revisions`),
+
+    updatePurchase: (
+      invoiceId: string,
+      dto: {
+        warehouseId: string;
+        supplierId: string;
+        paymentMethod: string;
+        invoiceDate?: string | null;
+        paid?: number | null;
+        discount?: number | null;
+        note?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentReference?: string | null;
+        paymentMethodId?: string | null;
+        taxRecoverable?: boolean;
+        inlineLandedCosts?: {
+          splitMethod: "BY_VALUE" | "BY_QUANTITY" | "BY_WEIGHT" | "MANUAL";
+          costItems: Array<{
+            costTypeId?: string | null;
+            description: string;
+            supplierId?: string | null;
+            amount: number;
+            taxRate?: number;
+            paymentMethod?: string;
+            cashboxId?: string | null;
+            bankAccountId?: string | null;
+            paymentReference?: string | null;
+            sourceExpenseId?: string | null;
+          }>;
+        } | null;
+        paymentSplits?: Array<{
+          method: string;
+          amount: number;
+          paymentMethodId?: string | null;
+          cashboxId?: string | null;
+          bankAccountId?: string | null;
+          reference?: string | null;
+        }> | null;
+        items: Array<{
+          productId?: string | null;
+          quantity: number;
+          unitCost: number;
+          taxRate?: number | null;
+          isService?: boolean;
+          batchNumber?: string | null;
+          expiryDate?: string | null;
+          uomId?: string | null;
+        }>;
+        editReason: string;
+        expectedRevision?: number;
+      },
+    ) =>
+      request<{
+        ok: true;
+        invoiceId: string;
+        invoiceNumber: string;
+        revisionNumber: number;
+        total: number;
+        paid: number;
+        remaining: number;
+        reversedJournalEntryId: string | null;
+        newJournalEntryId: string | null;
+      }>(`purchasing/invoices/${invoiceId}`, {
+        method: "PUT",
         body: JSON.stringify(dto),
       }),
 

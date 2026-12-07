@@ -32,8 +32,12 @@ import {
   FileText,
   AlertCircle,
   Truck,
+  Pencil,
+  History,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -106,6 +110,9 @@ interface Invoice {
   note?: string | null;
   cashbox_id?: string | null;
   bank_account_id?: string | null;
+  revision_count?: number;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
   suppliers: { name: string; phone?: string | null } | null;
   warehouses: { name: string; name_ar: string | null } | null;
 }
@@ -188,6 +195,8 @@ function PurchasesPage() {
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const { t, lang } = useI18n();
   const queryClient = useQueryClient();
+  const { hasRole } = useAuth();
+  const canEditInvoices = hasRole("accountant");
   const isRtl = lang === "ar";
   const { cashboxes } = useCashboxes();
   const { accounts: bankAccounts } = useCompanyBankAccounts();
@@ -205,7 +214,7 @@ function PurchasesPage() {
       const { data, error } = await supabase
         .from("purchase_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,suppliers(name,phone),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,suppliers(name,phone),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .limit(200);
@@ -228,6 +237,29 @@ function PurchasesPage() {
   const [directPrintInvoice, setDirectPrintInvoice] = useState<Invoice | null>(null);
   const [directPrintLines, setDirectPrintLines] = useState<Line[]>([]);
   const [landedCostInvoice, setLandedCostInvoice] = useState<Invoice | null>(null);
+  const [revisionsTarget, setRevisionsTarget] = useState<{
+    id: string;
+    number: string;
+  } | null>(null);
+
+  const canEditInvoiceRow = useCallback(
+    (inv: Invoice) =>
+      canEditInvoices &&
+      inv.status !== "draft" &&
+      inv.status !== "cancelled" &&
+      inv.status !== "returned",
+    [canEditInvoices],
+  );
+
+  const openEditInvoice = useCallback(
+    (inv: Invoice) => {
+      void navigate({
+        to: "/purchase-invoice",
+        search: { editId: inv.id },
+      });
+    },
+    [navigate],
+  );
 
   /*
    * Column-header sorting for the classic table, kept separate from the
@@ -673,6 +705,11 @@ function PurchasesPage() {
           <div className="flex flex-col py-0.5">
             <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
               <span>{inv.invoice_number}</span>
+              {(inv.revision_count ?? 1) > 1 && (
+                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0 font-mono text-[9px] font-bold text-amber-600 dark:text-amber-400">
+                  v{toSystemDigits(inv.revision_count ?? 1)}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -814,9 +851,29 @@ function PurchasesPage() {
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: "w-[130px]",
+        width: "w-[180px]",
         cell: (inv) => (
           <div className="inline-flex items-center gap-1 pe-2" onClick={(e) => e.stopPropagation()}>
+            {canEditInvoiceRow(inv) && (
+              <button
+                type="button"
+                onClick={() => openEditInvoice(inv)}
+                className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition"
+                title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            )}
+            {(inv.revision_count ?? 1) > 1 && (
+              <button
+                type="button"
+                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+                className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
+                title={isRtl ? "سجل التعديلات" : "Revision history"}
+              >
+                <History className="h-4 w-4" />
+              </button>
+            )}
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -861,7 +918,7 @@ function PurchasesPage() {
     );
 
     return cols;
-  }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId, resolveInvoiceVessel]);
+  }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId, resolveInvoiceVessel, canEditInvoices]);
 
   return (
     <div className="flex items-start gap-4">
@@ -1175,6 +1232,23 @@ function PurchasesPage() {
                                     showTime
                                   />
                                   <div className="shrink-0">{statusBadge(inv.status)}</div>
+                                  {(inv.revision_count ?? 1) > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setRevisionsTarget({
+                                          id: inv.id,
+                                          number: inv.invoice_number,
+                                        });
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                                      title={isRtl ? "سجل التعديلات" : "View revisions"}
+                                    >
+                                      <History className="size-2.5" />
+                                      <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -1245,7 +1319,10 @@ function PurchasesPage() {
 
                           {/* Actions Footer */}
                           <div
-                            className="mt-3.5 grid grid-cols-5 place-items-center gap-1 border-t border-border/60 pt-3"
+                            className={cn(
+                              "mt-3.5 grid place-items-center gap-1 border-t border-border/60 pt-3",
+                              canEditInvoiceRow(inv) ? "grid-cols-6" : "grid-cols-5",
+                            )}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <div className="contents">
@@ -1315,6 +1392,17 @@ function PurchasesPage() {
                               >
                                 <Eye className="size-4" />
                               </button>
+                              {canEditInvoiceRow(inv) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditInvoice(inv)}
+                                  aria-label={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                                  className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/5 text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/15 sm:size-9"
+                                  title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                                >
+                                  <Pencil className="size-4" />
+                                </button>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -1367,6 +1455,22 @@ function PurchasesPage() {
                                   {inv.invoice_number}
                                 </span>
                                 <div className="shrink-0">{statusBadge(inv.status)}</div>
+                                {(inv.revision_count ?? 1) > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setRevisionsTarget({
+                                        id: inv.id,
+                                        number: inv.invoice_number,
+                                      });
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                                  >
+                                    <History className="size-2.5" />
+                                    <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
+                                  </button>
+                                )}
                                 <div className="inline-flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                                   <span className="truncate">{pmLabel(inv.payment_method)}</span>
                                   {resolveInvoiceVessel(inv) && (
@@ -1453,6 +1557,16 @@ function PurchasesPage() {
                               >
                                 <Printer className="h-4 w-4" />
                               </button>
+                              {canEditInvoiceRow(inv) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditInvoice(inv)}
+                                  className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition"
+                                  title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void openInvoice(inv)}
@@ -1496,6 +1610,9 @@ function PurchasesPage() {
                   note: selected.note,
                   warehouseName: whName(selected.warehouses),
                   vesselName: resolveInvoiceVessel(selected),
+                  revision_count: selected.revision_count,
+                  last_edited_at: selected.last_edited_at,
+                  last_edit_reason: selected.last_edit_reason,
                 }
               : null
           }
@@ -1539,6 +1656,32 @@ function PurchasesPage() {
               setSelected(null);
             }
           }}
+          onEditInvoice={
+            selected && canEditInvoiceRow(selected)
+              ? () => {
+                  const target = selected;
+                  setSelected(null);
+                  openEditInvoice(target);
+                }
+              : undefined
+          }
+          onViewRevisions={
+            selected
+              ? () => {
+                  setRevisionsTarget({ id: selected.id, number: selected.invoice_number });
+                }
+              : undefined
+          }
+        />
+
+        <InvoiceRevisionsDrawer
+          open={Boolean(revisionsTarget)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setRevisionsTarget(null);
+          }}
+          type="purchase"
+          invoiceId={revisionsTarget?.id ?? null}
+          invoiceNumber={revisionsTarget?.number ?? null}
         />
 
         {/* Direct print modal when opened from card or table */}

@@ -27,6 +27,8 @@ import {
   ShieldCheck,
   RefreshCw,
   Truck,
+  Pencil,
+  History,
 } from "lucide-react";
 import {
   Sheet,
@@ -84,6 +86,9 @@ export interface VortexInvoiceDetailsSheetProps {
     note?: string | null;
     warehouseName?: string | null;
     vesselName?: string | null;
+    revision_count?: number | null;
+    last_edited_at?: string | null;
+    last_edit_reason?: string | null;
   } | null;
   party: VortexInvoiceParty;
   items: VortexInvoiceItem[];
@@ -100,6 +105,8 @@ export interface VortexInvoiceDetailsSheetProps {
   copyInvoiceNumber?: (invoiceNumber: string, id: string) => void;
   copiedInvoiceId?: string | null;
   onAddLandedCosts?: () => void;
+  onEditInvoice?: () => void;
+  onViewRevisions?: () => void;
 }
 
 export function VortexInvoiceDetailsSheet({
@@ -122,6 +129,8 @@ export function VortexInvoiceDetailsSheet({
   copyInvoiceNumber,
   copiedInvoiceId,
   onAddLandedCosts,
+  onEditInvoice,
+  onViewRevisions,
 }: VortexInvoiceDetailsSheetProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -287,6 +296,14 @@ export function VortexInvoiceDetailsSheet({
                   <SheetTitle className="text-lg sm:text-xl font-black text-foreground tracking-tight font-mono">
                     {invoice.invoice_number}
                   </SheetTitle>
+                  {(invoice.revision_count ?? 1) > 1 && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                      <History className="size-3" />
+                      {isRtl
+                        ? `معدّلة v${toSystemDigits(invoice.revision_count ?? 1)}`
+                        : `Edited v${invoice.revision_count}`}
+                    </span>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -330,7 +347,42 @@ export function VortexInvoiceDetailsSheet({
 
         {/* ─── Scrollable Body ─── */}
         <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5 custom-scrollbar">
-          <div className="flex justify-start">{renderStatusBadge()}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>{renderStatusBadge()}</div>
+            {(invoice.revision_count ?? 1) > 1 && onViewRevisions && (
+              <button
+                type="button"
+                onClick={onViewRevisions}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+              >
+                <History className="size-3.5" />
+                <span>
+                  {isRtl
+                    ? `عرض سجل التعديلات (${toSystemDigits((invoice.revision_count ?? 1) - 1)})`
+                    : `View Revisions (${(invoice.revision_count ?? 1) - 1})`}
+                </span>
+              </button>
+            )}
+          </div>
+          {(invoice.revision_count ?? 1) > 1 && invoice.last_edit_reason && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-3.5 py-2.5 text-xs space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                <span className="flex items-center gap-1.5">
+                  <History className="size-3.5" />
+                  {isRtl ? "آخر تعديل معتمد على الفاتورة" : "Last Approved Edit"}
+                </span>
+                {invoice.last_edited_at && (
+                  <VortexDateBadge
+                    date={invoice.last_edited_at}
+                    variant="subtle"
+                    size="sm"
+                    showTime
+                  />
+                )}
+              </div>
+              <p className="text-foreground/90">{invoice.last_edit_reason}</p>
+            </div>
+          )}
           {/* 1. Financial Overview Cards (MiniStats style) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             <div className="rounded-2xl border border-border/70 bg-card p-3.5 space-y-0.5">
@@ -644,8 +696,32 @@ export function VortexInvoiceDetailsSheet({
               )}
             </div>
 
-            {/* Primary Actions: Print, Collect, Close */}
-            <div className="flex items-center gap-2 justify-end">
+            {/* Primary Actions: Edit, Revisions, Collect, Print, Landed Costs, Close */}
+            <div className="flex flex-wrap items-center gap-2 justify-end">
+              {onEditInvoice && invoice.status !== "draft" && invoice.status !== "cancelled" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onEditInvoice}
+                  className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                >
+                  <Pencil className="size-3.5 shrink-0" />
+                  <span>{isRtl ? "تعديل الفاتورة" : "Edit Invoice"}</span>
+                </Button>
+              )}
+
+              {onViewRevisions && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={onViewRevisions}
+                  className="rounded-xl h-9 gap-1.5 text-xs"
+                >
+                  <History className="size-3.5 shrink-0" />
+                  <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                </Button>
+              )}
+
               {onQuickCollect && remaining > 0 && invoice.status !== "cancelled" && (
                 <Button
                   size="sm"
