@@ -371,7 +371,7 @@ export function renderMillingMasterTemplate(
             isDelivery
               ? `<th style="text-align: center;">المسلَّم الآن</th>
                  <th style="text-align: left;">بيان التسليم والملاحظات</th>`
-                : `<th>المواصفات</th>
+              : `<th>المواصفات</th>
                   <th style="text-align: center;">العدد</th>
                  <th style="text-align: left;">سعر الوحدة</th>
                  <th style="text-align: left;">الإجمالي</th>`
@@ -605,11 +605,11 @@ export function renderMillingThermalTemplate(
         const grainName = line.product.replace(/^حبوب مستلمة:\s*/i, "");
         const quantity = Number(line.qty) || 0;
         const weight = Number(line.remainingKg ?? line.currentKg ?? 0);
-        const isBagQuantity = line.unit === "كيس";
+        const isBagQuantity = line.unit === "كيس" || !line.unit;
         const quantityText = isBagQuantity
           ? formatReceiptNumber(quantity)
-          : `${formatReceiptNumber(quantity)} ${esc(line.unit || "كجم")}`;
-        const weightText = `${formatReceiptNumber(weight || (line.unit === "كجم" ? quantity : 0))} كجم`;
+          : `${formatReceiptNumber(quantity)} ${esc(line.unit)}`;
+        const weightText = weight > 0 ? `${formatReceiptNumber(weight)} كجم` : "—";
 
         return `<div class="grain-card">
           <div class="grain-detail-row"><span>نوع الحبوب:</span><strong>${esc(grainName)}</strong></div>

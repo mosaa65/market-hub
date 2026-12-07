@@ -858,13 +858,13 @@ export function buildMillingDocumentUnifiedDoc(
     lines.push({
       product: `حبوب مستلمة: ${g.nameAr}`,
       qty: g.bagsReceived > 0 ? g.bagsReceived : g.kgReceived,
-      unit: g.bagsReceived > 0 ? "كيس" : "كجم",
+      unit: "", // أصناف أمانات بدون نص وحدة
       price: 0,
       total: 0,
       remainingKg: g.kgReceived,
       note:
         g.bagsReceived > 0
-          ? `${g.bagsReceived} كيس${bagSize ? ` سعة ${bagSize} كجم` : ""} (إجمالي ${g.kgReceived.toLocaleString()} كجم) — المتبقي غير المطحون: ${g.bagsRemaining} كيس`
+          ? `${g.bagsReceived}${bagSize ? ` سعة ${bagSize} كجم` : ""} (إجمالي ${g.kgReceived.toLocaleString()} كجم) — المتبقي غير المطحون: ${g.bagsRemaining}`
           : `إجمالي ${g.kgReceived.toLocaleString()} كجم — المتبقي غير المطحون: ${g.kgRemaining.toLocaleString()} كجم`,
     });
   }
@@ -882,7 +882,7 @@ export function buildMillingDocumentUnifiedDoc(
             : out.bagsProduced > 0
               ? out.bagsProduced
               : out.kgProduced,
-        unit: out.bagsProduced > 0 ? "كيس" : "كجم",
+        unit: "", // أصناف أمانات بدون نص وحدة
         previousQty: out.bagsProduced,
         remainingQty: out.bagsRemaining,
         previousKg: out.kgProduced,
@@ -890,7 +890,7 @@ export function buildMillingDocumentUnifiedDoc(
         currentKg: deliveredKg,
         price: 0,
         total: 0,
-        note: `المسجل: ${out.bagsProduced} كيس | المسلّم: ${out.bagsDelivered} كيس | المتبقي: ${out.bagsRemaining} كيس`,
+        note: `المسجل: ${out.bagsProduced} | المسلّم: ${out.bagsDelivered} | المتبقي: ${out.bagsRemaining}`,
       });
     }
   }
@@ -1421,7 +1421,7 @@ export function custodyVoucherToDoc(v: CustodyVoucherData): UnifiedDocumentData 
     lines: v.lines.map((l: any) => ({
       product: l.item,
       qty: l.bags > 0 ? l.bags : l.kg,
-      unit: l.bags > 0 ? "كيس" : "كجم",
+      unit: "", // أصناف أمانات بدون نص وحدة
       price: 0,
       total: 0,
       note: l.note || (l.bags > 0 && l.kg > 0 ? `${l.kg} كجم` : undefined),
@@ -1488,7 +1488,7 @@ export function buildCustodyDeliveryDoc({
     lines: lines.map((l) => ({
       product: l.itemName,
       qty: l.deliveredBags > 0 ? l.deliveredBags : l.deliveredKg,
-      unit: l.unit ?? (l.deliveredBags > 0 ? "كيس" : "كجم"),
+      unit: l.unit ?? "", // أصناف أمانات بدون نص وحدة
       price: 0,
       total: 0,
       previousQty: l.previousBags,

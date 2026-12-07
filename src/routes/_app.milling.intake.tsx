@@ -806,9 +806,7 @@ function MillingIntakePage() {
                             className="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2 py-0.5 text-xs"
                           >
                             <span className="font-semibold text-foreground">{b.name_ar}:</span>
-                            <span className="font-bold text-primary">
-                              {fmtNum(b.bags_balance)}
-                            </span>
+                            <span className="font-bold text-primary">{fmtNum(b.bags_balance)}</span>
                             <span className="text-muted-foreground">
                               ({fmtNum(b.kg_balance)} كجم)
                             </span>
@@ -1068,7 +1066,7 @@ function MillingIntakePage() {
                                   }
                                 }}
                                 placeholder="0"
-                                className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-7 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
+                                className="h-9 w-full rounded-lg border border-border bg-background px-2 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
                               />
                             </div>
                           </div>
