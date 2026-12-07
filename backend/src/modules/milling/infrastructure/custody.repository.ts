@@ -61,27 +61,36 @@ export class CustodyRepository {
   async lockCustodyBalance(
     tx: PoolClient,
     customerId: string,
+    warehouseId: string,
     itemId: string,
   ): Promise<{ kg: number; bags: number }> {
-    // B6: قفل الرصيد بالوزن والأكياس معًا — سابقًا كان يجمع kg فقط،
-    // فعملية بأكياس بلا وزن تمر بلا حاجب كافٍ.
+    // قفل الرصيد بالعميل والمستودع والصنف معًا، لتجنب استخدام رصيد من مستودع آخر.
     const { rows } = await tx.query<{ balance_kg: string | null; balance_bags: string | null }>(
       `WITH locked_rows AS (
           SELECT kg_in, kg_out, bags_in, bags_out
             FROM public.custody_ledger
-           WHERE customer_id = $1::uuid AND item_id = $2::uuid
+           WHERE customer_id = $1::uuid
+             AND warehouse_id = $2::uuid
+             AND item_id = $3::uuid
              FOR UPDATE
        )
        SELECT
             coalesce(sum(kg_in - kg_out), 0)::text AS balance_kg,
             coalesce(sum(bags_in - bags_out), 0)::text AS balance_bags
          FROM locked_rows`,
-      [customerId, itemId],
+      [customerId, warehouseId, itemId],
     );
     return {
       kg: rows[0]?.balance_kg ? Number(rows[0].balance_kg) : 0,
       bags: rows[0]?.balance_bags ? Number(rows[0].balance_bags) : 0,
     };
+  }
+
+  async companyAllowsNegativeCustodyDelivery(tx: PoolClient): Promise<boolean> {
+    const { rows } = await tx.query<{ allow_negative_custody_delivery: boolean | null }>(
+      "SELECT allow_negative_custody_delivery FROM public.company_settings WHERE id = 1 FOR SHARE",
+    );
+    return rows[0]?.allow_negative_custody_delivery ?? false;
   }
 }
 

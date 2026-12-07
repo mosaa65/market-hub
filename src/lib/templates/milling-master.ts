@@ -574,8 +574,8 @@ export function renderMillingThermalTemplate(
         ${
           !isDelivery && l.previousQty !== undefined
             ? `<div style="display: flex; justify-content: space-between; font-size: 10px; color: #64748b; margin-top: 2px;">
-                <span>السابق: ${l.previousQty}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}</span>
-                <span style="color: #b45309; font-weight: bold;">المتبقي: ${l.remainingQty ?? 0}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}</span>
+                <span>السابق: ${l.previousQty}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}${l.previousKg !== undefined ? ` / ${l.previousKg} كجم` : ""}</span>
+                <span style="color: #b45309; font-weight: bold;">المتبقي: ${l.remainingQty ?? 0}${displayedUnit ? ` ${esc(displayedUnit)}` : ""}${l.remainingKg !== undefined ? ` / ${l.remainingKg} كجم` : ""}</span>
               </div>`
             : ""
         }

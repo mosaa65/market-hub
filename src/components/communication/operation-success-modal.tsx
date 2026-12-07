@@ -11,6 +11,7 @@ import {
   Copy,
   Send,
   Sparkles,
+  Package,
 } from "lucide-react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
@@ -360,6 +361,45 @@ export function OperationSuccessModal({
               />
               <div className="w-10 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
             </label>
+          </div>
+        )}
+
+        {/* Remaining Custody Balance Section */}
+        {millingContext?.fullRemainingBalances && (
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 space-y-2 text-xs shadow-xs">
+            <div className="flex items-center gap-2 pb-1 border-b border-primary/10">
+              <Package className="size-4 text-primary" />
+              <span className="font-bold text-foreground">
+                {isAr ? "كشف رصيد الأمانات المتبقي" : "Remaining Custody Balance"}
+              </span>
+            </div>
+            {millingContext.fullRemainingBalances.length === 0 ? (
+              <p className="font-bold text-emerald-600 dark:text-emerald-400">
+                {isAr
+                  ? "تم تسليم كامل الرصيد — لا توجد أمانات متبقية."
+                  : "All balance delivered — no remaining custody."}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {millingContext.fullRemainingBalances.map((balance, index) => {
+                  const bags = Number(balance.remainingBags) || 0;
+                  const kg = Number(balance.remainingWeightKg) || 0;
+                  return (
+                    <div
+                      key={`${balance.name}-${index}`}
+                      className="flex items-center justify-between gap-3 rounded-xl bg-background/70 px-3 py-2"
+                    >
+                      <span className="font-bold text-foreground">{balance.name}</span>
+                      <span className="font-mono font-bold text-primary whitespace-nowrap">
+                        {bags !== 0 && `${toSystemDigits(bags.toLocaleString("en-US"))} ${isAr ? "كيس" : "bags"}`}
+                        {bags !== 0 && kg !== 0 ? " — " : ""}
+                        {kg !== 0 && `${toSystemDigits(kg.toLocaleString("en-US"))} ${isAr ? "كجم" : "kg"}`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
