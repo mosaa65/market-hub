@@ -374,7 +374,7 @@ export function ExpenseRegister({
       {
         key: "status",
         header: ar ? "الحالة" : "Status",
-        width: "w-[120px]",
+        width: "w-[150px]",
         cell: (row) => (
           <ExpenseStatusBadge
             status={row.status}
@@ -541,35 +541,37 @@ export function ExpenseRegister({
           </div>
         ) : null}
 
-        <RecordsToolbar
-          searchValue={searchText}
-          onSearchChange={setSearchText}
-          searchPlaceholder={t("expenses.search_placeholder")}
-          resultCount={rows.length}
-          activeFilterCount={activeCount}
-          onFilterOpen={() => setFilterOpen(true)}
-          viewMode={viewMode}
-          onViewModeChange={setViewMode}
-          viewModes={["table", "list", "cards"]}
-          compactSearch
-          /* الإجراء الأساسي يبقى ظاهرًا داخل الشريط الثابت: رأس الصفحة يمرّ
-           * مع التمرير فيختفي زر «مصروف جديد» في السجلات الطويلة. */
-          action={
-            <Button size="sm" onClick={onCreate} className="shrink-0">
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">{t("expenses.new")}</span>
-            </Button>
-          }
-        >
-          <QuickFilterBar
-            items={quickFilterItems}
-            value={quickFilterValue}
-            onChange={applyQuickFilter}
-            ariaLabel={t("common.filter")}
-          />
-        </RecordsToolbar>
-
         <RecordsView<ExpenseListRow>
+          toolbar={
+            <RecordsToolbar
+              sticky={false}
+              searchValue={searchText}
+              onSearchChange={setSearchText}
+              searchPlaceholder={t("expenses.search_placeholder")}
+              resultCount={rows.length}
+              activeFilterCount={activeCount}
+              onFilterOpen={() => setFilterOpen(true)}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+              viewModes={["table", "list", "cards"]}
+              compactSearch
+              /* الإجراء الأساسي يبقى ظاهرًا داخل الشريط الثابت: رأس الصفحة يمرّ
+               * مع التمرير فيختفي زر «مصروف جديد» في السجلات الطويلة. */
+              action={
+                <Button size="sm" onClick={onCreate} className="shrink-0">
+                  <Plus className="size-4" />
+                  <span className="hidden sm:inline">{t("expenses.new")}</span>
+                </Button>
+              }
+            >
+              <QuickFilterBar
+                items={quickFilterItems}
+                value={quickFilterValue}
+                onChange={applyQuickFilter}
+                ariaLabel={t("common.filter")}
+              />
+            </RecordsToolbar>
+          }
           rows={rows}
           getRowId={(row) => row.id}
           viewMode={viewMode}
@@ -583,6 +585,7 @@ export function ExpenseRegister({
           loadingMore={isFetchingNextPage}
           totalCount={totalCount ?? summary?.total_count}
           columns={columns}
+          minWidth={980}
           sort={sort}
           onSortChange={setSort}
           onRowClick={(row) => onOpen(row)}

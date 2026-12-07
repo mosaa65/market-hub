@@ -1109,6 +1109,27 @@ function CustodyProductsPage() {
         />
 
         {/* ─── Unified records toolbar: search + filters + sort + view + columns ─── */}
+        <RecordsFilterPanel
+          open={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          definitions={filterDefinitions}
+          values={filters}
+          onSubmit={(next) => {
+            setFilters(next);
+            setFiltersOpen(false);
+          }}
+        />
+        <RecordsSortPanel
+          open={sortOpen}
+          onClose={() => setSortOpen(false)}
+          options={sortOptions}
+          value={sort?.key ?? ""}
+          onSubmit={(value) => {
+            setSort(value ? { key: value, direction: sort?.direction ?? "asc" } : null);
+            setSortOpen(false);
+          }}
+        />
+
         <RecordsView<CustodyProduct>
           rows={sortedRows}
           getRowId={(row) => row.id}
@@ -1170,126 +1191,93 @@ function CustodyProductsPage() {
               </RecordsToolbar>
             </div>
           }
+          columns={dataColumns}
+          sort={sort}
+          onSortChange={setSort}
+          refreshing={isFetching && !isLoading}
+          totalCount={sortedRows.length}
+          minWidth={760}
+          horizontalScroll={tableUsesHorizontalScroll}
+          onRowClick={(p) => setDetail(p)}
+          empty={{
+            icon: <Package />,
+            title: isAr ? "لا توجد أصناف" : "No items",
+            description: isAr
+              ? "ابدأ بإضافة أول صنف أمانة."
+              : "Start by adding the first custody item.",
+            action: (
+              <Button size="sm" icon={<Plus />} onClick={openNew}>
+                {t("common.new")}
+              </Button>
+            ),
+          }}
           customContent={
-            <>
-              <RecordsFilterPanel
-                open={filtersOpen}
-                onClose={() => setFiltersOpen(false)}
-                definitions={filterDefinitions}
-                values={filters}
-                onSubmit={(next) => {
-                  setFilters(next);
-                  setFiltersOpen(false);
-                }}
-              />
-              <RecordsSortPanel
-                open={sortOpen}
-                onClose={() => setSortOpen(false)}
-                options={sortOptions}
-                value={sort?.key ?? ""}
-                onSubmit={(value) => {
-                  setSort(value ? { key: value, direction: sort?.direction ?? "asc" } : null);
-                  setSortOpen(false);
-                }}
-              />
-
-              {/* ─── Main Records View: cards / list / table ─── */}
-              {viewMode === "cards" ? (
-                <div className="space-y-4">
-                  {isLoading ? (
-                    <RecordsSkeleton mode="cards" />
-                  ) : error && products.length === 0 ? (
-                    loadError
-                  ) : sortedRows.length === 0 ? (
-                    emptyState
-                  ) : (
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4">
-                      {sortedRows.map((p) => (
-                        <div
-                          key={p.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setDetail(p)}
-                          onKeyDown={(e) => {
-                            if (e.key !== "Enter" && e.key !== " ") return;
-                            if (e.target !== e.currentTarget) return;
-                            e.preventDefault();
-                            setDetail(p);
-                          }}
-                          className="cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          {renderCard(p)}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : viewMode === "list" ? (
-                <div className="space-y-3">
-                  {isLoading ? (
-                    <RecordsSkeleton mode="list" />
-                  ) : error && products.length === 0 ? (
-                    loadError
-                  ) : sortedRows.length === 0 ? (
-                    emptyState
-                  ) : (
-                    <div className="space-y-2.5">
-                      {sortedRows.map((p) => (
-                        <div
-                          key={p.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setDetail(p)}
-                          onKeyDown={(e) => {
-                            if (e.key !== "Enter" && e.key !== " ") return;
-                            if (e.target !== e.currentTarget) return;
-                            e.preventDefault();
-                            setDetail(p);
-                          }}
-                          className="cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                        >
-                          {renderListRow(p)}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="panel-elevated -mx-1 sm:mx-0 overflow-clip rounded-2xl border border-border/70">
-                  <DataTable
-                    className="px-0"
-                    columns={dataColumns}
-                    rows={sortedRows}
-                    rowKey={(p) => p.id}
-                    loading={isLoading}
-                    initialLoading={isLoading}
-                    refreshing={isFetching && !isLoading}
-                    error={(error as Error) ?? null}
-                    onRetry={() => void refetch()}
-                    sort={sort}
-                    onSortChange={setSort}
-                    totalCount={sortedRows.length}
-                    minWidth={760}
-                    horizontalScroll={tableUsesHorizontalScroll}
-                    stickyHeader
-                    stickyTop="var(--records-toolbar-height, 0px)"
-                    onRowClick={(p) => setDetail(p)}
-                    empty={{
-                      icon: <Package />,
-                      title: isAr ? "لا توجد أصناف" : "No items",
-                      description: isAr
-                        ? "ابدأ بإضافة أول صنف أمانة."
-                        : "Start by adding the first custody item.",
-                      action: (
-                        <Button size="sm" icon={<Plus />} onClick={openNew}>
-                          {t("common.new")}
-                        </Button>
-                      ),
-                    }}
-                  />
-                </div>
-              )}
-            </>
+            viewMode === "table" ? undefined : (
+              <>
+                {/* ─── Cards / list (table goes through the shared RecordsView path) ─── */}
+                {viewMode === "cards" ? (
+                  <div className="space-y-4">
+                    {isLoading ? (
+                      <RecordsSkeleton mode="cards" />
+                    ) : error && products.length === 0 ? (
+                      loadError
+                    ) : sortedRows.length === 0 ? (
+                      emptyState
+                    ) : (
+                      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4">
+                        {sortedRows.map((p) => (
+                          <div
+                            key={p.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setDetail(p)}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter" && e.key !== " ") return;
+                              if (e.target !== e.currentTarget) return;
+                              e.preventDefault();
+                              setDetail(p);
+                            }}
+                            className="cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          >
+                            {renderCard(p)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : viewMode === "list" ? (
+                  <div className="space-y-3">
+                    {isLoading ? (
+                      <RecordsSkeleton mode="list" />
+                    ) : error && products.length === 0 ? (
+                      loadError
+                    ) : sortedRows.length === 0 ? (
+                      emptyState
+                    ) : (
+                      <div className="space-y-2.5">
+                        {sortedRows.map((p) => (
+                          <div
+                            key={p.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setDetail(p)}
+                            onKeyDown={(e) => {
+                              if (e.key !== "Enter" && e.key !== " ") return;
+                              if (e.target !== e.currentTarget) return;
+                              e.preventDefault();
+                              setDetail(p);
+                            }}
+                            className="cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                          >
+                            {renderListRow(p)}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </>
+            )
           }
         />
 
