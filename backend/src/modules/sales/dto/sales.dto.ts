@@ -29,6 +29,7 @@ export const createSaleSchema = z.object({
   cashboxId: z.string().uuid().nullable().optional(),
   bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
   paid: z.number().min(0).nullable().optional(),
   discount: z.number().min(0).nullable().optional(),
   note: z.string().nullable().optional(),
@@ -42,6 +43,17 @@ export const createSaleSchema = z.object({
 });
 
 export class CreateSaleDto extends createZodDto(createSaleSchema) {}
+
+export const updateSaleSchema = createSaleSchema.extend({
+  editReason: z
+    .string()
+    .trim()
+    .min(3, { message: "يجب كتابة سبب التعديل (3 أحرف على الأقل)" })
+    .max(500, { message: "سبب التعديل طويل جداً" }),
+  expectedRevision: z.number().int().min(1).optional(),
+});
+
+export class UpdateSaleDto extends createZodDto(updateSaleSchema) {}
 
 export const returnLineSchema = z.object({
   invoiceItemId: z.string().uuid().nullable().optional(),

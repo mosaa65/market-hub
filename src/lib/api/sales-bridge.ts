@@ -1,7 +1,7 @@
 /**
  * Sales Execution Bridge
  *
- * جسر موحد لتنفيذ فواتير المبيعات والمرتجعات ونقاط الولاء.
+ * جسر موحد لتنفيذ وتعديل فواتير المبيعات والمرتجعات ونقاط الولاء.
  * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
  * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
  */
@@ -14,6 +14,7 @@ export interface CreateSaleUnifiedArgs {
   cashboxId?: string | null;
   bankAccountId?: string | null;
   paymentMethodId?: string | null;
+  paymentReference?: string | null;
   paid?: number | null;
   discount?: number | null;
   note?: string | null;
@@ -47,6 +48,40 @@ export interface CreateSaleUnifiedResult {
   total?: number;
 }
 
+export interface InvoiceRevisionRecord {
+  id: string;
+  document_type: string;
+  document_id: string;
+  document_number: string;
+  revision_number: number;
+  edit_reason: string;
+  edited_by: string | null;
+  edited_by_name: string | null;
+  edited_at: string;
+  before_snapshot: Record<string, any>;
+  after_snapshot: Record<string, any>;
+  reversed_journal_entry_id: string | null;
+  new_journal_entry_id: string | null;
+}
+
+export type SaleEditContext = Awaited<ReturnType<typeof nestApi.sales.getEditContext>>;
+
+export interface UpdateSaleUnifiedArgs extends CreateSaleUnifiedArgs {
+  editReason: string;
+  expectedRevision?: number;
+}
+
+export interface UpdateSaleUnifiedResult {
+  invoiceId: string;
+  invoiceNumber: string;
+  revisionNumber: number;
+  total: number;
+  paid: number;
+  remaining: number;
+  reversedJournalEntryId: string | null;
+  newJournalEntryId: string | null;
+}
+
 export async function executeSale(args: CreateSaleUnifiedArgs): Promise<CreateSaleUnifiedResult> {
   const res = await nestApi.sales.createSale(args);
   return {
@@ -55,5 +90,31 @@ export async function executeSale(args: CreateSaleUnifiedArgs): Promise<CreateSa
     paid: res.paid,
     remaining: res.remaining,
     total: res.total,
+  };
+}
+
+export async function getSaleEditContext(invoiceId: string): Promise<SaleEditContext> {
+  return nestApi.sales.getEditContext(invoiceId);
+}
+
+export async function getSaleRevisions(invoiceId: string): Promise<InvoiceRevisionRecord[]> {
+  const res = await nestApi.sales.getRevisions(invoiceId);
+  return res.revisions ?? [];
+}
+
+export async function executeUpdateSale(
+  invoiceId: string,
+  args: UpdateSaleUnifiedArgs,
+): Promise<UpdateSaleUnifiedResult> {
+  const res = await nestApi.sales.updateSale(invoiceId, args);
+  return {
+    invoiceId: res.invoiceId,
+    invoiceNumber: res.invoiceNumber,
+    revisionNumber: res.revisionNumber,
+    total: res.total,
+    paid: res.paid,
+    remaining: res.remaining,
+    reversedJournalEntryId: res.reversedJournalEntryId,
+    newJournalEntryId: res.newJournalEntryId,
   };
 }

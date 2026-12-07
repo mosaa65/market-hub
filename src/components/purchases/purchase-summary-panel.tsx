@@ -68,6 +68,8 @@ export interface PurchaseSummaryPanelProps {
   landedCostsTotal?: number;
   landedCostsCount?: number;
   onOpenLandedCosts?: () => void;
+  isEditMode?: boolean;
+  submitLabel?: string;
 }
 
 const stepLabel =
@@ -111,12 +113,20 @@ export function PurchaseSummaryPanel({
   landedCostsTotal = 0,
   landedCostsCount = 0,
   onOpenLandedCosts,
+  isEditMode = false,
+  submitLabel,
 }: PurchaseSummaryPanelProps) {
   const selected = suppliers.find((s) => s.id === supplierId);
   const isBalanced = remaining === 0;
   const discountN = Math.max(0, Number(discount) || 0);
   const grandTotal = Math.max(0, Math.round((total + landedCostsTotal) * 100) / 100);
   const [showAdditional, setShowAdditional] = React.useState(Boolean(note || discount));
+
+  React.useEffect(() => {
+    if (note.trim() || (Number(discount) || 0) > 0) {
+      setShowAdditional(true);
+    }
+  }, [note, discount]);
 
   // Alt+1 = سداد كامل، Alt+2 = آجل بالكامل
   React.useEffect(() => {
@@ -472,7 +482,14 @@ export function PurchaseSummaryPanel({
               <CheckCircle2 className="size-4" />
             )}
             <span className="truncate">
-              {isRtl ? "تسجيل فاتورة المشتريات" : "Post purchase invoice"}
+              {submitLabel ??
+                (isEditMode
+                  ? isRtl
+                    ? "مراجعة وحفظ التعديل"
+                    : "Review & Save Edit"
+                  : isRtl
+                    ? "تسجيل فاتورة المشتريات"
+                    : "Post purchase invoice")}
             </span>
             <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
               Ctrl+↵

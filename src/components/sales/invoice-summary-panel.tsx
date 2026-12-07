@@ -91,6 +91,8 @@ export interface InvoiceSummaryPanelProps {
   onDateChange: (value: string) => void;
   /** اسم المستودع المكتوب في ترويسة المستند. */
   warehouseLabel: string;
+  isEditMode?: boolean;
+  submitLabel?: string;
   className?: string;
 }
 
@@ -135,6 +137,8 @@ export function InvoiceSummaryPanel({
   date,
   onDateChange,
   warehouseLabel,
+  isEditMode = false,
+  submitLabel,
 }: InvoiceSummaryPanelProps) {
   const selected = customers.find((c) => c.id === customerId);
   const isCash = Boolean(selected?.is_system);
@@ -145,6 +149,12 @@ export function InvoiceSummaryPanel({
   const isBalanced = remaining === 0;
   const discountN = Math.max(0, Number(discount) || 0);
   const [showAdditional, setShowAdditional] = React.useState(Boolean(note || discount));
+
+  React.useEffect(() => {
+    if (note.trim() || (Number(discount) || 0) > 0) {
+      setShowAdditional(true);
+    }
+  }, [note, discount]);
 
   // Alt+1 = سداد كامل، Alt+2 = آجل بالكامل — اليد على الأرقام لا على الفأرة.
   React.useEffect(() => {
@@ -246,7 +256,7 @@ export function InvoiceSummaryPanel({
             </span>
             {isRtl ? "طريقة السداد" : "Payment method"}
           </span>
-          {paymentMethod !== "split" && (
+          {paymentMethod !== "split" ? (
             <DynamicPaymentSelector
               context="sales"
               value={paymentMethod}
@@ -255,6 +265,19 @@ export function InvoiceSummaryPanel({
               onSettlementChange={onSettlementChange}
               includeCredit
             />
+          ) : (
+            <div className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                {isRtl ? "دفع مقسم بأكثر من طريقة" : "Split payment"}
+              </span>
+              <button
+                type="button"
+                onClick={() => onPaymentMethodChange("cash")}
+                className="rounded-lg border border-border/70 bg-background px-2 py-0.5 text-[11px] font-semibold text-foreground hover:bg-muted transition"
+              >
+                {isRtl ? "تغيير" : "Change"}
+              </button>
+            </div>
           )}
         </div>
 
@@ -506,7 +529,16 @@ export function InvoiceSummaryPanel({
             ) : (
               <CheckCircle2 className="size-4" />
             )}
-            <span className="truncate">{isRtl ? "إصدار الفاتورة" : "Post invoice"}</span>
+            <span className="truncate">
+              {submitLabel ??
+                (isEditMode
+                  ? isRtl
+                    ? "مراجعة وحفظ التعديل"
+                    : "Review & Save Edit"
+                  : isRtl
+                    ? "إصدار الفاتورة"
+                    : "Post invoice")}
+            </span>
             <kbd className="ms-1 hidden rounded border border-current/25 px-1 text-[9px] font-medium opacity-80 sm:inline">
               Ctrl+↵
             </kbd>

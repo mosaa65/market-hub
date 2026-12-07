@@ -4,6 +4,7 @@ import { ServerSession } from "../../../core/auth/session-context";
 import {
   AuthorizationError,
   BusinessRuleError,
+  NotFoundError,
   ValidationError,
 } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
@@ -12,7 +13,11 @@ import { AccountingService } from "../../accounting/services/accounting.service"
 import type { JournalLineInput } from "../../accounting/infrastructure/accounting.repository";
 import { PurchasingRepository } from "../infrastructure/purchasing.repository";
 import { round2 } from "../../sales/infrastructure/sales.repository";
-import { CreatePurchaseDto, CreatePurchaseReturnDto } from "../dto/purchasing.dto";
+import {
+  CreatePurchaseDto,
+  CreatePurchaseReturnDto,
+  UpdatePurchaseDto,
+} from "../dto/purchasing.dto";
 
 @Injectable()
 export class PurchasingService {
@@ -820,6 +825,667 @@ export class PurchasingService {
         [voucherId, session.userId],
       );
       return { voucherId, status: "POSTED" };
+    });
+  }
+
+  private async assertPurchaseEditRole(session: ServerSession, tx: any): Promise<void> {
+    for (const r of ["owner", "manager", "accountant"]) {
+      if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
+    }
+    throw new AuthorizationError(
+      "تعديل الفواتير المعتمدة مقتصر على المالك أو المدير أو المحاسب فقط",
+    );
+  }
+
+  private async assertPurchaseReadOrFinance(session: ServerSession, tx: any): Promise<void> {
+    for (const r of ["owner", "manager", "accountant", "warehouse"]) {
+      if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
+    }
+    throw new AuthorizationError("غير مصرح لك بعرض سجل تعديلات فاتورة المشتريات");
+  }
+
+  async getPurchaseEditContext(session: ServerSession, invoiceId: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertPurchaseEditRole(session, tx);
+
+      const header = await this.purchasingRepo.lockPurchaseInvoiceForEdit(tx, invoiceId);
+      if (!header) throw new NotFoundError("purchase invoice", invoiceId);
+
+      const [items, paymentSplits, inlineLandedCosts, blockers, revisions] = await Promise.all([
+        this.purchasingRepo.getPurchaseInvoiceItemsSnapshot(tx, invoiceId),
+        this.purchasingRepo.getPurchasePaymentSplitsSnapshot(tx, invoiceId),
+        this.purchasingRepo.getInlineLandedCostSnapshot(tx, invoiceId),
+        this.purchasingRepo.checkPurchaseInvoiceBlockers(tx, invoiceId, header),
+        this.purchasingRepo.getInvoiceRevisions(tx, "purchase_invoice", invoiceId),
+      ]);
+
+      return {
+        invoice: header,
+        items,
+        paymentSplits,
+        inlineLandedCosts,
+        canEdit: blockers.length === 0,
+        blockers,
+        revisions,
+      };
+    });
+  }
+
+  async getPurchaseRevisions(session: ServerSession, invoiceId: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertPurchaseReadOrFinance(session, tx);
+      return this.purchasingRepo.getInvoiceRevisions(tx, "purchase_invoice", invoiceId);
+    });
+  }
+
+  /**
+   * تعديل فاتورة مشتريات معتمدة ذرياً:
+   * فحص الصلاحية والأهلية والفترات المالية -> لقطة قبل -> عكس القيد والمخزون والدفعات وتكاليف الشراء المدمجة ودفتر المورد ->
+   * تحديث الفاتورة وإعادة الترحيل -> حفظ سجل المراجعة والتدقيق
+   */
+  async updatePurchase(
+    session: ServerSession,
+    invoiceId: string,
+    input: UpdatePurchaseDto,
+  ): Promise<{
+    invoiceId: string;
+    invoiceNumber: string;
+    revisionNumber: number;
+    total: number;
+    paid: number;
+    remaining: number;
+    reversedJournalEntryId: string | null;
+    newJournalEntryId: string | null;
+  }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertPurchaseEditRole(session, tx);
+
+      if (!input.items || input.items.length === 0) {
+        throw new ValidationError("يجب أن تحتوي فاتورة الشراء على سطر واحد على الأقل");
+      }
+
+      const header = await this.purchasingRepo.lockPurchaseInvoiceForEdit(tx, invoiceId);
+      if (!header) throw new NotFoundError("purchase invoice", invoiceId);
+
+      const currentRevision = Number(header.revision_count ?? 1);
+      if (input.expectedRevision != null && input.expectedRevision !== currentRevision) {
+        throw new BusinessRuleError(
+          `تم تعديل هذه الفاتورة مسبقاً من مستخدم آخر (النسخة الحالية ${currentRevision}). أعد فتح الفاتورة قبل الحفظ.`,
+        );
+      }
+
+      const blockers = await this.purchasingRepo.checkPurchaseInvoiceBlockers(tx, invoiceId, header);
+      if (blockers.length > 0) {
+        throw new BusinessRuleError(blockers[0]);
+      }
+
+      const targetInvoiceDate = input.invoiceDate ?? header.invoice_date;
+      await this.accountingService.assertPeriodOpen(tx, header.invoice_date);
+      await this.accountingService.assertPeriodOpen(tx, targetInvoiceDate);
+
+      // حساب الإجماليات الجديدة والتحقق من شروط الدفع قبل العكس
+      let subtotal = 0;
+      let totalTax = 0;
+      const processedLines = input.items.map((item) => {
+        const lineSubtotal = round2(item.quantity * item.unitCost);
+        const taxRate = item.taxRate ?? 0;
+        const lineTax = round2(lineSubtotal * (taxRate / 100));
+        const lineTotal = round2(lineSubtotal + lineTax);
+
+        subtotal = round2(subtotal + lineSubtotal);
+        totalTax = round2(totalTax + lineTax);
+
+        return {
+          ...item,
+          taxRate,
+          taxAmount: lineTax,
+          total: lineTotal,
+        };
+      });
+
+      const discount = round2(input.discount ?? 0);
+      const total = round2(Math.max(0, subtotal + totalTax - discount));
+      const cashPaid = round2(Math.min(total, Math.max(0, input.paid ?? 0)));
+      const remainingBeforeAdvance = round2(total - cashPaid);
+
+      if (input.paymentMethod === "split") {
+        const splits = (input.paymentSplits ?? []).filter((s) => Number(s.amount) > 0);
+        if (splits.length < 2) {
+          throw new BusinessRuleError("الدفع المجزأ يتطلب وسيطين على الأقل");
+        }
+        const splitsTotal = round2(splits.reduce((acc, s) => acc + Number(s.amount), 0));
+        if (splitsTotal !== cashPaid) {
+          throw new BusinessRuleError(
+            `مجموع الأقساط (${splitsTotal.toFixed(2)}) لا يطابق المدفوع (${cashPaid.toFixed(2)})`,
+          );
+        }
+        for (const s of splits) {
+          if (s.method === "credit" || s.method === "split") {
+            throw new BusinessRuleError(`قناة الدفع المجزأ "${s.method}" غير معتمدة`);
+          }
+        }
+      }
+
+      // لقطة الحالة الأصلية قبل العكس
+      const [oldItems, oldSplits, oldInlineLandedCosts] = await Promise.all([
+        this.purchasingRepo.getPurchaseInvoiceItemsSnapshot(tx, invoiceId),
+        this.purchasingRepo.getPurchasePaymentSplitsSnapshot(tx, invoiceId),
+        this.purchasingRepo.getInlineLandedCostSnapshot(tx, invoiceId),
+      ]);
+      const beforeSnapshot = {
+        invoice: header,
+        items: oldItems,
+        paymentSplits: oldSplits,
+        inlineLandedCosts: oldInlineLandedCosts,
+      };
+
+      const nextRevision = currentRevision + 1;
+      const editReason = input.editReason.trim();
+
+      // ١. عكس القيد المحاسبي النشط لتحرير uq_journal_source_active
+      const activeEntry = await this.accountingService.findActiveEntryBySource(
+        tx,
+        "purchase_invoice",
+        invoiceId,
+      );
+      let reversedJournalEntryId: string | null = null;
+      if (activeEntry) {
+        const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
+          entryId: activeEntry.id,
+          reason: `تعديل فاتورة شراء ${header.invoice_number} (مراجعة ${nextRevision}): ${editReason}`,
+          reversalDate: activeEntry.entryDate,
+        });
+        reversedJournalEntryId = rev.reversalId;
+      }
+
+      // ٢. عكس حركات المخزون والدفعات وتكاليف الشراء المدمجة وحذف السطور القديمة
+      const oldMovements = await this.purchasingRepo.getActivePurchaseMovementsToReverse(
+        tx,
+        invoiceId,
+      );
+      await this.purchasingRepo.markPurchaseMovementsSuperseded(tx, invoiceId);
+      for (const mov of oldMovements) {
+        const prevSigned = Number(mov.signed_qty);
+        if (prevSigned === 0) continue;
+        const revSigned = -prevSigned;
+        const unitCost = mov.avg_unit_cost != null ? Number(mov.avg_unit_cost) : null;
+        await this.stockEngine.postStockDelta(tx, {
+          productId: mov.product_id,
+          warehouseId: mov.warehouse_id,
+          ownerType: "COMPANY",
+          ownerId: null,
+          signedQty: revSigned,
+          unitCost,
+          movementKind: revSigned > 0 ? "RECEIPT" : "ISSUE",
+          sourceType: "purchase_invoice_edit_reversal",
+          sourceId: invoiceId,
+          note: `عكس مخزون لتعديل فاتورة شراء ${header.invoice_number} (مراجعة ${nextRevision})`,
+          actorId: session.userId,
+          movementTypeLegacy: "adjustment",
+        });
+      }
+      await this.purchasingRepo.reversePurchaseBatchesAndLandedCostsAndDeleteItems(
+        tx,
+        invoiceId,
+        header.warehouse_id,
+        oldInlineLandedCosts?.voucherId ?? null,
+      );
+
+      // ٣. عكس أثر دفتر المورد وحذف تقسيمات الدفع القديمة
+      await this.purchasingRepo.reversePurchaseSupplierLedger(
+        tx,
+        invoiceId,
+        header.invoice_number,
+        nextRevision,
+        editReason,
+      );
+      await this.purchasingRepo.deletePurchasePaymentSplits(tx, invoiceId);
+
+      // ٤. فحص الرصيد الدائن المقدم للمورد الجديد بعد العكس
+      let advanceApplied = 0;
+      if (remainingBeforeAdvance > 0 && input.supplierId) {
+        const currentSupplierBalance = await this.purchasingRepo.getSupplierBalanceForUpdate(
+          tx,
+          input.supplierId,
+        );
+        if (currentSupplierBalance < 0) {
+          advanceApplied = round2(Math.min(-currentSupplierBalance, remainingBeforeAdvance));
+        }
+      }
+
+      const cleanUserNote = input.note
+        ?.replace(/\s*—?\s*\[تسوية تلقائية من الرصيد المقدم للمورد:[^\]]+\]/g, "")
+        .trim();
+      const invoiceNote =
+        [
+          cleanUserNote || null,
+          advanceApplied > 0 ? `[تسوية تلقائية من الرصيد المقدم للمورد: ${advanceApplied}]` : null,
+        ]
+          .filter(Boolean)
+          .join(" — ") || null;
+
+      // ٥. حساب تكاليف المشتريات الإضافية المدمجة الجديدة
+      const inlineLandedCostItems = input.inlineLandedCosts?.costItems ?? [];
+      const totalLandedCost = round2(
+        inlineLandedCostItems.reduce((acc, c) => acc + (Number(c.amount) || 0), 0),
+      );
+      const splitMethod = input.inlineLandedCosts?.splitMethod ?? "BY_VALUE";
+
+      let totalSplitWeight = 0;
+      const lineWeights = processedLines.map((line) => {
+        const q = Math.max(0, Number(line.quantity) || 0);
+        const uCost = Math.max(0, Number(line.unitCost) || 0);
+        const w = splitMethod === "BY_QUANTITY" ? q : q * uCost;
+        totalSplitWeight += w;
+        return w;
+      });
+      const effectiveTotalWeight = totalSplitWeight > 0 ? totalSplitWeight : processedLines.length;
+      let runningAllocated = 0;
+      const allocatedPerLine = processedLines.map((line, idx) => {
+        if (totalLandedCost <= 0) return { allocatedCost: 0, effectiveUnitCost: line.unitCost };
+        const q = Math.max(0, Number(line.quantity) || 0);
+        const isLast = idx === processedLines.length - 1;
+        let lineAlloc = 0;
+        if (isLast) {
+          lineAlloc = round2(totalLandedCost - runningAllocated);
+        } else {
+          const w = totalSplitWeight > 0 ? lineWeights[idx] : 1;
+          lineAlloc = round2((totalLandedCost * w) / effectiveTotalWeight);
+          runningAllocated = round2(runningAllocated + lineAlloc);
+        }
+        const costPerUnit = q > 0 ? round2(lineAlloc / q) : 0;
+        return {
+          allocatedCost: lineAlloc,
+          effectiveUnitCost: round2(line.unitCost + costPerUnit),
+        };
+      });
+
+      const taxRecoverable = input.taxRecoverable !== false;
+
+      // ٦. تحديث رأس الفاتورة وإدراج تقسيمات الدفع الجديدة
+      await this.purchasingRepo.updatePurchaseInvoiceHeader(tx, {
+        invoiceId,
+        supplierId: input.supplierId,
+        warehouseId: input.warehouseId,
+        paymentMethod: input.paymentMethod,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        paymentMethodId: input.paymentMethodId ?? null,
+        paymentReference: input.paymentReference ?? null,
+        subtotal,
+        tax: totalTax,
+        discount,
+        total,
+        paid: cashPaid,
+        advanceApplied,
+        note: invoiceNote,
+        invoiceDate: targetInvoiceDate,
+        taxRecoverable,
+        additionalCostsTotal: totalLandedCost,
+        landedCostStatus: totalLandedCost > 0 ? "ALLOCATED" : "NONE",
+        revisionCount: nextRevision,
+        editedBy: session.userId,
+        editReason,
+      });
+
+      if (input.paymentMethod === "split") {
+        for (const s of (input.paymentSplits ?? []).filter((sp) => Number(sp.amount) > 0)) {
+          await this.purchasingRepo.insertPaymentSplit(tx, {
+            documentId: invoiceId,
+            method: s.method,
+            amount: s.amount,
+            cashboxId: s.cashboxId ?? null,
+            bankAccountId: s.bankAccountId ?? null,
+            paymentMethodId: s.paymentMethodId ?? null,
+            reference: s.reference ?? null,
+            createdBy: session.userId,
+          });
+        }
+      }
+
+      // ٧. إدراج السطور الجديدة وترحيل حركات المخزون الجديدة
+      const insertedItemIds: string[] = [];
+      const costByAccount = new Map<string, number>();
+      for (let i = 0; i < processedLines.length; i++) {
+        const line = processedLines[i];
+        const alloc = allocatedPerLine[i];
+        const itemId = await this.purchasingRepo.insertPurchaseInvoiceItem(tx, {
+          invoiceId,
+          productId: line.productId ?? null,
+          quantity: line.quantity,
+          unitCost: line.unitCost,
+          taxRate: line.taxRate,
+          taxAmount: line.taxAmount,
+          total: line.total,
+          batchNumber: line.batchNumber ?? null,
+          expiryDate: line.expiryDate ?? null,
+          uomId: line.uomId ?? null,
+          allocatedAdditionalCost: alloc.allocatedCost,
+          effectiveUnitCost: alloc.effectiveUnitCost,
+        });
+        insertedItemIds.push(itemId);
+
+        const debitCode = await this.purchasingRepo.purchaseDebitAccountForProduct(
+          tx,
+          line.isService ? null : (line.productId ?? null),
+        );
+        const lineGross = round2(line.quantity * line.unitCost);
+        const lineWithLanded = round2(lineGross + alloc.allocatedCost);
+        costByAccount.set(debitCode, round2((costByAccount.get(debitCode) ?? 0) + lineWithLanded));
+
+        if (line.productId && !line.isService) {
+          await this.stockEngine.postStockDelta(tx, {
+            productId: line.productId,
+            warehouseId: input.warehouseId,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: line.quantity,
+            unitCost: alloc.effectiveUnitCost,
+            movementKind: "RECEIPT",
+            sourceType: "purchase_invoice",
+            sourceId: invoiceId,
+            note: `تعديل فاتورة شراء رقم: ${header.invoice_number} (مراجعة ${nextRevision})`,
+            actorId: session.userId,
+            movementTypeLegacy: "purchase",
+          });
+        }
+      }
+
+      // ٨. ترحيل أثر دفتر المورد الجديد (لأن مُشغّل الفاتورة يعمل عند INSERT فقط)
+      await this.purchasingRepo.insertPurchaseRevisionSupplierLedger(tx, {
+        supplierId: input.supplierId,
+        invoiceId,
+        invoiceNumber: header.invoice_number,
+        revisionNumber: nextRevision,
+        total,
+        cashPaid,
+        note: invoiceNote,
+        invoiceDate: targetInvoiceDate,
+        createdBy: session.userId,
+      });
+
+      // ٩. بناء القيد المحاسبي الجديد المتوازن
+      const journalLines: JournalLineInput[] = [];
+      const grossSum = round2([...costByAccount.values()].reduce((a, b) => a + b, 0));
+      const targetDebit = round2(Math.max(0, grossSum - discount));
+      if (targetDebit > 0) {
+        const entries = [...costByAccount.entries()].filter(([, v]) => v > 0);
+        const ratio = grossSum > 0 ? targetDebit / grossSum : 0;
+        let allocated = 0;
+        entries.forEach(([accountCode, amount], idx) => {
+          const isLast = idx === entries.length - 1;
+          const debit = isLast ? round2(targetDebit - allocated) : round2(amount * ratio);
+          allocated = round2(allocated + debit);
+          if (debit <= 0) return;
+          journalLines.push({
+            account_code: accountCode,
+            debit,
+            memo:
+              accountCode === "5911"
+                ? `مصروف/تكلفة خدمة مشتراة معدّلة — ${header.invoice_number} (v${nextRevision})`
+                : `مخزون بضاعة مشتريات معدّلة — ${header.invoice_number} (v${nextRevision})`,
+          });
+        });
+      }
+      if (totalTax > 0 && taxRecoverable) {
+        journalLines.push({
+          account_code: "1316",
+          debit: totalTax,
+          memo: `ضريبة مدخلات مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
+        });
+      } else if (totalTax > 0) {
+        const firstCostLine = journalLines.find((l) => (l.debit ?? 0) > 0);
+        if (firstCostLine) {
+          firstCostLine.debit = round2((firstCostLine.debit ?? 0) + totalTax);
+          firstCostLine.memo = `${firstCostLine.memo ?? ""} + ضريبة غير مستردة`;
+        } else {
+          journalLines.push({
+            account_code: "5911",
+            debit: totalTax,
+            memo: `ضريبة غير مستردة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
+          });
+        }
+      }
+
+      if (cashPaid > 0) {
+        if (
+          input.paymentMethod === "split" &&
+          input.paymentSplits &&
+          input.paymentSplits.length > 0
+        ) {
+          for (const s of input.paymentSplits.filter((sp) => Number(sp.amount) > 0)) {
+            const splitAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
+              paymentMethodId: s.paymentMethodId ?? s.method,
+              bankAccountId: s.bankAccountId,
+              cashboxId: s.cashboxId,
+            });
+            journalLines.push({
+              account_code: splitAccount,
+              credit: Number(s.amount),
+              memo: `سداد مجزأ — فاتورة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
+            });
+          }
+        } else {
+          const cashAccount = await this.purchasingRepo.resolveVesselAccountCode(tx, {
+            paymentMethodId: input.paymentMethodId ?? input.paymentMethod,
+            bankAccountId: input.bankAccountId,
+            cashboxId: input.cashboxId,
+          });
+          journalLines.push({
+            account_code: cashAccount,
+            credit: cashPaid,
+            memo: `سداد فاتورة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
+          });
+        }
+      }
+      if (remainingBeforeAdvance > 0) {
+        journalLines.push({
+          account_code: "2111",
+          credit: remainingBeforeAdvance,
+          memo: `ذمم موردين — فاتورة مشتريات معدّلة ${header.invoice_number} (v${nextRevision})`,
+        });
+      }
+
+      for (const cost of inlineLandedCostItems) {
+        const cAmount = round2(Number(cost.amount) || 0);
+        if (cAmount <= 0) continue;
+        const pMethod = cost.paymentMethod || "cash";
+        if (pMethod === "credit" && cost.supplierId) {
+          journalLines.push({
+            account_code: "2111",
+            credit: cAmount,
+            memo: `ذمم موردين تكاليف مشتريات (${cost.description}) — ${header.invoice_number} (v${nextRevision})`,
+          });
+          await this.purchasingRepo.insertSupplierLedgerEntry(tx, {
+            supplierId: cost.supplierId,
+            entryType: "INVOICE",
+            amount: cAmount,
+            referenceId: invoiceId,
+            notes: `تكاليف مشتريات معدّلة (${cost.description}) — فاتورة: ${header.invoice_number} (v${nextRevision})`,
+            createdAt: targetInvoiceDate,
+          });
+          await this.purchasingRepo.addSupplierBalance(tx, cost.supplierId, cAmount);
+        } else {
+          const lcAccount =
+            cost.cashboxId || cost.bankAccountId
+              ? await this.purchasingRepo.resolveVesselAccountCode(tx, {
+                  bankAccountId: cost.bankAccountId,
+                  cashboxId: cost.cashboxId,
+                })
+              : pMethod === "bank"
+                ? "1103"
+                : "1101";
+          journalLines.push({
+            account_code: lcAccount,
+            credit: cAmount,
+            memo: `سداد تكاليف مشتريات (${cost.description}) — ${header.invoice_number} (v${nextRevision})`,
+          });
+        }
+      }
+
+      let newJournalEntryId: string | null = null;
+      if (journalLines.length >= 2) {
+        const je = await this.accountingService.createJournalEntryInner(tx, session, {
+          memo: `فاتورة شراء معدّلة ${header.invoice_number} (v${nextRevision})`,
+          entryDate: targetInvoiceDate,
+          sourceType: "purchase_invoice",
+          sourceId: invoiceId,
+          isSystem: true,
+          lines: journalLines,
+        });
+        newJournalEntryId = je.entryId;
+      }
+
+      // ١٠. إعادة إنشاء مستند تكاليف الشراء المدمجة إن وجدت
+      if (totalLandedCost > 0) {
+        const { rows: seq } = await tx.query(
+          "SELECT public.fn_next_document_number('landed_cost_voucher', NULL::uuid, NULL::uuid, NULL::uuid, public.business_timestamp(NULL, NULL)) AS num",
+        );
+        const voucherNumber = seq[0].num;
+        const { rows: voucherRows } = await tx.query(
+          `INSERT INTO public.landed_cost_vouchers (
+             voucher_number, voucher_date, warehouse_id, split_method,
+             total_cost_amount, status, note, created_by, posted_at, posted_by
+           ) VALUES (
+             $1, coalesce($2::date, public.business_today()), $3::uuid, $4,
+             $5, 'POSTED', $6, $7::uuid, now(), $7::uuid
+           ) RETURNING id::text AS id`,
+          [
+            voucherNumber,
+            targetInvoiceDate,
+            input.warehouseId,
+            splitMethod,
+            totalLandedCost,
+            `تكاليف إضافية مدمجة لفاتورة الشراء: ${header.invoice_number}`,
+            session.userId,
+          ],
+        );
+        const voucherId = voucherRows[0].id;
+
+        await tx.query(
+          `INSERT INTO public.landed_cost_target_invoices (voucher_id, purchase_invoice_id)
+           VALUES ($1::uuid, $2::uuid) ON CONFLICT DO NOTHING`,
+          [voucherId, invoiceId],
+        );
+
+        for (const cost of inlineLandedCostItems) {
+          const cAmount = round2(Number(cost.amount) || 0);
+          if (cAmount <= 0) continue;
+          const cTaxRate = Number(cost.taxRate) || 0;
+          const cTax = round2(cAmount * (cTaxRate / 100));
+          const cTotal = round2(cAmount + cTax);
+          await tx.query(
+            `INSERT INTO public.landed_cost_items (
+               voucher_id, cost_type_id, description, supplier_id, amount,
+               tax_rate, tax_amount, total_amount, payment_method,
+               cashbox_id, bank_account_id, payment_reference
+             ) VALUES (
+               $1::uuid, $2::uuid, $3, $4::uuid, $5::numeric,
+               $6::numeric, $7::numeric, $8::numeric, $9,
+               $10::uuid, $11::uuid, $12
+             )`,
+            [
+              voucherId,
+              cost.costTypeId || null,
+              cost.description || "تكلفة شراء",
+              cost.supplierId || null,
+              String(cAmount),
+              String(cTaxRate),
+              String(cTax),
+              String(cTotal),
+              cost.paymentMethod || "cash",
+              cost.cashboxId || null,
+              cost.bankAccountId || null,
+              cost.paymentReference || null,
+            ],
+          );
+        }
+
+        for (let i = 0; i < processedLines.length; i++) {
+          const line = processedLines[i];
+          const alloc = allocatedPerLine[i];
+          const itemId = insertedItemIds[i];
+          if (!line.productId) continue;
+          await tx.query(
+            `INSERT INTO public.landed_cost_allocations (
+               voucher_id, purchase_invoice_item_id, product_id, warehouse_id,
+               original_qty, remaining_qty, original_unit_cost, allocated_cost,
+               cost_per_unit, inventory_absorbed, cogs_absorbed, new_unit_cost
+             ) VALUES (
+               $1::uuid, $2::uuid, $3::uuid, $4::uuid,
+               $5::numeric, $5::numeric, $6::numeric, $7::numeric,
+               $8::numeric, $7::numeric, 0, $9::numeric
+             )`,
+            [
+              voucherId,
+              itemId,
+              line.productId,
+              input.warehouseId,
+              String(line.quantity),
+              String(line.unitCost),
+              String(alloc.allocatedCost),
+              String(round2(alloc.allocatedCost / (line.quantity || 1))),
+              String(alloc.effectiveUnitCost),
+            ],
+          );
+        }
+      }
+
+      // ١١. حفظ سجل المراجعة والتدقيق
+      const [newHeader, newItems, newSplits, newInlineLandedCosts] = await Promise.all([
+        this.purchasingRepo.lockPurchaseInvoiceForEdit(tx, invoiceId),
+        this.purchasingRepo.getPurchaseInvoiceItemsSnapshot(tx, invoiceId),
+        this.purchasingRepo.getPurchasePaymentSplitsSnapshot(tx, invoiceId),
+        this.purchasingRepo.getInlineLandedCostSnapshot(tx, invoiceId),
+      ]);
+      const afterSnapshot = {
+        invoice: newHeader,
+        items: newItems,
+        paymentSplits: newSplits,
+        inlineLandedCosts: newInlineLandedCosts,
+      };
+
+      await this.purchasingRepo.insertInvoiceRevision(tx, {
+        documentType: "purchase_invoice",
+        documentId: invoiceId,
+        documentNumber: header.invoice_number,
+        revisionNumber: nextRevision,
+        editReason,
+        editedBy: session.userId,
+        beforeSnapshot,
+        afterSnapshot,
+        reversedJournalEntryId,
+        newJournalEntryId,
+      });
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'purchasing.invoice.edited', 'purchase_invoice', $2::uuid, $3::jsonb)`,
+        [
+          session.userId,
+          invoiceId,
+          JSON.stringify({
+            invoiceNumber: header.invoice_number,
+            revisionNumber: nextRevision,
+            editReason,
+            previousTotal: Number(header.total),
+            newTotal: total,
+            reversedJournalEntryId,
+            newJournalEntryId,
+          }),
+        ],
+      );
+
+      return {
+        invoiceId,
+        invoiceNumber: header.invoice_number,
+        revisionNumber: nextRevision,
+        total,
+        paid: round2(cashPaid + advanceApplied),
+        remaining: round2(total - cashPaid - advanceApplied),
+        reversedJournalEntryId,
+        newJournalEntryId,
+      };
     });
   }
 }

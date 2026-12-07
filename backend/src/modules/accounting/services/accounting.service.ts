@@ -227,6 +227,38 @@ export class AccountingService {
     return { reversalId: revResult.entryId, reversalNumber: revResult.entryNumber };
   }
 
+  async assertPeriodOpen(tx: PoolClient, date: string | null): Promise<void> {
+    await this.accountingRepo.assertPeriodOpen(tx, date);
+  }
+
+  async findActiveEntryBySource(
+    tx: PoolClient,
+    sourceType: string,
+    sourceId: string,
+  ): Promise<{ id: string; entryNumber: string; entryDate: string } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      entry_number: string;
+      entry_date: string;
+    }>(
+      `SELECT id::text, entry_number, entry_date::text
+         FROM public.journal_entries
+        WHERE source_type = $1
+          AND source_id = $2::uuid
+          AND status <> 'REVERSED'
+        ORDER BY created_at DESC
+        LIMIT 1
+        FOR UPDATE`,
+      [sourceType, sourceId],
+    );
+    if (!rows[0]) return null;
+    return {
+      id: rows[0].id,
+      entryNumber: rows[0].entry_number,
+      entryDate: rows[0].entry_date,
+    };
+  }
+
   async setPeriodStatus(session: ServerSession, input: SetPeriodStatusDto): Promise<void> {
     await this.txRunner.withTransaction(async (tx) => {
       const isOwner = await this.identityRepo.hasRole(tx, session.userId, "owner");
