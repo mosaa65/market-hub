@@ -22,7 +22,13 @@ export const custodyMillingMultiFn = async (args: { data: any }) => {
 };
 
 export const custodyDeliveryFn = async (args: { data: any }) => {
-  const res = await nestApi.milling.custodyDeliveryBatch(args.data);
+  const res = await nestApi.milling.custodyDeliveryBatch({
+    customerId: args.data.customerId,
+    warehouseId: args.data.warehouseId,
+    lines: args.data.lines ?? [],
+    notes: args.data.notes ?? null,
+    documentDate: args.data.documentDate ?? null,
+  });
   return { ok: true as const, id: res.deliveryNumber };
 };
 
@@ -77,12 +83,16 @@ export const createMillingServiceDocumentFn = async (args: { data: any }) => {
     serviceTotal: d.serviceTotal ?? 0,
     discount: d.discount ?? 0,
     paymentMethod: d.paymentMethod,
-    paid: d.paid ?? 0,
+    cashboxId: d.cashboxId ?? null,
+    bankAccountId: d.bankAccountId ?? null,
     paymentMethodId: d.paymentMethodId ?? null,
+    paymentReference: d.paymentReference ?? null,
+    paid: d.paid ?? 0,
     paymentSplits: d.paymentSplits ?? null,
     notes: d.notes ?? null,
     billingBasis: d.billingBasis ?? "PER_KG",
     feeQuantity: d.feeQuantity ?? 0,
+    documentDate: d.documentDate ?? null,
   });
   return {
     ok: true as const,
@@ -95,4 +105,28 @@ export const createMillingServiceDocumentFn = async (args: { data: any }) => {
     advance_applied: res.advanceApplied,
     remaining: res.remaining,
   };
+};
+
+export const getMillingIntakeEditContextFn = async (documentId: string) => {
+  return nestApi.milling.getIntakeEditContext(documentId);
+};
+
+export const getMillingIntakeRevisionsFn = async (documentId: string) => {
+  return nestApi.milling.getIntakeRevisions(documentId);
+};
+
+export const updateMillingIntakeFn = async (documentId: string, data: any) => {
+  return nestApi.milling.updateIntake(documentId, data);
+};
+
+export const getMillingDeliveryEditContextFn = async (idOrDocNumber: string) => {
+  return nestApi.milling.getDeliveryEditContext(idOrDocNumber);
+};
+
+export const getMillingDeliveryRevisionsFn = async (idOrDocNumber: string) => {
+  return nestApi.milling.getDeliveryRevisions(idOrDocNumber);
+};
+
+export const updateMillingDeliveryFn = async (idOrDocNumber: string, data: any) => {
+  return nestApi.milling.updateDelivery(idOrDocNumber, data);
 };

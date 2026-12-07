@@ -9,9 +9,22 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { Search, RotateCcw, Truck, Wrench, Inbox, FileText, ChevronDown } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  Search,
+  RotateCcw,
+  Truck,
+  Wrench,
+  Inbox,
+  FileText,
+  ChevronDown,
+  Pencil,
+  History,
+} from "lucide-react";
 import { fetchMillingDocuments, type MillingServiceDocument } from "@/lib/milling/custody";
-import { formatFormalDateTime } from "@/lib/format-preferences";
+import { useAuth } from "@/lib/auth";
+import { formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { money } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -51,15 +64,22 @@ const BILLING_LABEL: Record<string, string> = {
 function DocumentRow({
   doc,
   focus,
+  canEdit,
   onOpen,
+  onEdit,
+  onViewRevisions,
 }: {
   doc: MillingServiceDocument;
   focus: MillingRecordsFocus;
+  canEdit: boolean;
   onOpen?: (doc: MillingServiceDocument) => void;
+  onEdit: (doc: MillingServiceDocument) => void;
+  onViewRevisions: (doc: MillingServiceDocument) => void;
 }) {
   const meta = STATUS_META[doc.status] ?? STATUS_META.RECEIVED;
   const StatusIcon = meta.icon;
   const invoice = doc.sales_invoices;
+  const revisionCount = Number(doc.revision_count ?? 1);
   const feeInfo =
     doc.billing_basis && doc.fee_per_unit != null
       ? `${BILLING_LABEL[doc.billing_basis] ?? doc.billing_basis} · ${doc.fee_quantity ?? 0} × ${money(doc.fee_per_unit)}`
@@ -74,7 +94,22 @@ function DocumentRow({
       onClick={() => onOpen?.(doc)}
     >
       <td className="px-3 py-2.5 whitespace-nowrap font-mono text-xs font-semibold">
-        {doc.document_number || "—"}
+        <div className="inline-flex items-center gap-1.5">
+          <span>{doc.document_number || "—"}</span>
+          {revisionCount > 1 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onViewRevisions(doc);
+              }}
+              className="rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+              title="سجل التعديلات"
+            >
+              v{toSystemDigits(String(revisionCount))}
+            </button>
+          )}
+        </div>
       </td>
       <td className="px-3 py-2.5">
         <div className="font-semibold text-sm">{doc.customers?.name || "—"}</div>
@@ -142,6 +177,30 @@ function DocumentRow({
           </td>
         </>
       )}
+      <td className="px-3 py-2.5 text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+        <div className="inline-flex items-center gap-1">
+          {canEdit && doc.status === "RECEIVED" && (
+            <button
+              type="button"
+              onClick={() => onEdit(doc)}
+              className="grid size-7 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+              title="تعديل سند الاستلام"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+          {revisionCount > 1 && (
+            <button
+              type="button"
+              onClick={() => onViewRevisions(doc)}
+              className="grid size-7 place-items-center rounded-lg border border-border bg-background text-amber-600 transition hover:bg-muted dark:text-amber-400"
+              title="سجل التعديلات"
+            >
+              <History className="size-3.5" />
+            </button>
+          )}
+        </div>
+      </td>
     </tr>
   );
 }
@@ -158,9 +217,13 @@ export function MillingDocumentsBoard({
   onOpenDocument?: (doc: MillingServiceDocument) => void;
   defaultCustomerId?: string;
 }) {
+  const navigate = useNavigate();
+  const { hasRole } = useAuth();
+  const canEdit = hasRole("accountant");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<string>("ALL");
   const [collapsed, setCollapsed] = useState(false);
+  const [revisionsDoc, setRevisionsDoc] = useState<MillingServiceDocument | null>(null);
 
   const docs = useQuery({
     queryKey: ["milling", "documents-board", focus],
@@ -258,17 +321,41 @@ export function MillingDocumentsBoard({
                       <th className="px-3 py-2 text-end font-bold">الفاتورة</th>
                     </>
                   )}
+                  <th className="px-3 py-2 text-end font-bold">إجراءات</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((d) => (
-                  <DocumentRow key={d.id} doc={d} focus={focus} onOpen={onOpenDocument} />
+                  <DocumentRow
+                    key={d.id}
+                    doc={d}
+                    focus={focus}
+                    canEdit={canEdit}
+                    onOpen={onOpenDocument}
+                    onEdit={(doc) =>
+                      void navigate({
+                        to: "/milling/intake",
+                        search: { editId: doc.id } as any,
+                      })
+                    }
+                    onViewRevisions={(doc) => setRevisionsDoc(doc)}
+                  />
                 ))}
               </tbody>
             </table>
           )}
         </div>
       )}
+
+      <InvoiceRevisionsDrawer
+        open={Boolean(revisionsDoc)}
+        onOpenChange={(open) => {
+          if (!open) setRevisionsDoc(null);
+        }}
+        type="milling_intake"
+        invoiceId={revisionsDoc?.id ?? null}
+        invoiceNumber={revisionsDoc?.document_number ?? undefined}
+      />
     </section>
   );
 }

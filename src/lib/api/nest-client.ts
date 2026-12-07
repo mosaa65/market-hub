@@ -1394,6 +1394,7 @@ export const nestApi = {
       warehouseId: string;
       lines: Array<{ itemId: string; bags: number; kg: number }>;
       notes?: string | null;
+      documentDate?: string | null;
     }) =>
       request<{ ok: true; deliveryNumber: string }>("milling/custody/delivery-multi", {
         method: "POST",
@@ -1475,17 +1476,24 @@ export const nestApi = {
       serviceTotal: number;
       discount?: number;
       paymentMethod: string;
-      paid: number;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
       paymentMethodId?: string | null;
+      paymentReference?: string | null;
+      paid: number;
       paymentSplits?: Array<{
         method: string;
         amount: number;
         payment_method_id?: string | null;
+        paymentMethodId?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
         reference?: string | null;
       }> | null;
       notes?: string | null;
       billingBasis: "PER_BAG" | "PER_KG";
       feeQuantity: number;
+      documentDate?: string | null;
     }) =>
       request<{
         ok: true;
@@ -1499,6 +1507,159 @@ export const nestApi = {
         remaining?: number;
       }>("milling/documents/service", {
         method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    getIntakeEditContext: (id: string) =>
+      request<{
+        document: {
+          id: string;
+          document_number: string;
+          customer_id: string;
+          warehouse_id: string;
+          sales_invoice_id: string;
+          status: string;
+          received_at: string;
+          created_at: string;
+          billing_basis: string | null;
+          fee_per_unit: string | null;
+          fee_quantity: string | null;
+          revision_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edit_reason: string | null;
+          customer_name: string | null;
+          warehouse_name: string | null;
+        };
+        invoice: Record<string, any> | null;
+        grains: Array<{
+          id: string;
+          item_id: string;
+          doc_number: string | null;
+          bags_in: string;
+          kg_in: string;
+          notes: string | null;
+          created_at: string;
+          item_name: string | null;
+          sku: string | null;
+        }>;
+        invoiceItems: Array<Record<string, any>>;
+        paymentSplits: Array<Record<string, any>>;
+        blockers: string[];
+        revisions: Array<Record<string, any>>;
+      }>(`milling/documents/service/${encodeURIComponent(id)}/edit-context`),
+
+    getIntakeRevisions: (id: string) =>
+      request<Array<Record<string, any>>>(
+        `milling/documents/service/${encodeURIComponent(id)}/revisions`,
+      ),
+
+    updateIntake: (
+      id: string,
+      dto: {
+        customerId: string;
+        warehouseId: string;
+        grains: Array<{ itemId: string; bags: number; kg: number }>;
+        serviceItemId: string;
+        serviceTotal: number;
+        discount?: number;
+        paymentMethod: string;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        paymentMethodId?: string | null;
+        paymentReference?: string | null;
+        paid: number;
+        paymentSplits?: Array<{
+          method: string;
+          amount: number;
+          payment_method_id?: string | null;
+          paymentMethodId?: string | null;
+          cashboxId?: string | null;
+          bankAccountId?: string | null;
+          reference?: string | null;
+        }> | null;
+        notes?: string | null;
+        billingBasis: "PER_BAG" | "PER_KG";
+        feeQuantity: number;
+        documentDate?: string | null;
+        editReason: string;
+        expectedRevision?: number;
+      },
+    ) =>
+      request<{
+        ok: true;
+        documentId: string;
+        documentNumber: string;
+        invoiceId: string;
+        invoiceNumber: string;
+        revisionNumber: number;
+        total: number;
+        paid: number;
+        advanceApplied: number;
+        remaining: number;
+        reversedJournalEntryId: string | null;
+        newJournalEntryId: string | null;
+      }>(`milling/documents/service/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(dto),
+      }),
+
+    getDeliveryEditContext: (idOrDocNumber: string) =>
+      request<{
+        voucher: {
+          id: string;
+          document_number: string;
+          customer_id: string;
+          customer_name: string | null;
+          warehouse_id: string;
+          warehouse_name: string | null;
+          milling_document_id: string | null;
+          created_at: string;
+          notes: string | null;
+          revision_count: number;
+          last_edited_at: string | null;
+          last_edit_reason: string | null;
+        };
+        lines: Array<{
+          id: string;
+          item_id: string;
+          item_name: string | null;
+          item_sku: string | null;
+          item_class: string | null;
+          bags: number;
+          kg: number;
+          notes: string | null;
+        }>;
+        blockers: string[];
+        revisions: Array<Record<string, any>>;
+      }>(`milling/custody/delivery/${encodeURIComponent(idOrDocNumber)}/edit-context`),
+
+    getDeliveryRevisions: (idOrDocNumber: string) =>
+      request<Array<Record<string, any>>>(
+        `milling/custody/delivery/${encodeURIComponent(idOrDocNumber)}/revisions`,
+      ),
+
+    updateDelivery: (
+      idOrDocNumber: string,
+      dto: {
+        customerId: string;
+        warehouseId: string;
+        lines: Array<{ itemId: string; bags: number; kg: number }>;
+        notes?: string | null;
+        documentDate?: string | null;
+        editReason: string;
+        expectedRevision?: number;
+      },
+    ) =>
+      request<{
+        ok: true;
+        documentId: string;
+        deliveryNumber: string;
+        revisionNumber: number;
+        totalBags: number;
+        totalKg: number;
+      }>(`milling/custody/delivery/${encodeURIComponent(idOrDocNumber)}`, {
+        method: "PATCH",
         body: JSON.stringify(dto),
       }),
   },

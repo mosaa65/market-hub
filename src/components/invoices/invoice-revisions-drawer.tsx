@@ -29,12 +29,13 @@ import { toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { getSaleRevisions, type InvoiceRevisionRecord } from "@/lib/api/sales-bridge";
 import { getPurchaseRevisions } from "@/lib/api/purchasing-bridge";
+import { getMillingDeliveryRevisions, getMillingIntakeRevisions } from "@/lib/milling/custody";
 import { cn } from "@/lib/utils";
 
 export interface InvoiceRevisionsDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  type: "sale" | "purchase";
+  type: "sale" | "purchase" | "milling_intake" | "milling_delivery";
   invoiceId: string | null;
   invoiceNumber?: string | null;
   initialRevisions?: InvoiceRevisionRecord[];
@@ -67,7 +68,14 @@ export function InvoiceRevisionsDrawer({
     setLoading(true);
     setError(null);
 
-    const fetcher = type === "sale" ? getSaleRevisions(invoiceId) : getPurchaseRevisions(invoiceId);
+    const fetcher =
+      type === "sale"
+        ? getSaleRevisions(invoiceId)
+        : type === "purchase"
+          ? getPurchaseRevisions(invoiceId)
+          : type === "milling_intake"
+            ? getMillingIntakeRevisions(invoiceId)
+            : getMillingDeliveryRevisions(invoiceId);
 
     fetcher
       .then((rows) => {
@@ -114,7 +122,19 @@ export function InvoiceRevisionsDrawer({
             </div>
             <div className="min-w-0">
               <SheetTitle className="text-base sm:text-lg font-black text-foreground flex items-center gap-2 flex-wrap">
-                <span>{isRtl ? "سجل تعديلات الفاتورة" : "Invoice Revision History"}</span>
+                <span>
+                  {type === "milling_intake"
+                    ? isRtl
+                      ? "سجل تعديلات سند الاستلام"
+                      : "Intake Revision History"
+                    : type === "milling_delivery"
+                      ? isRtl
+                        ? "سجل تعديلات سند التسليم"
+                        : "Delivery Revision History"
+                      : isRtl
+                        ? "سجل تعديلات الفاتورة"
+                        : "Invoice Revision History"}
+                </span>
                 {invoiceNumber && (
                   <span className="font-mono text-sm font-bold text-primary bg-primary/10 border border-primary/25 px-2 py-0.5 rounded-lg">
                     {invoiceNumber}
@@ -122,9 +142,13 @@ export function InvoiceRevisionsDrawer({
                 )}
               </SheetTitle>
               <SheetDescription className="text-xs text-muted-foreground mt-0.5">
-                {isRtl
-                  ? "توثيق كامل لكل نسخة تعديل مع القيد المحاسبي العكسي والجديد ولقطة قبل وبعد"
-                  : "Complete audit timeline showing reversals, reposted entries, and before/after snapshots"}
+                {type === "milling_delivery"
+                  ? isRtl
+                    ? "توثيق كامل لكل تعديل على سند التسليم ولقطة الأرصدة والكميات قبل وبعد"
+                    : "Complete audit timeline showing before/after snapshots for custody delivery"
+                  : isRtl
+                    ? "توثيق كامل لكل نسخة تعديل مع القيد المحاسبي العكسي والجديد ولقطة قبل وبعد"
+                    : "Complete audit timeline showing reversals, reposted entries, and before/after snapshots"}
               </SheetDescription>
             </div>
           </div>
@@ -160,6 +184,8 @@ export function InvoiceRevisionsDrawer({
               {revisions.map((rev) => {
                 const beforeInv = rev.before_snapshot?.invoice ?? {};
                 const afterInv = rev.after_snapshot?.invoice ?? {};
+                const beforeSum = rev.before_snapshot?.summary ?? {};
+                const afterSum = rev.after_snapshot?.summary ?? {};
                 const beforeItems = Array.isArray(rev.before_snapshot?.items)
                   ? rev.before_snapshot.items
                   : [];
@@ -167,12 +193,16 @@ export function InvoiceRevisionsDrawer({
                   ? rev.after_snapshot.items
                   : [];
 
-                const prevTotal = Number(beforeInv.total ?? 0);
-                const nextTotal = Number(afterInv.total ?? 0);
-                const prevPaid = Number(beforeInv.paid ?? 0);
-                const nextPaid = Number(afterInv.paid ?? 0);
-                const prevDiscount = Number(beforeInv.discount ?? 0);
-                const nextDiscount = Number(afterInv.discount ?? 0);
+                const prevTotal = Number(beforeInv.total ?? beforeSum.total ?? 0);
+                const nextTotal = Number(afterInv.total ?? afterSum.total ?? 0);
+                const prevPaid = Number(beforeInv.paid ?? beforeSum.paid ?? 0);
+                const nextPaid = Number(afterInv.paid ?? afterSum.paid ?? 0);
+                const prevDiscount = Number(beforeInv.discount ?? beforeSum.discount ?? 0);
+                const nextDiscount = Number(afterInv.discount ?? afterSum.discount ?? 0);
+                const prevBags = Number(beforeSum.bags ?? 0);
+                const nextBags = Number(afterSum.bags ?? 0);
+                const prevKg = Number(beforeSum.kg ?? 0);
+                const nextKg = Number(afterSum.kg ?? 0);
                 const totalDelta = nextTotal - prevTotal;
 
                 return (
@@ -203,78 +233,143 @@ export function InvoiceRevisionsDrawer({
                       <span className="text-foreground">{rev.edit_reason}</span>
                     </div>
 
-                    {/* Financial Diff Grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
-                        <span className="text-[10px] text-muted-foreground block">
-                          {isRtl ? "الإجمالي" : "Total"}
-                        </span>
-                        <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
-                          <span className="text-muted-foreground line-through">
-                            {toSystemDigits(money(prevTotal))}
+                    {/* Summary Diff Grid */}
+                    {type === "milling_delivery" ? (
+                      <div className="grid grid-cols-3 gap-2 text-xs">
+                        <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                          <span className="text-[10px] text-muted-foreground block">
+                            {isRtl ? "العدد (أكياس)" : "Bags"}
                           </span>
-                          <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
-                          <span className="font-bold text-foreground">
-                            {toSystemDigits(money(nextTotal))} {currencySymbol}
-                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                            <span className="text-muted-foreground line-through">
+                              {toSystemDigits(prevBags)}
+                            </span>
+                            <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                            <span className="font-bold text-foreground">
+                              {toSystemDigits(nextBags)}
+                            </span>
+                          </div>
                         </div>
-                        {Math.abs(totalDelta) > 0.005 && (
-                          <span
-                            className={cn(
-                              "font-mono text-[10px] font-semibold",
-                              totalDelta > 0 ? "text-emerald-500" : "text-rose-500",
-                            )}
-                          >
-                            {totalDelta > 0 ? "+" : ""}
-                            {toSystemDigits(money(totalDelta))}
+
+                        <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                          <span className="text-[10px] text-muted-foreground block">
+                            {isRtl ? "الوزن (كجم)" : "Weight (kg)"}
                           </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                            <span className="text-muted-foreground line-through">
+                              {toSystemDigits(prevKg)}
+                            </span>
+                            <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                            <span className="font-bold text-emerald-500">
+                              {toSystemDigits(nextKg)} {isRtl ? "كجم" : "kg"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                          <span className="text-[10px] text-muted-foreground block">
+                            {isRtl ? "عدد الأصناف" : "Lines"}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px]">
+                            <Package className="size-3 text-muted-foreground" />
+                            <span>{toSystemDigits(beforeItems.length)}</span>
+                            <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                            <span className="font-bold text-foreground">
+                              {toSystemDigits(afterItems.length)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                        <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                          <span className="text-[10px] text-muted-foreground block">
+                            {isRtl ? "الإجمالي" : "Total"}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                            <span className="text-muted-foreground line-through">
+                              {toSystemDigits(money(prevTotal))}
+                            </span>
+                            <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                            <span className="font-bold text-foreground">
+                              {toSystemDigits(money(nextTotal))} {currencySymbol}
+                            </span>
+                          </div>
+                          {Math.abs(totalDelta) > 0.005 && (
+                            <span
+                              className={cn(
+                                "font-mono text-[10px] font-semibold",
+                                totalDelta > 0 ? "text-emerald-500" : "text-rose-500",
+                              )}
+                            >
+                              {totalDelta > 0 ? "+" : ""}
+                              {toSystemDigits(money(totalDelta))}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                          <span className="text-[10px] text-muted-foreground block">
+                            {isRtl ? "المدفوع" : "Paid"}
+                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                            <span className="text-muted-foreground">
+                              {toSystemDigits(money(prevPaid))}
+                            </span>
+                            <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                            <span className="font-bold text-emerald-500">
+                              {toSystemDigits(money(nextPaid))}
+                            </span>
+                          </div>
+                        </div>
+
+                        {type === "milling_intake" ? (
+                          <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                            <span className="text-[10px] text-muted-foreground block">
+                              {isRtl ? "الأكياس / الوزن" : "Bags / Weight"}
+                            </span>
+                            <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                              <span className="text-muted-foreground">
+                                {toSystemDigits(prevBags)} ({toSystemDigits(prevKg)})
+                              </span>
+                              <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                              <span className="font-bold text-foreground">
+                                {toSystemDigits(nextBags)} ({toSystemDigits(nextKg)} كجم)
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                            <span className="text-[10px] text-muted-foreground block">
+                              {isRtl ? "الخصم" : "Discount"}
+                            </span>
+                            <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
+                              <span className="text-muted-foreground">
+                                {toSystemDigits(money(prevDiscount))}
+                              </span>
+                              <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                              <span className="font-bold text-foreground">
+                                {toSystemDigits(money(nextDiscount))}
+                              </span>
+                            </div>
+                          </div>
                         )}
-                      </div>
 
-                      <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
-                        <span className="text-[10px] text-muted-foreground block">
-                          {isRtl ? "المدفوع" : "Paid"}
-                        </span>
-                        <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
-                          <span className="text-muted-foreground">
-                            {toSystemDigits(money(prevPaid))}
+                        <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
+                          <span className="text-[10px] text-muted-foreground block">
+                            {isRtl ? "عدد البنود" : "Lines"}
                           </span>
-                          <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
-                          <span className="font-bold text-emerald-500">
-                            {toSystemDigits(money(nextPaid))}
-                          </span>
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px]">
+                            <Package className="size-3 text-muted-foreground" />
+                            <span>{toSystemDigits(beforeItems.length)}</span>
+                            <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
+                            <span className="font-bold text-foreground">
+                              {toSystemDigits(afterItems.length)}
+                            </span>
+                          </div>
                         </div>
                       </div>
-
-                      <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
-                        <span className="text-[10px] text-muted-foreground block">
-                          {isRtl ? "الخصم" : "Discount"}
-                        </span>
-                        <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] flex-wrap">
-                          <span className="text-muted-foreground">
-                            {toSystemDigits(money(prevDiscount))}
-                          </span>
-                          <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
-                          <span className="font-bold text-foreground">
-                            {toSystemDigits(money(nextDiscount))}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl border border-border/60 bg-surface-2/40 p-2.5">
-                        <span className="text-[10px] text-muted-foreground block">
-                          {isRtl ? "عدد البنود" : "Lines"}
-                        </span>
-                        <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px]">
-                          <Package className="size-3 text-muted-foreground" />
-                          <span>{toSystemDigits(beforeItems.length)}</span>
-                          <ArrowIcon className="size-3 text-muted-foreground shrink-0" />
-                          <span className="font-bold text-foreground">
-                            {toSystemDigits(afterItems.length)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                    )}
 
                     {/* Journal Entry Trail */}
                     {(rev.reversed_journal_entry_id || rev.new_journal_entry_id) && (
