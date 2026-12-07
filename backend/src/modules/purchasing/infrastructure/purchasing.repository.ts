@@ -1098,11 +1098,12 @@ export class PurchasingRepository {
     }>(
       `SELECT r.id::text, r.document_type, r.document_id::text, r.document_number,
               r.revision_number, r.edit_reason, r.edited_by::text,
-              coalesce(p.full_name, p.email, r.edited_by::text) AS editor_name,
+              coalesce(nullif(trim(p.full_name), ''), u.email, r.edited_by::text) AS editor_name,
               r.edited_at::text, r.before_snapshot, r.after_snapshot,
               r.reversed_journal_entry_id::text, r.new_journal_entry_id::text
          FROM public.invoice_revisions r
          LEFT JOIN public.profiles p ON p.id = r.edited_by
+         LEFT JOIN auth.users u ON u.id = r.edited_by
         WHERE r.document_type = $1 AND r.document_id = $2::uuid
         ORDER BY r.revision_number DESC`,
       [documentType, documentId],
