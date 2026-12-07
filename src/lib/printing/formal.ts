@@ -18,8 +18,8 @@ export function renderFormalTemplate(
 ): string {
   const isA5 = (options as any)?.paperProfileId === "a5" || (options as any)?.paperId === "a5";
   const pageSize = isA5 ? "A5 portrait" : "A4 portrait";
-  const pageMargin = isA5 ? "8mm" : "10mm";
-  const pageMinHeight = isA5 ? "170mm" : "250mm";
+  const pageMargin = isA5 ? "6mm" : "8mm";
+  const pageMinHeight = isA5 ? "150mm" : "210mm";
   const e = escapeHtml;
   doc = { ...doc, date: formatPrintedDateTime(doc.date) };
   const opts = {

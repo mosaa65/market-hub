@@ -30,7 +30,7 @@ export function renderUniversalFooter(
   return `<footer class="universal-footer" dir="${rtl ? "rtl" : "ltr"}">${rows.join("")}</footer>`;
 }
 
-export const UNIVERSAL_FOOTER_CSS = `.universal-footer{margin-top:auto;padding-top:8px;border-top:1px solid #9ca3af;text-align:center;color:#4b5563;font-size:9px;line-height:1.45;break-inside:avoid;page-break-inside:avoid}.universal-footer .footer-name{font-weight:700;color:#111827}.universal-footer .footer-contact{direction:ltr;unicode-bidi:isolate;font-weight:700}.universal-footer .footer-email,.universal-footer .footer-address{white-space:pre-wrap}.invoice-rights-footer{margin-top:4px;padding-top:4px;border-top:1px dashed #d1d5db;text-align:center;color:#9ca3af;font-size:7.5px;line-height:1.3;break-inside:avoid;page-break-inside:avoid}`;
+export const UNIVERSAL_FOOTER_CSS = `.universal-footer{margin-top:4px;padding-top:3px;border-top:1px solid #9ca3af;text-align:center;color:#4b5563;font-size:8px;line-height:1.3;break-inside:avoid;page-break-inside:avoid}.universal-footer .footer-name{font-weight:700;color:#111827}.universal-footer .footer-contact{direction:ltr;unicode-bidi:isolate;font-weight:700}.universal-footer .footer-email,.universal-footer .footer-address{white-space:pre-wrap}.invoice-rights-footer{margin-top:2px;padding-top:2px;border-top:1px dashed #d1d5db;text-align:center;color:#9ca3af;font-size:7px;line-height:1.2;break-inside:avoid;page-break-inside:avoid}`;
 
 /**
  * عبارة حقوق منفّذ البرنامج — تظهر في نهاية كل مستند مطبوع (A4/A5/حراري)،
