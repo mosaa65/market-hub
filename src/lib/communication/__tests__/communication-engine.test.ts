@@ -10,6 +10,7 @@ import {
   translateStatusToArabic,
   translatePaymentMethodForLanguage,
   translatePaymentMethodToArabic,
+  describePaymentStatus,
 } from "../message-formatter";
 
 describe("Communication Engine — Phone Normalization", () => {
@@ -200,9 +201,9 @@ describe("Communication Engine — Safe Date & Arabic Translations", () => {
   });
 
   it("translates payment status and methods to proper Arabic", () => {
-    assert.equal(translateStatusToArabic("paid"), "مدفوع بالكامل");
-    assert.equal(translateStatusToArabic("partial"), "مدفوع جزئياً");
-    assert.equal(translateStatusToArabic("unpaid"), "غير مدفوع (آجل)");
+    assert.equal(translateStatusToArabic("paid"), "✅ مسددة بالكامل");
+    assert.equal(translateStatusToArabic("partial"), "🟡 سُدِّد جزء منها والباقي آجل");
+    assert.equal(translateStatusToArabic("unpaid"), "🔴 آجلة — لم يُسدَّد منها شيء بعد");
     assert.equal(translatePaymentMethodToArabic("cash"), "نقدًا");
     assert.equal(translatePaymentMethodToArabic("bank"), "تحويل بنكي");
     assert.equal(translatePaymentMethodToArabic("mobile_money"), "محفظة إلكترونية");
@@ -662,7 +663,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("Al-Kuraimi Bank"));
-    assert.ok(rendered.text.includes("Unpaid (credit)"));
+    assert.ok(rendered.text.includes("On credit — nothing paid yet"));
     assert.ok(!rendered.text.includes("بنك الكريمي"));
     assert.ok(!rendered.text.includes("آجل"));
     assert.ok(!rendered.text.includes("السلام عليكم"));
@@ -795,7 +796,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     // Detailed has decorative separators and emoji blocks
     assert.ok(detailed.text.includes("━━━━━━━━━━━━━━━"));
     assert.ok(detailed.text.includes("🧾 *فاتورة مبيعات*"));
-    assert.ok(detailed.text.includes("مدفوع جزئياً"));
+    assert.ok(detailed.text.includes("سُدِّد جزء منها والباقي آجل"));
 
     // Standard is clean without decorative borders
     assert.ok(!standard.text.includes("━━━━━━━━━━━━━━━"));
@@ -897,5 +898,71 @@ describe("Communication Engine — Grain intake message honours settings", () =>
     });
     const text = renderMessage(intakeCtx(), { forcedStyle: "detailed", settings }).text;
     assert.ok(!text.includes("بنود الأجور"));
+  });
+});
+
+describe("Communication Engine — Clear payment status for every document", () => {
+  it("derives the status from the amounts", () => {
+    assert.equal(
+      describePaymentStatus({ total: 100, paid: 100, remaining: 0 }, "ar"),
+      "✅ مسددة بالكامل",
+    );
+    assert.equal(
+      describePaymentStatus({ total: 100, paid: 40, remaining: 60 }, "ar"),
+      "🟡 سُدِّد جزء منها والباقي آجل",
+    );
+    assert.equal(
+      describePaymentStatus({ total: 100, paid: 0, remaining: 100 }, "ar"),
+      "🔴 آجلة — لم يُسدَّد منها شيء بعد",
+    );
+    assert.equal(
+      describePaymentStatus({ total: 100, paid: 100, remaining: 0, advanceApplied: 100 }, "ar"),
+      "✅ مسددة بالكامل من رصيدكم الدائن",
+    );
+    assert.equal(describePaymentStatus({ total: 0 }, "ar"), null);
+    assert.equal(
+      describePaymentStatus({ total: 100, paid: 40, remaining: 60 }, "en"),
+      "🟡 Partly paid, the rest is on credit",
+    );
+  });
+
+  it("sales invoice shows «حالة السداد» from amounts, even if stored status is stale", () => {
+    const ctx = buildUnifiedContext({
+      event: "invoice_share",
+      company: { name: "البركة", arabicName: "البركة", contacts: [] },
+      language: "ar",
+      customer: { id: "c1", name: "سالم", phone: "771234567", balance: 60 },
+      invoice: {
+        id: "i1",
+        invoiceNumber: "INV-1",
+        date: "2026-12-07",
+        total: 100,
+        paid: 40,
+        remaining: 60,
+        status: "received",
+      },
+    });
+    const text = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("🟡 حالة السداد: سُدِّد جزء منها والباقي آجل"), text);
+    assert.ok(!text.includes("تم الاستلام"));
+  });
+
+  it("grain delivery without fees labels the status as document status", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_document_share",
+      company: { name: "البركة", arabicName: "البركة", contacts: [] },
+      language: "ar",
+      customer: { id: "c2", name: "سالم", phone: "771234567", balance: 0 },
+      milling: {
+        stage: "delivery",
+        ticketNumber: "CD-1",
+        date: "2026-12-07",
+        status: "delivered",
+        items: [],
+      },
+    });
+    const text = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("حالة المستند: تم التسليم"), text);
+    assert.ok(!text.includes("حالة السداد"));
   });
 });

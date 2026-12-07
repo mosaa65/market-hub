@@ -31,19 +31,68 @@ function localizedCustomText(value: string, language: MessageLanguage, fallback:
   return text;
 }
 
+/**
+ * نصوص حالة السداد الموحّدة لكل الرسائل (مبيعات، مشتريات، أجور الطحن…).
+ * عبارات تُفهم من أول قراءة بدل «جزئي» أو «تم الاستلام».
+ */
+export const PAYMENT_STATUS_TEXT = {
+  ar: {
+    paid: "✅ مسددة بالكامل",
+    paidFromCredit: "✅ مسددة بالكامل من رصيدكم الدائن",
+    partial: "🟡 سُدِّد جزء منها والباقي آجل",
+    unpaid: "🔴 آجلة — لم يُسدَّد منها شيء بعد",
+  },
+  en: {
+    paid: "✅ Fully paid",
+    paidFromCredit: "✅ Fully settled from your credit balance",
+    partial: "🟡 Partly paid, the rest is on credit",
+    unpaid: "🔴 On credit — nothing paid yet",
+  },
+} as const;
+
+/** عنوان سطر الحالة في الرسائل. */
+export const PAYMENT_STATUS_LABEL = { ar: "حالة السداد", en: "Payment status" } as const;
+
+/**
+ * يستنتج حالة السداد من المبالغ نفسها (الإجمالي/المدفوع/المتبقي) لا من حقل
+ * الحالة المخزّن، فتطابق الرسالة الأرقام المعروضة فيها دائماً.
+ * يرجع null إن لم تكن هناك مبالغ يُبنى عليها (يُستخدم حقل الحالة عندها).
+ */
+export function describePaymentStatus(
+  input: {
+    total?: number | null;
+    paid?: number | null;
+    remaining?: number | null;
+    advanceApplied?: number | null;
+  },
+  language: MessageLanguage,
+): string | null {
+  const total = Number(input.total ?? 0);
+  if (!(total > 0)) return null;
+  const paid = Number(input.paid ?? 0);
+  const remaining = input.remaining != null ? Number(input.remaining) : Math.max(0, total - paid);
+  const advance = Number(input.advanceApplied ?? 0);
+  const t = PAYMENT_STATUS_TEXT[language === "en" ? "en" : "ar"];
+  if (remaining <= 0.005) {
+    return advance > 0 && paid - advance <= 0.005 ? t.paidFromCredit : t.paid;
+  }
+  return paid > 0.005 ? t.partial : t.unpaid;
+}
+
 export function translateStatusToArabic(status: unknown): string {
   if (!status) return "";
   const s = String(status).trim().toLowerCase();
   const map: Record<string, string> = {
-    paid: "مدفوع بالكامل",
-    completed: "مدفوع بالكامل",
-    full: "مدفوع بالكامل",
-    fully_paid: "مدفوع بالكامل",
-    partial: "مدفوع جزئياً",
-    partially_paid: "مدفوع جزئياً",
-    partially: "مدفوع جزئياً",
-    unpaid: "غير مدفوع (آجل)",
-    pending: "معلق / غير مدفوع",
+    paid: PAYMENT_STATUS_TEXT.ar.paid,
+    completed: PAYMENT_STATUS_TEXT.ar.paid,
+    full: PAYMENT_STATUS_TEXT.ar.paid,
+    fully_paid: PAYMENT_STATUS_TEXT.ar.paid,
+    partial: PAYMENT_STATUS_TEXT.ar.partial,
+    partially_paid: PAYMENT_STATUS_TEXT.ar.partial,
+    partially: PAYMENT_STATUS_TEXT.ar.partial,
+    unpaid: PAYMENT_STATUS_TEXT.ar.unpaid,
+    credit: PAYMENT_STATUS_TEXT.ar.unpaid,
+    pending: "بانتظار السداد",
     due: "مستحق السداد",
     overdue: "متأخر السداد",
     cancelled: "ملغي",
@@ -61,7 +110,17 @@ export function translateStatusToArabic(status: unknown): string {
 function translateStatusToEnglish(status: unknown): string {
   if (!status) return "";
   const raw = String(status).trim();
+  const code = raw.toLowerCase();
+  if (["paid", "completed", "full", "fully_paid"].includes(code))
+    return PAYMENT_STATUS_TEXT.en.paid;
+  if (["partial", "partially_paid", "partially"].includes(code))
+    return PAYMENT_STATUS_TEXT.en.partial;
+  if (["unpaid", "credit"].includes(code)) return PAYMENT_STATUS_TEXT.en.unpaid;
   const statusMap: Record<string, string> = {
+    [PAYMENT_STATUS_TEXT.ar.paid]: PAYMENT_STATUS_TEXT.en.paid,
+    [PAYMENT_STATUS_TEXT.ar.paidFromCredit]: PAYMENT_STATUS_TEXT.en.paidFromCredit,
+    [PAYMENT_STATUS_TEXT.ar.partial]: PAYMENT_STATUS_TEXT.en.partial,
+    [PAYMENT_STATUS_TEXT.ar.unpaid]: PAYMENT_STATUS_TEXT.en.unpaid,
     "مدفوع بالكامل": "Paid in full",
     "مدفوع جزئياً": "Partially paid",
     "مدفوع جزئيًا": "Partially paid",
@@ -282,6 +341,8 @@ interface ResolvedMessageData {
   referenceNumber?: string | null;
   dateStr?: string | null;
   statusStr?: string | null;
+  /** عنوان سطر الحالة؛ الافتراضي «حالة السداد». */
+  statusLabel?: string | null;
   methodStr?: string | null;
   introduction?: string;
   contentSections: Array<{ title: string; lines: string[] }>;
@@ -327,16 +388,24 @@ function extractMessageData(
       const hasFees = !isDelivery && Number(milling?.grandTotal ?? 0) > 0;
       const feeRemaining = Number(milling?.remainingAmount ?? 0);
       const feePaid = Number(milling?.paidAmount ?? 0);
-      const rawStatus = hasFees
-        ? feeRemaining <= 0
-          ? "paid"
-          : feePaid > 0
-            ? "partial"
-            : "unpaid"
-        : (milling?.status ?? context.millingStatus);
-      const statusStr = ar
-        ? translateStatusToArabic(rawStatus)
-        : translateStatusToEnglish(rawStatus);
+      const lifecycleStatus = milling?.status ?? context.millingStatus;
+      const statusStr = hasFees
+        ? describePaymentStatus(
+            {
+              total: milling?.grandTotal,
+              paid: feePaid,
+              remaining: feeRemaining,
+              advanceApplied: milling?.advanceApplied,
+            },
+            language,
+          )
+        : lifecycleStatus
+          ? ar
+            ? translateStatusToArabic(lifecycleStatus)
+            : translateStatusToEnglish(lifecycleStatus)
+          : null;
+      // بلا أجور (سند تسليم) تكون الحالة حالة المستند لا حالة السداد.
+      const statusLabel = hasFees ? null : ar ? "حالة المستند" : "Document status";
       const methodStr =
         hasFees && milling?.paymentMethod
           ? translatePaymentMethodForLanguage(
@@ -556,6 +625,7 @@ function extractMessageData(
         referenceNumber: ref,
         dateStr: dateVal,
         statusStr,
+        statusLabel,
         methodStr,
         contentSections,
         financialSummary: financialSummary.length ? financialSummary : undefined,
@@ -579,11 +649,16 @@ function extractMessageData(
       const ref = invoice?.invoiceNumber;
       const dateVal = safeFormatDate(invoice?.date, language);
       const rawStatus = invoice?.status;
-      const statusStr = rawStatus
-        ? ar
-          ? translateStatusToArabic(rawStatus)
-          : translateStatusToEnglish(rawStatus)
-        : null;
+      const statusStr =
+        describePaymentStatus(
+          { total: invoice?.total, paid: invoice?.paid, remaining: invoice?.remaining },
+          language,
+        ) ??
+        (rawStatus
+          ? ar
+            ? translateStatusToArabic(rawStatus)
+            : translateStatusToEnglish(rawStatus)
+          : null);
       const rawMethod = payment?.method;
       const methodStr = rawMethod
         ? translatePaymentMethodForLanguage(
@@ -971,7 +1046,9 @@ export function formatConfiguredMessage(
       parts.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
     }
     if (data.statusStr && fields.showBalances) {
-      parts.push(`${ar ? "الحالة" : "Status"}: ${data.statusStr}`);
+      parts.push(
+        `${data.statusLabel || PAYMENT_STATUS_LABEL[ar ? "ar" : "en"]}: ${data.statusStr}`,
+      );
     }
     if (fields.showPaymentMethods && data.methodStr) {
       parts.push(`${ar ? "طريقة الدفع" : "Payment"}: ${data.methodStr}`);
@@ -1037,7 +1114,9 @@ export function formatConfiguredMessage(
       metaLines.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
     }
     if (data.statusStr && fields.showBalances) {
-      metaLines.push(`${ar ? "الحالة" : "Status"}: ${data.statusStr}`);
+      metaLines.push(
+        `${data.statusLabel || PAYMENT_STATUS_LABEL[ar ? "ar" : "en"]}: ${data.statusStr}`,
+      );
     }
     if (fields.showPaymentMethods && data.methodStr) {
       metaLines.push(`${ar ? "طريقة الدفع" : "Payment"}: ${data.methodStr}`);
@@ -1134,7 +1213,13 @@ export function formatConfiguredMessage(
     sections.push(`📅 ${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
   }
   if (data.statusStr && fields.showBalances) {
-    sections.push(`🏷️ ${ar ? "حالة الدفع" : "Status"}: ${data.statusStr}`);
+    // حالة السداد تحمل رمزها (✅/🟡/🔴) فيصير هو رمز السطر بدل تكرار رمزين.
+    const statusMatch = /^(✅|🟡|🔴)\s+(.+)$/u.exec(data.statusStr);
+    const statusIcon = statusMatch ? statusMatch[1] : "🏷️";
+    const statusText = statusMatch ? statusMatch[2] : data.statusStr;
+    sections.push(
+      `${statusIcon} ${data.statusLabel || PAYMENT_STATUS_LABEL[ar ? "ar" : "en"]}: ${statusText}`,
+    );
   }
   if (fields.showPaymentMethods && data.methodStr) {
     sections.push(`💵 ${ar ? "طريقة الدفع" : "Payment method"}: ${data.methodStr}`);
