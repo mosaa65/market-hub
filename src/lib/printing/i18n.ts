@@ -8,7 +8,7 @@ export const PRINTING_LABELS = {
     formal: "رسمي",
     modern: "موحد حديث",
     standard: "قياسي",
-    luxury: "فاخر",
+    luxury: "مميز",
     copies: "عدد النسخ",
     oneCopy: "نسخة واحدة",
     direct: "الطباعة مباشرة",
