@@ -102,6 +102,16 @@ export interface MillingGrainLineContext {
   weightKg?: number | null;
 }
 
+/** بند أجور خدمة (طحن/تشغيل) كما فُوتر للعميل. */
+export interface MillingServiceLineContext {
+  name: string;
+  quantity?: number | null;
+  /** وحدة الفوترة كما تُقرأ: «كيس» أو «كجم». */
+  unit?: string | null;
+  unitPrice?: number | null;
+  total?: number | null;
+}
+
 export interface MillingCommunicationContext {
   stage: "intake" | "milled" | "delivery";
   ticketNumber?: string | null;
@@ -113,9 +123,18 @@ export interface MillingCommunicationContext {
   bagCount?: number | null;
   bagSizeKg?: number | null;
   totalWeightKg?: number | null;
+  /** بنود الأجور: تُعرض حسب «عرض الأصناف» و«أسعار الأصناف» في إعدادات الرسائل. */
+  serviceLines?: MillingServiceLineContext[];
+  subtotal?: number | null;
+  discount?: number | null;
   grandTotal?: number | null;
+  /** المدفوع الفعلي (نقد + ما سُوّي من الرصيد الدائن). */
   paidAmount?: number | null;
+  /** ما سُوّي تلقائياً من الرصيد الدائن المسبق للعميل. */
+  advanceApplied?: number | null;
   remainingAmount?: number | null;
+  paymentMethod?: string | null;
+  paymentMethodId?: string | null;
   items?: MillingOutputContext[];
   includeCustodyStatement?: boolean;
   fullRemainingBalances?: Array<{

@@ -507,9 +507,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
           </span>
         ) : (
           <div className="tabular-nums space-y-1 px-1">
-            <span className="text-sm font-black text-primary">
-              {fmtNum(remB)}
-            </span>
+            <span className="text-sm font-black text-primary">{fmtNum(remB)}</span>
             <div className="text-[11px] font-bold text-foreground">{fmtNum(remK)} كجم</div>
           </div>
         );
@@ -630,11 +628,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
                 <p className="text-xs font-bold text-muted-foreground">مصفاة بالكامل</p>
               ) : (
                 <div>
-                  <span className="text-xl font-black text-primary">
-                    {fmtNum(remB)}{" "}
-                    {isRaw && (
-                    )}
-                  </span>
+                  <span className="text-xl font-black text-primary">{fmtNum(remB)}</span>
                   <div className="text-xs font-bold text-foreground">{fmtNum(remK)} كجم</div>
                 </div>
               )}
@@ -743,8 +737,7 @@ export function CustomerCustodyPageBase({ mode }: { mode: CustodyMode }) {
               <span className="font-semibold text-muted-foreground">مصفاة</span>
             ) : (
               <strong className="font-black text-primary">
-                {fmtNum(remB)}
-                ({fmtNum(remK)} كجم)
+                {fmtNum(remB)}({fmtNum(remK)} كجم)
               </strong>
             )}
           </div>

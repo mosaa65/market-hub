@@ -91,5 +91,8 @@ export const createMillingServiceDocumentFn = async (args: { data: any }) => {
     invoice_id: res.invoiceId,
     invoice_number: res.invoiceNumber,
     document_number: res.documentNumber,
+    paid: res.paid,
+    advance_applied: res.advanceApplied,
+    remaining: res.remaining,
   };
 };

@@ -835,3 +835,67 @@ describe("Communication Engine — Template Engine & Styles", () => {
     }
   });
 });
+
+describe("Communication Engine — Grain intake message honours settings", () => {
+  const intakeCtx = () =>
+    buildUnifiedContext({
+      event: "milling_document_share",
+      company: { name: "البركة", arabicName: "البركة", contacts: [] },
+      language: "ar",
+      customer: { id: "c-intake", name: "سالم", phone: "771234567", balance: 0 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "MD-1",
+        date: "2026-12-07",
+        grainLines: [{ name: "بر", bags: 10, weightKg: 500 }],
+        serviceLines: [
+          { name: "أجور الطحن", quantity: 10, unit: "كيس", unitPrice: 500, total: 5000 },
+        ],
+        subtotal: 5000,
+        discount: 0,
+        grandTotal: 5000,
+        paidAmount: 5000,
+        advanceApplied: 3000,
+        remainingAmount: 0,
+        paymentMethod: "credit",
+      },
+    });
+
+  it("shows the service line with quantity × unit price and the applied credit", () => {
+    const text = renderMessage(intakeCtx(), { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("بنود الأجور"));
+    assert.ok(/أجور الطحن: 10 كيس × .*500.* = .*5,000/.test(text), text);
+    assert.ok(text.includes("المخصوم من رصيدكم الدائن"));
+    assert.ok(text.includes("إجمالي الأجور"));
+  });
+
+  it("hides item prices but keeps the total when only item prices are off", () => {
+    const settings = normalizeCommunicationSettings({
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showItemPrices: false },
+    });
+    const text = renderMessage(intakeCtx(), { forcedStyle: "detailed", settings }).text;
+    assert.ok(text.includes("أجور الطحن: 10 كيس"));
+    assert.ok(!text.includes("× "));
+    assert.ok(text.includes("إجمالي الأجور"));
+  });
+
+  it("hides the totals but keeps item prices when only totals are off", () => {
+    const settings = normalizeCommunicationSettings({
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showPrices: false },
+    });
+    const text = renderMessage(intakeCtx(), { forcedStyle: "detailed", settings }).text;
+    assert.ok(text.includes("× "));
+    assert.ok(!text.includes("إجمالي الأجور"));
+  });
+
+  it("drops the service section when invoice items are off", () => {
+    const settings = normalizeCommunicationSettings({
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showInvoiceItems: false },
+    });
+    const text = renderMessage(intakeCtx(), { forcedStyle: "detailed", settings }).text;
+    assert.ok(!text.includes("بنود الأجور"));
+  });
+});
