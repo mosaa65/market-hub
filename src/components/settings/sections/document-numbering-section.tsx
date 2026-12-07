@@ -11,7 +11,6 @@ import {
   Lock,
   Plus,
   RotateCcw,
-  Save,
   Search,
   Sliders,
   Sparkles,
@@ -19,7 +18,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { setDocumentNumberingFn } from "@/functions/catalog/set-document-numbering";
-import { ActionButton } from "@/components/ui/action-button";
+import { SettingsSaveBar } from "@/components/settings/settings-blocks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -544,6 +543,10 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
     [savedMap],
   );
 
+  const discardAll = useCallback(() => {
+    for (const documentType of dirtyTypes) discardOne(documentType);
+  }, [dirtyTypes, discardOne]);
+
   const persistOne = useCallback(
     async (row: DocumentNumberingRow, silent = false): Promise<boolean> => {
       const saved = savedMap.get(row.document_type) ?? row;
@@ -736,7 +739,6 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
       : activeSavedRow.current_value + 1;
 
   const activeDirty = dirtyTypes.has(activeRow.document_type);
-  const activeSaving = savingTypes.has(activeRow.document_type) || savingAll;
   const activePresetId = detectPreset(activeRow.format_tokens);
   const nextSegments = previewDocumentNumberSegments(activeRow, effectiveNextSeq);
   const nextFormatted = previewDocumentNumber(activeRow, effectiveNextSeq);
@@ -766,43 +768,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            role="status"
-            aria-live="polite"
-            className={cn(
-              "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
-              dirtyTypes.size > 0
-                ? "border-transparent bg-tone-warning text-tone-warning-fg"
-                : "border-transparent bg-tone-success text-tone-success-fg",
-            )}
-          >
-            {dirtyTypes.size > 0 ? (
-              <>
-                <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                {t(`${dirtyTypes.size} غير محفوظ`, `${dirtyTypes.size} unsaved`)}
-              </>
-            ) : (
-              <>
-                <Check className="size-3" aria-hidden="true" />
-                {t("الكل محفوظ", "All saved")}
-              </>
-            )}
-          </span>
-
-          {canEdit && dirtyTypes.size > 0 && (
-            <ActionButton
-              type="button"
-              size="sm"
-              icon={<Save />}
-              loading={savingAll}
-              disabled={savingAll}
-              onClick={persistAll}
-            >
-              {t(`حفظ الكل (${dirtyTypes.size})`, `Save all (${dirtyTypes.size})`)}
-            </ActionButton>
-          )}
-        </div>
+        <div className="flex flex-wrap items-center gap-2"></div>
       </div>
 
       {!canEdit && (
@@ -1265,8 +1231,8 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
             )}
           </Panel>
 
-          {/* 4. Save / Discard Footer for Active Document */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-card px-3.5 py-2.5 shadow-sm">
+          {/* 4. Numbering note */}
+          <div className="flex items-start rounded-xl border border-border/60 bg-card px-3.5 py-2.5 shadow-sm">
             <div className="flex min-w-0 items-start gap-2 text-[11px] text-muted-foreground">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
               <span>
@@ -1276,34 +1242,24 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
                 )}
               </span>
             </div>
-
-            {canEdit && (
-              <div className="flex shrink-0 items-center gap-2">
-                <ActionButton
-                  type="button"
-                  size="sm"
-                  tone="ghost"
-                  icon={<RotateCcw />}
-                  disabled={!activeDirty || activeSaving}
-                  onClick={() => discardOne(activeRow.document_type)}
-                >
-                  {t("تراجع", "Discard")}
-                </ActionButton>
-                <ActionButton
-                  type="button"
-                  size="sm"
-                  icon={<Save />}
-                  loading={activeSaving}
-                  disabled={!activeDirty || activeSaving || activeNextInvalid}
-                  onClick={() => void persistOne(activeRow)}
-                >
-                  {t("حفظ المستند", "Save document")}
-                </ActionButton>
-              </div>
-            )}
           </div>
         </div>
       </div>
+
+      {canEdit && (
+        <SettingsSaveBar
+          lang={isAr ? "ar" : "en"}
+          dirty={dirtyTypes.size > 0}
+          saving={savingAll || savingTypes.size > 0}
+          message={t(
+            `تعديلات غير محفوظة على ${dirtyTypes.size} من المستندات`,
+            `Unsaved changes on ${dirtyTypes.size} document type(s)`,
+          )}
+          canSave={!activeNextInvalid}
+          onSave={persistAll}
+          onDiscard={discardAll}
+        />
+      )}
     </div>
   );
 }

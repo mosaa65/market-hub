@@ -1,27 +1,13 @@
 import React from "react";
-import {
-  Building2,
-  Receipt,
-  Printer,
-  SlidersHorizontal,
-  Crown,
-  Languages,
-  Hash,
-  ShieldCheck,
-  Scale,
-  CreditCard,
-  Boxes,
-  PanelLeft,
-  MessageSquareText,
-  LucideIcon,
-} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { ROUTE_BY_ID } from "@/lib/navigation/route-registry";
+import { routeIcon } from "@/lib/navigation/route-icons";
 import { CompanySection } from "./sections/company-section";
 import { InvoicingSection } from "./sections/invoicing-section";
 import { DocumentNumberingSection } from "./sections/document-numbering-section";
 import { PrintingSection } from "./sections/printing-section";
 import { CatalogSection } from "./sections/catalog-section";
 import { StockSettingsSection } from "./sections/stock-settings-section";
-import { MillingModeSection } from "./sections/milling-mode-section";
 import { SubscriptionSection } from "./sections/subscription-section";
 import { AppearanceSection } from "./sections/appearance-section";
 import { NumberFormatSection } from "./sections/number-format-section";
@@ -30,22 +16,12 @@ import { BackupSettingsCard } from "@/components/backup-settings-card";
 import { SidebarNavigationSection } from "./sections/sidebar-navigation-section";
 import { CommunicationSection } from "./sections/communication-section";
 
-export type SettingsSectionId =
-  | "company"
-  | "invoicing"
-  | "document-numbering"
-  | "payment-methods"
-  | "printing"
-  | "catalog"
-  | "stock-settings"
-  | "subscription"
-  | "backup"
-  | "number-format"
-  | "appearance"
-  | string;
+export type SettingsSectionId = string;
 
 export interface SettingsSectionMeta {
   id: SettingsSectionId;
+  /** Entry in the central route registry this section is reached by. */
+  routeId: string;
   titleAr: string;
   titleEn: string;
   descriptionAr: string;
@@ -58,8 +34,33 @@ export interface SettingsSectionMeta {
 
 const registry = new Map<SettingsSectionId, SettingsSectionMeta>();
 
-export function registerSettingsSection(meta: SettingsSectionMeta) {
-  registry.set(meta.id, meta);
+/**
+ * Registers a settings screen.
+ *
+ * Titles, descriptions and icons are NOT written here: they are read from the
+ * central route registry entry (`routeId`). The main sidebar, the settings
+ * sidebar, the header search and the command palette therefore always show the
+ * exact same name for the same screen — renaming happens in one place.
+ */
+export function registerSettingsSection(meta: {
+  id: SettingsSectionId;
+  routeId: string;
+  component: React.ComponentType<any>;
+  badgeAr?: string;
+  badgeEn?: string;
+}) {
+  const route = ROUTE_BY_ID[meta.routeId];
+  if (!route) {
+    throw new Error(`Settings section "${meta.id}" points to unknown route "${meta.routeId}"`);
+  }
+  registry.set(meta.id, {
+    ...meta,
+    titleAr: route.titleAr,
+    titleEn: route.titleEn,
+    descriptionAr: route.descriptionAr,
+    descriptionEn: route.descriptionEn,
+    icon: routeIcon(meta.routeId),
+  });
 }
 
 export function getRegisteredSettingsSections(): SettingsSectionMeta[] {
@@ -70,147 +71,68 @@ export function getSettingsSection(id: SettingsSectionId): SettingsSectionMeta |
   return registry.get(id);
 }
 
-// Register built-in ERP settings sections
-registerSettingsSection({
-  id: "company",
-  titleAr: "معلومات المنشأة",
-  titleEn: "Company Profile",
-  descriptionAr: "الاسم التجاري، السجل الضريبي، الهاتف، والعنوان",
-  descriptionEn: "Store name, tax ID, phone, and address",
-  icon: Building2,
-  component: CompanySection,
-});
+/** The section shown when /settings is opened without `?section=`. */
+export function getDefaultSettingsSectionId(): SettingsSectionId {
+  return getRegisteredSettingsSections()[0]?.id ?? "company";
+}
 
+// Registration order == display order (same order as the main sidebar).
+registerSettingsSection({ id: "company", routeId: "company-settings", component: CompanySection });
 registerSettingsSection({
   id: "invoicing",
-  titleAr: "الفواتير والعملة",
-  titleEn: "Invoices & Currency",
-  descriptionAr: "العملة الأساسية ونسبة الضريبة وخيارات نقطة البيع والباركود",
-  descriptionEn: "Base currency, tax rate, and POS service & barcode options",
-  icon: Receipt,
+  routeId: "invoicing-settings",
   component: InvoicingSection,
 });
-
-registerSettingsSection({
-  id: "document-numbering",
-  titleAr: "ترقيم المستندات",
-  titleEn: "Document Numbering",
-  descriptionAr: "تخصيص البادئة والفاصل وشكل الرقم والتسلسل لجميع الفواتير والسندات",
-  descriptionEn: "Customize prefix, separator, format, and sequence for all invoices and vouchers",
-  icon: Hash,
-  component: DocumentNumberingSection,
-});
-
 registerSettingsSection({
   id: "payment-methods",
-  titleAr: "طرق الدفع",
-  titleEn: "Payment Methods",
-  descriptionAr: "اختر الطرق التي تستخدمها، رتّبها، وحدّد الأقسام التي تظهر فيها",
-  descriptionEn: "Choose the methods you use, order them, and scope them per section",
-  icon: CreditCard,
+  routeId: "payment-methods-settings",
   component: PaymentMethodsSection,
 });
-
 registerSettingsSection({
-  id: "communication",
-  titleAr: "الرسائل وواتساب",
-  titleEn: "Messages & WhatsApp",
-  descriptionAr: "قنوات الإرسال، محتوى القوالب، وأنواع الرسائل المفعلة",
-  descriptionEn: "Delivery channels, template content, and enabled message types",
-  icon: MessageSquareText,
-  component: CommunicationSection,
+  id: "document-numbering",
+  routeId: "document-numbering-settings",
+  component: DocumentNumberingSection,
 });
-
 registerSettingsSection({
   id: "printing",
-  titleAr: "الطباعة والقوالب",
-  titleEn: "Printing Architecture",
-  descriptionAr: "القوالب الافتراضية، حجم الورق، والطباعة التلقائية",
-  descriptionEn: "Default templates, paper size, and auto print",
-  icon: Printer,
+  routeId: "printing-settings",
   component: PrintingSection,
 });
-
 registerSettingsSection({
-  id: "catalog",
-  titleAr: "تخصيص النشاط",
-  titleEn: "Catalog & Modules",
-  descriptionAr: "نمط المتجر وتوافق القطع والموديولات المفعلة",
-  descriptionEn: "Store industry profile and active catalog modules",
-  icon: SlidersHorizontal,
-  component: CatalogSection,
+  id: "communication",
+  routeId: "communication-settings",
+  component: CommunicationSection,
 });
-
 registerSettingsSection({
   id: "stock-settings",
-  titleAr: "المخزون والتقييم",
-  titleEn: "Inventory & Valuation",
-  descriptionAr: "طريقة التقييم المركزية، سياسات البيع والرقابة، وحدود الأمان المخزنية",
-  descriptionEn: "Central valuation method, stock control policies, and inventory thresholds",
-  icon: Boxes,
+  routeId: "stock-settings",
   component: StockSettingsSection,
 });
-
-registerSettingsSection({
-  id: "milling-mode",
-  titleAr: "نمط تشغيل المطحنة (Super Admin)",
-  titleEn: "Milling Operational Mode",
-  descriptionAr: "التحكم في ظهور المطحنة: منشأة عادية (سوبرماركت) أو مطحنة بالخطة المبسطة",
-  descriptionEn: "Configure store identity: General Store or Simplified Mill",
-  icon: Scale,
-  badgeAr: "سوبر أدمن",
-  badgeEn: "Super Admin",
-  component: MillingModeSection,
-});
-
-registerSettingsSection({
-  id: "subscription",
-  titleAr: "الباقة والاشتراك",
-  titleEn: "Subscription & Plan",
-  descriptionAr: "استهلاك الموارد، حدود الباقة، وموديولات النظام",
-  descriptionEn: "Resource usage, plan limits, and system modules",
-  icon: Crown,
-  badgeAr: "مؤسسات",
-  badgeEn: "Enterprise",
-  component: SubscriptionSection,
-});
-
-registerSettingsSection({
-  id: "backup",
-  titleAr: "النسخ الاحتياطي",
-  titleEn: "Backup & Restore",
-  descriptionAr: "إعدادات النسخ الاحتياطي والسجل والاستعادة",
-  descriptionEn: "Backup settings, history, and restore",
-  icon: ShieldCheck,
-  component: BackupSettingsCard,
-});
-
+registerSettingsSection({ id: "catalog", routeId: "catalog-settings", component: CatalogSection });
 registerSettingsSection({
   id: "number-format",
-  titleAr: "نظام الأرقام",
-  titleEn: "Number Format",
-  descriptionAr: "اختيار نمط الأرقام المستخدم في النظام",
-  descriptionEn: "Choose the digit style used across the system",
-  icon: Hash,
+  routeId: "number-format-settings",
   component: NumberFormatSection,
 });
-
 registerSettingsSection({
   id: "appearance",
-  titleAr: "المظهر واللغة",
-  titleEn: "Appearance & Language",
-  descriptionAr: "لغة الواجهة الرئيسية لبرنامج فورتيكس ERP",
-  descriptionEn: "Interface language and layout direction",
-  icon: Languages,
+  routeId: "appearance-settings",
   component: AppearanceSection,
 });
-
 registerSettingsSection({
   id: "sidebar-navigation",
-  titleAr: "تخصيص القائمة الجانبية",
-  titleEn: "Sidebar Navigation",
-  descriptionAr: "طريقة التنقل وشكل الأيقونات وألوان مجموعات القائمة",
-  descriptionEn: "Navigation mode, icon shapes, and sidebar group colors",
-  icon: PanelLeft,
+  routeId: "sidebar-navigation-settings",
   component: SidebarNavigationSection,
+});
+registerSettingsSection({
+  id: "backup",
+  routeId: "backup-settings",
+  component: BackupSettingsCard,
+});
+registerSettingsSection({
+  id: "subscription",
+  routeId: "subscription-settings",
+  component: SubscriptionSection,
+  badgeAr: "مؤسسات",
+  badgeEn: "Enterprise",
 });
