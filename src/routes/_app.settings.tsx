@@ -1,11 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, RotateCcw, Save } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
-import { ActionButton } from "@/components/ui/action-button";
+import { toast } from "sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { SettingsLayout } from "@/components/settings/settings-layout";
+import { SettingsSaveBar } from "@/components/settings/settings-blocks";
 import { supabase } from "@/integrations/supabase/client";
 import { setCompanySettingsCache } from "@/lib/format";
 import { cacheCompanyProfile } from "@/lib/printing";
@@ -38,7 +37,8 @@ export const Route = createFileRoute("/_app/settings")({
 });
 
 function SettingsPage() {
-  const { t, lang } = useI18n();
+  const { lang } = useI18n();
+  const isAr = lang === "ar";
   const { section: sectionFromUrl } = Route.useSearch();
   const navigate = useNavigate();
   const { hasRole } = useAuth();
@@ -66,6 +66,7 @@ function SettingsPage() {
   });
   const [hasLoadedSettings, setHasLoadedSettings] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "error">("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState<SettingsSnapshot | null>(null);
 
   const [enablePosServiceFee, setEnablePosServiceFee] = useState<boolean>(() => {
@@ -143,18 +144,33 @@ function SettingsPage() {
     setForm(cloneSnapshot(savedSnapshot.form));
     setEnablePosServiceFee(savedSnapshot.enablePosServiceFee);
     setSaveState("idle");
+    setSaveError(null);
+  };
+
+  const failSave = (message: string) => {
+    setSaveState("error");
+    setSaveError(message);
+    toast.error(message);
   };
 
   const saveChanges = async () => {
     if (!hasLoadedSettings || !canEdit || !isDirty) return;
 
-    const taxRate = Number(form.tax_rate);
+    const taxRate = Number(form.tax_rate ?? 0);
     if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
-      setSaveState("error");
+      failSave(
+        isAr ? "نسبة الضريبة يجب أن تكون بين 0 و100%." : "Tax rate must be between 0 and 100%.",
+      );
+      return;
+    }
+    const email = String(form.email ?? "").trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      failSave(isAr ? "البريد الإلكتروني غير صحيح." : "Please enter a valid email address.");
       return;
     }
 
     setSaveState("saving");
+    setSaveError(null);
     const currentCatalog = (form.catalog_modules as Record<string, unknown>) || {};
     const payload = {
       ...form,
@@ -177,7 +193,7 @@ function SettingsPage() {
             .single()
         : await supabase.from("company_settings").insert(payload).select().single();
       if (result.error) {
-        setSaveState("error");
+        failSave(result.error.message || (isAr ? "تعذر الحفظ" : "Could not save"));
         return;
       }
 
@@ -193,8 +209,15 @@ function SettingsPage() {
         enablePosServiceFee,
       });
       setSaveState("idle");
-    } catch {
-      setSaveState("error");
+      toast.success(isAr ? "تم حفظ الإعدادات" : "Settings saved");
+    } catch (error) {
+      failSave(
+        error instanceof Error && error.message
+          ? error.message
+          : isAr
+            ? "تعذر الحفظ. تحقق من الاتصال وحاول مجدداً."
+            : "Could not save. Check your connection and try again.",
+      );
     }
   };
 
@@ -204,59 +227,25 @@ function SettingsPage() {
 
   return (
     <div className="h-full min-h-0">
-      {canEdit && hasLoadedSettings && isDirty && (
-        <div
-          className="sticky top-2 z-30 flex w-fit max-w-full items-center justify-start gap-1.5 rounded-2xl border border-border/70 bg-card/95 p-1.5 shadow-lg backdrop-blur-md"
-          role="status"
-          aria-live="polite"
-        >
-          {saveState === "error" ? (
-            <span className="flex max-w-48 items-center gap-1 px-1 text-[11px] font-medium text-destructive">
-              <AlertCircle className="size-3.5 shrink-0" />
-              {lang === "ar" ? "تعذر الحفظ" : "Could not save"}
-            </span>
-          ) : null}
-          <ActionButton
-            size="sm"
-            tone="ghost"
-            icon={<RotateCcw />}
-            onClick={resetChanges}
-            disabled={saveState === "saving"}
-          >
-            {lang === "ar" ? "تراجع" : "Discard"}
-          </ActionButton>
-          <ActionButton
-            size="sm"
-            icon={<Save />}
-            onClick={saveChanges}
-            loading={saveState === "saving"}
-          >
-            {lang === "ar" ? "حفظ" : "Save"}
-          </ActionButton>
-        </div>
-      )}
-
       <SettingsLayout
         form={form}
         setForm={setForm}
         enablePosServiceFee={enablePosServiceFee}
         setEnablePosServiceFee={setEnablePosServiceFee}
-        printMode={"ask" as any}
-        setPrintMode={() => {}}
-        defaultPrintTemplate={undefined}
-        setDefaultPrintTemplate={() => {}}
         canEdit={canEdit}
         lang={lang}
         initialSectionId={sectionFromUrl}
-        header={
-          <PageHeader
-            title={t("settings.title")}
-            subtitle={
-              lang === "ar"
-                ? "إدارة إعدادات النظام: المنشأة، المبيعات، الطباعة، النشاط، الباقة، النسخ الاحتياطي، الأرقام، والمظهر"
-                : "Manage company, sales, printing, catalog, plan, backup, numbers, and appearance settings"
-            }
-          />
+        footer={
+          canEdit && hasLoadedSettings ? (
+            <SettingsSaveBar
+              lang={lang}
+              dirty={isDirty}
+              saving={saveState === "saving"}
+              error={saveState === "error" ? saveError : null}
+              onSave={saveChanges}
+              onDiscard={resetChanges}
+            />
+          ) : null
         }
       />
     </div>

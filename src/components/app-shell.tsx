@@ -38,6 +38,7 @@ import { useTheme } from "@/lib/theme";
 import { ThemePaletteQuickSwitcher } from "@/components/theme/theme-palette-quick-switcher";
 import { getSidebarSections, type SidebarSection } from "@/lib/navigation";
 import { routeIcon } from "@/lib/navigation/route-icons";
+import { SettingsNav } from "@/components/settings/settings-nav";
 import {
   buildSidebarView,
   useSidebarPreferences,
@@ -275,6 +276,7 @@ const SidebarContents = memo(function SidebarContents({
   });
   const currentSearchParams = useMemo(() => new URLSearchParams(currentSearch), [currentSearch]);
   const currentSection = currentSearchParams.get("section");
+  const isSettingsRoute = pathname === "/settings";
   const navigationRef = useRef<HTMLElement | null>(null);
 
   // Navigation belongs to the application itself, not to an individual tenant.
@@ -435,7 +437,18 @@ const SidebarContents = memo(function SidebarContents({
           collapsed ? "px-2 py-3 space-y-2" : "px-3 py-3.5 space-y-2.5",
         )}
       >
-        {preferences.mode === "explorer" &&
+        {isSettingsRoute ? (
+          /* On /settings the same sidebar lists the settings screens. */
+          <SettingsNav
+            isAr={isAr}
+            collapsed={collapsed}
+            iconShape={preferences.iconShape}
+            style={getSidebarStyle("settings", "settings", preferences)}
+            onNavigate={onNavigate}
+          />
+        ) : null}
+        {!isSettingsRoute &&
+          preferences.mode === "explorer" &&
           (explorerGroup ? (
             <>
               <button
@@ -522,7 +535,7 @@ const SidebarContents = memo(function SidebarContents({
               })}
             </div>
           ))}
-        {displayGroups.map((sec, secIdx) => {
+        {(isSettingsRoute ? [] : displayGroups).map((sec, secIdx) => {
           const sectionKey = sec.key;
           const sectionOpen =
             preferences.mode === "explorer" || collapsed ? true : isSectionOpen(sectionKey);
@@ -892,7 +905,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside
         className={cn(
           "hidden md:flex h-full shrink-0 flex-col overflow-hidden transition-all duration-300 ease-in-out",
-          isSettingsRoute && "md:hidden",
 
           collapsed ? "w-[72px]" : "w-64",
 
@@ -961,8 +973,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className={cn(
               "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/40 bg-transparent text-muted-foreground backdrop-blur-sm transition-all duration-300 hover:border-ring/40 hover:bg-surface/40 hover:text-foreground active:scale-95",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              isSettingsRoute && "md:hidden",
-              searchFocused && !isSettingsRoute && "md:hidden lg:grid",
+              searchFocused && "md:hidden lg:grid",
             )}
             title={
               collapsed
