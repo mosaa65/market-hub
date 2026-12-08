@@ -30,7 +30,7 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { WhatsAppButton } from "@/components/whatsapp-button";
+import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import {
@@ -561,24 +561,24 @@ function SuppliersPage() {
               <span className="truncate font-mono text-xs text-muted-foreground">
                 {toSystemDigits(r.phone)}
               </span>
-              <span onClick={(e) => e.stopPropagation()} className="shrink-0">
-                <WhatsAppButton phone={r.phone} message={whatsAppFor(r)} />
-              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const waPhone = normalizeWhatsAppPhone(r.phone);
+                  if (waPhone) openWhatsApp(waPhone, whatsAppFor(r));
+                }}
+                className="shrink-0 rounded-full p-1 text-emerald-400 transition hover:bg-emerald-500/10 hover:text-emerald-300"
+                title={lang === "ar" ? "مراسلة واتساب" : "WhatsApp"}
+              >
+                <WhatsAppIcon className="size-3.5" />
+              </button>
             </div>
           ) : (
             <span className="text-xs text-muted-foreground">—</span>
           ),
       },
-      {
-        key: "email",
-        header: t("common.email"),
-        sortable: true,
-        width: "w-[200px]",
-        sortValue: (r) => r.email ?? "",
-        cell: (r) => (
-          <Ltr className="block truncate text-xs text-muted-foreground">{r.email ?? "—"}</Ltr>
-        ),
-      },
+      // البريد الإلكتروني لا يُعرض في الجدول — يبقى في البطاقة والملف الكامل.
       {
         key: "balance",
         header: t("common.balance"),
@@ -923,7 +923,7 @@ function SuppliersPage() {
         onNewPurchase={() => {
           if (selectedSupplier) {
             void navigate({
-              to: "/purchase-pos" as never,
+              to: "/purchase-invoice" as never,
               search: { supplierId: selectedSupplier.id } as never,
             });
           }

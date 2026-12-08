@@ -45,6 +45,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 import { VortexDateBadge } from "../display/vortex-date-badge";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -93,14 +94,6 @@ export interface VortexSupplierDetailsSheetProps {
   onOpenInvoice?: (invoiceIdOrNumber: string) => void;
 }
 
-function getInitials(name: string) {
-  const clean = (name || "").trim();
-  if (!clean) return "؟";
-  const parts = clean.split(/\s+/);
-  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`;
-  return clean.slice(0, 2);
-}
-
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function VortexSupplierDetailsSheet({
@@ -122,6 +115,17 @@ export function VortexSupplierDetailsSheet({
   const isAr = lang === "ar";
   const { currencySymbol } = useCompanyCurrency();
   const [copiedPhone, setCopiedPhone] = useState(false);
+  /**
+   * كل زر إجراء ينفذ عمله ثم يغلق النافذة — الإجراء يفتح شاشته أو نافذته
+   * الخاصة، فلا معنى لبقاء البطاقة معلقة خلفه. النسخ وحده لا يغلق.
+   */
+  const closeAfter = (fn?: () => void) =>
+    fn
+      ? () => {
+          fn();
+          onOpenChange(false);
+        }
+      : undefined;
 
   const fmt = (n: number) => `${toSystemDigits(formatSystemNumber(n))} ${currencySymbol}`;
 
@@ -176,6 +180,7 @@ export function VortexSupplierDetailsSheet({
   const sendWhatsApp = (message: string) => {
     if (!waPhone) return;
     openWhatsApp(waPhone, message);
+    onOpenChange(false);
   };
 
   /* الرصيد موجب = مستحق للمورد علينا؛ سالب = دفعة مقدمة لدى المورد لصالحنا */
@@ -216,9 +221,7 @@ export function VortexSupplierDetailsSheet({
         {/* ─── الرأس: نفس رأس تفاصيل الفاتورة والعميل ─── */}
         <div className="shrink-0 p-5 sm:p-6 border-b border-border/60 bg-muted/20">
           <div className="flex items-center gap-3 min-w-0 pe-10">
-            <div className="grid size-12 shrink-0 place-items-center rounded-2xl border border-primary/30 bg-primary/10 text-primary shadow-xs select-none">
-              <span className="text-base font-black">{getInitials(supplier.name)}</span>
-            </div>
+            <PartyAvatar name={supplier.name} className="size-12 text-base select-none" />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <SheetTitle className="text-lg sm:text-xl font-black text-foreground tracking-tight truncate">
@@ -447,7 +450,7 @@ export function VortexSupplierDetailsSheet({
               {onLedger && (
                 <button
                   type="button"
-                  onClick={onLedger}
+                  onClick={closeAfter(onLedger)}
                   className="pt-2 border-t border-border/40 flex w-full items-center justify-between text-xs font-bold text-primary hover:underline"
                 >
                   <span className="flex items-center gap-1.5">
@@ -476,7 +479,7 @@ export function VortexSupplierDetailsSheet({
           {onViewProfile && (
             <button
               type="button"
-              onClick={onViewProfile}
+              onClick={closeAfter(onViewProfile)}
               className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-dashed border-border/80 px-4 py-3 text-start transition hover:border-primary/40 hover:bg-primary/5"
             >
               <span className="min-w-0">
@@ -586,7 +589,7 @@ export function VortexSupplierDetailsSheet({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={onStatement}
+                  onClick={closeAfter(onStatement)}
                   className="rounded-xl h-9 gap-1.5 text-xs"
                 >
                   <FileText className="size-3.5 text-primary shrink-0" />
@@ -601,7 +604,7 @@ export function VortexSupplierDetailsSheet({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={onEdit}
+                  onClick={closeAfter(onEdit)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
                 >
                   <Pencil className="size-3.5 shrink-0" />
@@ -613,7 +616,7 @@ export function VortexSupplierDetailsSheet({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={onNewPurchase}
+                  onClick={closeAfter(onNewPurchase)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10 flex-1 sm:flex-initial"
                 >
                   <ShoppingCart className="size-3.5 shrink-0" />
@@ -624,7 +627,7 @@ export function VortexSupplierDetailsSheet({
                 <Button
                   type="button"
                   size="sm"
-                  onClick={onPayment}
+                  onClick={closeAfter(onPayment)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold flex-1 sm:flex-initial"
                 >
                   <Banknote className="size-3.5 shrink-0" />
