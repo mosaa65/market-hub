@@ -29,6 +29,31 @@ export interface RenderOptions {
 
 export { buildWhatsAppLink, buildSmsLink, normalizeWhatsAppPhone, isValidWhatsAppPhone };
 
+export function isCommunicationEventEnabled(
+  context: UnifiedCommunicationContext,
+  settings: CommunicationSettings,
+): boolean {
+  if (context.event === "milling_document_share") {
+    if (settings.events.milling_document_share === false) return false;
+    const stage = context.milling?.stage;
+    if (stage === "intake") return settings.events.milling_intake ?? true;
+    if (stage === "milled") return settings.events.milling_processing ?? true;
+    if (stage === "delivery") return settings.events.milling_delivery ?? true;
+    return true;
+  }
+  if (
+    context.event === "milling_intake" ||
+    context.event === "milling_processing" ||
+    context.event === "milling_delivery"
+  ) {
+    return (
+      (settings.events.milling_document_share ?? true) &&
+      (settings.events[context.event] ?? true)
+    );
+  }
+  return settings.events[context.event] ?? true;
+}
+
 export function renderMessage(
   context: UnifiedCommunicationContext,
   options?: RenderOptions,
@@ -37,7 +62,7 @@ export function renderMessage(
   const language: MessageLanguage =
     options?.language ?? context.language ?? context.customer?.preferredLanguage ?? "ar";
 
-  const eventEnabled = settings.events[context.event] ?? true;
+  const eventEnabled = isCommunicationEventEnabled(context, settings);
 
   // Render primary message (WhatsApp / Share / Clipboard)
   const text = formatConfiguredMessage(context, language, settings, options?.forcedStyle);

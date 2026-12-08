@@ -22,6 +22,7 @@
     "db:types": "node scripts/update-supabase-types.mjs",
     "db:cloud:push": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/push-cloud.ps1",
     "db:selfhosted:push:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/push-local-production-migrations.ps1",
+    "db:selfhosted:migrate:admin:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/push-local-admin-migrations.ps1",
     "db:selfhosted:seed:additions:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/seed-local-production-additions.ps1",
     "db:selfhosted:bootstrap:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap-local-production.ps1",
     "db:selfhosted:owner:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap-local-owner.ps1",

@@ -33,6 +33,7 @@ export type RouteCategory =
   | "finance"
   | "treasury"
   | "opening_balances"
+  | "hr"
   | "production"
   | "milling"
   | "vouchers"
@@ -69,6 +70,8 @@ const FINANCE: TenantRole[] = ["owner", "manager", "accountant"];
 const STOCK: TenantRole[] = ["owner", "manager", "accountant", "warehouse"];
 const STOCK_OPS: TenantRole[] = ["owner", "manager", "warehouse"];
 const SALES: TenantRole[] = ["owner", "manager", "accountant", "cashier"];
+const HR_LEAD: TenantRole[] = ["owner", "manager"];
+const HR_ADMIN: TenantRole[] = ["owner"];
 
 /**
  * المرادفات العربية/الإنجليزية المشتركة — تُدمج في `keywords` لأي عنصر عند الطلب.
@@ -1263,6 +1266,72 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     i18nKey: "nav.milling_products",
   },
 
+  // ── HR ──────────────────────────────────────────────────────────
+  {
+    id: "hr",
+    path: "/hr",
+    titleAr: "الموارد البشرية",
+    titleEn: "Human Resources",
+    descriptionAr: "الموظفون والحضور والإجازات والرواتب",
+    descriptionEn: "Employees, attendance, leave and payroll",
+    keywords: ["موارد بشرية", "موظفين", "رواتب", "حضور", "إجازات", "hr", "payroll"],
+    category: "hr",
+    moduleId: "hr",
+    requiredRoles: HR_LEAD,
+    i18nKey: "nav.hr_dashboard",
+  },
+  {
+    id: "hr-employees",
+    path: "/hr/employees",
+    titleAr: "الموظفون",
+    titleEn: "Employees",
+    descriptionAr: "سجل الموظفين والعقود والبيانات الوظيفية",
+    descriptionEn: "Employee register, contracts and job data",
+    keywords: ["موظف", "موظفين", "عقود", "employees", "contracts"],
+    category: "hr",
+    moduleId: "hr",
+    requiredRoles: HR_LEAD,
+    i18nKey: "nav.hr_employees",
+  },
+  {
+    id: "hr-departments",
+    path: "/hr/departments",
+    titleAr: "الإدارات",
+    titleEn: "Departments",
+    descriptionAr: "الهيكل التنظيمي وربطه بمراكز التكلفة",
+    descriptionEn: "Organisation structure and cost-centre mapping",
+    keywords: ["إدارات", "أقسام", "تنظيم", "departments", "organisation"],
+    category: "hr",
+    moduleId: "hr",
+    requiredRoles: HR_LEAD,
+    sidebarParentId: "hr-employees",
+  },
+  {
+    id: "hr-positions",
+    path: "/hr/positions",
+    titleAr: "الوظائف والدرجات",
+    titleEn: "Positions & Grades",
+    descriptionAr: "المسميات الوظيفية والدرجات ونطاقات الرواتب",
+    descriptionEn: "Job titles, grades and salary bands",
+    keywords: ["وظائف", "مسميات", "درجات", "positions", "grades"],
+    category: "hr",
+    moduleId: "hr",
+    requiredRoles: HR_LEAD,
+    sidebarParentId: "hr-employees",
+  },
+  {
+    id: "hr-settings",
+    path: "/hr/settings",
+    titleAr: "إعدادات الموارد البشرية",
+    titleEn: "HR Settings",
+    descriptionAr: "أيام العمل والعطلات ومعاملات الوقت الإضافي والتناسب والقدرات",
+    descriptionEn: "Working days, holidays, overtime, proration and capabilities",
+    keywords: withSynonyms(["إعدادات الموارد البشرية", "عطلات", "قدرات"], SEARCH_SYNONYMS.settings),
+    category: "hr",
+    moduleId: "hr",
+    requiredRoles: HR_ADMIN,
+  },
+
   // ── Admin ───────────────────────────────────────────────────────
   {
     id: "users",
@@ -1613,6 +1682,8 @@ export const SIDEBAR_SECTION_ORDER: { category: RouteCategory; titleKey: string 
   { category: "finance", titleKey: "nav.section.finance" },
   { category: "treasury", titleKey: "nav.section.treasury" },
   { category: "opening_balances", titleKey: "nav.section.opening_balances" },
+  // الموارد البشرية — نطاق تشغيلي يسبق الإدارة ويلي الأرصدة الافتتاحية.
+  { category: "hr", titleKey: "nav.section.hr" },
   { category: "admin", titleKey: "nav.section.admin" },
   /**
    * قسم الإعدادات كان غائباً من هذا الترتيب تماماً.

@@ -7,9 +7,8 @@ $StackEnvPath = Join-Path $StackDir ".env"
 $AppEnvPath = Join-Path $RepoRoot "deploy/.env.local-production"
 $ComposePath = Join-Path $StackDir "docker-compose.yml"
 $OverridePath = Join-Path $StackDir "docker-compose.local-production.override.yaml"
-$SupabaseCli = Join-Path $RepoRoot "node_modules/.bin/supabase.cmd"
+$AdminMigrationRunner = Join-Path $PSScriptRoot "push-local-admin-migrations.ps1"
 $MigrationPath = Join-Path $RepoRoot "supabase/migrations"
-$DatabaseUrl = "postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable"
 
 function Read-EnvValue([string]$Path, [string]$Name) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -23,7 +22,7 @@ function Read-EnvValue([string]$Path, [string]$Name) {
     return $foundRows[0].Substring($prefix.Length).Trim()
 }
 
-foreach ($path in @($StackEnvPath, $AppEnvPath, $ComposePath, $OverridePath, $SupabaseCli)) {
+foreach ($path in @($StackEnvPath, $AppEnvPath, $ComposePath, $OverridePath, $AdminMigrationRunner)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Local production setup is incomplete: $path"
     }
@@ -67,8 +66,6 @@ if ($confirmation -cne "APPLY SELF-HOSTED MIGRATIONS") {
     throw "Cancelled; no migration was run."
 }
 
-$env:PGPASSWORD = $PostgresPassword
-$env:SUPABASE_DB_URL = $DatabaseUrl
 try {
     $publishedDbPort = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath port db 5432)
     if ($LASTEXITCODE -ne 0 -or $publishedDbPort.Count -ne 1 -or $publishedDbPort[0].Trim() -ne "127.0.0.1:5433") {
@@ -89,16 +86,16 @@ SELECT
   + (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
       WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd'));
 '@
-    $publicObjectState = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc $publicObjectCheck)
+    $publicObjectState = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U supabase_admin -d postgres -Atqc $publicObjectCheck)
     if ($LASTEXITCODE -ne 0 -or $publicObjectState.Count -ne 1 -or $publicObjectState[0].Trim() -ne "0") {
         throw "Refusing baseline migration: the local database already has public objects. No migration was run."
     }
-    $migrationLedgerExists = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc "SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL")
+    $migrationLedgerExists = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U supabase_admin -d postgres -Atqc "SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL")
     if ($LASTEXITCODE -ne 0 -or $migrationLedgerExists.Count -ne 1) {
         throw "Could not verify the local migration ledger. No migration was run."
     }
     if ($migrationLedgerExists[0].Trim() -eq "t") {
-        $appliedMigrationCount = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc "SELECT count(*) FROM supabase_migrations.schema_migrations")
+        $appliedMigrationCount = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U supabase_admin -d postgres -Atqc "SELECT count(*) FROM supabase_migrations.schema_migrations")
         if ($LASTEXITCODE -ne 0 -or $appliedMigrationCount.Count -ne 1 -or $appliedMigrationCount[0].Trim() -ne "0") {
             throw "Refusing baseline migration: the local migration ledger already contains entries. No migration was run."
         }
@@ -106,26 +103,8 @@ SELECT
 
     Push-Location $RepoRoot
     try {
-        & $SupabaseCli db push --dry-run --db-url $DatabaseUrl
-        if ($LASTEXITCODE -ne 0) {
-            throw "Supabase migration dry-run failed with exit code $LASTEXITCODE."
-        }
-
-        $canAssumeMigrationOwner = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U supabase_admin -d postgres -Atqc "SELECT pg_has_role('postgres', 'supabase_admin', 'MEMBER')")
-        if ($LASTEXITCODE -ne 0 -or $canAssumeMigrationOwner.Count -ne 1) {
-            throw "Could not verify the local migration-owner permission. No migration was run."
-        }
-        if ($canAssumeMigrationOwner[0].Trim() -ne "t") {
-            & docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "GRANT supabase_admin TO postgres"
-            if ($LASTEXITCODE -ne 0) {
-                throw "Could not grant the local migration role required by the Supabase baseline. No migration was run."
-            }
-        }
-
-        & $SupabaseCli db push --db-url $DatabaseUrl
-        if ($LASTEXITCODE -ne 0) {
-            throw "Supabase migration push failed with exit code $LASTEXITCODE."
-        }
+        & $AdminMigrationRunner -DryRun
+        & $AdminMigrationRunner
 
         & node scripts/apply-selfhosted-seeds.mjs
         if ($LASTEXITCODE -ne 0) {
@@ -153,7 +132,7 @@ SELECT 'tables' AS check, count(*)::text AS result
  WHERE n.nspname = 'public' AND c.relkind = 'r';
 '@
         Write-Host "Verifying the built schema..." -ForegroundColor Cyan
-        $verifyRows = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U postgres -d postgres -Atqc $verifySql)
+        $verifyRows = @(& docker compose --project-name supabase --env-file $StackEnvPath -f $ComposePath -f $OverridePath exec -T db psql -U supabase_admin -d postgres -Atqc $verifySql)
         if ($LASTEXITCODE -ne 0) {
             throw "Post-build verification query failed."
         }
@@ -176,7 +155,5 @@ SELECT 'tables' AS check, count(*)::text AS result
     }
 }
 finally {
-    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-    Remove-Item Env:SUPABASE_DB_URL -ErrorAction SilentlyContinue
     $PostgresPassword = $null
 }

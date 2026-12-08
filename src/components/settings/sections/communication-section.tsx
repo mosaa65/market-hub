@@ -44,7 +44,7 @@ interface CommunicationSectionProps {
 }
 
 type FieldKey = keyof CommunicationSettings["fields"];
-type PreviewScenario = "custody" | "sales" | "collection";
+type PreviewScenario = "custody" | "milling_intake" | "sales" | "collection" | "voucher";
 
 /* -------------------------------------------------------------------------- */
 /*                                   Options                                  */
@@ -250,6 +250,33 @@ const FIELD_GROUPS: Array<{
       },
     ],
   },
+  {
+    ar: "المطحنة والأمانات",
+    en: "Milling & Custody",
+    fields: [
+      {
+        key: "showMillingInvoiceDetails",
+        ar: "فاتورة الأجور في الاستلام",
+        en: "Intake fee invoice details",
+        hintAr: "إظهار رقم فاتورة الأجور وتفاصيلها داخل سند استلام الحبوب",
+        hintEn: "Include fee invoice number and charges in grain intake notices",
+      },
+      {
+        key: "showMillingCustodyStatement",
+        ar: "كشف أرصدة الأمانات المتبقية",
+        en: "Remaining custody statement",
+        hintAr: "إرفاق كشف الحبوب والمطحونات المتبقية للعميل في رسائل المطحنة",
+        hintEn: "Attach remaining grain & milled balances in milling messages",
+      },
+      {
+        key: "showNegativeCustodyBalances",
+        ar: "إظهار الأرصدة بالسالب",
+        en: "Show negative balances",
+        hintAr: "توضيح الأصناف ذات الرصيد السالب (العجز/التسليم الزائد) في الكشف",
+        hintEn: "Display and highlight negative custody balances in statements",
+      },
+    ],
+  },
 ];
 
 const ALL_FIELD_KEYS = FIELD_GROUPS.flatMap((group) => group.fields.map((field) => field.key));
@@ -282,12 +309,13 @@ const EVENT_GROUPS: Array<{
   },
   {
     icon: Truck,
-    ar: "المشتريات",
-    en: "Purchases",
+    ar: "المشتريات والمصروفات",
+    en: "Purchases & Expenses",
     events: [
       { key: "purchase_invoice_share", ar: "فاتورة مشتريات", en: "Purchase invoice" },
       { key: "supplier_notice", ar: "إشعار حساب المورد", en: "Supplier notice" },
       { key: "supplier_payment_voucher", ar: "سند صرف للمورد", en: "Supplier payment voucher" },
+      { key: "expense_voucher_share", ar: "سندات المصروفات", en: "Expense vouchers" },
     ],
   },
   {
@@ -295,7 +323,10 @@ const EVENT_GROUPS: Array<{
     ar: "المطحنة وعام",
     en: "Milling & General",
     events: [
-      { key: "milling_document_share", ar: "سندات المطحنة", en: "Milling documents" },
+      { key: "milling_intake", ar: "استلام الحبوب والأجور", en: "Grain intake & fees" },
+      { key: "milling_processing", ar: "تشغيل وطحن الحبوب", en: "Milling processing" },
+      { key: "milling_delivery", ar: "تسليم الحبوب والنواتج", en: "Grain & output delivery" },
+      { key: "milling_document_share", ar: "سندات المطحنة (عام)", en: "Milling documents (master)" },
       { key: "general_customer_notice", ar: "رسالة عامة للعميل", en: "General notice" },
     ],
   },
@@ -610,9 +641,38 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
     const language = isArabic ? "ar" : "en";
     const now = new Date().toISOString();
 
+    if (previewTab === "milling_intake") {
+      const context = buildUnifiedContext({
+        event: "milling_intake",
+        moduleKey: "milling_custody",
+        language,
+        style: forced,
+        paymentMethodOverrides,
+        customer: { id: "preview-intake", name: "فيصل الجماعي", phone: "771234567", balance: 4000 },
+        milling: {
+          stage: "intake",
+          ticketNumber: "REC-202611-0022",
+          invoiceNumber: "INV-MIL-0045",
+          date: now,
+          status: "received",
+          grainLines: [{ name: "بُر أحمر بلدي", bags: 10, bagSizeKg: 50, weightKg: 500 }],
+          serviceLines: [
+            { name: "أجور طحن بُر", quantity: 10, unit: "كيس", unitPrice: 800, total: 8000 },
+          ],
+          subtotal: 8000,
+          grandTotal: 8000,
+          paidAmount: 4000,
+          remainingAmount: 4000,
+          paymentMethod: "cash",
+        },
+        millingDocumentNumber: "REC-202611-0022",
+      });
+      return renderMessage(context, { settings: draft, forcedStyle: forced });
+    }
+
     if (previewTab === "custody") {
       const context = buildUnifiedContext({
-        event: "milling_document_share",
+        event: "milling_delivery",
         moduleKey: "milling_custody",
         language,
         style: forced,
@@ -625,14 +685,39 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           status: "delivered",
           items: [
             {
-              name: "حبوب بُر سمراء كيس 50 كيلوجرام",
+              name: "دقيق بر فاخر",
               bags: 10,
               weightKg: 500,
               remainingBags: 40,
             },
           ],
+          includeCustodyStatement: true,
+          fullRemainingBalances: [
+            { name: "دقيق بر فاخر", remainingBags: 40, remainingWeightKg: 2000, itemClass: "OUTPUT" },
+            { name: "نخالة ناعمة", remainingBags: -2, remainingWeightKg: -80, itemClass: "OUTPUT" },
+          ],
         },
         millingDocumentNumber: "CD-202611-0011",
+      });
+      return renderMessage(context, { settings: draft, forcedStyle: forced });
+    }
+
+    if (previewTab === "voucher") {
+      const context = buildUnifiedContext({
+        event: "supplier_payment_voucher",
+        moduleKey: "purchases",
+        language,
+        style: forced,
+        paymentMethodOverrides,
+        customer: { id: "preview-sup", name: "شركة المطاحن الحديثة", phone: "771234567", balance: 45000 },
+        payment: {
+          receiptNumber: "PV-202611-0031",
+          date: now,
+          amount: 25000,
+          method: Object.keys(paymentMethodOverrides)[0] || "cash",
+          methodId: Object.keys(paymentMethodOverrides)[0] || "cash",
+          notes: "دفعة من حساب توريد القمح",
+        },
       });
       return renderMessage(context, { settings: draft, forcedStyle: forced });
     }
@@ -1210,12 +1295,14 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
             bodyClassName="space-y-2"
           >
             {/* Scenario */}
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
               {(
                 [
                   { key: "sales", icon: Receipt, ar: "فاتورة", en: "Invoice" },
                   { key: "collection", icon: Wallet, ar: "سند قبض", en: "Receipt" },
-                  { key: "custody", icon: Package, ar: "تسليم أمانة", en: "Custody" },
+                  { key: "milling_intake", icon: Wheat, ar: "استلام وأجور", en: "Intake" },
+                  { key: "custody", icon: Package, ar: "تسليم أمانة", en: "Delivery" },
+                  { key: "voucher", icon: Truck, ar: "سند صرف", en: "Voucher" },
                 ] as const
               ).map((scenario) => {
                 const Icon = scenario.icon;

@@ -22,8 +22,12 @@ export const COMMUNICATION_EVENT_TYPES = [
   "statement_share",
   "supplier_notice",
   "supplier_payment_voucher",
+  "expense_voucher_share",
   "general_customer_notice",
   "milling_document_share",
+  "milling_intake",
+  "milling_processing",
+  "milling_delivery",
 ] as const;
 
 export type CommunicationEventType = (typeof COMMUNICATION_EVENT_TYPES)[number];
@@ -145,11 +149,27 @@ export interface MillingCommunicationContext {
   }>;
 }
 
+export interface ExpenseContext {
+  id?: string;
+  reference: string;
+  date: string;
+  payeeName?: string | null;
+  payeePhone?: string | null;
+  categoryName?: string | null;
+  total: number;
+  paid: number;
+  remaining: number;
+  method?: string | null;
+  methodId?: string | null;
+  description?: string | null;
+}
+
 export interface UnifiedCommunicationContext {
   customer?: CustomerContext | null;
   company?: CompanyProfile | null;
   invoice?: InvoiceContext | null;
   payment?: PaymentContext | null;
+  expense?: ExpenseContext | null;
   paymentMethodOverrides?: PaymentMethodOverrides;
   statement?: StatementContext | null;
   milling?: MillingCommunicationContext | null;

@@ -507,31 +507,44 @@ function SupplierPaymentVouchersPage() {
     [resolveVoucherVessel, resolveMethodLabel, currencySymbol, isAr],
   );
 
-  // Helper for WhatsApp message
+  // Helper for WhatsApp message (unified with OperationSuccessModal)
   const handleWhatsAppShare = useCallback(
     (v: SupplierPaymentRecord) => {
-      const phone = v.suppliers?.phone ? v.suppliers.phone.replace(/[^0-9]/g, "") : "";
-      const sName = v.suppliers?.name || "المورد الكريم";
-      const vNum = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
-      const amt = money(Number(v.amount) || 0);
-      const date = v.payment_date ? v.payment_date.slice(0, 10) : "";
-      const methodStr = paymentMethodLabel(v.payment_method, "ar");
-      const notesStr = v.notes?.trim() ? `البيان: ${v.notes}` : "";
+      const voucherNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+      const ctx = buildUnifiedContext({
+        event: "supplier_payment_voucher",
+        moduleKey: "purchases",
+        customer: {
+          id: v.supplier_id || "",
+          name: v.suppliers?.name || (isAr ? "المورد الكريم" : "Supplier"),
+          phone: v.suppliers?.phone || null,
+          balance: v.suppliers?.balance != null ? Number(v.suppliers.balance) : 0,
+        },
+        payment: {
+          id: voucherNo,
+          receiptNumber: voucherNo,
+          date: v.payment_date || v.created_at,
+          amount: Number(v.amount) || 0,
+          method: v.payment_method || "cash",
+          remainingBalance: v.suppliers?.balance != null ? Number(v.suppliers.balance) : undefined,
+          notes: v.notes?.trim() || undefined,
+        },
+        language: isAr ? "ar" : "en",
+      });
 
-      const text = `السلام عليكم ورحمة الله وبركاته،\nالأخ / المورد: ${sName}\nتم إصدار سند صرف لصالحكم برقم: ${vNum}\nالمبلغ: ${amt} ${currencySymbol}\nطريقة الصرف: ${methodStr}\nالتاريخ: ${date}\n${notesStr ? notesStr + "\n" : ""}شكراً لتعاملكم معنا.`;
-
-      if (phone) {
-        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank");
+      const rendered = renderMessage(ctx);
+      if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
+        window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
       } else {
-        navigator.clipboard?.writeText(text);
+        navigator.clipboard?.writeText(rendered.text);
         toast.success(
           isAr
-            ? "تم نسخ رسالة سند الصرف إلى الحافظة (لا يوجد هاتف مسجل)"
-            : "Voucher message copied to clipboard",
+            ? "تم نسخ رسالة سند الصرف إلى الحافظة (لا يوجد هاتف صالح مسجل)"
+            : "Voucher message copied to clipboard (no valid phone)",
         );
       }
     },
-    [currencySymbol, isAr],
+    [isAr],
   );
 
   // Helper for viewing full voucher details

@@ -1,0 +1,183 @@
+param(
+    [switch]$DryRun
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$StackDir = Join-Path $RepoRoot "deploy/supabase-stack"
+$StackEnvPath = Join-Path $StackDir ".env"
+$AppEnvPath = Join-Path $RepoRoot "deploy/.env.local-production"
+$ComposePath = Join-Path $StackDir "docker-compose.yml"
+$OverridePath = Join-Path $StackDir "docker-compose.local-production.override.yaml"
+$MigrationPath = Join-Path $RepoRoot "supabase/migrations"
+$ComposeArgs = @(
+    "compose", "--project-name", "supabase",
+    "--env-file", $StackEnvPath,
+    "-f", $ComposePath,
+    "-f", $OverridePath
+)
+
+function Read-EnvValue([string]$Path, [string]$Name) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Required private environment file is missing: $Path"
+    }
+    $prefix = "$Name="
+    $matches = @(Get-Content -LiteralPath $Path | Where-Object { $_.StartsWith($prefix, [StringComparison]::Ordinal) })
+    if ($matches.Count -ne 1) {
+        throw "Expected exactly one $Name entry in $Path."
+    }
+    return $matches[0].Substring($prefix.Length).Trim().Trim('"').Trim("'")
+}
+
+function Invoke-Docker([string[]]$Arguments) {
+    $output = & docker @Arguments 2>&1
+    $exitCode = $LASTEXITCODE
+    if ($exitCode -ne 0) {
+        throw "Docker command failed: docker $($Arguments -join ' ')`n$($output -join "`n")"
+    }
+    return $output
+}
+
+function Invoke-AdminPsql([string[]]$PsqlArguments) {
+    $arguments = $script:ComposeArgs + @(
+        "exec", "-T", "db", "psql", "-U", "supabase_admin", "-d", "postgres",
+        "-v", "ON_ERROR_STOP=1"
+    ) + $PsqlArguments
+    return Invoke-Docker $arguments
+}
+
+foreach ($path in @($StackEnvPath, $AppEnvPath, $ComposePath, $OverridePath, $MigrationPath)) {
+    if (-not (Test-Path -LiteralPath $path)) {
+        throw "Local Docker migration setup is incomplete: $path"
+    }
+}
+
+if ((Read-EnvValue $AppEnvPath "SUPABASE_TARGET") -ne "docker" -or
+    (Read-EnvValue $AppEnvPath "VITE_SUPABASE_TARGET") -ne "docker" -or
+    (Read-EnvValue $AppEnvPath "VITE_SUPABASE_URL") -ne "http://localhost:8000" -or
+    (Read-EnvValue $AppEnvPath "SUPABASE_URL") -ne "http://api-gw:8000") {
+    throw "Refusing migration: the application environment is not the local Docker target."
+}
+
+$publishedPort = @(Invoke-Docker ($ComposeArgs + @("port", "db", "5432")))
+if ($publishedPort.Count -ne 1 -or $publishedPort[0].Trim() -ne "127.0.0.1:5433") {
+    throw "Refusing migration: the selected Docker database is not isolated at 127.0.0.1:5433."
+}
+
+$identity = @(Invoke-AdminPsql @("-Atqc", "SELECT current_user || '|' || rolsuper::text FROM pg_roles WHERE rolname = current_user"))
+if ($identity.Count -ne 1 -or $identity[0].Trim() -ne "supabase_admin|true") {
+    throw "Refusing migration: the effective database session is not the supabase_admin superuser."
+}
+
+$migrationFiles = @(Get-ChildItem -LiteralPath $MigrationPath -Filter "*.sql" -File | Sort-Object Name)
+$migrations = foreach ($file in $migrationFiles) {
+    if ($file.Name -notmatch '^([0-9]+)_(.+)\.sql$') {
+        throw "Invalid migration filename: $($file.Name)"
+    }
+    [pscustomobject]@{
+        Version = $Matches[1]
+        Name = $Matches[2]
+        File = $file
+    }
+}
+
+$duplicateVersions = @($migrations | Group-Object Version | Where-Object Count -gt 1)
+if ($duplicateVersions.Count -gt 0) {
+    $details = $duplicateVersions | ForEach-Object { "$($_.Name): $($_.Group.File.Name -join ', ')" }
+    throw "Duplicate migration versions found; no migrations were run:`n$($details -join "`n")"
+}
+
+$localVersions = @{}
+foreach ($migration in $migrations) { $localVersions[$migration.Version] = $migration }
+
+$ledgerExists = @(Invoke-AdminPsql @("-Atqc", "SELECT to_regclass('supabase_migrations.schema_migrations') IS NOT NULL"))
+if ($ledgerExists.Count -ne 1 -or $ledgerExists[0].Trim() -notin @("t", "f")) {
+    throw "Could not determine whether the local migration ledger exists. No migrations were run."
+}
+$ledgerVersions = @()
+if ($ledgerExists[0].Trim() -eq "t") {
+    $ledgerVersions = @(Invoke-AdminPsql @("-Atqc", "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version")) |
+        ForEach-Object { $_.Trim() } |
+        Where-Object { $_ }
+}
+$unknownVersions = @($ledgerVersions | Where-Object { -not $localVersions.ContainsKey($_) })
+if ($unknownVersions.Count -gt 0) {
+    throw "The database ledger contains versions missing from supabase/migrations: $($unknownVersions -join ', '). No migrations were run."
+}
+
+$appliedVersions = @{}
+foreach ($version in $ledgerVersions) { $appliedVersions[$version] = $true }
+$pending = @($migrations | Where-Object { -not $appliedVersions.ContainsKey($_.Version) })
+if ($pending.Count -eq 0) {
+    Write-Host "Local Docker database is up to date (connected as supabase_admin)." -ForegroundColor Green
+    return
+}
+
+Write-Host "Target: local Docker PostgreSQL at 127.0.0.1:5433, effective role supabase_admin." -ForegroundColor Yellow
+Write-Host "Pending migrations:"
+$pending | ForEach-Object { Write-Host "  $($_.File.Name)" }
+if ($DryRun) {
+    Write-Host "Dry run only; no SQL was applied." -ForegroundColor Cyan
+    return
+}
+
+$confirmation = Read-Host "Type APPLY LOCAL ADMIN MIGRATIONS to continue"
+if ($confirmation -cne "APPLY LOCAL ADMIN MIGRATIONS") {
+    throw "Cancelled; no migrations were applied."
+}
+
+foreach ($migration in $pending) {
+    $sql = Get-Content -LiteralPath $migration.File.FullName -Raw
+    if ($sql -match '(?im)^\s*--\s*pg-delta:\s*transaction\s*=\s*false\s*$' -or
+        $sql -match '(?i)\b(?:CREATE|DROP|REINDEX)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b') {
+        throw "Non-transactional migration is not supported by this runner: $($migration.File.Name)"
+    }
+
+    $beginPattern = '(?s)\A(?:(?:\s+)|(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/))*BEGIN\s*;'
+    $commitPattern = '(?s)COMMIT\s*;\s*(?:(?:--[^\r\n]*(?:\r?\n|$))|(?:/\*.*?\*/\s*))*\z'
+    $beginMatch = [regex]::Match($sql, $beginPattern)
+    $commitMatch = [regex]::Match($sql, $commitPattern)
+    if ($beginMatch.Success -xor $commitMatch.Success) {
+        throw "Migration has an unmatched outer BEGIN/COMMIT: $($migration.File.Name)"
+    }
+    if ($beginMatch.Success) {
+        $sql = $sql.Substring($beginMatch.Length)
+        $sql = [regex]::Replace($sql, $commitPattern, "")
+    }
+
+    $escapedName = $migration.Name.Replace("'", "''")
+    $historyInsert = "INSERT INTO supabase_migrations.schema_migrations (version, name, statements) VALUES ('$($migration.Version)', '$escapedName', NULL);"
+        $ledgerSetup = @'
+CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (
+    version text NOT NULL PRIMARY KEY,
+    statements text[],
+    name text NOT NULL
+);
+ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS statements text[];
+ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS name text;
+'@
+        $transactionSql = "BEGIN;`r`n$ledgerSetup`r`n$sql`r`n$historyInsert`r`nCOMMIT;`r`n"
+    $tempPath = Join-Path ([System.IO.Path]::GetTempPath()) "market-hub-migration-$($migration.Version).sql"
+    $containerPath = "/tmp/market-hub-migration-$($migration.Version).sql"
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($tempPath, $transactionSql, $utf8)
+
+    try {
+        $containerId = @(Invoke-Docker ($ComposeArgs + @("ps", "-q", "db")))
+        if ($containerId.Count -ne 1 -or -not $containerId[0].Trim()) {
+            throw "Could not identify the local Supabase database container."
+        }
+        Invoke-Docker @("cp", $tempPath, "$($containerId[0].Trim()):$containerPath") | Out-Null
+        Write-Host "Applying $($migration.File.Name) as supabase_admin..." -ForegroundColor Cyan
+        Invoke-AdminPsql @("-f", $containerPath) | ForEach-Object { Write-Host $_ }
+    }
+    finally {
+        Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
+        Invoke-Docker ($ComposeArgs + @("exec", "-T", "db", "rm", "-f", $containerPath)) | Out-Null
+    }
+}
+
+Write-Host "Applied $($pending.Count) migration(s) as supabase_admin." -ForegroundColor Green

@@ -384,16 +384,31 @@ export function OperationSuccessModal({
                 {millingContext.fullRemainingBalances.map((balance, index) => {
                   const bags = Number(balance.remainingBags) || 0;
                   const kg = Number(balance.remainingWeightKg) || 0;
+                  const isNegative = bags < -0.000001 || kg < -0.000001;
                   return (
                     <div
                       key={`${balance.name}-${index}`}
                       className="flex items-center justify-between gap-3 rounded-xl bg-background/70 px-3 py-2"
                     >
-                      <span className="font-bold text-foreground">{balance.name}</span>
-                      <span className="font-mono font-bold text-primary whitespace-nowrap">
-                        {bags !== 0 && `${toSystemDigits(bags.toLocaleString("en-US"))} ${isAr ? "كيس" : "bags"}`}
-                        {bags !== 0 && kg !== 0 ? " — " : ""}
-                        {kg !== 0 && `${toSystemDigits(kg.toLocaleString("en-US"))} ${isAr ? "كجم" : "kg"}`}
+                      <span className="font-bold text-foreground">
+                        {balance.name}
+                        {isNegative && (
+                          <span className="ms-1.5 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                            {isAr ? "بالسالب" : "Negative"}
+                          </span>
+                        )}
+                      </span>
+                      <span
+                        className={`font-mono font-bold whitespace-nowrap ${
+                          isNegative ? "text-rose-600 dark:text-rose-400" : "text-primary"
+                        }`}
+                      >
+                        {bags !== 0 && toSystemDigits(bags.toLocaleString("en-US"))}
+                        {bags !== 0 && kg !== 0
+                          ? ` (${toSystemDigits(kg.toLocaleString("en-US"))} ${isAr ? "كجم" : "kg"})`
+                          : bags === 0 && kg !== 0
+                            ? `${toSystemDigits(kg.toLocaleString("en-US"))} ${isAr ? "كجم" : "kg"}`
+                            : ""}
                       </span>
                     </div>
                   );

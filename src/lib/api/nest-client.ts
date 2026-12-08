@@ -7,6 +7,7 @@
  *  3. التعامل الموحد مع الأخطاء والرسائل المترجمة الصادرة من GlobalExceptionFilter.
  */
 import { supabase } from "@/integrations/supabase/client";
+import type { HrCapability, HrDepartment, HrGrant, HrPosition, HrSettings } from "@/lib/hr/types";
 
 export const API_BASE_URL =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
@@ -1514,6 +1515,46 @@ export const nestApi = {
       endDate?: string | null;
     }) =>
       request<{ ok: true; statement: unknown[] }>("reports/supplier-statement", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+  },
+
+  // HR Domain — الموارد البشرية
+  hr: {
+    listDepartments: () => request<{ ok: true; departments: HrDepartment[] }>("hr/departments"),
+    saveDepartment: (dto: Partial<HrDepartment> & { name_ar: string }) =>
+      request<{ ok: true; id: string }>("hr/departments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteDepartment: (id: string) =>
+      request<{ ok: true }>(`hr/departments/${id}`, { method: "DELETE" }),
+
+    listPositions: () => request<{ ok: true; positions: HrPosition[] }>("hr/positions"),
+    savePosition: (dto: Partial<HrPosition> & { title_ar: string }) =>
+      request<{ ok: true; id: string }>("hr/positions", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deletePosition: (id: string) =>
+      request<{ ok: true }>(`hr/positions/${id}`, { method: "DELETE" }),
+
+    getSettings: () => request<{ ok: true; settings: HrSettings }>("hr/settings"),
+    updateSettings: (dto: Partial<HrSettings>) =>
+      request<{ ok: true; settings: HrSettings }>("hr/settings", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listGrants: () => request<{ ok: true; grants: HrGrant[] }>("hr/grants"),
+    grantCapability: (dto: { user_id: string; capability: HrCapability }) =>
+      request<{ ok: true }>("hr/grants", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    revokeCapability: (dto: { user_id: string; capability: HrCapability }) =>
+      request<{ ok: true }>("hr/grants/revoke", {
         method: "POST",
         body: JSON.stringify(dto),
       }),

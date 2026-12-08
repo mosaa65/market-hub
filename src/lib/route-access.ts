@@ -135,6 +135,13 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   // الإدارة
   "/users": { allowedRoles: ["owner"] },
   "/audit": { allowedRoles: ["owner", "manager"] },
+
+  // الموارد البشرية
+  "/hr": { allowedRoles: ["owner", "manager"] },
+  "/hr/employees": { allowedRoles: ["owner", "manager"] },
+  "/hr/departments": { allowedRoles: ["owner", "manager"] },
+  "/hr/positions": { allowedRoles: ["owner", "manager"] },
+  "/hr/settings": { allowedRoles: ["owner"] },
   "/settings": {
     allowedRoles: ["owner", "manager", "accountant", "cashier", "warehouse"],
   },

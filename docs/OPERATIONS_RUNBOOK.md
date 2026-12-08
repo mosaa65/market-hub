@@ -130,27 +130,23 @@ docker compose --env-file deploy/.env.local-production `
 
 تاريخ المخطط بالكامل موجود في `supabase/migrations/` بالترتيب التسلسلي الزمني.
 
+في قاعدة Docker المحلية، استخدم مشغّل المشروع لتطبيق الترحيلات مباشرةً بحساب قاعدة البيانات الرسمي `supabase_admin`. لا تستخدم `supabase db push --db-url` لهذا المسار: نسخة CLI المستخدمة قد تحوّل الجلسة إلى `postgres` حتى لو كُتب `supabase_admin` في الرابط. المشغّل أدناه يتصل داخل حاوية قاعدة البيانات بـ`psql -U supabase_admin`، ويطبق كل ملف ويسجل إصداره في معاملة واحدة؛ لا يمنح صلاحيات إلى `postgres` ولا يتصل بالسحابة.
+
 ### أ. معاينة الترحيلات الجديدة قبل تطبيقها (Dry-Run):
+
 ```powershell
-$entry = Get-Content deploy/supabase-stack/.env | Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } | Select-Object -First 1
-$env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
-try {
-  npx supabase db push --dry-run --db-url 'postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable'
-} finally {
-  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-}
+npm run db:selfhosted:migrate:admin:local -- -DryRun
 ```
 
 ### ب. تطبيق الترحيلات الجديدة على قاعدة Docker المحلية:
+
+إذا أظهرت المعاينة الملفات المطلوبة، شغّل:
+
 ```powershell
-$entry = Get-Content deploy/supabase-stack/.env | Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } | Select-Object -First 1
-$env:PGPASSWORD = $entry.Substring('POSTGRES_PASSWORD='.Length).Trim()
-try {
-  npx supabase db push --db-url 'postgresql://supabase_admin@127.0.0.1:5433/postgres?sslmode=disable'
-} finally {
-  Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
-}
+npm run db:selfhosted:migrate:admin:local
 ```
+
+يتحقق المشغّل من أن الجلسة الفعلية هي `supabase_admin`، ويرفض أرقام الإصدارات المكررة أو سجلًا غير متوافق قبل أي تعديل. لا يحتاج إلى تغيير عضوية الأدوار.
 
 ### ج. استعراض سجل الترحيلات المطبقة:
 ```powershell

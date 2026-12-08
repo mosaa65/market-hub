@@ -281,6 +281,24 @@ export const SYSTEM_MODULES: PlatformModule[] = [
     ],
   },
   {
+    id: "hr",
+    name: { ar: "الموارد البشرية والرواتب", en: "Human Resources & Payroll" },
+    description: {
+      ar: "الموظفون والعقود والحضور والإجازات والرواتب المتكاملة مع المحاسبة",
+      en: "Employees, contracts, attendance, leave and accounting-integrated payroll",
+    },
+    category: "module",
+    dependencies: ["core", "expenses", "advanced_accounting"],
+    navItems: ["/hr", "/hr/employees", "/hr/departments", "/hr/positions", "/hr/settings"],
+    routes: [
+      "/_app/hr",
+      "/_app/hr/employees",
+      "/_app/hr/departments",
+      "/_app/hr/positions",
+      "/_app/hr/settings",
+    ],
+  },
+  {
     id: "analytics",
     name: { ar: "التحليلات المتقدمة والتقارير", en: "Advanced Analytics" },
     description: {
@@ -357,6 +375,7 @@ export const SYSTEM_PLANS: PlatformPlan[] = [
       "analytics",
       "audit",
       "milling_operations",
+      "hr",
     ],
     maxUsers: 50,
     maxWarehouses: 20,

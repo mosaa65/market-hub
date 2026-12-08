@@ -654,19 +654,29 @@ export function MillingRecordsPage() {
       return;
     }
 
-    let remainingCustodyBags: number | null = null;
+    let fullRemainingBalances:
+      | Array<{
+          name: string;
+          remainingBags: number;
+          remainingWeightKg: number;
+          itemClass?: string;
+        }>
+      | undefined = undefined;
     if (record.customer_id) {
       try {
         const balances = await fetchCustodyBalances(record.customer_id);
-        const activeBalances = balances.filter(
-          (balance) => Number(balance.bags_balance) > 0 || Number(balance.kg_balance) > 0,
-        );
-        if (activeBalances.length) {
-          remainingCustodyBags = activeBalances.reduce(
-            (sum, b) => sum + Number(b.bags_balance || 0),
-            0,
+        fullRemainingBalances = balances
+          .map((balance) => ({
+            name: balance.name_ar,
+            remainingBags: Number(balance.bags_balance) || 0,
+            remainingWeightKg: Number(balance.kg_balance) || 0,
+            itemClass: balance.item_class,
+          }))
+          .filter(
+            (balance) =>
+              Math.abs(balance.remainingBags) > 0.000001 ||
+              Math.abs(balance.remainingWeightKg) > 0.000001,
           );
-        }
       } catch (error) {
         console.warn("Could not fetch current customer grain balance for WhatsApp:", error);
       }
@@ -674,6 +684,9 @@ export function MillingRecordsPage() {
 
     const isDelivery = record.record_type === "DELIVERY";
     const isIntake = record.record_type === "INTAKE";
+    const totalRemainingBags = fullRemainingBalances
+      ? fullRemainingBalances.reduce((sum, b) => sum + b.remainingBags, 0)
+      : null;
 
     const items = record.lines.map((l) => ({
       name: l.item_name || (isRtl ? "صنف" : "Item"),
@@ -685,7 +698,7 @@ export function MillingRecordsPage() {
           ? l.bags_in
           : l.bags_out,
       weightKg: isDelivery ? (l.kg_out > 0 ? l.kg_out : l.kg_in) : l.kg_in > 0 ? l.kg_in : l.kg_out,
-      remainingBags: remainingCustodyBags,
+      remainingBags: totalRemainingBags,
     }));
 
     const grainLines = isIntake
@@ -703,6 +716,28 @@ export function MillingRecordsPage() {
           .join("، ")
       : undefined;
 
+    const serviceLines =
+      isIntake && record.subtotal > 0
+        ? [
+            {
+              name: isRtl ? "أجور الطحن" : "Milling fees",
+              quantity: record.fee_quantity ?? null,
+              unit:
+                record.billing_basis === "PER_KG"
+                  ? isRtl
+                    ? "كجم"
+                    : "kg"
+                  : record.billing_basis === "PER_BAG"
+                    ? isRtl
+                      ? "كيس"
+                      : "bag"
+                    : null,
+              unitPrice: record.fee_per_unit ?? null,
+              total: record.subtotal,
+            },
+          ]
+        : undefined;
+
     const context = buildUnifiedContext({
       event: "milling_document_share",
       moduleKey: "milling_custody",
@@ -716,13 +751,21 @@ export function MillingRecordsPage() {
       milling: {
         stage: isDelivery ? "delivery" : isIntake ? "intake" : "milled",
         ticketNumber: record.document_number,
+        invoiceNumber: record.invoice_number,
         date: record.created_at,
+        status: record.status,
         grainType,
         grainLines,
+        serviceLines,
+        subtotal: record.subtotal > 0 ? record.subtotal : undefined,
+        discount: record.discount > 0 ? record.discount : undefined,
         grandTotal: record.total > 0 ? record.total : undefined,
-        paidAmount: record.paid > 0 ? record.paid : undefined,
-        remainingAmount: record.remaining > 0 ? record.remaining : undefined,
+        paidAmount: record.total > 0 ? record.paid : undefined,
+        remainingAmount: record.total > 0 ? record.remaining : undefined,
+        paymentMethod: record.payment_method,
         items,
+        includeCustodyStatement: fullRemainingBalances !== undefined,
+        fullRemainingBalances,
       },
       millingDocumentNumber: record.document_number,
     });

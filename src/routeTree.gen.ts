@@ -29,6 +29,7 @@ import { Route as AppFiscalPeriodsRouteImport } from './routes/_app.fiscal-perio
 import { Route as AppFiscalYearCloseRouteImport } from './routes/_app.fiscal-year-close'
 import { Route as AppFixedAssetsRouteImport } from './routes/_app.fixed-assets'
 import { Route as AppGeneralLedgerRouteImport } from './routes/_app.general-ledger'
+import { Route as AppHrRouteImport } from './routes/_app.hr'
 import { Route as AppIncomeStatementRouteImport } from './routes/_app.income-statement'
 import { Route as AppInfrastructureRouteImport } from './routes/_app.infrastructure'
 import { Route as AppInventoryRouteImport } from './routes/_app.inventory'
@@ -72,6 +73,9 @@ import { Route as AppExpensesGuideRouteImport } from './routes/_app.expenses.gui
 import { Route as AppExpensesNewRouteImport } from './routes/_app.expenses.new'
 import { Route as AppExpensesServiceCostsRouteImport } from './routes/_app.expenses.service-costs'
 import { Route as AppExpensesSetupRouteImport } from './routes/_app.expenses.setup'
+import { Route as AppHrDepartmentsRouteImport } from './routes/_app.hr.departments'
+import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
+import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
 import { Route as AppMillingCustodyDeliveryRouteImport } from './routes/_app.milling.custody-delivery'
 import { Route as AppMillingCustomerStatementRouteImport } from './routes/_app.milling.customer-statement'
 import { Route as AppMillingDeliveryRouteImport } from './routes/_app.milling.delivery'
@@ -199,6 +203,11 @@ const AppFixedAssetsRoute = AppFixedAssetsRouteImport.update({
 const AppGeneralLedgerRoute = AppGeneralLedgerRouteImport.update({
   id: '/general-ledger',
   path: '/general-ledger',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrRoute = AppHrRouteImport.update({
+  id: '/hr',
+  path: '/hr',
   getParentRoute: () => AppRoute,
 } as any)
 const AppIncomeStatementRoute = AppIncomeStatementRouteImport.update({
@@ -416,6 +425,21 @@ const AppExpensesSetupRoute = AppExpensesSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => AppExpensesRoute,
 } as any)
+const AppHrDepartmentsRoute = AppHrDepartmentsRouteImport.update({
+  id: '/departments',
+  path: '/departments',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
+  id: '/positions',
+  path: '/positions',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrSettingsRoute = AppHrSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppMillingCustodyDeliveryRoute =
   AppMillingCustodyDeliveryRouteImport.update({
     id: '/custody-delivery',
@@ -591,6 +615,7 @@ export interface FileRoutesByFullPath {
   '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
+  '/hr': typeof AppHrRouteWithChildren
   '/income-statement': typeof AppIncomeStatementRoute
   '/infrastructure': typeof AppInfrastructureRoute
   '/inventory': typeof AppInventoryRoute
@@ -634,6 +659,9 @@ export interface FileRoutesByFullPath {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/hr/departments': typeof AppHrDepartmentsRoute
+  '/hr/positions': typeof AppHrPositionsRoute
+  '/hr/settings': typeof AppHrSettingsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
@@ -684,6 +712,7 @@ export interface FileRoutesByTo {
   '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
+  '/hr': typeof AppHrRouteWithChildren
   '/income-statement': typeof AppIncomeStatementRoute
   '/infrastructure': typeof AppInfrastructureRoute
   '/inventory': typeof AppInventoryRoute
@@ -727,6 +756,9 @@ export interface FileRoutesByTo {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/hr/departments': typeof AppHrDepartmentsRoute
+  '/hr/positions': typeof AppHrPositionsRoute
+  '/hr/settings': typeof AppHrSettingsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
@@ -779,6 +811,7 @@ export interface FileRoutesById {
   '/_app/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/_app/fixed-assets': typeof AppFixedAssetsRoute
   '/_app/general-ledger': typeof AppGeneralLedgerRoute
+  '/_app/hr': typeof AppHrRouteWithChildren
   '/_app/income-statement': typeof AppIncomeStatementRoute
   '/_app/infrastructure': typeof AppInfrastructureRoute
   '/_app/inventory': typeof AppInventoryRoute
@@ -822,6 +855,9 @@ export interface FileRoutesById {
   '/_app/expenses/new': typeof AppExpensesNewRoute
   '/_app/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/_app/expenses/setup': typeof AppExpensesSetupRoute
+  '/_app/hr/departments': typeof AppHrDepartmentsRoute
+  '/_app/hr/positions': typeof AppHrPositionsRoute
+  '/_app/hr/settings': typeof AppHrSettingsRoute
   '/_app/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/_app/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/_app/milling/delivery': typeof AppMillingDeliveryRoute
@@ -874,6 +910,7 @@ export interface FileRouteTypes {
     | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
+    | '/hr'
     | '/income-statement'
     | '/infrastructure'
     | '/inventory'
@@ -917,6 +954,9 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/hr/departments'
+    | '/hr/positions'
+    | '/hr/settings'
     | '/milling/custody-delivery'
     | '/milling/customer-statement'
     | '/milling/delivery'
@@ -967,6 +1007,7 @@ export interface FileRouteTypes {
     | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
+    | '/hr'
     | '/income-statement'
     | '/infrastructure'
     | '/inventory'
@@ -1010,6 +1051,9 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/hr/departments'
+    | '/hr/positions'
+    | '/hr/settings'
     | '/milling/custody-delivery'
     | '/milling/customer-statement'
     | '/milling/delivery'
@@ -1061,6 +1105,7 @@ export interface FileRouteTypes {
     | '/_app/fiscal-year-close'
     | '/_app/fixed-assets'
     | '/_app/general-ledger'
+    | '/_app/hr'
     | '/_app/income-statement'
     | '/_app/infrastructure'
     | '/_app/inventory'
@@ -1104,6 +1149,9 @@ export interface FileRouteTypes {
     | '/_app/expenses/new'
     | '/_app/expenses/service-costs'
     | '/_app/expenses/setup'
+    | '/_app/hr/departments'
+    | '/_app/hr/positions'
+    | '/_app/hr/settings'
     | '/_app/milling/custody-delivery'
     | '/_app/milling/customer-statement'
     | '/_app/milling/delivery'
@@ -1281,6 +1329,13 @@ declare module '@tanstack/react-router' {
       path: '/general-ledger'
       fullPath: '/general-ledger'
       preLoaderRoute: typeof AppGeneralLedgerRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr': {
+      id: '/_app/hr'
+      path: '/hr'
+      fullPath: '/hr'
+      preLoaderRoute: typeof AppHrRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/income-statement': {
@@ -1584,6 +1639,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppExpensesSetupRouteImport
       parentRoute: typeof AppExpensesRoute
     }
+    '/_app/hr/departments': {
+      id: '/_app/hr/departments'
+      path: '/departments'
+      fullPath: '/hr/departments'
+      preLoaderRoute: typeof AppHrDepartmentsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/positions': {
+      id: '/_app/hr/positions'
+      path: '/positions'
+      fullPath: '/hr/positions'
+      preLoaderRoute: typeof AppHrPositionsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/settings': {
+      id: '/_app/hr/settings'
+      path: '/settings'
+      fullPath: '/hr/settings'
+      preLoaderRoute: typeof AppHrSettingsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/milling/custody-delivery': {
       id: '/_app/milling/custody-delivery'
       path: '/custody-delivery'
@@ -1824,6 +1900,20 @@ const AppExpensesRouteWithChildren = AppExpensesRoute._addFileChildren(
   AppExpensesRouteChildren,
 )
 
+interface AppHrRouteChildren {
+  AppHrDepartmentsRoute: typeof AppHrDepartmentsRoute
+  AppHrPositionsRoute: typeof AppHrPositionsRoute
+  AppHrSettingsRoute: typeof AppHrSettingsRoute
+}
+
+const AppHrRouteChildren: AppHrRouteChildren = {
+  AppHrDepartmentsRoute: AppHrDepartmentsRoute,
+  AppHrPositionsRoute: AppHrPositionsRoute,
+  AppHrSettingsRoute: AppHrSettingsRoute,
+}
+
+const AppHrRouteWithChildren = AppHrRoute._addFileChildren(AppHrRouteChildren)
+
 interface AppMillingRouteChildren {
   AppMillingCustodyDeliveryRoute: typeof AppMillingCustodyDeliveryRoute
   AppMillingCustomerStatementRoute: typeof AppMillingCustomerStatementRoute
@@ -1996,6 +2086,7 @@ interface AppRouteChildren {
   AppFiscalYearCloseRoute: typeof AppFiscalYearCloseRoute
   AppFixedAssetsRoute: typeof AppFixedAssetsRoute
   AppGeneralLedgerRoute: typeof AppGeneralLedgerRoute
+  AppHrRoute: typeof AppHrRouteWithChildren
   AppIncomeStatementRoute: typeof AppIncomeStatementRoute
   AppInfrastructureRoute: typeof AppInfrastructureRoute
   AppInventoryRoute: typeof AppInventoryRoute
@@ -2053,6 +2144,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFiscalYearCloseRoute: AppFiscalYearCloseRoute,
   AppFixedAssetsRoute: AppFixedAssetsRoute,
   AppGeneralLedgerRoute: AppGeneralLedgerRoute,
+  AppHrRoute: AppHrRouteWithChildren,
   AppIncomeStatementRoute: AppIncomeStatementRoute,
   AppInfrastructureRoute: AppInfrastructureRoute,
   AppInventoryRoute: AppInventoryRoute,

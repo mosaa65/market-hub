@@ -65,7 +65,7 @@ export function VortexTransactionDetailContent({
         id: "",
         name: transaction.customerName,
         phone: transaction.customerPhone,
-        balance: transaction.remainingBalance ?? transaction.amount,
+        balance: transaction.remainingBalance ?? 0,
       },
       invoice:
         transaction.type === "invoice"

@@ -20,6 +20,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useAuth } from "@/lib/auth";
 import { money, moneyCell } from "@/lib/format";
 import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
@@ -677,25 +678,34 @@ export function ExpenseDetailDrawer({
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    const summary = [
-                      `${ar ? "سند مصروف" : "Expense"}: ${entry.reference}`,
-                      `${ar ? "التاريخ" : "Date"}: ${formatFormalDate(entry.expense_date, { isRtl: ar })}`,
-                      `${ar ? "الجهة" : "Payee"}: ${entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—"}`,
-                      `${ar ? "الإجمالي" : "Total"}: ${moneyCell(entry.total_amount)}`,
-                      `${ar ? "المدفوع" : "Paid"}: ${moneyCell(entry.paid_amount)}`,
-                      `${ar ? "المتبقي" : "Remaining"}: ${moneyCell(entry.remaining_amount)}`,
-                      entry.description
-                        ? `${ar ? "البيان" : "Description"}: ${entry.description}`
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join("\n");
+                    const rendered = renderMessage(
+                      buildUnifiedContext({
+                        event: "expense_voucher_share",
+                        language: ar ? "ar" : "en",
+                        expense: {
+                          id: entry.id,
+                          reference: entry.reference,
+                          date: entry.expense_date,
+                          payeeName:
+                            entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? null,
+                          categoryName:
+                            (ar
+                              ? data?.lines?.[0]?.category_name_ar || data?.lines?.[0]?.category_name
+                              : data?.lines?.[0]?.category_name) ?? null,
+                          total: entry.total_amount,
+                          paid: entry.paid_amount,
+                          remaining: entry.remaining_amount,
+                          method: data?.payments?.[0]?.payment_method ?? null,
+                          description: entry.description ?? null,
+                        },
+                      }),
+                    );
                     if (typeof navigator !== "undefined" && navigator.share) {
                       void navigator
-                        .share({ title: entry.reference, text: summary })
+                        .share({ title: entry.reference, text: rendered.text })
                         .catch(() => undefined);
                     } else if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      void navigator.clipboard.writeText(summary);
+                      void navigator.clipboard.writeText(rendered.text);
                     }
                   }}
                 >
