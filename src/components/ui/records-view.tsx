@@ -120,7 +120,7 @@ const DEFAULT_CARDS_GRID =
 export function RecordsView<T>({
   rows,
   getRowId,
-  viewMode,
+  viewMode: requestedViewMode,
   toolbar,
   customContent,
   columns,
@@ -148,6 +148,18 @@ export function RecordsView<T>({
   className,
   tableRowProps,
 }: RecordsViewProps<T>) {
+  // A screen that has no list renderer (or a stale "list" preference saved in
+  // storage) must never render a blank page: fall back to cards, then table.
+  const viewMode: RecordsViewMode =
+    requestedViewMode === "list" && !renderListRow
+      ? renderCard
+        ? "cards"
+        : "table"
+      : requestedViewMode === "cards" && !renderCard
+        ? renderListRow
+          ? "list"
+          : "table"
+        : requestedViewMode;
   const isEmpty = !loading && !error && rows.length === 0;
   const toolbarSurface = toolbar ? (
     <RecordsToolbarSurface detached>{toolbar}</RecordsToolbarSurface>

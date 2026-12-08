@@ -113,7 +113,11 @@ export function ExpenseRegister({
 
   const copyReference = useCallback(
     (row: ExpenseListRow) => {
-      void navigator.clipboard?.writeText(row.reference).then(
+      if (!navigator.clipboard?.writeText) {
+        toast.error(ar ? "تعذر نسخ الرقم" : "Could not copy");
+        return;
+      }
+      void navigator.clipboard.writeText(row.reference).then(
         () => {
           setCopiedId(row.id);
           window.setTimeout(() => setCopiedId((id) => (id === row.id ? null : id)), 1500);

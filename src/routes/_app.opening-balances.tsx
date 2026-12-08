@@ -68,7 +68,8 @@ import {
   yer,
   type OpeningSummary,
 } from "@/lib/opening-balances";
-import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
+import { RecordsView } from "@/components/ui/records-view";
+import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
@@ -190,7 +191,7 @@ export function OpeningBalancesPage() {
   const navigate = useNavigate();
 
   /* ------------------------------ حالة السجل ------------------------------ */
-  const [viewMode, setViewMode] = useState<RecordsViewMode>("table");
+  const [viewMode, setViewMode] = usePersistedViewMode("opening-balances", "table");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "DRAFT" | "POSTED" | "REVERSED">("all");
   const [kindFilter, setKindFilter] = useState<OpeningKindFilter>("all");
@@ -816,6 +817,7 @@ export function OpeningBalancesPage() {
               onClearFilters={() => setFilters({})}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
+              viewModes={["table", "cards"]}
               onSortOpen={() => setSortOpen(true)}
               sortActive={Boolean(sort?.key)}
               sortLabel="ترتيب"
