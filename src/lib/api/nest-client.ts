@@ -19,6 +19,10 @@ import type {
   HrEmployeeListFilters,
   HrGrant,
   HrHoliday,
+  HrLeaveBalance,
+  HrLeaveRequest,
+  HrLeaveRequestFilters,
+  HrLeaveType,
   HrOvertimeRequest,
   HrPosition,
   HrSalaryComponent,
@@ -1701,5 +1705,77 @@ export const nestApi = {
       }),
     deleteOvertime: (id: string) =>
       request<{ ok: true }>(`hr/overtime/${id}`, { method: "DELETE" }),
+
+    /* ------------------------------ الإجازات ------------------------------ */
+    listLeaveTypes: () => request<{ ok: true; types: HrLeaveType[] }>("hr/leave-types"),
+    saveLeaveType: (dto: Partial<HrLeaveType> & { code: string; name_ar: string }) =>
+      request<{ ok: true; id: string }>("hr/leave-types", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteLeaveType: (id: string) =>
+      request<{ ok: true }>(`hr/leave-types/${id}`, { method: "DELETE" }),
+
+    listLeaveBalances: (
+      filters: { year?: number; employee_id?: string; leave_type_id?: string } = {},
+    ) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; balances: HrLeaveBalance[] }>(`hr/leaves/balances${suffix}`);
+    },
+    saveLeaveBalance: (dto: {
+      employee_id: string;
+      leave_type_id: string;
+      year: number;
+      entitled_days: number;
+      carried_forward: number;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string }>("hr/leaves/balances", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    runLeaveAccrual: (dto: { period: string; employee_id?: string }) =>
+      request<{ ok: true; inserted: number }>("hr/leaves/accrual", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listLeaves: (filters: HrLeaveRequestFilters = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; requests: HrLeaveRequest[] }>(`hr/leaves${suffix}`);
+    },
+    saveLeave: (dto: {
+      id?: string;
+      employee_id: string;
+      leave_type_id: string;
+      start_date: string;
+      end_date: string;
+      days?: number;
+      reason?: string | null;
+      submit?: boolean;
+    }) =>
+      request<{ ok: true; id: string; days: number }>("hr/leaves", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    decideLeave: (dto: { id: string; approve: boolean; reason?: string | null }) =>
+      request<{ ok: true }>("hr/leaves/decide", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    cancelLeave: (dto: { id: string; reason?: string | null }) =>
+      request<{ ok: true }>("hr/leaves/cancel", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteLeave: (id: string) => request<{ ok: true }>(`hr/leaves/${id}`, { method: "DELETE" }),
   },
 };

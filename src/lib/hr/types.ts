@@ -297,3 +297,67 @@ export interface HrAttendanceFilters {
   department_id?: string;
   status?: AttendanceStatus;
 }
+
+/* ------------------------------------------------------------------ */
+/*  الإجازات (المرحلة 4)                                               */
+/* ------------------------------------------------------------------ */
+
+export type LeaveStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED";
+export type LeaveAccrualMethod = "MONTHLY" | "ANNUAL" | "NONE";
+
+export interface HrLeaveType {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string | null;
+  is_paid: boolean;
+  accrual_method: LeaveAccrualMethod;
+  accrual_days: number;
+  max_carry_forward: number;
+  requires_attachment: boolean;
+  is_active: boolean;
+  sort_order: number;
+  notes: string | null;
+}
+
+export interface HrLeaveBalance {
+  id: string | null;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  leave_type_id: string;
+  leave_type_name: string;
+  year: number;
+  entitled_days: number;
+  carried_forward: number;
+  accrued_days: number;
+  used_days: number;
+  balance_days: number;
+}
+
+export interface HrLeaveRequest {
+  id: string;
+  request_number: string | null;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  leave_type_id: string;
+  leave_type_name: string;
+  start_date: string;
+  end_date: string;
+  days: number;
+  status: LeaveStatus;
+  reason: string | null;
+  rejection_reason: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string;
+}
+
+export interface HrLeaveRequestFilters {
+  status?: LeaveStatus;
+  employee_id?: string;
+  leave_type_id?: string;
+  from?: string;
+  to?: string;
+}

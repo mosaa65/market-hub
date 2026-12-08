@@ -77,6 +77,7 @@ import { Route as AppHrAttendanceRouteImport } from './routes/_app.hr.attendance
 import { Route as AppHrDepartmentsRouteImport } from './routes/_app.hr.departments'
 import { Route as AppHrEmployeesRouteImport } from './routes/_app.hr.employees'
 import { Route as AppHrHolidaysRouteImport } from './routes/_app.hr.holidays'
+import { Route as AppHrLeavesRouteImport } from './routes/_app.hr.leaves'
 import { Route as AppHrOvertimeRouteImport } from './routes/_app.hr.overtime'
 import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
 import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
@@ -452,6 +453,11 @@ const AppHrHolidaysRoute = AppHrHolidaysRouteImport.update({
   path: '/holidays',
   getParentRoute: () => AppHrRoute,
 } as any)
+const AppHrLeavesRoute = AppHrLeavesRouteImport.update({
+  id: '/leaves',
+  path: '/leaves',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppHrOvertimeRoute = AppHrOvertimeRouteImport.update({
   id: '/overtime',
   path: '/overtime',
@@ -706,6 +712,7 @@ export interface FileRoutesByFullPath {
   '/hr/departments': typeof AppHrDepartmentsRoute
   '/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/hr/holidays': typeof AppHrHolidaysRoute
+  '/hr/leaves': typeof AppHrLeavesRoute
   '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
@@ -810,6 +817,7 @@ export interface FileRoutesByTo {
   '/hr/departments': typeof AppHrDepartmentsRoute
   '/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/hr/holidays': typeof AppHrHolidaysRoute
+  '/hr/leaves': typeof AppHrLeavesRoute
   '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
@@ -916,6 +924,7 @@ export interface FileRoutesById {
   '/_app/hr/departments': typeof AppHrDepartmentsRoute
   '/_app/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/_app/hr/holidays': typeof AppHrHolidaysRoute
+  '/_app/hr/leaves': typeof AppHrLeavesRoute
   '/_app/hr/overtime': typeof AppHrOvertimeRoute
   '/_app/hr/positions': typeof AppHrPositionsRoute
   '/_app/hr/settings': typeof AppHrSettingsRoute
@@ -1022,6 +1031,7 @@ export interface FileRouteTypes {
     | '/hr/departments'
     | '/hr/employees'
     | '/hr/holidays'
+    | '/hr/leaves'
     | '/hr/overtime'
     | '/hr/positions'
     | '/hr/settings'
@@ -1126,6 +1136,7 @@ export interface FileRouteTypes {
     | '/hr/departments'
     | '/hr/employees'
     | '/hr/holidays'
+    | '/hr/leaves'
     | '/hr/overtime'
     | '/hr/positions'
     | '/hr/settings'
@@ -1231,6 +1242,7 @@ export interface FileRouteTypes {
     | '/_app/hr/departments'
     | '/_app/hr/employees'
     | '/_app/hr/holidays'
+    | '/_app/hr/leaves'
     | '/_app/hr/overtime'
     | '/_app/hr/positions'
     | '/_app/hr/settings'
@@ -1752,6 +1764,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrHolidaysRouteImport
       parentRoute: typeof AppHrRoute
     }
+    '/_app/hr/leaves': {
+      id: '/_app/hr/leaves'
+      path: '/leaves'
+      fullPath: '/hr/leaves'
+      preLoaderRoute: typeof AppHrLeavesRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/hr/overtime': {
       id: '/_app/hr/overtime'
       path: '/overtime'
@@ -2051,6 +2070,7 @@ interface AppHrRouteChildren {
   AppHrDepartmentsRoute: typeof AppHrDepartmentsRoute
   AppHrEmployeesRoute: typeof AppHrEmployeesRouteWithChildren
   AppHrHolidaysRoute: typeof AppHrHolidaysRoute
+  AppHrLeavesRoute: typeof AppHrLeavesRoute
   AppHrOvertimeRoute: typeof AppHrOvertimeRoute
   AppHrPositionsRoute: typeof AppHrPositionsRoute
   AppHrSettingsRoute: typeof AppHrSettingsRoute
@@ -2063,6 +2083,7 @@ const AppHrRouteChildren: AppHrRouteChildren = {
   AppHrDepartmentsRoute: AppHrDepartmentsRoute,
   AppHrEmployeesRoute: AppHrEmployeesRouteWithChildren,
   AppHrHolidaysRoute: AppHrHolidaysRoute,
+  AppHrLeavesRoute: AppHrLeavesRoute,
   AppHrOvertimeRoute: AppHrOvertimeRoute,
   AppHrPositionsRoute: AppHrPositionsRoute,
   AppHrSettingsRoute: AppHrSettingsRoute,
