@@ -202,7 +202,7 @@ function CustomersPage() {
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("name_asc");
-  const [viewMode, setViewMode] = usePersistedViewMode("customers", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("customers", "table");
 
   /*
    * Column-header sorting for the classic table, kept separate from the

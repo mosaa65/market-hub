@@ -186,7 +186,7 @@ export function SalesPage() {
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
-  const [viewMode, setViewMode] = usePersistedViewMode("sales", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("sales", "table");
 
   /*
    * Two sort channels on purpose. The toolbar's sort dropdown writes

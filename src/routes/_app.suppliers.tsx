@@ -95,7 +95,7 @@ function SuppliersPage() {
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("name_asc");
-  const [viewMode, setViewMode] = usePersistedViewMode("suppliers", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("suppliers", "table");
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);

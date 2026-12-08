@@ -160,7 +160,7 @@ function CustodyProductsPage() {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
-  const [viewMode, setViewMode] = usePersistedViewMode("milling-custody-products", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("milling-custody-products", "table");
   const [detail, setDetail] = useState<CustodyProduct | null>(null);
   const [copiedSku, setCopiedSku] = useState<string | null>(null);
 

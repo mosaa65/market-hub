@@ -47,7 +47,7 @@ import { cn } from "@/lib/utils";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { VortexMetricCard } from "@/components/vortex-ui";
-import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
+import { VoucherDateStamp, VoucherListRow } from "@/components/vouchers/voucher-display";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
@@ -1327,6 +1327,76 @@ export function TreasuryVouchersPage() {
               : isRtl
                 ? "يمكنك إصدار سند جديد من زر الإضافة أعلاه"
                 : "Issue a new voucher with the add button above",
+        }}
+        renderListRow={(v) => {
+          const vesselName =
+            v.cashbox?.name_ar ||
+            v.bank_account?.name_ar ||
+            defaultVesselLabel(
+              v.vessel_type === "cashbox" ? "cash" : v.vessel_type === "wallet" ? "wallet" : "bank",
+              isRtl ? "ar" : "en",
+            );
+          const isReceipt = v.voucher_type === "RECEIPT";
+          return (
+            <VoucherListRow
+              data-qa="treasury-voucher-row"
+              number={toSystemDigits(v.voucher_number)}
+              businessDate={v.voucher_date}
+              createdAt={v.created_at}
+              partyName={v.party_name}
+              partyHint={v.description || undefined}
+              tone={isReceipt ? "in" : "out"}
+              amount={`${isReceipt ? "+" : "−"}${formatSystemNumber(v.amount, { currency: currencySymbol })}`}
+              amountLabel={
+                isReceipt ? (isRtl ? "سند قبض" : "Receipt") : isRtl ? "سند صرف" : "Payment"
+              }
+              meta={
+                <>
+                  <StatusBadge tone={documentStatusTone(v.status)} dot>
+                    {v.status === "POSTED"
+                      ? isRtl
+                        ? "مرحّل"
+                        : "Posted"
+                      : v.status === "DRAFT"
+                        ? isRtl
+                          ? "مسودة"
+                          : "Draft"
+                        : isRtl
+                          ? "ملغي"
+                          : "Reversed"}
+                  </StatusBadge>
+                  <PaymentMethodChip
+                    value={v.payment_method}
+                    lang={isRtl ? "ar" : "en"}
+                    className="whitespace-nowrap text-[11px]"
+                  />
+                  <span className="truncate">{vesselName}</span>
+                </>
+              }
+              actions={
+                <>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isRtl ? "عرض التفاصيل" : "View details"}
+                    icon={<Eye />}
+                    round
+                    onClick={() => setViewingVoucher(v)}
+                  />
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isRtl ? "طباعة السند" : "Print voucher"}
+                    icon={<Printer />}
+                    round
+                    onClick={() => handlePrint(v)}
+                  />
+                </>
+              }
+            />
+          );
         }}
         renderCard={(v) => {
           const vesselName =

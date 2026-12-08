@@ -94,7 +94,7 @@ export function ProductionOrderHistoryPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("production_orders", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("production_orders", "table");
 
   /** التشغيلة المفتوحة في نافذة التفاصيل. */
   const [costOrder, setCostOrder] = useState<ProductionOrderSummary | null>(null);
