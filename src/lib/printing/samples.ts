@@ -126,7 +126,7 @@ export const SAMPLE_INVENTORY_DOC: UnifiedDocumentData = {
 
 export const SAMPLE_DELIVERY_NOTE: UnifiedDocumentData = {
   docType: "delivery_note",
-  title: "سند تسليم نواتج الطحن",
+  title: "فاتورة تسليم",
   number: "DEL-2026-0054",
   relatedRef: "JOB-2026-0031",
   date: new Date().toISOString(),
@@ -200,7 +200,7 @@ export const SAMPLE_RETURN_DOC: UnifiedDocumentData = {
 
 export const SAMPLE_MILL_DOC: UnifiedDocumentData = {
   docType: "mill_document",
-  title: "سند استلام حبوب وفاتورة أجور طحن",
+  title: "فاتورة استلام",
   number: "MIL-2026-0088",
   relatedRef: "فاتورة رسمية INV-2026-0090",
   date: new Date().toISOString(),

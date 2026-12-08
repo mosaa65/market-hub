@@ -79,7 +79,7 @@ export function renderThermalMillingTemplate(
   const docTitle =
     doc.title ||
     (doc.docType === "delivery_note"
-      ? "سند تسليم وبضاعة"
+      ? "فاتورة تسليم"
       : doc.docType === "purchase_invoice"
         ? "فاتورة توريد ومشتريات"
         : "فاتورة مبيعات سريعة");

@@ -145,7 +145,7 @@ const DOCUMENTS: DocumentConfig[] = [
   },
   {
     id: "delivery_note",
-    titleAr: "سندات التسليم",
+    titleAr: "فواتير التسليم",
     descAr: "تسليم البضائع ونواتج الطحن للعملاء",
     icon: Layers,
     tone: "primary",
@@ -158,8 +158,8 @@ const DOCUMENTS: DocumentConfig[] = [
   },
   {
     id: "mill_document",
-    titleAr: "سندات المطحنة",
-    descAr: "استلام الحبوب وطحن الأمانات",
+    titleAr: "فواتير الاستلام",
+    descAr: "استلام حبوب العملاء وأجور الطحن",
     icon: Wheat,
     tone: "neutral",
     defaultTemplate: "milling-thermal",
@@ -753,7 +753,7 @@ export function PrintSettingsCard({ canEdit = true, lang = "ar" }: PrintSettings
             {
               kind: "standard" as const,
               title: "لون القوالب القياسية",
-              hint: "الفاتورة المبسطة والقياسية والرسمية وسندات الخدمة",
+              hint: "الفاتورة المبسطة والقياسية والرسمية وفواتير الاستلام والتسليم",
               color: unified.standardAccentColor,
               fallback: DEFAULT_STANDARD_COLOR,
               palette: STANDARD_COLOR_PALETTE,
@@ -936,14 +936,14 @@ export function PrintSettingsCard({ canEdit = true, lang = "ar" }: PrintSettings
             <SettingsSwitchRow
               id="print-preview"
               label="فتح المعاينة بعد الحفظ"
-              hint="لسندات الاستلام والتسليم عند عدم تفعيل الطباعة التلقائية"
+              hint="لفواتير الاستلام والتسليم عند عدم تفعيل الطباعة التلقائية"
               checked={unified.preview}
               disabled={!canEdit}
               onChange={(on) => updateUnified({ preview: on })}
             />
             <SettingsSwitchRow
               id="quick-receipt"
-              label="السند السريع بعد استلام الحبوب"
+              label="الإيصال السريع بعد استلام الحبوب"
               hint="يعرض بيانات العميل وأزرار الإرسال والطباعة"
               checked={unified.showQuickReceipt}
               disabled={!canEdit}

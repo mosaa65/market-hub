@@ -408,11 +408,7 @@ export function UnifiedPrintModal({
     window.open(renderedCommunication.smsUrl, "_blank", "noopener,noreferrer");
   };
 
-  const badgeTitle = isDelivery
-    ? "سند تسليم نواتج الطحن"
-    : isMilled
-      ? "سند طحن حبوب العميل"
-      : "سند استلام حبوب وفاتورة أجور طحن";
+  const badgeTitle = isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام";
 
   const barcodeSvg = generateBarcodeSvg(data.ticketNumber, 32);
 
@@ -430,11 +426,7 @@ export function UnifiedPrintModal({
               <div>
                 <h3 className="text-sm sm:text-base font-black text-foreground tracking-tight flex items-center gap-2">
                   <span>
-                    {isDelivery
-                      ? "سند تسليم نواتج الطحن"
-                      : isMilled
-                        ? "سند طحن حبوب العميل"
-                        : "سند استلام حبوب وفاتورة أجور طحن"}
+                    {isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام"}
                   </span>
                 </h3>
                 <div className="flex items-center gap-1.5 mt-0.5">
@@ -587,7 +579,7 @@ export function UnifiedPrintModal({
               {/* بيانات السند والفاتورة والعميل */}
               <div className="space-y-1.5 text-[11px] border-b border-dashed border-slate-300 pb-3">
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">رقم السند:</span>
+                  <span className="text-slate-500 font-medium">رقم الفاتورة:</span>
                   <span className="font-black font-mono text-slate-900 text-xs">
                     {data.ticketNumber}
                   </span>
@@ -805,7 +797,7 @@ export function UnifiedPrintModal({
               <div className="text-center pt-1 text-[10.5px] text-slate-600 space-y-1">
                 <p className="font-medium">
                   {isDelivery
-                    ? "تم تسليم نواتج الطحن للعميل كاملة بموجب سند التسليم المعتمد."
+                    ? "تم تسليم نواتج الطحن للعميل كاملة بموجب فاتورة التسليم المعتمدة."
                     : isMilled
                       ? "تم تسجيل نواتج الطحن ضمن رصيد العميل."
                       : "تم استلام الحبوب وتسجيلها ضمن رصيد العميل."}
@@ -838,11 +830,7 @@ export function UnifiedPrintModal({
                 </div>
                 <div className="text-left space-y-1">
                   <div className="inline-block rounded-xl bg-amber-500/15 text-amber-800 border border-amber-300 px-3.5 py-1 text-xs font-black">
-                    {isDelivery
-                      ? "سند تسليم نواتج الطحن"
-                      : isMilled
-                        ? "سند طحن حبوب العميل"
-                        : "سند استلام حبوب وفاتورة أجور طحن"}
+                    {isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام"}
                   </div>
                   <p className="text-sm font-mono font-black text-slate-950 tracking-wider">
                     {data.ticketNumber}
@@ -1028,7 +1016,7 @@ export function UnifiedPrintModal({
             <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
             <span className="hidden sm:inline">
               {isDelivery
-                ? "تم تسجيل التسليم وإصدار سند التسليم بنجاح"
+                ? "تم تسجيل التسليم وإصدار فاتورة التسليم بنجاح"
                 : isMilled
                   ? "تم تسجيل نواتج الطحن ضمن رصيد العميل بنجاح"
                   : "تم تسجيل الاستلام وإصدار فاتورة الأجور بنجاح"}
@@ -1044,7 +1032,7 @@ export function UnifiedPrintModal({
                 variant="outline"
                 onClick={handleWhatsAppShare}
                 className="rounded-xl px-3.5 py-2 text-xs font-bold gap-1.5 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 active:scale-95 transition-all shadow-xs"
-                title="إرسال السند عبر واتساب"
+                title="إرسال الفاتورة عبر واتساب"
               >
                 <WhatsAppIcon className="h-4 w-4" />
                 <span className="hidden xs:inline">واتساب</span>
@@ -1056,7 +1044,7 @@ export function UnifiedPrintModal({
                 variant="outline"
                 onClick={handleSmsShare}
                 className="rounded-xl px-3.5 py-2 text-xs font-bold gap-1.5"
-                title="إرسال السند برسالة نصية"
+                title="إرسال الفاتورة برسالة نصية"
               >
                 <Smartphone className="h-4 w-4" aria-hidden="true" />
                 <span className="hidden xs:inline">رسالة نصية</span>
@@ -1101,7 +1089,7 @@ export function printUnifiedTicket(
   thermalWidth: ThermalWidth = "80mm",
 ): void {
   const html = paper === "thermal" ? renderThermalHtml(data, thermalWidth) : renderA4Html(data);
-  const docTitle = data.stage === "delivery" ? "سند_تسليم" : "سند_طحن";
+  const docTitle = data.stage === "delivery" ? "فاتورة_تسليم" : "فاتورة_استلام";
   const docNum = data.ticketNumber ? `_${data.ticketNumber}` : "";
   openPrintWindow(html, { title: `${docTitle}${docNum}` });
 }
@@ -1111,11 +1099,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
   const isMilled = d.stage === "milled";
   const isIntake = !isDelivery && !isMilled;
 
-  const badgeTitle = isDelivery
-    ? "سند تسليم نواتج الطحن"
-    : isMilled
-      ? "سند طحن حبوب العميل"
-      : "سند استلام حبوب وفاتورة أجور طحن";
+  const badgeTitle = isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام";
 
   const barcodeSvg = generateBarcodeSvg(d.ticketNumber, width === "58mm" ? 28 : 34);
 
@@ -1127,7 +1111,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
 <html dir="rtl" lang="ar">
 <head>
   <meta charset="utf-8" />
-  <title>سند استلام حبوب ${d.ticketNumber}</title>
+  <title>فاتورة استلام ${d.ticketNumber}</title>
   <style>
     @page { size: ${paperWidth} auto; margin: 0; }
     * { box-sizing: border-box; }
@@ -1175,7 +1159,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
   </div>
 
   <div class="dashed"></div>
-  <div class="flex"><span>رقم السند:</span><span class="bold" style="font-family: monospace;">${d.ticketNumber}</span></div>
+  <div class="flex"><span>رقم الفاتورة:</span><span class="bold" style="font-family: monospace;">${d.ticketNumber}</span></div>
   ${d.invoiceNumber && isIntake ? `<div class="flex"><span>فاتورة الأجور:</span><span style="font-family: monospace;">${d.invoiceNumber}</span></div>` : ""}
   <div class="flex"><span>التاريخ:</span><span style="font-family: monospace;">${formatPrintedDateTime(d.createdAt)}</span></div>
   <div class="flex"><span>العميل:</span><span class="bold">${d.customerName}</span></div>
@@ -1265,7 +1249,7 @@ function renderThermalHtml(d: UnifiedTicketPrintData, width: ThermalWidth = "80m
   <div class="center" style="font-size: 10px; margin-top: 6px; color: #444;">
     <div>${
       isDelivery
-        ? "تم تسليم نواتج الطحن للعميل كاملة بموجب سند التسليم المعتمد."
+        ? "تم تسليم نواتج الطحن للعميل كاملة بموجب فاتورة التسليم المعتمدة."
         : isMilled
           ? "تم تسجيل نواتج الطحن ضمن رصيد العميل."
           : "تم استلام الحبوب وتسجيلها ضمن رصيد العميل."
@@ -1284,7 +1268,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
 <html dir="rtl" lang="ar">
 <head>
   <meta charset="utf-8" />
-  <title>سند استلام حبوب ${d.ticketNumber}</title>
+  <title>فاتورة استلام ${d.ticketNumber}</title>
   <style>
     @page { size: A4 portrait; margin: 15mm; }
     * { box-sizing: border-box; }
@@ -1305,7 +1289,7 @@ function renderA4Html(d: UnifiedTicketPrintData): string {
       ${d.companyPhone ? `<p style="margin: 2px 0 0 0; color: #64748b;">هاتف: ${d.companyPhone}</p>` : ""}
     </div>
     <div style="text-align: left;">
-      <h3 style="margin: 0; color: #b45309;">${isDelivery ? "سند تسليم نواتج الطحن" : isMilled ? "سند طحن حبوب العميل" : "سند استلام حبوب وفاتورة أجور طحن"}</h3>
+      <h3 style="margin: 0; color: #b45309;">${isDelivery ? "فاتورة تسليم" : isMilled ? "فاتورة طحن" : "فاتورة استلام"}</h3>
       <p style="margin: 4px 0; font-weight: bold; font-family: monospace;">${d.ticketNumber}</p>
       <p style="margin: 0; color: #64748b; font-family: monospace;">${formatPrintedDateTime(d.createdAt)}</p>
     </div>

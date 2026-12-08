@@ -46,9 +46,9 @@ export const PRINT_TEMPLATE_CATALOG: readonly PrintTemplateOption[] = [
   {
     id: "milling-thermal",
     family: "thermal",
-    nameAr: "سند خدمة حراري",
-    nameEn: "Thermal service voucher",
-    descAr: "سندات الاستلام والتسليم وتذاكر الخدمة",
+    nameAr: "فاتورة استلام وتسليم حرارية",
+    nameEn: "Thermal receiving & delivery invoice",
+    descAr: "فواتير الاستلام والتسليم على ورق حراري",
     descEn: "Receiving, delivery and service tickets",
   },
   {
@@ -86,10 +86,10 @@ export const PRINT_TEMPLATE_CATALOG: readonly PrintTemplateOption[] = [
   {
     id: "milling-master",
     family: "page",
-    nameAr: "سند خدمة وتسليم",
-    nameEn: "Service & delivery voucher",
-    descAr: "سندات الاستلام والتسليم على صفحة كاملة",
-    descEn: "Receiving and delivery vouchers on full pages",
+    nameAr: "فاتورة استلام وتسليم رسمية",
+    nameEn: "Receiving & delivery invoice (A4)",
+    descAr: "فواتير الاستلام والتسليم على صفحة كاملة",
+    descEn: "Receiving and delivery invoices on full pages",
   },
 ];
 

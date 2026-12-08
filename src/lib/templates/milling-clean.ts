@@ -60,7 +60,7 @@ export function renderMillingCleanTemplate(
   const docTitle =
     doc.title ||
     (doc.docType === "delivery_note"
-      ? "سند تسليم وإذن استلام"
+      ? "فاتورة تسليم"
       : doc.docType === "purchase_invoice"
         ? "فاتورة مشتريات وتوريد"
         : "فاتورة مبيعات معتمدة");

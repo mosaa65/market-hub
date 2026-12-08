@@ -11,7 +11,7 @@ const esc = (value: unknown) =>
  * الفوتر الموحّد للمستندات المطبوعة (كشوف، تقارير، وأي مستند غير الفاتورة).
  *
  * يعيد بيانات المنشأة الحقيقية من Company Profile — لا اسم شركة ولا رقم
- * تواصل ثابت في الكود. يُبنى من: نص التذييل، أرقام التواصل، البريد، العنوان.
+ * تواصل ثابت في الكود. يُبنى من: نص التذييل، أرقام التواصل، العنوان (لا يُطبع البريد الإلكتروني).
  */
 export function renderUniversalFooter(
   company: CompanyProfile,
@@ -22,7 +22,6 @@ export function renderUniversalFooter(
   const rows = [
     company.name ? `<div class="footer-name">${esc(company.name)}</div>` : "",
     contact ? `<div class="footer-contact">${esc(contact)}</div>` : "",
-    company.email ? `<div class="footer-email">${esc(company.email)}</div>` : "",
     !compact && company.address ? `<div class="footer-address">${esc(company.address)}</div>` : "",
   ].filter(Boolean);
   // A profile with no company data renders nothing rather than an empty frame.

@@ -1948,7 +1948,7 @@ function MillingIntakePage() {
             onClose={() => setPrintModalOpen(false)}
             doc={printDoc}
             documentType="mill_document"
-            title="معاينة وطباعة سند استلام حبوب وفاتورة أجور"
+            title="معاينة وطباعة فاتورة الاستلام"
             customerName={activeDetails?.customers?.name || undefined}
             customerPhone={activeDetails?.customers?.phone || undefined}
           />
@@ -1958,7 +1958,7 @@ function MillingIntakePage() {
         <DocumentShareDialog
           open={shareDialogOpen}
           onClose={() => setShareDialogOpen(false)}
-          title="مشاركة سند الاستلام وفاتورة الأجور"
+          title="مشاركة فاتورة الاستلام"
           documentType="milling_document"
           millingDocumentNumber={createdDocument?.document_number || ""}
           millingContext={intakeMillingContext}
