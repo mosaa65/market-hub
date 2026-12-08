@@ -497,7 +497,7 @@ function MillingDeliveryPage() {
       }
 
       const docNumber = (res.data as string) || `DEL-${Date.now().toString().slice(-6)}`;
-      toast.success(`تم تسجيل التسليم بنجاح — سند رقم ${docNumber}`);
+      toast.success(`تم تسجيل التسليم بنجاح — فاتورة تسليم رقم ${docNumber}`);
 
       const refreshedBalances = await balances.refetch();
       if (refreshedBalances.error) {

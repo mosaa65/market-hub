@@ -188,7 +188,7 @@ registerTemplate(
     id: "thermal-milling",
     // الاسم المؤسسي المعروض — يُحفظ المعرّف "thermal-milling" كما هو
     // لأن الإعدادات والمخازن والتجاوزات المحفوظة تعتمد عليه.
-    // ملاحظة: لا علاقة له بـ "milling-thermal" (سند خدمة حراري).
+    // ملاحظة: لا علاقة له بـ "milling-thermal" (فاتورة استلام وتسليم حرارية).
     nameAr: "إيصال حراري مفصّل",
     nameEn: "Detailed thermal receipt",
     category: "thermal",
@@ -242,9 +242,9 @@ registerTemplate(
   {
     id: "milling-thermal",
     // ملاحظة: "milling-thermal" يختلف عن "thermal-milling":
-    // هذا «سند خدمة حراري»، وذاك «إيصال حراري مفصّل» العام.
-    nameAr: "سند خدمة حراري",
-    nameEn: "Thermal service voucher",
+    // هذا «فاتورة استلام وتسليم حرارية»، وذاك «إيصال حراري مفصّل» العام.
+    nameAr: "فاتورة استلام وتسليم حرارية",
+    nameEn: "Thermal receiving & delivery invoice",
     category: "thermal",
     paperSize: "80mm",
     supportedPaperProfiles: ["thermal-80", "thermal-58"],
@@ -256,8 +256,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "milling-master",
-    nameAr: "سند خدمة وتسليم",
-    nameEn: "Service & delivery voucher",
+    nameAr: "فاتورة استلام وتسليم رسمية",
+    nameEn: "Receiving & delivery invoice (A4)",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],

@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { SearchInput } from "@/components/ui/search-input";
+import { normalizeSearchText } from "@/lib/fuzzy-search";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -11,7 +13,6 @@ import {
   Lock,
   Plus,
   RotateCcw,
-  Search,
   Sliders,
   Sparkles,
   X,
@@ -254,6 +255,69 @@ const DEFAULT_ROWS: DocumentNumberingRow[] = [
 ];
 
 /* -------------------------------------------------------------------------- */
+/*                          Instant-open cache helpers                        */
+/* -------------------------------------------------------------------------- */
+
+const LOCAL_CACHE_KEY = "vortex_custom_document_numbering";
+let memoryCache: DocumentNumberingRow[] | null = null;
+
+function readCachedRows(): DocumentNumberingRow[] | null {
+  if (memoryCache) return memoryCache;
+  try {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LOCAL_CACHE_KEY) : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        memoryCache = parsed as DocumentNumberingRow[];
+        return memoryCache;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedRows(rows: DocumentNumberingRow[]) {
+  memoryCache = rows;
+  try {
+    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(rows));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** Colour + short code per document family, so each list row is recognisable at a glance. */
+const SECTION_STYLE: Record<string, { chip: string; dot: string }> = {
+  sales: {
+    chip: "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+    dot: "bg-emerald-500",
+  },
+  purchase: { chip: "bg-sky-500/12 text-sky-700 dark:text-sky-300", dot: "bg-sky-500" },
+  purchases: { chip: "bg-sky-500/12 text-sky-700 dark:text-sky-300", dot: "bg-sky-500" },
+  receipts: { chip: "bg-teal-500/12 text-teal-700 dark:text-teal-300", dot: "bg-teal-500" },
+  payments: { chip: "bg-rose-500/12 text-rose-700 dark:text-rose-300", dot: "bg-rose-500" },
+  inventory: {
+    chip: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+    dot: "bg-violet-500",
+  },
+  production: {
+    chip: "bg-indigo-500/12 text-indigo-700 dark:text-indigo-300",
+    dot: "bg-indigo-500",
+  },
+  milling: { chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300", dot: "bg-amber-500" },
+  finance: { chip: "bg-blue-500/12 text-blue-700 dark:text-blue-300", dot: "bg-blue-500" },
+};
+const DEFAULT_SECTION_STYLE = {
+  chip: "bg-muted text-muted-foreground",
+  dot: "bg-muted-foreground",
+};
+
+function sectionStyle(section: string) {
+  return SECTION_STYLE[section.toLowerCase()] ?? DEFAULT_SECTION_STYLE;
+}
+
+/* -------------------------------------------------------------------------- */
 /*                               Small primitives                             */
 /* -------------------------------------------------------------------------- */
 
@@ -415,10 +479,16 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
   const isAr = lang === "ar";
   const t = useCallback((ar: string, en: string) => (isAr ? ar : en), [isAr]);
 
-  const [rows, setRows] = useState<DocumentNumberingRow[]>([]);
-  const [savedRows, setSavedRows] = useState<DocumentNumberingRow[]>([]);
+  // Paint instantly from the in-memory / local cache, then refresh from the
+  // server in the background (stale-while-revalidate). The screen used to
+  // block on the network request every time it was opened.
+  const [initialRows] = useState<DocumentNumberingRow[] | null>(() => readCachedRows());
+  const [rows, setRows] = useState<DocumentNumberingRow[]>(initialRows ?? []);
+  const [savedRows, setSavedRows] = useState<DocumentNumberingRow[]>(initialRows ?? []);
   const [nextValues, setNextValues] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(initialRows === null);
+  const [syncing, setSyncing] = useState(true);
+  const editedRef = useRef(false);
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [savingTypes, setSavingTypes] = useState<Set<string>>(new Set());
@@ -429,7 +499,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    setSyncing(true);
     setLoadError(false);
 
     supabase
@@ -464,6 +534,11 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
           resolved = [...fetched, ...missingDefaults];
         }
 
+        if (!error && data && data.length > 0) writeCachedRows(resolved);
+        setSyncing(false);
+        setLoading(false);
+        // Never overwrite edits the user started while the refresh was in flight.
+        if (editedRef.current) return;
         setRows(resolved);
         setSavedRows(resolved);
         setNextValues({});
@@ -522,6 +597,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
   }, [activeDocType]);
 
   const patchRow = useCallback((documentType: string, patch: Partial<DocumentNumberingRow>) => {
+    editedRef.current = true;
     setRows((current) =>
       current.map((r) => (r.document_type === documentType ? { ...r, ...patch } : r)),
     );
@@ -609,7 +685,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
           const snapshot = rows.map((r) =>
             r.document_type === row.document_type ? updatedRow : r,
           );
-          localStorage.setItem("vortex_custom_document_numbering", JSON.stringify(snapshot));
+          writeCachedRows(snapshot);
         } catch {
           // ignore
         }
@@ -673,13 +749,21 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
   }, [canEdit, dirtyTypes, persistOne, rows, savingAll, t]);
 
   const filteredGrouped = useMemo(() => {
-    const q = search.trim().toLocaleLowerCase(isAr ? "ar" : "en");
-    const matching = q
-      ? rows.filter((r) =>
-          [r.label_ar, r.label_en, r.prefix, r.document_type, sectionLabel(r.section, isAr)].some(
-            (v) => v.toLocaleLowerCase(isAr ? "ar" : "en").includes(q),
-          ),
-        )
+    const terms = normalizeSearchText(search).split(" ").filter(Boolean);
+    const matching = terms.length
+      ? rows.filter((r) => {
+          const hay = normalizeSearchText(
+            [
+              r.label_ar,
+              r.label_en,
+              r.prefix,
+              r.document_type,
+              sectionLabel(r.section, true),
+              sectionLabel(r.section, false),
+            ].join(" "),
+          );
+          return terms.every((term) => hay.includes(term));
+        })
       : rows;
 
     const map = new Map<string, DocumentNumberingRow[]>();
@@ -689,7 +773,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
       map.set(r.section, list);
     }
     return Array.from(map.entries());
-  }, [isAr, rows, search]);
+  }, [rows, search]);
 
   const sectionCount = useMemo(() => new Set(rows.map((r) => r.section)).size, [rows]);
 
@@ -751,26 +835,6 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
 
   return (
     <div className="flex flex-col gap-3" dir={isAr ? "rtl" : "ltr"}>
-      {/* ------------------------------ Header ------------------------------ */}
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-tone-primary text-tone-primary-fg">
-          <Hash className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-base font-bold leading-6 text-foreground">
-            {t("ترقيم المستندات", "Document Numbering")}
-          </h2>
-          <p className="truncate text-xs text-muted-foreground">
-            {t(
-              "تخصيص البادئة والفاصل وشكل الرقم والتسلسل لجميع الفواتير والسندات في النظام",
-              "Customize prefix, separator, format, and sequence for all invoices and vouchers",
-            )}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2"></div>
-      </div>
-
       {!canEdit && (
         <p
           role="status"
@@ -818,96 +882,120 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
 
       {/* ------------------------------- Body ------------------------------- */}
       <div className="grid items-start gap-3 lg:grid-cols-[270px_minmax(0,1fr)]">
-        {/* Sidebar: Document Picker */}
+        {/* Sidebar: Document Picker — chat-list style */}
         <Panel
           icon={<FileText />}
           title={t("أنواع المستندات", "Document types")}
           meta={
-            <span className="inline-flex h-5 items-center rounded-full bg-tone-neutral px-2 text-[10.5px] font-semibold tabular-nums text-tone-neutral-fg">
-              {rows.length}
+            <span className="flex items-center gap-1.5">
+              {syncing && (
+                <LoaderCircle
+                  className="size-3.5 animate-spin text-muted-foreground"
+                  aria-label={t("جارٍ التحديث", "Refreshing")}
+                />
+              )}
+              <span className="inline-flex h-5 items-center rounded-full bg-tone-neutral px-2 text-[11px] font-semibold tabular-nums text-tone-neutral-fg">
+                {rows.length}
+              </span>
             </span>
           }
-          bodyClassName="p-2 space-y-2"
+          bodyClassName="p-0"
           className="lg:sticky lg:top-3"
         >
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
+          <div className="border-b border-border/50 p-2">
+            <SearchInput
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("ابحث باسم المستند أو البادئة…", "Search document or prefix…")}
+              onValueChange={setSearch}
+              size="md"
+              enableVoice={false}
+              placeholder={t("ابحث: فاتورة، سند، INV…", "Search: invoice, voucher, INV…")}
               aria-label={t("البحث في أنواع المستندات", "Search document types")}
-              className="h-8 rounded-lg pe-7 ps-8 text-xs"
+              clearLabel={t("مسح البحث", "Clear search")}
+              resultCount={
+                search ? filteredGrouped.reduce((n, [, items]) => n + items.length, 0) : undefined
+              }
             />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label={t("مسح البحث", "Clear search")}
-                className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
-              >
-                <X className="size-3" />
-              </button>
-            )}
           </div>
 
-          <div className="max-h-[520px] space-y-2.5 overflow-y-auto pe-0.5 custom-scrollbar">
+          <div className="max-h-[60vh] overflow-y-auto overscroll-contain custom-scrollbar lg:max-h-[560px]">
             {filteredGrouped.length === 0 ? (
-              <p className="py-6 text-center text-xs text-muted-foreground">
+              <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">
                 {t("لا توجد مستندات تطابق البحث.", "No document types match your search.")}
               </p>
             ) : (
-              filteredGrouped.map(([section, items]) => (
-                <div key={section} className="space-y-1">
-                  <div className="flex items-center justify-between px-2 pt-1 text-[10.5px] font-bold uppercase tracking-wide text-muted-foreground">
-                    <span>{sectionLabel(section, isAr)}</span>
-                    <span className="tabular-nums opacity-70">{items.length}</span>
-                  </div>
-                  <div className="space-y-0.5">
-                    {items.map((row) => {
-                      const active = row.document_type === activeRow.document_type;
-                      const isDirty = dirtyTypes.has(row.document_type);
-                      const saved = savedMap.get(row.document_type) ?? row;
-                      const sampleSeq = saved.current_value + 1;
-                      return (
-                        <button
-                          key={row.document_type}
-                          type="button"
-                          onClick={() => setActiveType(row.document_type)}
-                          aria-current={active ? "true" : undefined}
-                          className={cn(
-                            "flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-start transition-all",
-                            active
-                              ? "border-primary/40 bg-primary/10 text-foreground shadow-xs"
-                              : "border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                          )}
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            {isDirty && (
+              filteredGrouped.map(([section, items]) => {
+                const style = sectionStyle(section);
+                return (
+                  <div key={section}>
+                    <div className="sticky top-0 z-10 flex items-center gap-2 bg-muted/70 px-3 py-1.5 text-[12px] font-bold text-foreground backdrop-blur">
+                      <span className={cn("size-2 rounded-full", style.dot)} aria-hidden="true" />
+                      <span className="flex-1 truncate">{sectionLabel(section, isAr)}</span>
+                      <span className="tabular-nums text-muted-foreground">{items.length}</span>
+                    </div>
+                    <ul className="divide-y divide-border/40">
+                      {items.map((row) => {
+                        const active = row.document_type === activeRow.document_type;
+                        const isDirty = dirtyTypes.has(row.document_type);
+                        const saved = savedMap.get(row.document_type) ?? row;
+                        const sampleSeq = saved.current_value + 1;
+                        return (
+                          <li key={row.document_type}>
+                            <button
+                              type="button"
+                              onClick={() => setActiveType(row.document_type)}
+                              aria-current={active ? "true" : undefined}
+                              className={cn(
+                                "relative flex w-full items-center gap-2.5 px-3 py-2.5 text-start transition-colors",
+                                active ? "bg-primary/10" : "hover:bg-muted/50",
+                              )}
+                            >
+                              {active && (
+                                <span
+                                  className="absolute inset-y-1.5 start-0 w-1 rounded-e-full bg-primary"
+                                  aria-hidden="true"
+                                />
+                              )}
                               <span
-                                className="size-2 shrink-0 rounded-full bg-amber-500"
-                                title={t("تعديلات غير محفوظة", "Unsaved changes")}
-                              />
-                            )}
-                            <span className={cn("truncate text-xs", active && "font-semibold")}>
-                              {docLabel(row)}
-                            </span>
-                          </span>
-                          <span
-                            className="shrink-0 rounded bg-muted/70 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-                            dir="ltr"
-                          >
-                            {previewDocumentNumber(row, sampleSeq)}
-                          </span>
-                        </button>
-                      );
-                    })}
+                                className={cn(
+                                  "grid size-9 shrink-0 place-items-center rounded-full font-mono text-[11px] font-bold",
+                                  style.chip,
+                                )}
+                                dir="ltr"
+                              >
+                                {(row.prefix || "#").slice(0, 3)}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "truncate text-[13px] text-foreground",
+                                      active ? "font-bold" : "font-semibold",
+                                    )}
+                                  >
+                                    {docLabel(row)}
+                                  </span>
+                                  {isDirty && (
+                                    <span
+                                      className="size-2 shrink-0 rounded-full bg-amber-500"
+                                      title={t("تعديلات غير محفوظة", "Unsaved changes")}
+                                    />
+                                  )}
+                                </span>
+                                <span
+                                  className="mt-0.5 block truncate font-mono text-[11.5px] text-muted-foreground"
+                                  dir="ltr"
+                                >
+                                  {previewDocumentNumber(row, sampleSeq)}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </Panel>

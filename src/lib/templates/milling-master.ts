@@ -54,9 +54,7 @@ export function renderMillingMasterTemplate(
   };
 
   const isDelivery = doc.docType === "delivery_note";
-  const title = esc(
-    doc.title || (isDelivery ? "سند تسليم منتجات الطحن" : "فاتورة وسند استلام وخدمات طحن"),
-  );
+  const title = esc(doc.title || (isDelivery ? "فاتورة تسليم" : "فاتورة استلام"));
 
   const compName = esc(
     doc.company?.arabicName ||
@@ -527,9 +525,7 @@ export function renderMillingThermalTemplate(
   };
 
   const isDelivery = doc.docType === "delivery_note";
-  const title = esc(
-    doc.title || (isDelivery ? "سند تسليم نواتج الطحن" : "سند استلام حبوب وفاتورة أجور"),
-  );
+  const title = esc(doc.title || (isDelivery ? "فاتورة تسليم" : "فاتورة استلام"));
 
   const rawCompanyName =
     doc.company?.arabicName ||
@@ -715,7 +711,7 @@ export function renderMillingThermalTemplate(
   <main class="milling-intake-receipt">
     ${isMillingIntake ? receiptLogo : companyHeader}
     <section class="receipt-meta">
-      ${opts.showDocNumberDate ? metadataRow(isMillingIntake ? "رقم السند:" : "رقم المستند:", doc.number, "ltr") : ""}
+      ${opts.showDocNumberDate ? metadataRow(isMillingIntake ? "رقم الفاتورة:" : "رقم المستند:", doc.number, "ltr") : ""}
       ${opts.showDocNumberDate && relatedInvoice ? metadataRow(isMillingIntake ? "فاتورة الأجور:" : "المرجع:", relatedInvoice, "ltr") : ""}
       ${opts.showDocNumberDate && doc.date ? metadataRow("التاريخ:", formatPrintedDateTime(doc.date), "ltr") : ""}
       ${opts.showCustomerInfo && doc.partyName ? metadataRow(doc.partyLabel || "العميل:", doc.partyName) : ""}
