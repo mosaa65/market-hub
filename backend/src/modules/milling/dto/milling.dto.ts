@@ -58,6 +58,7 @@ export const custodyDeliveryBatchSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   lines: z.array(custodyMultiLineSchema).min(1, { message: "سطر تسليم واحد على الأقل مطلوب" }),
   notes: z.string().nullable().optional(),
+  documentDate: z.string().nullable().optional(),
 });
 
 export class CustodyDeliveryBatchDto extends createZodDto(custodyDeliveryBatchSchema) {}
@@ -128,14 +129,20 @@ export const millingServiceDocumentSchema = z.object({
   serviceTotal: z.number().min(0).default(0),
   discount: z.number().min(0).default(0),
   paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
-  paid: z.number().min(0).default(0),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
   paymentMethodId: z.string().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
+  paid: z.number().min(0).default(0),
   paymentSplits: z
     .array(
       z.object({
         method: z.string().min(1),
         amount: z.number().positive(),
         payment_method_id: z.string().nullable().optional(),
+        paymentMethodId: z.string().nullable().optional(),
+        cashboxId: z.string().uuid().nullable().optional(),
+        bankAccountId: z.string().uuid().nullable().optional(),
         reference: z.string().nullable().optional(),
       }),
     )
@@ -144,6 +151,62 @@ export const millingServiceDocumentSchema = z.object({
   notes: z.string().nullable().optional(),
   billingBasis: z.enum(["PER_BAG", "PER_KG"]).default("PER_KG"),
   feeQuantity: z.number().min(0).default(0),
+  documentDate: z.string().nullable().optional(),
 });
 
 export class MillingServiceDocumentDto extends createZodDto(millingServiceDocumentSchema) {}
+
+export const updateMillingIntakeSchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  grains: z.array(custodyMultiLineSchema).min(1, { message: "صنف حبوب واحد على الأقل مطلوب" }),
+  serviceItemId: z.string().uuid({ message: "معرف صنف خدمة الطحن مطلوب" }),
+  serviceTotal: z.number().min(0).default(0),
+  discount: z.number().min(0).default(0),
+  paymentMethod: z.string().min(1, { message: "طريقة الدفع مطلوبة" }),
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentMethodId: z.string().nullable().optional(),
+  paymentReference: z.string().nullable().optional(),
+  paid: z.number().min(0).default(0),
+  paymentSplits: z
+    .array(
+      z.object({
+        method: z.string().min(1),
+        amount: z.number().positive(),
+        payment_method_id: z.string().nullable().optional(),
+        paymentMethodId: z.string().nullable().optional(),
+        cashboxId: z.string().uuid().nullable().optional(),
+        bankAccountId: z.string().uuid().nullable().optional(),
+        reference: z.string().nullable().optional(),
+      }),
+    )
+    .nullable()
+    .optional(),
+  notes: z.string().nullable().optional(),
+  billingBasis: z.enum(["PER_BAG", "PER_KG"]).default("PER_KG"),
+  feeQuantity: z.number().min(0).default(0),
+  documentDate: z.string().nullable().optional(),
+  editReason: z
+    .string()
+    .trim()
+    .min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
+  expectedRevision: z.number().int().min(1).optional(),
+});
+
+export class UpdateMillingIntakeDto extends createZodDto(updateMillingIntakeSchema) {}
+
+export const updateMillingDeliverySchema = z.object({
+  customerId: z.string().uuid({ message: "معرف العميل مطلوب" }),
+  warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
+  lines: z.array(custodyMultiLineSchema).min(1, { message: "سطر تسليم واحد على الأقل مطلوب" }),
+  notes: z.string().nullable().optional(),
+  documentDate: z.string().nullable().optional(),
+  editReason: z
+    .string()
+    .trim()
+    .min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
+  expectedRevision: z.number().int().min(1).optional(),
+});
+
+export class UpdateMillingDeliveryDto extends createZodDto(updateMillingDeliverySchema) {}

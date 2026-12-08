@@ -22,6 +22,8 @@ export interface EditSnapshotSummary {
   date: string;
   paymentLabel: string;
   lineCount: number;
+  bags?: number;
+  kg?: number;
   subtotal: number;
   discount: number;
   total: number;
@@ -34,7 +36,7 @@ export interface InvoiceEditConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   invoiceNumber: string;
   currentRevision: number;
-  type: "sale" | "purchase";
+  type: "sale" | "purchase" | "milling_intake" | "milling_delivery";
   before: EditSnapshotSummary;
   after: EditSnapshotSummary;
   editReason: string;
@@ -64,6 +66,11 @@ export function InvoiceEditConfirmDialog({
   const trimmedReason = editReason.trim();
   const isReasonValid = trimmedReason.length >= 3;
   const totalDiff = after.total - before.total;
+  const isMilling = type === "milling_intake" || type === "milling_delivery";
+  const isDeliveryOnly = type === "milling_delivery";
+
+  const partyLabel =
+    type === "purchase" ? (isRtl ? "المورد" : "Supplier") : isRtl ? "العميل" : "Customer";
 
   const rows: Array<{
     label: string;
@@ -73,7 +80,7 @@ export function InvoiceEditConfirmDialog({
     highlightClass?: string;
   }> = [
     {
-      label: type === "sale" ? (isRtl ? "العميل" : "Customer") : isRtl ? "المورد" : "Supplier",
+      label: partyLabel,
       beforeVal: before.partyName,
       afterVal: after.partyName,
       changed: before.partyName !== after.partyName,
@@ -84,47 +91,101 @@ export function InvoiceEditConfirmDialog({
       afterVal: toSystemDigits(after.date),
       changed: before.date !== after.date,
     },
+    ...(!isDeliveryOnly
+      ? [
+          {
+            label: isRtl ? "طريقة الدفع" : "Payment Method",
+            beforeVal: before.paymentLabel,
+            afterVal: after.paymentLabel,
+            changed: before.paymentLabel !== after.paymentLabel,
+          },
+        ]
+      : []),
     {
-      label: isRtl ? "طريقة الدفع" : "Payment Method",
-      beforeVal: before.paymentLabel,
-      afterVal: after.paymentLabel,
-      changed: before.paymentLabel !== after.paymentLabel,
-    },
-    {
-      label: isRtl ? "عدد البنود" : "Line Count",
+      label: isMilling ? (isRtl ? "عدد الأصناف" : "Items") : isRtl ? "عدد البنود" : "Line Count",
       beforeVal: toSystemDigits(before.lineCount),
       afterVal: toSystemDigits(after.lineCount),
       changed: before.lineCount !== after.lineCount,
     },
-    {
-      label: isRtl ? "الخصم" : "Discount",
-      beforeVal: `${toSystemDigits(money(before.discount))} ${currencySymbol}`,
-      afterVal: `${toSystemDigits(money(after.discount))} ${currencySymbol}`,
-      changed: Math.abs(before.discount - after.discount) > 0.005,
-    },
-    {
-      label: isRtl ? "صافي الإجمالي" : "Net Total",
-      beforeVal: `${toSystemDigits(money(before.total))} ${currencySymbol}`,
-      afterVal: `${toSystemDigits(money(after.total))} ${currencySymbol}`,
-      changed: Math.abs(totalDiff) > 0.005,
-      highlightClass: "font-black text-foreground",
-    },
-    {
-      label: isRtl ? "المدفوع" : "Paid",
-      beforeVal: `${toSystemDigits(money(before.paid))} ${currencySymbol}`,
-      afterVal: `${toSystemDigits(money(after.paid))} ${currencySymbol}`,
-      changed: Math.abs(before.paid - after.paid) > 0.005,
-      highlightClass: "font-bold text-emerald-600 dark:text-emerald-400",
-    },
-    {
-      label: isRtl ? "المتبقي الآجل" : "Remaining Due",
-      beforeVal: `${toSystemDigits(money(before.remaining))} ${currencySymbol}`,
-      afterVal: `${toSystemDigits(money(after.remaining))} ${currencySymbol}`,
-      changed: Math.abs(before.remaining - after.remaining) > 0.005,
-      highlightClass:
-        after.remaining > 0 ? "font-bold text-rose-500" : "font-bold text-muted-foreground",
-    },
+    ...(before.bags != null || after.bags != null
+      ? [
+          {
+            label: isRtl ? "العدد (أكياس)" : "Bags Count",
+            beforeVal: toSystemDigits(Number(before.bags ?? 0)),
+            afterVal: toSystemDigits(Number(after.bags ?? 0)),
+            changed: Math.abs(Number(before.bags ?? 0) - Number(after.bags ?? 0)) > 0.005,
+          },
+        ]
+      : []),
+    ...(before.kg != null || after.kg != null
+      ? [
+          {
+            label: isRtl ? "الوزن (كجم)" : "Weight (kg)",
+            beforeVal: `${toSystemDigits(Number(before.kg ?? 0))} ${isRtl ? "كجم" : "kg"}`,
+            afterVal: `${toSystemDigits(Number(after.kg ?? 0))} ${isRtl ? "كجم" : "kg"}`,
+            changed: Math.abs(Number(before.kg ?? 0) - Number(after.kg ?? 0)) > 0.005,
+          },
+        ]
+      : []),
+    ...(!isDeliveryOnly
+      ? [
+          {
+            label: isRtl ? "الخصم" : "Discount",
+            beforeVal: `${toSystemDigits(money(before.discount))} ${currencySymbol}`,
+            afterVal: `${toSystemDigits(money(after.discount))} ${currencySymbol}`,
+            changed: Math.abs(before.discount - after.discount) > 0.005,
+          },
+          {
+            label: isRtl ? "صافي الإجمالي" : "Net Total",
+            beforeVal: `${toSystemDigits(money(before.total))} ${currencySymbol}`,
+            afterVal: `${toSystemDigits(money(after.total))} ${currencySymbol}`,
+            changed: Math.abs(totalDiff) > 0.005,
+            highlightClass: "font-black text-foreground",
+          },
+          {
+            label: isRtl ? "المدفوع" : "Paid",
+            beforeVal: `${toSystemDigits(money(before.paid))} ${currencySymbol}`,
+            afterVal: `${toSystemDigits(money(after.paid))} ${currencySymbol}`,
+            changed: Math.abs(before.paid - after.paid) > 0.005,
+            highlightClass: "font-bold text-emerald-600 dark:text-emerald-400",
+          },
+          {
+            label: isRtl ? "المتبقي الآجل" : "Remaining Due",
+            beforeVal: `${toSystemDigits(money(before.remaining))} ${currencySymbol}`,
+            afterVal: `${toSystemDigits(money(after.remaining))} ${currencySymbol}`,
+            changed: Math.abs(before.remaining - after.remaining) > 0.005,
+            highlightClass:
+              after.remaining > 0 ? "font-bold text-rose-500" : "font-bold text-muted-foreground",
+          },
+        ]
+      : []),
   ];
+
+  const dialogTitle =
+    type === "milling_intake"
+      ? isRtl
+        ? "تأكيد تعديل سند الاستلام والأجور"
+        : "Confirm Milling Intake Edit"
+      : type === "milling_delivery"
+        ? isRtl
+          ? "تأكيد تعديل سند تسليم الأمانات"
+          : "Confirm Milling Delivery Edit"
+        : isRtl
+          ? "تأكيد تعديل الفاتورة المعتمدة"
+          : "Confirm Invoice Edit";
+
+  const dialogDescription =
+    type === "milling_delivery"
+      ? isRtl
+        ? "سيتم تعديل سند التسليم ذرياً داخل معاملة واحدة مع التحقق من أرصدة الأمانات وحفظ نسخة تدقيق قبل وبعد."
+        : "This edit runs atomically in a single transaction, validating custody balances and recording full audit snapshots."
+      : type === "milling_intake"
+        ? isRtl
+          ? "سيتم عكس القيد المحاسبي ودفتر العميل وأسطر الاستلام السابقة ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
+          : "This edit reverses the previous journal entry, customer ledger, and custody intake lines, then reposts atomically with full audit history."
+        : isRtl
+          ? "سيتم تنفيذ التعديل ذرياً داخل معاملة مالية واحدة: عكس القيد المحاسبي وحركة المخزون ودفتر الحسابات السابقين، ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
+          : "This edit runs in a single atomic transaction: reversing the active journal entry, inventory movements, and partner ledger, then reposting with full audit history.";
 
   return (
     <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
@@ -135,16 +196,14 @@ export function InvoiceEditConfirmDialog({
         <DialogHeader className="text-start space-y-1.5">
           <DialogTitle className="flex items-center gap-2 text-base sm:text-lg font-black text-foreground flex-wrap">
             <ShieldAlert className="size-5 text-amber-500 shrink-0" />
-            <span>{isRtl ? "تأكيد تعديل الفاتورة المعتمدة" : "Confirm Invoice Edit"}</span>
+            <span>{dialogTitle}</span>
             <span className="font-mono text-xs font-bold bg-primary/10 text-primary border border-primary/25 px-2 py-0.5 rounded-lg">
               {invoiceNumber} • v{toSystemDigits(currentRevision)} → v
               {toSystemDigits(currentRevision + 1)}
             </span>
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
-            {isRtl
-              ? "سيتم تنفيذ التعديل ذرياً داخل معاملة مالية واحدة: عكس القيد المحاسبي وحركة المخزون ودفتر الحسابات السابقين، ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
-              : "This edit runs in a single atomic transaction: reversing the active journal entry, inventory movements, and partner ledger, then reposting with full audit history."}
+            {dialogDescription}
           </DialogDescription>
         </DialogHeader>
 
