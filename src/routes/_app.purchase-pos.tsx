@@ -32,7 +32,7 @@ import { usePurchasePosRealtime } from "@/domains/pos/realtime/pos-realtime";
 import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
 import { DollarSign, Archive, Zap, Truck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";

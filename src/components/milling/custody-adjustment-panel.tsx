@@ -7,7 +7,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { SlidersHorizontal, Plus, Minus, Check, AlertTriangle } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { custodyAdjustment } from "@/lib/milling/custody";
 import {
   MillingPanel,

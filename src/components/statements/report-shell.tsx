@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 interface ReportShellProps {
   title: string;
@@ -33,6 +34,12 @@ export function ReportShell({
   refreshLabel,
   children,
 }: ReportShellProps) {
+  // أخطاء تحميل الكشف تمر عبر محرك الإشعارات الموحد.
+  useToastMessage(
+    error,
+    "error",
+    onRefresh ? { action: { label: refreshLabel, onClick: onRefresh } } : undefined,
+  );
   return (
     <div className="panel-elevated overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
@@ -55,11 +62,6 @@ export function ReportShell({
           )}
         </div>
       </div>
-      {error && (
-        <div className="border-b border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-          {error}
-        </div>
-      )}
       {summary}
       {children}
     </div>

@@ -56,6 +56,7 @@ import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { defaultAccountName, toLegacyPaymentValue } from "@/lib/payments/payment-methods";
+import { toast } from "@/components/ui/sonner";
 
 export const Route = createFileRoute("/_app/supplier-ledger")({
   head: () => ({
@@ -109,10 +110,15 @@ function SupplierLedgerPage() {
   const [recentVouchers, setRecentVouchers] = useState<PaymentVoucher[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadingMovements, setLoadingMovements] = useState(false);
-  const [actionMessage, setActionMessage] = useState<{
-    type: "success" | "error";
-    text: string;
-  } | null>(null);
+  // رسائل العمليات تمر عبر محرك الإشعارات الموحد بدل لافتة داخل الصفحة.
+  const setActionMessage = useCallback(
+    (message: { type: "success" | "error"; text: string } | null) => {
+      if (!message) return;
+      if (message.type === "success") toast.success(message.text);
+      else toast.error(message.text);
+    },
+    [],
+  );
 
   // Filters
   const [startDate, setStartDate] = useState("");
@@ -399,24 +405,6 @@ function SupplierLedgerPage() {
           </div>
         }
       />
-
-      {/* Notifications */}
-      {actionMessage && (
-        <div
-          className={`p-4 rounded-lg flex items-center gap-3 border ${
-            actionMessage.type === "success"
-              ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200"
-              : "bg-destructive/10 border-destructive/20 text-destructive"
-          }`}
-        >
-          {actionMessage.type === "success" ? (
-            <CheckCircle2 className="h-5 w-5 shrink-0" />
-          ) : (
-            <AlertTriangle className="h-5 w-5 shrink-0" />
-          )}
-          <span className="text-sm font-medium">{actionMessage.text}</span>
-        </div>
-      )}
 
       {/* Supplier Selector & Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

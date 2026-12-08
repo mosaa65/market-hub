@@ -36,7 +36,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { saveProductBatchFn } from "@/functions/inventory/save-product-batch";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useBatchSettings } from "@/hooks/use-batch-settings";
 
 interface ProductOption {

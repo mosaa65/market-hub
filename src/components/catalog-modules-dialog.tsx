@@ -5,7 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { FormSection } from "@/components/ui/form-layout";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface CatalogModulesDialogProps {
   open: boolean;

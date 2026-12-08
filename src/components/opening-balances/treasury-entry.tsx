@@ -32,6 +32,7 @@ import {
   ScreenDraftTable,
   sumScreenSections,
 } from "./opening-entry-screens";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 const SECTIONS: OpeningSection[] = ["CASH", "BANK"];
 
@@ -60,7 +61,7 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
   const [bankAccountId, setBankAccountId] = useState("");
   const [accountCode, setAccountCode] = useState("");
   const [amount, setAmount] = useState<number | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const setLocalError = useToastSetter("error");
 
   // صندوق افتراضي: نفس سلوك شاشة السجل — أول صندوق إن لم يوجد افتراضي.
   useEffect(() => {
@@ -244,13 +245,6 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
                     containerClassName="[&_input]:h-12 [&_input]:rounded-xl [&_input]:px-4 [&_input]:text-lg [&_input]:font-black"
                   />
                 </EntryField>
-
-                {localError && (
-                  <div className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                    <AlertCircle className="size-3.5 shrink-0" />
-                    {localError}
-                  </div>
-                )}
 
                 <AddLineButton onClick={handleAdd} />
               </div>

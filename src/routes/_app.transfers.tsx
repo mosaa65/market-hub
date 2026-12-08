@@ -24,7 +24,7 @@ import {
   Trash2,
   Warehouse,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { RecordsSkeleton } from "@/components/ui/records-states";
 import { IconButton } from "@/components/ui/icon-button";

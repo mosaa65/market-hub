@@ -59,7 +59,7 @@ import {
   type SettingsTone,
 } from "@/components/settings/settings-blocks";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface PrintSettingsCardProps {
   canEdit?: boolean;

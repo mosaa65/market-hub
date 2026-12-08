@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X, Camera, RotateCw, ScanBarcode } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 interface Props {
   open: boolean;
@@ -16,7 +17,7 @@ export function BarcodeScanner({ open, onClose, onDetected, continuous = false }
   const lastDetectionRef = useRef({ code: "", at: 0 });
   const [cameras, setCameras] = useState<{ id: string; label: string }[]>([]);
   const [cameraId, setCameraId] = useState("");
-  const [error, setError] = useState("");
+  const setError = useToastSetter("error");
   const [lastCode, setLastCode] = useState("");
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(false);
 
@@ -236,11 +237,6 @@ export function BarcodeScanner({ open, onClose, onDetected, continuous = false }
         {lastCode && (
           <div className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-2 text-center font-mono text-xs text-emerald-500">
             ✓ {lastCode}
-          </div>
-        )}
-        {error && (
-          <div className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 p-2 text-center text-xs text-destructive">
-            {error}
           </div>
         )}
       </div>

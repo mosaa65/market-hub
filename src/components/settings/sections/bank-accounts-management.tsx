@@ -25,7 +25,7 @@ import {
 } from "@/hooks/use-company-bank-accounts";
 import { usePostableAssetAccounts } from "@/hooks/use-chart-accounts";
 import type { BankAccountKind } from "@/lib/payments/treasury-types";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export function BankAccountsManagement() {
   const { lang } = useI18n();

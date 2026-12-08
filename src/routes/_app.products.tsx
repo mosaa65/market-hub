@@ -50,7 +50,7 @@ import {
   Bookmark,
   Sparkles,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useAuth } from "@/lib/auth";
 import {
   deleteProductSafely,

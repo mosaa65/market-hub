@@ -37,7 +37,7 @@ import {
   TrendingDown,
   Layers,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { PageHeader } from "@/components/page-header";
 import { ModuleGuard } from "@/lib/modules";
 import { PartyPicker, type PartyOption } from "@/components/commerce/party-picker";
@@ -1759,7 +1759,7 @@ function QuickDeliveryModal({
             previousKg: prevKg,
             deliveredBags: delBags,
             deliveredKg: delKg,
-           
+
             remainingBags: remBags,
             remainingKg: remKg,
             unit: "",

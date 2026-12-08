@@ -12,6 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Loader2, Lock, Unlock, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 export const Route = createFileRoute("/_app/fiscal-year-close")({
   head: () => ({ meta: [{ title: "إقفال السنة المالية — Vortex ERP" }] }),
@@ -41,8 +42,8 @@ function FiscalYearClosePage() {
   const qc = useQueryClient();
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const setError = useToastSetter("error");
+  const setNotice = useToastSetter("success");
   const [years, setYears] = useState<number[]>([]);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -148,21 +149,6 @@ function FiscalYearClosePage() {
           {t("اختر السنة، تحقق من توازن القيود، ثم قم بالإقفال أو إعادة الفتح")}
         </p>
       </div>
-
-      {error && (
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>{t("خطأ")}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-      {notice && (
-        <Alert>
-          <CheckCircle2 className="h-4 w-4" />
-          <AlertTitle>{t("تم")}</AlertTitle>
-          <AlertDescription>{notice}</AlertDescription>
-        </Alert>
-      )}
 
       <Card>
         <CardHeader>

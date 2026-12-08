@@ -23,7 +23,7 @@ import {
   Wallet,
   Wheat,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";

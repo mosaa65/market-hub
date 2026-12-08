@@ -27,7 +27,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { printInvoice, type InvoiceTemplate } from "@/lib/invoice-print";
 import type { InvoiceDoc } from "@/lib/pdf";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
@@ -431,6 +431,39 @@ export function PurchaseInvoiceComposer({ editInvoiceId }: PurchaseInvoiceCompos
       cancelled = true;
     };
   }, [editInvoiceId, isRtl]);
+
+  /*
+   * رسائل وضع التعديل (فشل التحميل، أسباب منع التعديل) تمر عبر محرك الإشعارات
+   * الموحد بدل لافتات ملونة داخل الصفحة؛ ويبقى في الترويسة شارة صغيرة تعيد
+   * عرض الرسالة عند الضغط عليها.
+   */
+  const showEditLoadError = useCallback(() => {
+    if (!editLoadError) return;
+    toast.error(editLoadError, { id: `edit-load-error:${editInvoiceId ?? ""}` });
+  }, [editLoadError, editInvoiceId]);
+
+  const showEditBlockers = useCallback(() => {
+    if (!editContext || editContext.canEdit) return;
+    const number = editContext.invoice.invoice_number;
+    toast.warning(
+      isRtl
+        ? `لا يمكن تعديل الفاتورة${number ? ` #${toSystemDigits(number)}` : ""}`
+        : `Invoice${number ? ` #${number}` : ""} cannot be edited`,
+      {
+        id: `edit-blockers:${editContext.invoice.id}`,
+        description: editContext.blockers.map((b) => `• ${b}`).join("\n"),
+        duration: 9000,
+      },
+    );
+  }, [editContext, isRtl]);
+
+  useEffect(() => {
+    showEditLoadError();
+  }, [showEditLoadError]);
+
+  useEffect(() => {
+    showEditBlockers();
+  }, [showEditBlockers]);
 
   // تعبئة النموذج بالكامل من سياق التعديل بعد جاهزية البيانات الأساسية
   useEffect(() => {
@@ -1401,6 +1434,27 @@ export function PurchaseInvoiceComposer({ editInvoiceId }: PurchaseInvoiceCompos
                     {isRtl ? "جاري تحميل بيانات الفاتورة..." : "Loading invoice data..."}
                   </span>
                 )}
+                {editLoadError && (
+                  <button
+                    type="button"
+                    onClick={showEditLoadError}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300"
+                  >
+                    <AlertCircle className="size-3.5 shrink-0" />
+                    {isRtl ? "تعذر تحميل الفاتورة" : "Failed to load"}
+                  </button>
+                )}
+                {editContext && !editContext.canEdit && (
+                  <button
+                    type="button"
+                    onClick={showEditBlockers}
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-0.5 text-xs font-bold text-rose-700 dark:text-rose-300"
+                    title={isRtl ? "عرض أسباب منع التعديل" : "Show why editing is blocked"}
+                  >
+                    <ShieldAlert className="size-3.5 shrink-0" />
+                    {isRtl ? "غير قابلة للتعديل" : "Not editable"}
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 {editContext && (
@@ -1427,31 +1481,6 @@ export function PurchaseInvoiceComposer({ editInvoiceId }: PurchaseInvoiceCompos
                 </Button>
               </div>
             </div>
-
-            {editLoadError && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-                <AlertCircle className="size-4 shrink-0" />
-                <span>{editLoadError}</span>
-              </div>
-            )}
-
-            {editContext && !editContext.canEdit && (
-              <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold">
-                  <ShieldAlert className="size-4 shrink-0" />
-                  <span>
-                    {isRtl
-                      ? "لا يمكن تعديل هذه الفاتورة للأسباب التالية:"
-                      : "This invoice cannot be edited for the following reasons:"}
-                  </span>
-                </div>
-                <ul className="list-disc ps-5 space-y-0.5">
-                  {editContext.blockers.map((blocker, idx) => (
-                    <li key={idx}>{blocker}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
         )}
 

@@ -82,7 +82,8 @@ import {
   DEFAULT_KEY_VERSION,
 } from "@/lib/backup/types";
 import { BackupRestoreDialog } from "./backup-restore-dialog";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 export function BackupSettingsCard() {
   const { lang } = useI18n();
@@ -631,13 +632,13 @@ export function BackupSettingsCard() {
                     disabled={deletingFile === "*" || loadingCloud}
                     onClick={async () => {
                       /* تأكيد مزدوج — حذف شامل غير قابل للتراجع. */
-                      const first = window.confirm(
+                      const first = await confirmAction(
                         isAr
                           ? `سيتم حذف كل النسخ السحابية (${cloudFiles.length} نسخة). متأكد؟`
                           : `Delete ALL ${cloudFiles.length} cloud backups?`,
                       );
                       if (!first) return;
-                      const second = window.confirm(
+                      const second = await confirmAction(
                         isAr
                           ? "تأكيد نهائي: هذا الإجراء لا يمكن التراجع عنه!"
                           : "Final confirmation: this cannot be undone!",
@@ -762,7 +763,9 @@ export function BackupSettingsCard() {
                           disabled={deletingFile === f.name || deletingFile === "*"}
                           onClick={async () => {
                             if (
-                              !window.confirm(isAr ? `حذف النسخة ${f.name}؟` : `Delete ${f.name}?`)
+                              !(await confirmAction(
+                                isAr ? `حذف النسخة ${f.name}؟` : `Delete ${f.name}?`,
+                              ))
                             )
                               return;
                             setDeletingFile(f.name);

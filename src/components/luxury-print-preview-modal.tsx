@@ -39,7 +39,7 @@ import type { UnifiedDocumentData, InvoiceTemplateId } from "@/lib/templates";
 
 export type LuxuryPaperFormat = PrintPaperId;
 import type { InvoiceDoc } from "@/lib/pdf";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export type PrintMethodType = "thermal" | "page";
 

@@ -15,7 +15,7 @@ import {
   TrendingUp,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { PageHeader } from "@/components/page-header";
 import { ModuleGuard, useModules } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";

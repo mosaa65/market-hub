@@ -23,7 +23,7 @@ import {
   type CreateCashboxInput,
 } from "@/hooks/use-cashboxes";
 import { usePostableAssetAccounts } from "@/hooks/use-chart-accounts";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export function CashboxesManagement() {
   const { lang } = useI18n();

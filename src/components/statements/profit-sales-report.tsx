@@ -14,6 +14,7 @@ import {
   printLuxuryReport,
 } from "@/components/statements/report-tools";
 import { money } from "@/lib/format";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 export interface ProfitSalesReportProps {
   from: string;
@@ -48,7 +49,7 @@ export function ProfitSalesReport({
     missingCostItems: 0,
   });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const setError = useToastSetter("error");
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -309,11 +310,6 @@ export function ProfitSalesReport({
           </Button>
         </div>
       </div>
-      {error && (
-        <div className="border-b border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-          {error}
-        </div>
-      )}
       {loading ? (
         <div className="grid place-items-center py-16">
           <Loader2 className="h-5 w-5 animate-spin" />

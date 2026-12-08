@@ -46,6 +46,7 @@ import {
   Legend,
   ComposedChart,
 } from "recharts";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 export const Route = createFileRoute("/_app/analytics")({
   head: () => ({ meta: [{ title: "Analytics — Vortex ERP" }] }),
@@ -192,6 +193,14 @@ function AnalyticsPage() {
       };
     },
   });
+  useToastMessage(
+    isError
+      ? isAr
+        ? "تعذّر تحميل بيانات التحليلات. حدّث الصفحة للمحاولة مجددًا."
+        : "Could not load analytics data. Refresh the page to try again."
+      : null,
+    "error",
+  );
 
   const insights = useMemo(() => {
     if (!data) return null;
@@ -474,20 +483,6 @@ function AnalyticsPage() {
           </div>
         }
       />
-
-      {isError && (
-        <div
-          role="alert"
-          className="mb-4 flex items-center gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive"
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>
-            {isAr
-              ? "تعذّر تحميل بيانات التحليلات. حدّث الصفحة للمحاولة مجددًا."
-              : "Could not load analytics data. Refresh the page to try again."}
-          </span>
-        </div>
-      )}
 
       {/* Luxury Vortex KPI Cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 mb-6">

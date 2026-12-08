@@ -17,7 +17,7 @@ import {
   SettingsSaveBar,
   SettingsStat,
 } from "@/components/settings/settings-blocks";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   AlertTriangle,
   ArrowDown,
