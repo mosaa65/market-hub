@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ShieldCheck, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FieldInput } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import {
   saveExpenseApprovalRuleFn,
 } from "@/functions/expenses/expense-settings";
 import { parseAmount } from "@/lib/expenses/query-keys";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 type ApprovalRule = { id: string; min_amount: number | string; required_role_rank: 40 | 50 };
 
@@ -25,6 +26,11 @@ export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
     queryFn: async (): Promise<ApprovalRule[]> =>
       (await expenseApprovalRulesFn()) as unknown as ApprovalRule[],
   });
+  useToastMessage(
+    query.error ? (isAr ? "تعذر تحميل قواعد الاعتماد." : "Could not load approval rules.") : null,
+    "error",
+    { action: { label: isAr ? "إعادة المحاولة" : "Retry", onClick: () => void query.refetch() } },
+  );
   const refresh = () => void client.invalidateQueries({ queryKey: ["expense-approval-rules"] });
   const save = useMutation({
     mutationFn: async () => {
@@ -117,11 +123,6 @@ export function ExpenseApprovalRulesSection({ canEdit = false, lang = "ar" }) {
         {query.isLoading ? (
           <p className="text-sm text-muted-foreground">
             {isAr ? "جارٍ تحميل القواعد…" : "Loading rules…"}
-          </p>
-        ) : null}
-        {query.error ? (
-          <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">
-            {isAr ? "تعذر تحميل قواعد الاعتماد." : "Could not load approval rules."}
           </p>
         ) : null}
         {query.data?.length ? (

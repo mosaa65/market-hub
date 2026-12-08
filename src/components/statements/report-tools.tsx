@@ -1,5 +1,5 @@
 import { FileSpreadsheet, Printer } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { statementPrintStyles } from "@/lib/statements/print-styles";

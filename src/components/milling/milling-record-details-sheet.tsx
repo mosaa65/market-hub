@@ -39,7 +39,7 @@ import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export interface MillingRecordDetailLine {
   id: string;

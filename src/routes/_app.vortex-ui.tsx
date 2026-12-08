@@ -27,7 +27,7 @@ import {
 } from "@/components/vortex-ui";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export const Route = createFileRoute("/_app/vortex-ui")({
   head: () => ({ meta: [{ title: "مختبر مكونات Vortex UI — فورتكس ERP" }] }),

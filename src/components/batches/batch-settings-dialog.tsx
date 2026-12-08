@@ -37,7 +37,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { reconcileBatchesFn } from "@/functions/inventory/reconcile-batches";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface BatchSettingsDialogProps {
   open: boolean;

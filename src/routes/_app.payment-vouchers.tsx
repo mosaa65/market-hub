@@ -55,7 +55,7 @@ import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   VortexMetricCard,

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Warehouse, MapPin, Tag, Check, X, Loader2, Sparkles } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export interface WarehouseRecord {
   id: string;

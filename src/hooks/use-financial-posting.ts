@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { recordCustomerPaymentFn } from "@/functions/treasury/record-customer-payment";
 import { recordCustomerAdvancePaymentFn as recordAdvanceFn } from "@/functions/treasury/record-customer-advance-payment";
 import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import { toLegacyPaymentValue } from "@/lib/payments/payment-methods";
 import { todayKey } from "@/lib/time/business-date";

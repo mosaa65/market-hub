@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   Scale,
   Users,
@@ -63,6 +63,7 @@ import {
   type OpeningSection,
 } from "@/lib/opening-balances";
 import { useOpeningEntry } from "./use-opening-entry";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 const SECTION_CONFIGS: {
   value: OpeningSection;
@@ -231,7 +232,7 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
   const [stockQuantity, setStockQuantity] = useState<number | null>(null);
   const [stockUnitCost, setStockUnitCost] = useState<number | null>(null);
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const setLocalError = useToastSetter("error");
   const selectedTreasuryKind = selectedAccountCode === "1131" ? "WALLET" : "BANK";
   const selectedTreasuryBankOptions = useMemo(
     () => bankAndWalletOptions.filter((account) => account.kind === selectedTreasuryKind),
@@ -1051,13 +1052,6 @@ export function OpeningBalanceForm({ editDocumentId }: OpeningBalanceFormProps) 
                   className="h-9 text-xs"
                 />
               </div>
-
-              {localError && (
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-destructive">
-                  <AlertCircle className="size-3.5 shrink-0" />
-                  <span>{localError}</span>
-                </div>
-              )}
             </div>
 
             {/* ══ قائمة البنود المضافة إلى مسودة القيد ══ */}

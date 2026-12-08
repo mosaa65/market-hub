@@ -31,6 +31,7 @@ import {
 import type { ExpenseListRow, ExpenseReportGroupBy } from "@/lib/expenses/types";
 import { useI18n } from "@/lib/i18n";
 import { getCompanyCurrencySymbol } from "@/lib/format";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 /* التنقل بين شاشات المصروفات من القائمة الجانبية فقط — أُزيل شريط التنقل الداخلي. */
 const expensePaths = {
@@ -58,6 +59,15 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
     void categoryReport.refetch();
     realtime.refresh();
   }, [summary, categoryReport, realtime]);
+  useToastMessage(
+    summary.error
+      ? isAr
+        ? "تعذر تحميل ملخص المصروفات."
+        : "Could not load the expense summary."
+      : null,
+    "error",
+    { action: { label: isAr ? "إعادة المحاولة" : "Retry", onClick: refresh } },
+  );
 
   const chartTotal = Math.max(
     1,
@@ -84,17 +94,6 @@ export function ExpenseDashboardPage({ create = false }: { create?: boolean }) {
       />
 
       <ExpenseSummaryCards summary={summary.data} loading={summary.isLoading} />
-      {summary.error ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/25 bg-destructive/5 p-3 text-sm text-destructive"
-        >
-          <span>{isAr ? "تعذر تحميل ملخص المصروفات." : "Could not load the expense summary."}</span>
-          <Button variant="outline" size="sm" onClick={refresh}>
-            {isAr ? "إعادة المحاولة" : "Retry"}
-          </Button>
-        </div>
-      ) : null}
 
       <section
         className="grid gap-3 sm:grid-cols-3"

@@ -30,6 +30,7 @@ import {
   SideToggle,
   sumScreenSections,
 } from "./opening-entry-screens";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 const SECTIONS: OpeningSection[] = ["ASSET", "LIABILITY", "CAPITAL"];
 
@@ -58,7 +59,7 @@ export function EquityEntry(props: EquityEntryProps) {
   const [accumulatedDepreciation, setAccumulatedDepreciation] = useState<number | null>(null);
   const [assetAmount, setAssetAmount] = useState<number | null>(null);
   const [capitalAmount, setCapitalAmount] = useState<number | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
+  const setLocalError = useToastSetter("error");
 
   const meta = OPENING_SECTIONS.find((item) => item.value === section)!;
 
@@ -326,13 +327,6 @@ export function EquityEntry(props: EquityEntryProps) {
                       />
                     </EntryField>
                   </>
-                )}
-
-                {localError && (
-                  <div className="flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                    <AlertCircle className="size-3.5 shrink-0" />
-                    {localError}
-                  </div>
                 )}
 
                 <AddLineButton onClick={handleAdd} />

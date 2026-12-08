@@ -42,6 +42,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CalendarRange, Plus, Play, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 export const Route = createFileRoute("/_app/prepayments")({
   head: () => ({ meta: [{ title: "المصروفات والإيرادات المقدمة — Vortex ERP" }] }),
@@ -80,8 +81,8 @@ function PrepaymentsPage() {
   const [contracts, setContracts] = useState<PrepaymentContract[]>([]);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const setError = useToastSetter("error");
+  const setNotice = useToastSetter("success");
 
   // حوار عقد جديد
   const [newOpen, setNewOpen] = useState(false);
@@ -265,19 +266,6 @@ function PrepaymentsPage() {
           </div>
         }
       />
-
-      {error && (
-        <div className="rounded-md bg-destructive/10 text-destructive p-3 text-sm flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4" />
-          <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-md bg-green-500/10 text-green-700 p-3 text-sm flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -15,6 +15,7 @@ import {
   printReportDocument,
   printThermalSlipDocument,
 } from "@/lib/reports/export";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 interface ReportExportDialogProps {
   open: boolean;
@@ -30,7 +31,7 @@ export function ReportExportDialog({
   defaultMode = "print",
 }: ReportExportDialogProps) {
   const [csvProgress, setCsvProgress] = useState<number | null>(null);
-  const [csvError, setCsvError] = useState<string | null>(null);
+  const setCsvError = useToastSetter("error");
   const csvAbortController = useRef<AbortController | null>(null);
   const { definition } = payload;
   const caps = definition.exportCapabilities;
@@ -164,11 +165,6 @@ export function ReportExportDialog({
               إلغاء
             </Button>
           </div>
-        )}
-        {csvError && (
-          <p role="alert" className="text-xs text-destructive">
-            {csvError}
-          </p>
         )}
       </DialogContent>
     </Dialog>

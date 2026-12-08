@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Printer, FileSpreadsheet } from "lucide-react";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 /**
  * T-14: قائمة الدخل من دفتر الأستاذ.
@@ -50,7 +51,8 @@ function IncomeStatementPage() {
   const { t, lang } = useI18n();
   const [range, setRange] = useState(defaultRange());
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // كانت أخطاء التحميل تُخزَّن هنا دون أن تُعرض؛ الآن تظهر عبر محرك الإشعارات.
+  const setError = useToastSetter("error");
   const [pnl, setPnl] = useState({
     revenue: 0,
     cogs: 0,

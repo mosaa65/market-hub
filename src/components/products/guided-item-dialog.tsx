@@ -21,7 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { useI18n } from "@/lib/i18n";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { fieldSurfaceClass } from "@/components/ui/input";
 import { getStockSettings } from "@/lib/stock-settings";

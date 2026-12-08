@@ -26,7 +26,7 @@ import { generateBarcodeSvg } from "@/lib/printing/barcode-qr";
 import { openPrintWindow } from "@/lib/print/print-window";
 import type { MillingDocumentDetails } from "@/lib/milling";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export type MillingTicketStage = "intake" | "milled" | "delivery" | "unified";
 export type ThermalWidth = "80mm" | "58mm";

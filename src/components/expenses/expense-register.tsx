@@ -16,7 +16,7 @@ import { Link } from "@tanstack/react-router";
 import { useI18n } from "@/lib/i18n";
 import { moneyCell } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { DataTable, type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
@@ -50,6 +50,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 export interface ExpenseRegisterProps {
   rows: ExpenseListRow[];
@@ -102,6 +103,15 @@ export function ExpenseRegister({
 }: ExpenseRegisterProps) {
   const { t, lang } = useI18n();
   const ar = lang === "ar";
+  useToastMessage(
+    showSummary && summaryError
+      ? ar
+        ? "تعذر تحميل ملخص المصروفات؛ الأرقام المعروضة مؤقتة."
+        : "Expense summary failed to load; displayed figures are temporary."
+      : null,
+    "error",
+    { action: { label: t("common.retry"), onClick: onRefresh } },
+  );
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [searchText, setSearchText] = useState(filters.search);
@@ -555,22 +565,6 @@ export function ExpenseRegister({
               }
             }}
           />
-        ) : null}
-        {showSummary && summaryError ? (
-          <div
-            role="alert"
-            className="flex items-center justify-between gap-3 rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive"
-          >
-            <span className="flex items-center gap-2">
-              <AlertTriangle className="size-4 shrink-0" />
-              {ar
-                ? "تعذر تحميل ملخص المصروفات؛ الأرقام المعروضة مؤقتة. أعد المحاولة."
-                : "Expense summary failed to load; displayed figures are temporary. Retry."}
-            </span>
-            <Button variant="outline" size="sm" onClick={onRefresh}>
-              {t("common.retry")}
-            </Button>
-          </div>
         ) : null}
 
         <RecordsView<ExpenseListRow>

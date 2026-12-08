@@ -52,7 +52,7 @@ import type { InvoiceDoc } from "@/lib/pdf";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { PosBatchSelectorModal } from "@/components/batches/pos-batch-selector-modal";
 import { useBatchSettings } from "@/hooks/use-batch-settings";
 import { useNegativeSalesSetting } from "@/hooks/use-negative-sales-setting";

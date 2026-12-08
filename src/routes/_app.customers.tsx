@@ -54,7 +54,7 @@ import {
   VortexCustomerDetailsSheet,
   VortexInvoiceDetailsSheet,
 } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { Ltr } from "@/components/ltr-value";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
@@ -90,6 +90,7 @@ import {
   loadCustomerMovements,
   type CustomerMovement,
 } from "@/lib/statements/adapters/customer-movements";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 /** تسمية موحّدة لسطر حركة داخل بطاقة العميل — تُستخدم في صفحة القائمة. */
 function movementLabel(row: CustomerMovement, lang: "ar" | "en"): string {
@@ -751,7 +752,7 @@ function CustomersPage() {
         );
         return;
       }
-      if (!confirm(t("common.confirm_delete"))) return;
+      if (!(await confirmAction(t("common.confirm_delete")))) return;
       const { error } = await supabase.from("customers").delete().eq("id", id);
       if (error) return toast.error(error.message);
       toast.success(t("common.deleted"));

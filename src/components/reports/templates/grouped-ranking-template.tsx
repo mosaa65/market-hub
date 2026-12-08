@@ -24,7 +24,7 @@ import {
   type ReportDimensionKey,
 } from "@/lib/reports/registry/groupby-registry";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface GroupedRankingTemplateProps {
   definition: ReportDefinition;

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { saveBatchSettingsFn } from "@/functions/inventory/save-batch-settings";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export type BatchDispatchStrategy = "FEFO" | "FIFO" | "MANUAL";
 

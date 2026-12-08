@@ -43,7 +43,7 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { VortexMetricCard, VortexDateBadge, VortexCollectionSheet } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { RecordsView } from "@/components/ui/records-view";

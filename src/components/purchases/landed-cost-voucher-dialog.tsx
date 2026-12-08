@@ -23,7 +23,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   getLandedCostCandidatesFn,
   previewLandedCostAllocationFn,

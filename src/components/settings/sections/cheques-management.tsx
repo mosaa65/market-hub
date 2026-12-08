@@ -23,7 +23,7 @@ import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { useCheques, useClearCheque, useBounceCheque } from "@/hooks/use-cheques";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { ChequeRecord, ChequeStatus } from "@/lib/payments/treasury-types";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export function ChequesManagement() {
   const { lang } = useI18n();

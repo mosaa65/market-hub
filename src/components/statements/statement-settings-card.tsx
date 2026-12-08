@@ -33,7 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import {
   DEFAULT_FIELD_LABELS,

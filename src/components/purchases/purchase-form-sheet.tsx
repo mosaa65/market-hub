@@ -43,7 +43,7 @@ import { PaymentMethodPicker } from "@/components/ui/payment-method";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { toLegacyPaymentValue } from "@/lib/payments/payment-methods";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */

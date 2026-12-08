@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   X,
   PackagePlus,

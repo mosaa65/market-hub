@@ -62,7 +62,7 @@ import {
   VortexCollectionSheet,
   VortexInvoiceDetailsSheet,
 } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   buildUnifiedContext,
