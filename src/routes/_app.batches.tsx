@@ -105,7 +105,7 @@ function BatchesPage() {
   const [sortKey, setSortKey] = useState<string>("expiry_asc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("batches", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("batches", "table");
   const [openAddDialog, setOpenAddDialog] = useState(false);
   const [openSettingsDialog, setOpenSettingsDialog] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);

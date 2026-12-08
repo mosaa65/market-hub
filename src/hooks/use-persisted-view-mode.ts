@@ -20,7 +20,7 @@ import type { RecordsViewMode } from "@/components/ui/records-view";
  */
 export function usePersistedViewMode(
   screen: string,
-  fallback: RecordsViewMode = "cards",
+  fallback: RecordsViewMode = "table",
 ): [RecordsViewMode, (mode: RecordsViewMode) => void] {
   const storageKey = `vortex_view_mode:${screen}`;
 

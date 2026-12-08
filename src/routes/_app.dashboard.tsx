@@ -332,6 +332,107 @@ function DashboardPage() {
 
   const GreetingIcon = greeting.icon;
 
+  /*
+   * Metric cards live inside the executive deck grid so that, on tablet-width
+   * content (iPad, or a desktop with the sidebar collapsed), they sit beside the
+   * calendar as a 2×2 block instead of leaving a half-empty row.
+   */
+  const metricCards = (
+    <div className="grid h-full grid-cols-2 gap-3 sm:gap-4 @4xl:grid-cols-4">
+      <Link to="/sales" className="block focus:outline-none h-full">
+        <VortexMetricCard
+          title={t("dash.sales")}
+          value={num(data?.orders ?? 0)}
+          subtitle={lang === "ar" ? "مبيعات آخر 30 يوماً" : "Last 30 days"}
+          badge={lang === "ar" ? "فواتير" : "Orders"}
+          currency=""
+          className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
+          icon={<ShoppingCart className="size-4 sm:size-5" />}
+          iconClassName="bg-primary/10 text-primary"
+          trend={{
+            value: "+4.2%",
+            direction: "up",
+            isPositive: true,
+            label: lang === "ar" ? "نمو" : "growth",
+          }}
+        />
+      </Link>
+
+      <Link to="/customers" className="block focus:outline-none h-full">
+        <VortexMetricCard
+          title={t("dash.customers")}
+          value={num(data?.customers ?? 0)}
+          subtitle={lang === "ar" ? "عملاء نشطون مسجلون" : "Registered customers"}
+          badge={lang === "ar" ? "عميل" : "Clients"}
+          currency=""
+          className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
+          icon={<Users className="size-4 sm:size-5" />}
+          iconClassName="bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"
+          trend={{
+            value: "+2",
+            direction: "up",
+            isPositive: true,
+            label: lang === "ar" ? "جديد" : "new",
+          }}
+        />
+      </Link>
+
+      <Link to="/finance" className="block focus:outline-none h-full">
+        <VortexMetricCard
+          title={lang === "ar" ? "المصروفات التشغيلية" : "Expenses"}
+          value={money(data?.expenses ?? 0)}
+          subtitle={lang === "ar" ? "المصروفات المسجلة" : "Logged expenses"}
+          currency=""
+          className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
+          icon={<Wallet className="size-4 sm:size-5" />}
+          iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
+          trend={{
+            value: "-3%",
+            direction: "down",
+            isPositive: true,
+            label: lang === "ar" ? "وفورات" : "savings",
+          }}
+        />
+      </Link>
+
+      <Link to="/inventory" className="block focus:outline-none h-full">
+        <VortexMetricCard
+          title={lang === "ar" ? "تنبيهات المخزون" : "Stock alerts"}
+          value={num(data?.alerts ?? 0)}
+          subtitle={
+            (data?.alerts ?? 0) > 0
+              ? lang === "ar"
+                ? "منتجات تحت حد الطلب"
+                : "Items below min stock"
+              : lang === "ar"
+                ? "المخزون بمستوى ممتاز"
+                : "Stock level healthy"
+          }
+          currency=""
+          className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
+          icon={<AlertTriangle className="size-4 sm:size-5" />}
+          iconClassName={
+            (data?.alerts ?? 0) > 0
+              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+              : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+          }
+          trend={{
+            value:
+              (data?.alerts ?? 0) > 0
+                ? `${num(data?.alerts ?? 0)}`
+                : lang === "ar"
+                  ? "سليم ✓"
+                  : "Optimal ✓",
+            direction: (data?.alerts ?? 0) > 0 ? "down" : "up",
+            isPositive: (data?.alerts ?? 0) === 0,
+            label: (data?.alerts ?? 0) > 0 ? (lang === "ar" ? "نواقص" : "items") : undefined,
+          }}
+          highlight={(data?.alerts ?? 0) > 0}
+        />
+      </Link>
+    </div>
+  );
+
   return (
     <>
       {/* ═══════════════════════════════════════════════════════════════════════
@@ -467,7 +568,7 @@ function DashboardPage() {
       {/* ═══════════════════════════════════════════════════════════════════════
           EXECUTIVE WORKFLOW DECK: (OPERATIONS BRIEFING & DOCK) + (LUXURY MONTH CHRONOS)
           ═══════════════════════════════════════════════════════════════════════ */}
-      <div className="mb-6 space-y-4">
+      <div className="@container mb-6 space-y-4">
         {(() => {
           // Date selection helpers
           const selectedDateKey = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, "0")}-${String(selectedDate.getDate()).padStart(2, "0")}`;
@@ -566,9 +667,9 @@ function DashboardPage() {
           return (
             <>
               {/* Top Row: Operational Briefing + Vitals in Center + Compact Chronos on the Left */}
-              <div className="grid grid-cols-1 gap-3 sm:gap-4 lg:grid-cols-12 items-stretch">
+              <div className="grid grid-cols-1 items-stretch gap-3 sm:gap-4 @2xl:grid-cols-2 @4xl:grid-cols-12">
                 {/* Card 1: Operational Briefing & Quick Launchers Dock (4 cols - Right side in RTL) */}
-                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:p-3.5 lg:col-span-4 shadow-xs flex flex-col justify-between">
+                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:p-3.5 @4xl:col-span-4 shadow-xs flex flex-col justify-between">
                   {/* Operational Briefing Header */}
                   <div className="relative space-y-2">
                     <div className="flex items-center justify-between">
@@ -688,7 +789,7 @@ function DashboardPage() {
 
                 {/* Column 2: Executive Vitals Stack (4 cols - Compact, crisp & perfectly balanced with calendar) */}
                 {data && (
-                  <div className="relative flex flex-col justify-between gap-1.5 sm:gap-2 rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-2.5 sm:p-3 lg:col-span-4 shadow-xs">
+                  <div className="relative flex flex-col justify-between gap-1.5 sm:gap-2 rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-2.5 sm:p-3 @4xl:col-span-4 shadow-xs">
                     {/* Vital Card 1: Selected Day Sales Velocity */}
                     <div className="group relative flex-1 overflow-hidden rounded-xl sm:rounded-2xl border border-border/60 bg-zinc-50/70 dark:bg-zinc-900/50 px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-2xs transition-all hover:bg-zinc-100/60 dark:hover:bg-zinc-900 flex flex-col justify-between">
                       <div className="flex items-center justify-between gap-1.5 text-xs text-muted-foreground">
@@ -847,7 +948,7 @@ function DashboardPage() {
                 )}
 
                 {/* Card 3: Luxury Executive Chronos & Full Month Calendar (4 cols - Now on the LEFT, compact & crisp white) */}
-                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:p-3.5 lg:col-span-4 shadow-xs flex flex-col justify-between">
+                <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-border/70 bg-white dark:bg-card p-3 sm:p-3.5 @4xl:col-span-4 shadow-xs flex flex-col justify-between">
                   <div className="space-y-2">
                     {/* Header: Month Navigator + Live Universal Clock */}
                     <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-2">
@@ -988,105 +1089,11 @@ function DashboardPage() {
                     </div>
                   </div>
                 </div>
+                <div className="min-w-0 @4xl:col-span-12">{metricCards}</div>
               </div>
             </>
           );
         })()}
-      </div>
-
-      {/* Modern Vortex Metric Cards Grid - Compact space-saving cards */}
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 mb-4">
-        <Link to="/sales" className="block focus:outline-none h-full">
-          <VortexMetricCard
-            title={t("dash.sales")}
-            value={num(data?.orders ?? 0)}
-            subtitle={lang === "ar" ? "مبيعات آخر 30 يوماً" : "Last 30 days"}
-            badge={lang === "ar" ? "فواتير" : "Orders"}
-            currency=""
-            className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
-            icon={<ShoppingCart className="size-4 sm:size-5" />}
-            iconClassName="bg-primary/10 text-primary"
-            trend={{
-              value: "+4.2%",
-              direction: "up",
-              isPositive: true,
-              label: lang === "ar" ? "نمو" : "growth",
-            }}
-          />
-        </Link>
-
-        <Link to="/customers" className="block focus:outline-none h-full">
-          <VortexMetricCard
-            title={t("dash.customers")}
-            value={num(data?.customers ?? 0)}
-            subtitle={lang === "ar" ? "عملاء نشطون مسجلون" : "Registered customers"}
-            badge={lang === "ar" ? "عميل" : "Clients"}
-            currency=""
-            className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
-            icon={<Users className="size-4 sm:size-5" />}
-            iconClassName="bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"
-            trend={{
-              value: "+2",
-              direction: "up",
-              isPositive: true,
-              label: lang === "ar" ? "جديد" : "new",
-            }}
-          />
-        </Link>
-
-        <Link to="/finance" className="block focus:outline-none h-full">
-          <VortexMetricCard
-            title={lang === "ar" ? "المصروفات التشغيلية" : "Expenses"}
-            value={money(data?.expenses ?? 0)}
-            subtitle={lang === "ar" ? "المصروفات المسجلة" : "Logged expenses"}
-            currency=""
-            className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
-            icon={<Wallet className="size-4 sm:size-5" />}
-            iconClassName="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-            trend={{
-              value: "-3%",
-              direction: "down",
-              isPositive: true,
-              label: lang === "ar" ? "وفورات" : "savings",
-            }}
-          />
-        </Link>
-
-        <Link to="/inventory" className="block focus:outline-none h-full">
-          <VortexMetricCard
-            title={lang === "ar" ? "تنبيهات المخزون" : "Stock alerts"}
-            value={num(data?.alerts ?? 0)}
-            subtitle={
-              (data?.alerts ?? 0) > 0
-                ? lang === "ar"
-                  ? "منتجات تحت حد الطلب"
-                  : "Items below min stock"
-                : lang === "ar"
-                  ? "المخزون بمستوى ممتاز"
-                  : "Stock level healthy"
-            }
-            currency=""
-            className="h-full flex flex-col justify-between p-3 sm:p-4 rounded-xl sm:rounded-2xl"
-            icon={<AlertTriangle className="size-4 sm:size-5" />}
-            iconClassName={
-              (data?.alerts ?? 0) > 0
-                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-            }
-            trend={{
-              value:
-                (data?.alerts ?? 0) > 0
-                  ? `${num(data?.alerts ?? 0)}`
-                  : lang === "ar"
-                    ? "سليم ✓"
-                    : "Optimal ✓",
-              direction: (data?.alerts ?? 0) > 0 ? "down" : "up",
-              isPositive: (data?.alerts ?? 0) === 0,
-              label: (data?.alerts ?? 0) > 0 ? (lang === "ar" ? "نواقص" : "items") : undefined,
-            }}
-            highlight={(data?.alerts ?? 0) > 0}
-          />
-        </Link>
       </div>
 
       {/* Charts row */}

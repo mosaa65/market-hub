@@ -84,7 +84,7 @@ function WarehousesPage() {
   const [sortKey, setSortKey] = useState<string>("default_first");
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("warehouses", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("warehouses", "table");
   const [editing, setEditing] = useState<Row | null>(null);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);

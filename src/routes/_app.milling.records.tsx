@@ -117,7 +117,7 @@ export function MillingRecordsPage() {
   const [statusTab, setStatusTab] = useState<StatusTab>(
     searchType === "intake" ? "intake" : searchType === "delivery" ? "delivery" : "all",
   );
-  const [viewMode, setViewMode] = usePersistedViewMode("milling-records", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("milling-records", "table");
   /**
    * فرز اللوحة الموحّدة `RecordsSortPanel`.
    *

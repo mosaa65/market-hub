@@ -234,7 +234,7 @@ function TransfersPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<"all" | "incoming" | "outgoing">("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("transfers", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("transfers", "table");
   const [open, setOpen] = useState(false);
 
   const label = (en?: string | null, ar?: string | null) =>

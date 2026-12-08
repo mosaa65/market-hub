@@ -25,6 +25,7 @@ import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { QuickFilterBar, type QuickFilterItem } from "@/components/ui/quick-filter-bar";
 import { PageHeader } from "@/components/page-header";
 import { formatFormalDate } from "@/lib/format-preferences";
+import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
 import { ExpenseSummaryCards } from "./expense-summary-cards";
 import { ExpenseFilterSheet } from "./expense-filter-sheet";
 import { ExpenseStatusBadge, ExpensePaymentBadge } from "./expense-status-badge";
@@ -39,7 +40,9 @@ import type { ExpenseListRow, ExpenseSummary } from "@/lib/expenses/types";
 import {
   AlertTriangle,
   ArrowDownToLine,
+  Check,
   CircleDollarSign,
+  Copy,
   Filter,
   Plus,
   Receipt,
@@ -106,6 +109,20 @@ export function ExpenseRegister({
   /* Unified records vocabulary: cards | list | table — persisted per screen (المحور 4). */
   const [viewMode, setViewMode] = usePersistedViewMode("expenses", "table");
   const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const copyReference = useCallback(
+    (row: ExpenseListRow) => {
+      void navigator.clipboard?.writeText(row.reference).then(
+        () => {
+          setCopiedId(row.id);
+          window.setTimeout(() => setCopiedId((id) => (id === row.id ? null : id)), 1500);
+        },
+        () => toast.error(ar ? "تعذر نسخ الرقم" : "Could not copy"),
+      );
+    },
+    [ar],
+  );
 
   /* -------------------------------------------------- debounced search */
   // 300 ms: long enough that typing "electricity" is one request, short enough
@@ -264,31 +281,42 @@ export function ExpenseRegister({
       {
         key: "reference",
         header: ar ? "رقم المصروف" : "Expense No.",
-        width: "w-[150px]",
+        width: "w-[190px]",
         sortable: true,
+        sortValue: (row) => `${row.expense_date} ${row.created_at ?? ""} ${row.reference}`,
         cell: (row) => (
-          <div className="flex flex-col gap-0.5">
-            <span className="font-mono text-[12px] font-semibold text-foreground">
-              {row.reference}
-            </span>
+          <div className="flex flex-col gap-0.5 py-0.5">
+            <div className="flex items-center gap-1">
+              <span className="truncate font-mono text-xs font-bold text-primary">
+                {row.reference}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  copyReference(row);
+                }}
+                className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                aria-label={ar ? "نسخ رقم المصروف" : "Copy expense number"}
+              >
+                {copiedId === row.id ? (
+                  <Check className="size-3 text-emerald-500" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+              </button>
+            </div>
+            <VoucherDateStamp
+              businessDate={row.expense_date}
+              createdAt={row.created_at}
+              size="sm"
+            />
             {row.due_date ? (
               <span className="text-[10px] text-muted-foreground">
                 {ar ? "يستحق" : "due"} {formatFormalDate(row.due_date, { isRtl: ar })}
               </span>
             ) : null}
           </div>
-        ),
-      },
-      {
-        key: "expense_date",
-        header: ar ? "التاريخ" : "Date",
-        width: "w-[110px]",
-        sortable: true,
-        sortValue: (row) => row.expense_date,
-        cell: (row) => (
-          <span className="whitespace-nowrap font-mono text-[12px] text-muted-foreground">
-            {formatFormalDate(row.expense_date, { isRtl: ar })}
-          </span>
         ),
       },
       {
@@ -417,7 +445,7 @@ export function ExpenseRegister({
         },
       },
     ],
-    [t, ar],
+    [t, ar, copiedId, copyReference],
   );
 
   const activeCount = activeExpenseFilterCount(filters);
@@ -555,14 +583,6 @@ export function ExpenseRegister({
               onViewModeChange={setViewMode}
               viewModes={["table", "list", "cards"]}
               compactSearch
-              /* الإجراء الأساسي يبقى ظاهرًا داخل الشريط الثابت: رأس الصفحة يمرّ
-               * مع التمرير فيختفي زر «مصروف جديد» في السجلات الطويلة. */
-              action={
-                <Button size="sm" onClick={onCreate} className="shrink-0">
-                  <Plus className="size-4" />
-                  <span className="hidden sm:inline">{t("expenses.new")}</span>
-                </Button>
-              }
             >
               <QuickFilterBar
                 items={quickFilterItems}
@@ -654,9 +674,12 @@ export function ExpenseRegister({
                       {row.supplier_name ?? row.employee_name ?? row.payee_name}
                     </span>
                   )}
-                  <span className="rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.2 font-mono">
-                    {formatFormalDate(row.expense_date, { isRtl: ar })}
-                  </span>
+                  <VoucherDateStamp
+                    businessDate={row.expense_date}
+                    createdAt={row.created_at}
+                    size="sm"
+                    className="rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5 text-[10px]"
+                  />
                 </div>
 
                 {/* صف الإجماليات السفلي */}
@@ -697,8 +720,15 @@ export function ExpenseRegister({
                 <span className="truncate text-[13px] font-semibold text-foreground">
                   {row.description || row.primary_category_ar || row.primary_category || "—"}
                 </span>
-                <span className="font-mono text-[11px] text-muted-foreground">
-                  {row.reference} · {formatFormalDate(row.expense_date, { isRtl: ar })}
+                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-mono text-[11px] font-semibold text-primary">
+                    {row.reference}
+                  </span>
+                  <VoucherDateStamp
+                    businessDate={row.expense_date}
+                    createdAt={row.created_at}
+                    size="sm"
+                  />
                 </span>
               </div>
               <div className="flex shrink-0 items-center gap-2">

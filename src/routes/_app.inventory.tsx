@@ -152,7 +152,7 @@ function InventoryPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<"all" | "low" | "out" | "healthy">("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("inventory", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("inventory", "table");
   const [warehouseId, setWarehouseId] = useState<string>("");
   const [detailsRow, setDetailsRow] = useState<Row | null>(null);
 

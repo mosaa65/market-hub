@@ -149,7 +149,9 @@ export function RecordsView<T>({
   tableRowProps,
 }: RecordsViewProps<T>) {
   const isEmpty = !loading && !error && rows.length === 0;
-  const toolbarSurface = toolbar ? <RecordsToolbarSurface>{toolbar}</RecordsToolbarSurface> : null;
+  const toolbarSurface = toolbar ? (
+    <RecordsToolbarSurface detached>{toolbar}</RecordsToolbarSurface>
+  ) : null;
 
   if (customContent !== undefined) {
     return (

@@ -248,7 +248,7 @@ function CatalogTable({ tab }: { tab: Tab }) {
   const [open, setOpen] = useState(false);
   const [filterMakeId, setFilterMakeId] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("catalog", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("catalog", "table");
   const [sort, setSort] = useState<DataTableSort | null>(null);
 
   const table =
