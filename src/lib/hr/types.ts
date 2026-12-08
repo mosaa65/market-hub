@@ -206,3 +206,94 @@ export interface HrEmployeeListFilters {
   department_id?: string;
   branch_id?: string;
 }
+
+/* ------------------------------------------------------------------ */
+/*  الحضور والورديات والعطلات (المرحلة 3)                              */
+/* ------------------------------------------------------------------ */
+
+export type AttendanceStatus =
+  "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE" | "HOLIDAY" | "REMOTE" | "REST_DAY";
+
+export type OvertimeStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
+
+export interface HrShift {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string | null;
+  start_time: string;
+  end_time: string;
+  break_minutes: number;
+  grace_minutes: number;
+  cross_midnight: boolean;
+  is_active: boolean;
+  notes: string | null;
+}
+
+export interface HrHoliday {
+  id: string;
+  holiday_date: string;
+  name_ar: string;
+  name_en: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  is_paid: boolean;
+  notes: string | null;
+}
+
+export interface HrAttendanceDay {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  department_id: string | null;
+  department_name: string | null;
+  work_date: string;
+  shift_id: string | null;
+  shift_name: string | null;
+  status: AttendanceStatus;
+  source: string;
+  check_in: string | null;
+  check_out: string | null;
+  worked_minutes: number;
+  late_minutes: number;
+  early_minutes: number;
+  overtime_minutes: number;
+  notes: string | null;
+}
+
+export interface HrAttendanceInput {
+  employee_id: string;
+  work_date: string;
+  shift_id?: string | null;
+  status: AttendanceStatus;
+  check_in?: string | null;
+  check_out?: string | null;
+  worked_minutes: number;
+  late_minutes: number;
+  early_minutes: number;
+  overtime_minutes: number;
+  notes?: string | null;
+}
+
+export interface HrOvertimeRequest {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  work_date: string;
+  minutes: number;
+  multiplier: number;
+  status: OvertimeStatus;
+  reason: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+}
+
+export interface HrAttendanceFilters {
+  from: string;
+  to: string;
+  employee_id?: string;
+  department_id?: string;
+  status?: AttendanceStatus;
+}

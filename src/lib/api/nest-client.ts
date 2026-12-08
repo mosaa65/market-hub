@@ -8,6 +8,9 @@
  */
 import { supabase } from "@/integrations/supabase/client";
 import type {
+  HrAttendanceDay,
+  HrAttendanceFilters,
+  HrAttendanceInput,
   HrCapability,
   HrContract,
   HrDepartment,
@@ -15,9 +18,12 @@ import type {
   HrEmployeeComponent,
   HrEmployeeListFilters,
   HrGrant,
+  HrHoliday,
+  HrOvertimeRequest,
   HrPosition,
   HrSalaryComponent,
   HrSettings,
+  HrShift,
 } from "@/lib/hr/types";
 
 export const API_BASE_URL =
@@ -1633,5 +1639,67 @@ export const nestApi = {
       }),
     removeEmployeeComponent: (id: string) =>
       request<{ ok: true }>(`hr/employee-components/${id}`, { method: "DELETE" }),
+
+    /* ------------------------ الورديات والعطلات ------------------------ */
+    listShifts: () => request<{ ok: true; shifts: HrShift[] }>("hr/shifts"),
+    saveShift: (dto: Partial<HrShift> & { code: string; name_ar: string }) =>
+      request<{ ok: true; id: string }>("hr/shifts", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteShift: (id: string) => request<{ ok: true }>(`hr/shifts/${id}`, { method: "DELETE" }),
+
+    listHolidays: (year?: number) =>
+      request<{ ok: true; holidays: HrHoliday[] }>(`hr/holidays${year ? `?year=${year}` : ""}`),
+    saveHoliday: (dto: Partial<HrHoliday> & { holiday_date: string; name_ar: string }) =>
+      request<{ ok: true; id: string }>("hr/holidays", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteHoliday: (id: string) => request<{ ok: true }>(`hr/holidays/${id}`, { method: "DELETE" }),
+
+    /* ------------------------------ الحضور ------------------------------ */
+    listAttendance: (filters: HrAttendanceFilters) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      return request<{ ok: true; days: HrAttendanceDay[] }>(`hr/attendance?${qs.toString()}`);
+    },
+    saveAttendance: (rows: HrAttendanceInput[]) =>
+      request<{ ok: true; affected: number }>("hr/attendance", {
+        method: "POST",
+        body: JSON.stringify({ rows }),
+      }),
+
+    /* --------------------------- الوقت الإضافي --------------------------- */
+    listOvertime: (filters: { from?: string; to?: string; status?: string } = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; requests: HrOvertimeRequest[] }>(`hr/overtime${suffix}`);
+    },
+    saveOvertime: (dto: {
+      id?: string;
+      employee_id: string;
+      work_date: string;
+      minutes: number;
+      multiplier: number;
+      reason?: string | null;
+      submit?: boolean;
+    }) =>
+      request<{ ok: true; id: string }>("hr/overtime", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    decideOvertime: (dto: { id: string; approve: boolean; reason?: string | null }) =>
+      request<{ ok: true }>("hr/overtime/decide", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteOvertime: (id: string) =>
+      request<{ ok: true }>(`hr/overtime/${id}`, { method: "DELETE" }),
   },
 };

@@ -73,10 +73,14 @@ import { Route as AppExpensesGuideRouteImport } from './routes/_app.expenses.gui
 import { Route as AppExpensesNewRouteImport } from './routes/_app.expenses.new'
 import { Route as AppExpensesServiceCostsRouteImport } from './routes/_app.expenses.service-costs'
 import { Route as AppExpensesSetupRouteImport } from './routes/_app.expenses.setup'
+import { Route as AppHrAttendanceRouteImport } from './routes/_app.hr.attendance'
 import { Route as AppHrDepartmentsRouteImport } from './routes/_app.hr.departments'
 import { Route as AppHrEmployeesRouteImport } from './routes/_app.hr.employees'
+import { Route as AppHrHolidaysRouteImport } from './routes/_app.hr.holidays'
+import { Route as AppHrOvertimeRouteImport } from './routes/_app.hr.overtime'
 import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
 import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
+import { Route as AppHrShiftsRouteImport } from './routes/_app.hr.shifts'
 import { Route as AppMillingCustodyDeliveryRouteImport } from './routes/_app.milling.custody-delivery'
 import { Route as AppMillingCustomerStatementRouteImport } from './routes/_app.milling.customer-statement'
 import { Route as AppMillingDeliveryRouteImport } from './routes/_app.milling.delivery'
@@ -428,6 +432,11 @@ const AppExpensesSetupRoute = AppExpensesSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => AppExpensesRoute,
 } as any)
+const AppHrAttendanceRoute = AppHrAttendanceRouteImport.update({
+  id: '/attendance',
+  path: '/attendance',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppHrDepartmentsRoute = AppHrDepartmentsRouteImport.update({
   id: '/departments',
   path: '/departments',
@@ -438,6 +447,16 @@ const AppHrEmployeesRoute = AppHrEmployeesRouteImport.update({
   path: '/employees',
   getParentRoute: () => AppHrRoute,
 } as any)
+const AppHrHolidaysRoute = AppHrHolidaysRouteImport.update({
+  id: '/holidays',
+  path: '/holidays',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrOvertimeRoute = AppHrOvertimeRouteImport.update({
+  id: '/overtime',
+  path: '/overtime',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
   id: '/positions',
   path: '/positions',
@@ -446,6 +465,11 @@ const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
 const AppHrSettingsRoute = AppHrSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrShiftsRoute = AppHrShiftsRouteImport.update({
+  id: '/shifts',
+  path: '/shifts',
   getParentRoute: () => AppHrRoute,
 } as any)
 const AppMillingCustodyDeliveryRoute =
@@ -678,10 +702,14 @@ export interface FileRoutesByFullPath {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/hr/attendance': typeof AppHrAttendanceRoute
   '/hr/departments': typeof AppHrDepartmentsRoute
   '/hr/employees': typeof AppHrEmployeesRouteWithChildren
+  '/hr/holidays': typeof AppHrHolidaysRoute
+  '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
+  '/hr/shifts': typeof AppHrShiftsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
@@ -778,10 +806,14 @@ export interface FileRoutesByTo {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/hr/attendance': typeof AppHrAttendanceRoute
   '/hr/departments': typeof AppHrDepartmentsRoute
   '/hr/employees': typeof AppHrEmployeesRouteWithChildren
+  '/hr/holidays': typeof AppHrHolidaysRoute
+  '/hr/overtime': typeof AppHrOvertimeRoute
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
+  '/hr/shifts': typeof AppHrShiftsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
@@ -880,10 +912,14 @@ export interface FileRoutesById {
   '/_app/expenses/new': typeof AppExpensesNewRoute
   '/_app/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/_app/expenses/setup': typeof AppExpensesSetupRoute
+  '/_app/hr/attendance': typeof AppHrAttendanceRoute
   '/_app/hr/departments': typeof AppHrDepartmentsRoute
   '/_app/hr/employees': typeof AppHrEmployeesRouteWithChildren
+  '/_app/hr/holidays': typeof AppHrHolidaysRoute
+  '/_app/hr/overtime': typeof AppHrOvertimeRoute
   '/_app/hr/positions': typeof AppHrPositionsRoute
   '/_app/hr/settings': typeof AppHrSettingsRoute
+  '/_app/hr/shifts': typeof AppHrShiftsRoute
   '/_app/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/_app/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/_app/milling/delivery': typeof AppMillingDeliveryRoute
@@ -982,10 +1018,14 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/hr/attendance'
     | '/hr/departments'
     | '/hr/employees'
+    | '/hr/holidays'
+    | '/hr/overtime'
     | '/hr/positions'
     | '/hr/settings'
+    | '/hr/shifts'
     | '/milling/custody-delivery'
     | '/milling/customer-statement'
     | '/milling/delivery'
@@ -1082,10 +1122,14 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/hr/attendance'
     | '/hr/departments'
     | '/hr/employees'
+    | '/hr/holidays'
+    | '/hr/overtime'
     | '/hr/positions'
     | '/hr/settings'
+    | '/hr/shifts'
     | '/milling/custody-delivery'
     | '/milling/customer-statement'
     | '/milling/delivery'
@@ -1183,10 +1227,14 @@ export interface FileRouteTypes {
     | '/_app/expenses/new'
     | '/_app/expenses/service-costs'
     | '/_app/expenses/setup'
+    | '/_app/hr/attendance'
     | '/_app/hr/departments'
     | '/_app/hr/employees'
+    | '/_app/hr/holidays'
+    | '/_app/hr/overtime'
     | '/_app/hr/positions'
     | '/_app/hr/settings'
+    | '/_app/hr/shifts'
     | '/_app/milling/custody-delivery'
     | '/_app/milling/customer-statement'
     | '/_app/milling/delivery'
@@ -1676,6 +1724,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppExpensesSetupRouteImport
       parentRoute: typeof AppExpensesRoute
     }
+    '/_app/hr/attendance': {
+      id: '/_app/hr/attendance'
+      path: '/attendance'
+      fullPath: '/hr/attendance'
+      preLoaderRoute: typeof AppHrAttendanceRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/hr/departments': {
       id: '/_app/hr/departments'
       path: '/departments'
@@ -1690,6 +1745,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrEmployeesRouteImport
       parentRoute: typeof AppHrRoute
     }
+    '/_app/hr/holidays': {
+      id: '/_app/hr/holidays'
+      path: '/holidays'
+      fullPath: '/hr/holidays'
+      preLoaderRoute: typeof AppHrHolidaysRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/overtime': {
+      id: '/_app/hr/overtime'
+      path: '/overtime'
+      fullPath: '/hr/overtime'
+      preLoaderRoute: typeof AppHrOvertimeRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/hr/positions': {
       id: '/_app/hr/positions'
       path: '/positions'
@@ -1702,6 +1771,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/hr/settings'
       preLoaderRoute: typeof AppHrSettingsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/shifts': {
+      id: '/_app/hr/shifts'
+      path: '/shifts'
+      fullPath: '/hr/shifts'
+      preLoaderRoute: typeof AppHrShiftsRouteImport
       parentRoute: typeof AppHrRoute
     }
     '/_app/milling/custody-delivery': {
@@ -1971,18 +2047,26 @@ const AppHrEmployeesRouteWithChildren = AppHrEmployeesRoute._addFileChildren(
 )
 
 interface AppHrRouteChildren {
+  AppHrAttendanceRoute: typeof AppHrAttendanceRoute
   AppHrDepartmentsRoute: typeof AppHrDepartmentsRoute
   AppHrEmployeesRoute: typeof AppHrEmployeesRouteWithChildren
+  AppHrHolidaysRoute: typeof AppHrHolidaysRoute
+  AppHrOvertimeRoute: typeof AppHrOvertimeRoute
   AppHrPositionsRoute: typeof AppHrPositionsRoute
   AppHrSettingsRoute: typeof AppHrSettingsRoute
+  AppHrShiftsRoute: typeof AppHrShiftsRoute
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
 }
 
 const AppHrRouteChildren: AppHrRouteChildren = {
+  AppHrAttendanceRoute: AppHrAttendanceRoute,
   AppHrDepartmentsRoute: AppHrDepartmentsRoute,
   AppHrEmployeesRoute: AppHrEmployeesRouteWithChildren,
+  AppHrHolidaysRoute: AppHrHolidaysRoute,
+  AppHrOvertimeRoute: AppHrOvertimeRoute,
   AppHrPositionsRoute: AppHrPositionsRoute,
   AppHrSettingsRoute: AppHrSettingsRoute,
+  AppHrShiftsRoute: AppHrShiftsRoute,
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
 }
 
