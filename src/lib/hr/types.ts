@@ -104,3 +104,105 @@ export const CAPABILITY_LABELS: Record<HrCapability, { ar: string; en: string }>
   "hr.settings.manage": { ar: "إدارة إعدادات HR", en: "Manage HR settings" },
   "hr.reports.view": { ar: "عرض تقارير HR", en: "View HR reports" },
 };
+
+/* ------------------------------------------------------------------ */
+/*  الموظفون                                                           */
+/* ------------------------------------------------------------------ */
+
+export type EmploymentStatus = "DRAFT" | "ACTIVE" | "ON_LEAVE" | "SUSPENDED" | "TERMINATED";
+export type ContractType = "PERMANENT" | "FIXED_TERM" | "PART_TIME" | "CONTRACTOR";
+export type ContractStatus = "DRAFT" | "ACTIVE" | "ENDED" | "CANCELLED";
+export type PayFrequency = "MONTHLY" | "BIWEEKLY" | "WEEKLY" | "DAILY" | "HOURLY";
+export type ComponentType = "EARNING" | "DEDUCTION" | "EMPLOYER_CONTRIBUTION";
+export type ComponentCalc =
+  "FIXED" | "PERCENT_OF_BASIC" | "PERCENT_OF_GROSS" | "PER_DAY" | "PER_HOUR" | "FORMULA_REF";
+
+export interface HrEmployee {
+  id: string;
+  employee_code: string | null;
+  full_name_ar: string;
+  full_name_en: string | null;
+  national_id: string | null;
+  birth_date: string | null;
+  gender: string | null;
+  marital_status: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  emergency_contact: string | null;
+  branch_id: string | null;
+  branch_name: string | null;
+  department_id: string | null;
+  department_name: string | null;
+  position_id: string | null;
+  position_name: string | null;
+  user_id: string | null;
+  hire_date: string;
+  termination_date: string | null;
+  status: EmploymentStatus;
+  bank_name: string | null;
+  bank_account?: string | null;
+  iban?: string | null;
+  salary_secret?: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HrContract {
+  id: string;
+  employee_id: string;
+  contract_number: string | null;
+  contract_type: ContractType;
+  status: ContractStatus;
+  start_date: string;
+  end_date: string | null;
+  probation_end_date: string | null;
+  notice_days: number | null;
+  pay_frequency: PayFrequency;
+  basic_salary?: number;
+  currency: string;
+  weekly_hours: number | null;
+  signed_date: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HrSalaryComponent {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string | null;
+  type: ComponentType;
+  calc: ComponentCalc;
+  rate: number;
+  amount: number;
+  account_code: string | null;
+  is_taxable: boolean;
+  is_statutory: boolean;
+  is_active: boolean;
+  sort_order: number;
+  notes: string | null;
+}
+
+export interface HrEmployeeComponent {
+  id: string;
+  employee_id: string;
+  component_id: string;
+  component_code: string;
+  component_name_ar: string;
+  component_type: ComponentType;
+  amount?: number | null;
+  rate?: number | null;
+  effective_from: string;
+  effective_to: string | null;
+  notes: string | null;
+}
+
+export interface HrEmployeeListFilters {
+  search?: string;
+  status?: EmploymentStatus;
+  department_id?: string;
+  branch_id?: string;
+}

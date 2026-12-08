@@ -74,6 +74,7 @@ import { Route as AppExpensesNewRouteImport } from './routes/_app.expenses.new'
 import { Route as AppExpensesServiceCostsRouteImport } from './routes/_app.expenses.service-costs'
 import { Route as AppExpensesSetupRouteImport } from './routes/_app.expenses.setup'
 import { Route as AppHrDepartmentsRouteImport } from './routes/_app.hr.departments'
+import { Route as AppHrEmployeesRouteImport } from './routes/_app.hr.employees'
 import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
 import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
 import { Route as AppMillingCustodyDeliveryRouteImport } from './routes/_app.milling.custody-delivery'
@@ -105,6 +106,8 @@ import { Route as AppSalesReturnsNewRouteImport } from './routes/_app.sales-retu
 import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.statements.$entityType'
 import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app.suppliers.$supplierId'
 import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
+import { Route as AppHrEmployeesEmployeeIdRouteImport } from './routes/_app.hr.employees.$employeeId'
+import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app.hr.payroll.components'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -430,6 +433,11 @@ const AppHrDepartmentsRoute = AppHrDepartmentsRouteImport.update({
   path: '/departments',
   getParentRoute: () => AppHrRoute,
 } as any)
+const AppHrEmployeesRoute = AppHrEmployeesRouteImport.update({
+  id: '/employees',
+  path: '/employees',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
   id: '/positions',
   path: '/positions',
@@ -594,6 +602,17 @@ const AppTreasuryVouchersRoute = AppTreasuryVouchersRouteImport.update({
   path: '/vouchers',
   getParentRoute: () => AppTreasuryRoute,
 } as any)
+const AppHrEmployeesEmployeeIdRoute =
+  AppHrEmployeesEmployeeIdRouteImport.update({
+    id: '/$employeeId',
+    path: '/$employeeId',
+    getParentRoute: () => AppHrEmployeesRoute,
+  } as any)
+const AppHrPayrollComponentsRoute = AppHrPayrollComponentsRouteImport.update({
+  id: '/payroll/components',
+  path: '/payroll/components',
+  getParentRoute: () => AppHrRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -660,6 +679,7 @@ export interface FileRoutesByFullPath {
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
   '/hr/departments': typeof AppHrDepartmentsRoute
+  '/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
@@ -691,6 +711,8 @@ export interface FileRoutesByFullPath {
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
+  '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -757,6 +779,7 @@ export interface FileRoutesByTo {
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
   '/hr/departments': typeof AppHrDepartmentsRoute
+  '/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
@@ -788,6 +811,8 @@ export interface FileRoutesByTo {
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
+  '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -856,6 +881,7 @@ export interface FileRoutesById {
   '/_app/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/_app/expenses/setup': typeof AppExpensesSetupRoute
   '/_app/hr/departments': typeof AppHrDepartmentsRoute
+  '/_app/hr/employees': typeof AppHrEmployeesRouteWithChildren
   '/_app/hr/positions': typeof AppHrPositionsRoute
   '/_app/hr/settings': typeof AppHrSettingsRoute
   '/_app/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
@@ -887,6 +913,8 @@ export interface FileRoutesById {
   '/_app/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
+  '/_app/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -955,6 +983,7 @@ export interface FileRouteTypes {
     | '/expenses/service-costs'
     | '/expenses/setup'
     | '/hr/departments'
+    | '/hr/employees'
     | '/hr/positions'
     | '/hr/settings'
     | '/milling/custody-delivery'
@@ -986,6 +1015,8 @@ export interface FileRouteTypes {
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
     | '/treasury/vouchers'
+    | '/hr/employees/$employeeId'
+    | '/hr/payroll/components'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1052,6 +1083,7 @@ export interface FileRouteTypes {
     | '/expenses/service-costs'
     | '/expenses/setup'
     | '/hr/departments'
+    | '/hr/employees'
     | '/hr/positions'
     | '/hr/settings'
     | '/milling/custody-delivery'
@@ -1083,6 +1115,8 @@ export interface FileRouteTypes {
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
     | '/treasury/vouchers'
+    | '/hr/employees/$employeeId'
+    | '/hr/payroll/components'
   id:
     | '__root__'
     | '/'
@@ -1150,6 +1184,7 @@ export interface FileRouteTypes {
     | '/_app/expenses/service-costs'
     | '/_app/expenses/setup'
     | '/_app/hr/departments'
+    | '/_app/hr/employees'
     | '/_app/hr/positions'
     | '/_app/hr/settings'
     | '/_app/milling/custody-delivery'
@@ -1181,6 +1216,8 @@ export interface FileRouteTypes {
     | '/_app/statements/$entityType'
     | '/_app/suppliers/$supplierId'
     | '/_app/treasury/vouchers'
+    | '/_app/hr/employees/$employeeId'
+    | '/_app/hr/payroll/components'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1646,6 +1683,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrDepartmentsRouteImport
       parentRoute: typeof AppHrRoute
     }
+    '/_app/hr/employees': {
+      id: '/_app/hr/employees'
+      path: '/employees'
+      fullPath: '/hr/employees'
+      preLoaderRoute: typeof AppHrEmployeesRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/hr/positions': {
       id: '/_app/hr/positions'
       path: '/positions'
@@ -1863,6 +1907,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTreasuryVouchersRouteImport
       parentRoute: typeof AppTreasuryRoute
     }
+    '/_app/hr/employees/$employeeId': {
+      id: '/_app/hr/employees/$employeeId'
+      path: '/$employeeId'
+      fullPath: '/hr/employees/$employeeId'
+      preLoaderRoute: typeof AppHrEmployeesEmployeeIdRouteImport
+      parentRoute: typeof AppHrEmployeesRoute
+    }
+    '/_app/hr/payroll/components': {
+      id: '/_app/hr/payroll/components'
+      path: '/payroll/components'
+      fullPath: '/hr/payroll/components'
+      preLoaderRoute: typeof AppHrPayrollComponentsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
   }
 }
 
@@ -1900,16 +1958,32 @@ const AppExpensesRouteWithChildren = AppExpensesRoute._addFileChildren(
   AppExpensesRouteChildren,
 )
 
+interface AppHrEmployeesRouteChildren {
+  AppHrEmployeesEmployeeIdRoute: typeof AppHrEmployeesEmployeeIdRoute
+}
+
+const AppHrEmployeesRouteChildren: AppHrEmployeesRouteChildren = {
+  AppHrEmployeesEmployeeIdRoute: AppHrEmployeesEmployeeIdRoute,
+}
+
+const AppHrEmployeesRouteWithChildren = AppHrEmployeesRoute._addFileChildren(
+  AppHrEmployeesRouteChildren,
+)
+
 interface AppHrRouteChildren {
   AppHrDepartmentsRoute: typeof AppHrDepartmentsRoute
+  AppHrEmployeesRoute: typeof AppHrEmployeesRouteWithChildren
   AppHrPositionsRoute: typeof AppHrPositionsRoute
   AppHrSettingsRoute: typeof AppHrSettingsRoute
+  AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
 }
 
 const AppHrRouteChildren: AppHrRouteChildren = {
   AppHrDepartmentsRoute: AppHrDepartmentsRoute,
+  AppHrEmployeesRoute: AppHrEmployeesRouteWithChildren,
   AppHrPositionsRoute: AppHrPositionsRoute,
   AppHrSettingsRoute: AppHrSettingsRoute,
+  AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
 }
 
 const AppHrRouteWithChildren = AppHrRoute._addFileChildren(AppHrRouteChildren)

@@ -7,7 +7,18 @@
  *  3. التعامل الموحد مع الأخطاء والرسائل المترجمة الصادرة من GlobalExceptionFilter.
  */
 import { supabase } from "@/integrations/supabase/client";
-import type { HrCapability, HrDepartment, HrGrant, HrPosition, HrSettings } from "@/lib/hr/types";
+import type {
+  HrCapability,
+  HrContract,
+  HrDepartment,
+  HrEmployee,
+  HrEmployeeComponent,
+  HrEmployeeListFilters,
+  HrGrant,
+  HrPosition,
+  HrSalaryComponent,
+  HrSettings,
+} from "@/lib/hr/types";
 
 export const API_BASE_URL =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
@@ -1558,5 +1569,69 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    /* ---------------------------- الموظفون ---------------------------- */
+    listEmployees: (filters: HrEmployeeListFilters = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; employees: HrEmployee[]; canViewSalary: boolean }>(
+        `hr/employees${suffix}`,
+      );
+    },
+    getEmployee: (id: string) =>
+      request<{
+        ok: true;
+        employee: HrEmployee;
+        contracts: HrContract[];
+        components: HrEmployeeComponent[];
+        canViewSalary: boolean;
+      }>(`hr/employees/${id}`),
+    saveEmployee: (dto: Partial<HrEmployee> & { full_name_ar: string; hire_date: string }) =>
+      request<{ ok: true; id: string }>("hr/employees", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listContracts: (employeeId: string) =>
+      request<{ ok: true; contracts: HrContract[]; canViewSalary: boolean }>(
+        `hr/employees/${employeeId}/contracts`,
+      ),
+    saveContract: (dto: Partial<HrContract> & { employee_id: string; start_date: string }) =>
+      request<{ ok: true; id: string }>("hr/contracts", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listComponents: () => request<{ ok: true; components: HrSalaryComponent[] }>("hr/components"),
+    saveComponent: (dto: Partial<HrSalaryComponent> & { code: string; name_ar: string }) =>
+      request<{ ok: true; id: string }>("hr/components", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteComponent: (id: string) =>
+      request<{ ok: true }>(`hr/components/${id}`, { method: "DELETE" }),
+
+    listEmployeeComponents: (employeeId: string) =>
+      request<{ ok: true; components: HrEmployeeComponent[]; canViewSalary: boolean }>(
+        `hr/employees/${employeeId}/components`,
+      ),
+    assignComponent: (dto: {
+      employee_id: string;
+      component_id: string;
+      amount?: number | null;
+      rate?: number | null;
+      effective_from: string;
+      effective_to?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string }>("hr/employee-components", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    removeEmployeeComponent: (id: string) =>
+      request<{ ok: true }>(`hr/employee-components/${id}`, { method: "DELETE" }),
   },
 };
