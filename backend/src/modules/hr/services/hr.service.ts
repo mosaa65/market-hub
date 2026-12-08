@@ -1,14 +1,14 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { BusinessRuleError, ConflictError, ValidationError } from "../../../core/errors/domain-error";
+import {
+  BusinessRuleError,
+  ConflictError,
+  ValidationError,
+} from "../../../core/errors/domain-error";
 import { HrRepository } from "../infrastructure/hr.repository";
 import { HrAuthService } from "./hr-auth.service";
-import {
-  UpsertDepartmentDto,
-  UpsertPositionDto,
-  UpdateHrSettingsDto,
-} from "../dto/hr.dto";
+import { UpsertDepartmentDto, UpsertPositionDto, UpdateHrSettingsDto } from "../dto/hr.dto";
 
 @Injectable()
 export class HrService {
@@ -16,7 +16,7 @@ export class HrService {
     private readonly txRunner: TransactionRunner,
     private readonly hrRepo: HrRepository,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   /* ============================ الإدارات ============================ */
 

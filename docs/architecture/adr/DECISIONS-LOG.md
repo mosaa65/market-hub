@@ -1146,3 +1146,34 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
   الاختبارات التكافؤية القديمة (phase4/phase9) تتخطى الجانب القديم عبر fnExists.
 - اختبار تكافؤ حي للمرحلة 15 يبقى مرشحًا للتشغيل على قاعدة 5433 (غير عاملة
   على هذا الجهاز حاليًا)، على غرار 13د.
+
+## HR — المرحلة 6: محاسبة الرواتب (2026-12-09)
+
+### ما أُنجز
+- **المخطط (6أ):** `20261207000007_hr_payroll_accounting_foundation.sql` (حسابات
+  2222–2229/1232/5241/4912، `journal_lines.cost_center_id/project_id`،
+  `hr_ledger_account_mappings`) + إصلاح ضوابط `20261209000002_hr_payroll_accounting_guards.sql`
+  (قيد طرف EMPLOYEE على سطور اليومية، فرادة `hr_payroll_run`، دور `EOS_EXPENSE`).
+- **الترحيل (6ب):** `payroll-posting.service.ts` + `payroll-accounting.repository.ts`.
+  - P-01 استحقاق: قيد واحد لكل تشغيلة، `source_type='hr_payroll_run'`, `isSystem=true`.
+  - توزيع مراكز التكلفة: مدين واحد لكل مركز على 5221 و5231.
+  - كل سطور الموظف (صافي/تأمينات/ضريبة/قرض) تحمل `partner_type='EMPLOYEE'`.
+  - P-07 عكس: `reverseJournalEntryInner` بسبب مطلوب؛ محجوب عند أي دفع.
+  - P-05 صرف قرض، P-03/P-04 تسوية قانونية، P-06 مخصص وتسوية نهاية الخدمة.
+  - التحقق قبل الكتابة: إجماليات التشغيلة = إجماليات القيد؛ توازن؛ `assertPeriodOpen`.
+  - idempotency: إعادة الترحيل تُرجع القيد القائم؛ فهرس فريد في القاعدة.
+- **الواجهة:** أزرار ترحيل/عكس في مساحة عمل التشغيلة، بطاقة القيد (استحقاق/عكس)
+  مع المدين والدائن والتوازن، صفحة ربط الحسابات `/hr/payroll/ledger`.
+
+### قرارات
+- **لا نُضيف دور `hr`** إلى `app_role`؛ الصلاحيات تُفرض عبر القدرات (ADR-005).
+- **الرابط بين الرواتب والمصروفات يبقى كما هو:** الرواتب ليست مستند مصروف.
+- **الكود لا يُحفظ في البرنامج:** كل الحسابات تُقرأ من `hr_ledger_account_mappings`.
+- **الترحيل نظامي:** `isSystem=true` يتجاوز فحص دور القيد اليدوي في المحاسبة،
+  والتحويل يمرّ عبر `HrAuthService` أولاً (`hr.payroll.post`).
+
+### بوابات المرحلة 6
+- اختبارات بناء القيود `payroll.posting.test.ts` (24) + `payroll.accounting.test.ts` (42) خضراء.
+- `tsc` للأمام والخلف: لا أخطاء في ملفات HR (خطأ `openPrintWindow` في
+  `src/lib/templates/index.ts` سابق وغير متعلق).
+- `eslint` نظيف على كل ملفات المرحلة 6.

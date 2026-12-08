@@ -148,6 +148,9 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/hr/leaves": { allowedRoles: ["owner", "manager", "accountant"] },
   "/hr/payroll": { allowedRoles: ["owner", "manager", "accountant"] },
   "/hr/payroll/components": { allowedRoles: ["owner", "accountant"] },
+  "/hr/payroll/adjustments": { allowedRoles: ["owner", "accountant"] },
+  "/hr/payroll/ledger": { allowedRoles: ["owner", "accountant"] },
+  "/hr/payroll/runs": { allowedRoles: ["owner", "manager", "accountant"] },
   "/hr/settings": { allowedRoles: ["owner"] },
   "/settings": {
     allowedRoles: ["owner", "manager", "accountant", "cashier", "warehouse"],

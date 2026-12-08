@@ -40,7 +40,7 @@ export const upsertEmployeeSchema = z.object({
   salary_secret: z.boolean().optional().default(false),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertEmployeeDto extends createZodDto(upsertEmployeeSchema) { }
+export class UpsertEmployeeDto extends createZodDto(upsertEmployeeSchema) {}
 
 export const employeeListSchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -49,7 +49,7 @@ export const employeeListSchema = z.object({
   branch_id: z.string().uuid().optional(),
   limit: z.number().int().min(1).max(500).optional().default(200),
 });
-export class EmployeeListDto extends createZodDto(employeeListSchema) { }
+export class EmployeeListDto extends createZodDto(employeeListSchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  العقود                                                             */
@@ -75,7 +75,7 @@ export const upsertContractSchema = z.object({
   signed_date: isoDate.nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertContractDto extends createZodDto(upsertContractSchema) { }
+export class UpsertContractDto extends createZodDto(upsertContractSchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  مكوّنات الراتب                                                     */
@@ -107,7 +107,7 @@ export const upsertComponentSchema = z.object({
   sort_order: z.number().int().min(0).max(9999).default(100),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertComponentDto extends createZodDto(upsertComponentSchema) { }
+export class UpsertComponentDto extends createZodDto(upsertComponentSchema) {}
 
 export const assignComponentSchema = z.object({
   employee_id: z.string().uuid({ message: "الموظف مطلوب" }),
@@ -118,4 +118,4 @@ export const assignComponentSchema = z.object({
   effective_to: isoDate.nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
-export class AssignComponentDto extends createZodDto(assignComponentSchema) { }
+export class AssignComponentDto extends createZodDto(assignComponentSchema) {}

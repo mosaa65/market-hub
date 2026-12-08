@@ -5,10 +5,12 @@
   "private": true,
   "scripts": {
     "build": "nest build",
+    "test:backup-worker": "npm run build && node --test dist/backup-worker/worker.spec.js",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "backup-worker": "node dist/backup-worker/main.js",
     "generate:openapi": "node scripts/generate-openapi.js",
     "test": "vitest run",
     "test:e2e": "node test-routes.js"

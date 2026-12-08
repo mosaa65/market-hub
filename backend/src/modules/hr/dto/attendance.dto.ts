@@ -32,7 +32,7 @@ export const upsertShiftSchema = z.object({
   is_active: z.boolean().default(true),
   notes: z.string().trim().max(500).nullable().optional(),
 });
-export class UpsertShiftDto extends createZodDto(upsertShiftSchema) { }
+export class UpsertShiftDto extends createZodDto(upsertShiftSchema) {}
 
 export const assignShiftSchema = z.object({
   employee_id: z.string().uuid({ message: "الموظف مطلوب" }),
@@ -41,7 +41,7 @@ export const assignShiftSchema = z.object({
   effective_to: isoDate.nullable().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
 });
-export class AssignShiftDto extends createZodDto(assignShiftSchema) { }
+export class AssignShiftDto extends createZodDto(assignShiftSchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  العطلات                                                            */
@@ -56,7 +56,7 @@ export const upsertHolidaySchema = z.object({
   is_paid: z.boolean().default(true),
   notes: z.string().trim().max(500).nullable().optional(),
 });
-export class UpsertHolidayDto extends createZodDto(upsertHolidaySchema) { }
+export class UpsertHolidayDto extends createZodDto(upsertHolidaySchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  الحضور                                                             */
@@ -70,7 +70,7 @@ export const attendanceListSchema = z.object({
   status: z.enum(ATTENDANCE_STATUSES).optional(),
   limit: z.number().int().min(1).max(2000).optional().default(1000),
 });
-export class AttendanceListDto extends createZodDto(attendanceListSchema) { }
+export class AttendanceListDto extends createZodDto(attendanceListSchema) {}
 
 export const attendanceRowSchema = z.object({
   employee_id: z.string().uuid({ message: "الموظف مطلوب" }),
@@ -90,13 +90,13 @@ export type AttendanceRowInput = z.infer<typeof attendanceRowSchema>;
 export const saveAttendanceSchema = z.object({
   rows: z.array(attendanceRowSchema).min(1, { message: "لا توجد صفوف لحفظها" }).max(500),
 });
-export class SaveAttendanceDto extends createZodDto(saveAttendanceSchema) { }
+export class SaveAttendanceDto extends createZodDto(saveAttendanceSchema) {}
 
 export const attendanceDaySchema = z.object({
   employee_id: z.string().uuid(),
   work_date: isoDate,
 });
-export class AttendanceDayDto extends createZodDto(attendanceDaySchema) { }
+export class AttendanceDayDto extends createZodDto(attendanceDaySchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  الوقت الإضافي                                                      */
@@ -113,11 +113,11 @@ export const upsertOvertimeSchema = z.object({
   reason: z.string().trim().max(500).nullable().optional(),
   submit: z.boolean().optional().default(false),
 });
-export class UpsertOvertimeDto extends createZodDto(upsertOvertimeSchema) { }
+export class UpsertOvertimeDto extends createZodDto(upsertOvertimeSchema) {}
 
 export const decideOvertimeSchema = z.object({
   id: z.string().uuid({ message: "المعرّف مطلوب" }),
   approve: z.boolean({ required_error: "القرار مطلوب" }),
   reason: z.string().trim().max(500).nullable().optional(),
 });
-export class DecideOvertimeDto extends createZodDto(decideOvertimeSchema) { }
+export class DecideOvertimeDto extends createZodDto(decideOvertimeSchema) {}

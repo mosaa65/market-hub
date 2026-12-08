@@ -42,7 +42,7 @@ export class EmployeesService {
     private readonly txRunner: TransactionRunner,
     private readonly repo: EmployeesRepository,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   /** تسجيل قراءة بيانات الراتب حين يُفعّل الإعداد. */
   private async auditSalaryView(
@@ -78,7 +78,9 @@ export class EmployeesService {
       });
 
       return {
-        employees: rows.map((r) => stripSalary(r as unknown as Record<string, unknown>, canViewSalary)),
+        employees: rows.map((r) =>
+          stripSalary(r as unknown as Record<string, unknown>, canViewSalary),
+        ),
         canViewSalary,
       };
     });
@@ -114,11 +116,7 @@ export class EmployeesService {
       await this.hrAuth.assert(tx, session, "hr.employee.manage");
 
       if (!input.full_name_ar?.trim()) throw new ValidationError("اسم الموظف مطلوب");
-      if (
-        input.termination_date &&
-        input.hire_date &&
-        input.termination_date < input.hire_date
-      ) {
+      if (input.termination_date && input.hire_date && input.termination_date < input.hire_date) {
         throw new BusinessRuleError("تاريخ الإنهاء لا يمكن أن يسبق تاريخ التعيين");
       }
       if (input.status === "TERMINATED" && !input.termination_date) {
@@ -315,9 +313,7 @@ export class EmployeesService {
       await this.hrAuth.assert(tx, session, "hr.settings.manage");
       const used = await this.repo.componentInUse(tx, id);
       if (used) {
-        throw new ConflictError(
-          "المكوّن مُسند إلى موظفين. عطّله بدل حذفه للحفاظ على التاريخ.",
-        );
+        throw new ConflictError("المكوّن مُسند إلى موظفين. عطّله بدل حذفه للحفاظ على التاريخ.");
       }
       await this.repo.deleteComponent(tx, id);
       return { ok: true as const };

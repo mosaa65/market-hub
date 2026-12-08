@@ -28,7 +28,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class EmployeesController {
-  constructor(private readonly employeesService: EmployeesService) { }
+  constructor(private readonly employeesService: EmployeesService) {}
 
   /* ---------------------------- الموظفون ---------------------------- */
 

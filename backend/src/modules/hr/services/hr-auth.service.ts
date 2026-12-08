@@ -43,7 +43,7 @@ export class HrAuthService {
   constructor(
     private readonly identityRepo: IdentityRepository,
     private readonly hrRepo: HrRepository,
-  ) { }
+  ) {}
 
   /** الأدوار الفعلية للمستخدم — تُقرأ عبر has_role (مصدر الحقيقة الوحيد). */
   async roles(tx: PoolClient, userId: string): Promise<string[]> {

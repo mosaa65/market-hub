@@ -24,10 +24,21 @@ import type {
   HrLeaveRequestFilters,
   HrLeaveType,
   HrOvertimeRequest,
+  HrPayrollAdjustment,
+  HrPayrollException,
+  HrPayrollLine,
+  HrPayrollLineComponent,
+  HrPayrollPeriod,
+  HrPayrollRun,
   HrPosition,
   HrSalaryComponent,
   HrSettings,
   HrShift,
+  HrPayrollJournalResponse,
+  HrPostPayrollRunResult,
+  HrReversePayrollRunResult,
+  HrLedgerMapping,
+  HrPostableAccount,
 } from "@/lib/hr/types";
 
 export const API_BASE_URL =
@@ -1777,5 +1788,108 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
     deleteLeave: (id: string) => request<{ ok: true }>(`hr/leaves/${id}`, { method: "DELETE" }),
+
+    /* ------------------------------ الرواتب ------------------------------ */
+    listPayrollPeriods: () =>
+      request<{ ok: true; periods: HrPayrollPeriod[] }>("hr/payroll/periods"),
+    savePayrollPeriod: (dto: {
+      id?: string;
+      year: number;
+      month: number;
+      start_date: string;
+      end_date: string;
+      pay_date?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string }>("hr/payroll/periods", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    setPayrollPeriodStatus: (dto: { id: string; status: "OPEN" | "CLOSED" }) =>
+      request<{ ok: true }>("hr/payroll/periods/status", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listPayrollRuns: (filters: { status?: string; period_id?: string } = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; runs: HrPayrollRun[] }>(`hr/payroll/runs${suffix}`);
+    },
+    getPayrollRun: (id: string) =>
+      request<{ ok: true; run: HrPayrollRun; lines: HrPayrollLine[] }>(`hr/payroll/runs/${id}`),
+    getPayrollLine: (lineId: string) =>
+      request<{ ok: true; components: HrPayrollLineComponent[] }>(`hr/payroll/lines/${lineId}`),
+    createPayrollRun: (dto: { period_id: string; notes?: string | null }) =>
+      request<{ ok: true; id: string; runNumber: string; workingDays: number }>("hr/payroll/runs", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    calculatePayrollRun: (id: string) =>
+      request<{
+        ok: true;
+        totals: {
+          employeeCount: number;
+          totalEarnings: number;
+          totalDeductions: number;
+          totalEmployerContributions: number;
+          totalNet: number;
+        };
+        exceptions: HrPayrollException[];
+      }>(`hr/payroll/runs/${id}/calculate`, { method: "POST" }),
+    reviewPayrollRun: (id: string) =>
+      request<{ ok: true }>(`hr/payroll/runs/${id}/review`, { method: "POST" }),
+    approvePayrollRun: (id: string) =>
+      request<{ ok: true }>(`hr/payroll/runs/${id}/approve`, { method: "POST" }),
+    cancelPayrollRun: (id: string, reason: string) =>
+      request<{ ok: true }>(`hr/payroll/runs/${id}/cancel`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }),
+
+    listPayrollAdjustments: () =>
+      request<{ ok: true; adjustments: HrPayrollAdjustment[] }>("hr/payroll/adjustments"),
+    savePayrollAdjustment: (dto: {
+      id?: string;
+      employee_id: string;
+      component_id: string;
+      run_id?: string | null;
+      amount: number;
+      reason: string;
+    }) =>
+      request<{ ok: true; id: string }>("hr/payroll/adjustments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deletePayrollAdjustment: (id: string) =>
+      request<{ ok: true }>(`hr/payroll/adjustments/${id}`, { method: "DELETE" }),
+
+    /* ------------------------ محاسبة الرواتب (المرحلة 6) ------------------------ */
+
+    getPayrollJournal: (runId: string) =>
+      request<{ ok: true } & HrPayrollJournalResponse>(`hr/payroll/runs/${runId}/journal`),
+    postPayrollRun: (id: string, dto: { entry_date?: string | null } = {}) =>
+      request<HrPostPayrollRunResult>(`hr/payroll/runs/${id}/post`, {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    reversePayrollRun: (id: string, dto: { reason: string; reversal_date?: string | null }) =>
+      request<HrReversePayrollRunResult>(`hr/payroll/runs/${id}/reverse`, {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listLedgerMappings: () =>
+      request<{ ok: true; mappings: HrLedgerMapping[]; accounts: HrPostableAccount[] }>(
+        "hr/ledger-mappings",
+      ),
+    saveLedgerMapping: (dto: { role: string; account_code: string }) =>
+      request<{ ok: true }>("hr/ledger-mappings", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
   },
 };

@@ -27,7 +27,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class HrController {
-  constructor(private readonly hrService: HrService) { }
+  constructor(private readonly hrService: HrService) {}
 
   /* ---------------------------- الإدارات ---------------------------- */
 

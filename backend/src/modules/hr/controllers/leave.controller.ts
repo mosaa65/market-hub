@@ -31,7 +31,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class LeaveController {
-  constructor(private readonly leaveService: LeaveService) { }
+  constructor(private readonly leaveService: LeaveService) {}
 
   /* ---------------------------- الأنواع ---------------------------- */
 

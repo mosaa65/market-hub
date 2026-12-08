@@ -8,6 +8,10 @@ export const journalLineSchema = z.object({
   partner_type: z.string().nullable().optional(),
   partner_id: z.string().uuid().nullable().optional(),
   memo: z.string().nullable().optional(),
+  /** بُعد مركز التكلفة — اختياري (رواتب، مصروفات إدارية) */
+  cost_center_id: z.string().uuid().nullable().optional(),
+  /** بُعد المشروع — اختياري */
+  project_id: z.string().uuid().nullable().optional(),
 });
 
 export const createJournalEntrySchema = z.object({

@@ -286,7 +286,11 @@ export class EmployeesRepository {
     }));
   }
 
-  async activeContractExists(tx: PoolClient, employeeId: string, exceptId?: string): Promise<boolean> {
+  async activeContractExists(
+    tx: PoolClient,
+    employeeId: string,
+    exceptId?: string,
+  ): Promise<boolean> {
     const { rows } = await tx.query<{ exists: boolean }>(
       `SELECT EXISTS (
          SELECT 1 FROM public.hr_employee_contracts
@@ -476,7 +480,10 @@ export class EmployeesRepository {
 
   /* ------------------------- إسنادات الموظف ------------------------- */
 
-  async listEmployeeComponents(tx: PoolClient, employeeId: string): Promise<EmployeeComponentRow[]> {
+  async listEmployeeComponents(
+    tx: PoolClient,
+    employeeId: string,
+  ): Promise<EmployeeComponentRow[]> {
     const { rows } = await tx.query(
       `SELECT ec.id, ec.employee_id, ec.component_id, c.code AS component_code,
               c.name_ar AS component_name_ar, c.type::text AS component_type,
@@ -530,7 +537,11 @@ export class EmployeesRepository {
     return rows[0]?.exists === true;
   }
 
-  async assertUserLinkFree(tx: PoolClient, userId: string, exceptEmployeeId?: string): Promise<void> {
+  async assertUserLinkFree(
+    tx: PoolClient,
+    userId: string,
+    exceptEmployeeId?: string,
+  ): Promise<void> {
     const { rows } = await tx.query<{ exists: boolean }>(
       `SELECT EXISTS (
          SELECT 1 FROM public.hr_employees

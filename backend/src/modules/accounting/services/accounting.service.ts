@@ -91,6 +91,8 @@ export class AccountingService {
         partner_type: l.partner_type ?? null,
         partner_id: l.partner_id ?? null,
         memo: l.memo ?? null,
+        cost_center_id: l.cost_center_id ?? null,
+        project_id: l.project_id ?? null,
       });
     }
 
@@ -172,6 +174,9 @@ export class AccountingService {
         partner_type: l.partner_type,
         partner_id: l.partner_id,
         memo: `Reversal: ${input.reason}`,
+        // الأبعاد تُنقل كما هي، وإلا فقد القيد العكسي توزيعه الإداري.
+        cost_center_id: l.cost_center_id ?? null,
+        project_id: l.project_id ?? null,
       }));
 
       const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;
@@ -210,6 +215,8 @@ export class AccountingService {
       partner_type: l.partner_type,
       partner_id: l.partner_id,
       memo: `Reversal: ${input.reason}`,
+      cost_center_id: l.cost_center_id ?? null,
+      project_id: l.project_id ?? null,
     }));
 
     const memo = `عكس قيد ${entry.entry_number} — ${input.reason}`;

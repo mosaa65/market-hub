@@ -274,7 +274,9 @@ export class HrRepository {
   }
 
   async deletePosition(tx: PoolClient, id: string): Promise<void> {
-    const { rowCount } = await tx.query("DELETE FROM public.hr_positions WHERE id = $1::uuid", [id]);
+    const { rowCount } = await tx.query("DELETE FROM public.hr_positions WHERE id = $1::uuid", [
+      id,
+    ]);
     if (rowCount === 0) throw new NotFoundError("position", id);
   }
 
@@ -334,7 +336,9 @@ export class HrRepository {
 
   /* ---------------------------- القدرات ---------------------------- */
 
-  async listGrants(tx: PoolClient): Promise<
+  async listGrants(
+    tx: PoolClient,
+  ): Promise<
     Array<{ user_id: string; capability: string; granted_at: string; full_name: string | null }>
   > {
     const { rows } = await tx.query(
@@ -354,7 +358,12 @@ export class HrRepository {
     return rows.map((r) => r.capability);
   }
 
-  async grant(tx: PoolClient, userId: string, capability: string, grantedBy: string): Promise<void> {
+  async grant(
+    tx: PoolClient,
+    userId: string,
+    capability: string,
+    grantedBy: string,
+  ): Promise<void> {
     await tx.query(
       `INSERT INTO public.hr_role_grants (user_id, capability, granted_by)
        VALUES ($1::uuid, $2, $3::uuid)

@@ -8,6 +8,8 @@
 
 لا تشغّل `docker compose down -v`، ولا تحذف `deploy/supabase-stack/volumes/`، ولا تستخدم `supabase db reset` على قاعدة تحتوي بيانات مطلوبة.
 
+لتهيئة عامل النسخ الخادمي المستقل وجدولته ووجهاته، راجع [دليل تشغيل عامل النسخ الاحتياطي](../docs/deployment/backup-worker.md). العامل غير مفعل افتراضيًا؛ يتطلب إعداد أسرار وصلاحيات قاعدة البيانات وتفعيل Compose profile `backup`.
+
 **تنبيه سياسة الكاش والفاليومات:**
 - راجع [قواعد كاش Docker والبناء بدون إنترنت](../docs/deployment/DOCKER_CACHE_POLICY.md).
 - ممنوع نهائياً تشغيل `docker builder prune -a` أو البناء بـ `--no-cache` لمنع استهلاك الإنترنت.

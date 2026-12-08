@@ -361,3 +361,230 @@ export interface HrLeaveRequestFilters {
   from?: string;
   to?: string;
 }
+
+/* ------------------------------------------------------------------ */
+/*  الرواتب (المرحلة 5)                                                */
+/* ------------------------------------------------------------------ */
+
+export type PayrollRunStatus =
+  | "DRAFT"
+  | "CALCULATED"
+  | "REVIEWED"
+  | "APPROVED"
+  | "POSTED"
+  | "PAID"
+  | "CLOSED"
+  | "CANCELLED"
+  | "REVERSED";
+
+export interface HrPayrollPeriod {
+  id: string;
+  code: string;
+  year: number;
+  month: number;
+  start_date: string;
+  end_date: string;
+  pay_date: string | null;
+  status: "OPEN" | "CLOSED";
+  notes: string | null;
+}
+
+export interface HrPayrollRun {
+  id: string;
+  run_number: string | null;
+  period_id: string;
+  period_code: string | null;
+  status: PayrollRunStatus;
+  currency: string;
+  employee_count: number;
+  total_earnings: number;
+  total_deductions: number;
+  total_employer_contributions: number;
+  total_net: number;
+  proration_basis: string;
+  working_days: number;
+  journal_entry_id: string | null;
+  calculated_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string;
+}
+
+export interface HrPayrollLine {
+  id: string;
+  run_id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  department_name: string | null;
+  branch_id: string | null;
+  cost_center_id: string | null;
+  basic_salary: number;
+  payable_days: number;
+  absent_days: number;
+  unpaid_leave_days: number;
+  overtime_minutes: number;
+  earnings: number;
+  deductions: number;
+  employer_contributions: number;
+  net_pay: number;
+  loans_recovered: number;
+  tax_amount: number;
+  social_employee: number;
+  social_employer: number;
+  notes: string | null;
+}
+
+export interface HrPayrollLineComponent {
+  id: string;
+  component_code: string;
+  component_name: string;
+  component_type: ComponentType;
+  calc: string | null;
+  quantity: number | null;
+  rate: number | null;
+  amount: number;
+  source: string;
+  account_code: string | null;
+}
+
+export interface HrPayrollException {
+  employeeId: string;
+  employeeName: string;
+  message: string;
+}
+
+export interface HrPayrollAdjustment {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  component_id: string;
+  component_name: string;
+  component_type: ComponentType;
+  amount: number;
+  reason: string;
+  status: "PENDING" | "APPLIED" | "CANCELLED";
+  created_at: string;
+}
+
+/* ------------------------------------------------------------------ */
+/*  محاسبة الرواتب (المرحلة 6)                                         */
+/* ------------------------------------------------------------------ */
+
+export const HR_MAPPING_ROLES = [
+  "SALARY_EXPENSE",
+  "EMPLOYER_CONTRIBUTION_EXPENSE",
+  "NET_PAY",
+  "SI_EMPLOYEE",
+  "SI_EMPLOYER",
+  "INCOME_TAX",
+  "OTHER_DEDUCTION",
+  "EMPLOYEE_LOAN",
+  "EOS_PROVISION",
+  "EOS_PAYABLE",
+  "EOS_EXPENSE",
+  "FINES_INCOME",
+] as const;
+
+export type HrMappingRole = (typeof HR_MAPPING_ROLES)[number];
+
+export const MAPPING_ROLE_LABELS: Record<
+  HrMappingRole,
+  { ar: string; en: string; side: "debit" | "credit" }
+> = {
+  SALARY_EXPENSE: { ar: "مصروف الرواتب (مدين)", en: "Salary expense (debit)", side: "debit" },
+  EMPLOYER_CONTRIBUTION_EXPENSE: {
+    ar: "مصروف مساهمة المنشأة (مدين)",
+    en: "Employer contribution expense (debit)",
+    side: "debit",
+  },
+  NET_PAY: { ar: "صافي الرواتب المستحقة", en: "Net salaries payable", side: "credit" },
+  SI_EMPLOYEE: { ar: "تأمينات — حصة الموظف", en: "Social insurance — employee", side: "credit" },
+  SI_EMPLOYER: { ar: "تأمينات — حصة المنشأة", en: "Social insurance — employer", side: "credit" },
+  INCOME_TAX: { ar: "ضريبة دخل مستحقة", en: "Income tax payable", side: "credit" },
+  OTHER_DEDUCTION: { ar: "خصومات لجهات أخرى", en: "Third-party deductions", side: "credit" },
+  EMPLOYEE_LOAN: { ar: "سلف وقروض الموظفين", en: "Employee advances & loans", side: "debit" },
+  EOS_PROVISION: { ar: "مخصص مكافأة نهاية الخدمة", en: "EOS provision", side: "credit" },
+  EOS_PAYABLE: { ar: "مستحقات نهاية الخدمة", en: "EOS payable", side: "credit" },
+  EOS_EXPENSE: { ar: "مصروف مكافأة نهاية الخدمة", en: "EOS expense", side: "debit" },
+  FINES_INCOME: { ar: "إيرادات الجزاءات (اختياري)", en: "Fines income (optional)", side: "credit" },
+};
+
+export interface HrLedgerMapping {
+  role: HrMappingRole;
+  account_code: string;
+  account_name_ar: string | null;
+  account_type: string | null;
+  is_active: boolean | null;
+  is_postable: boolean | null;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface HrPostableAccount {
+  code: string;
+  name_ar: string;
+  account_type: string;
+}
+
+export interface HrJournalEntryView {
+  id: string;
+  entry_number: string;
+  entry_date: string;
+  memo: string;
+  status: "DRAFT" | "POSTED" | "REVERSED";
+  source_type: string | null;
+  source_id: string | null;
+  total_debit: number;
+  total_credit: number;
+  created_at: string;
+  reverses_id: string | null;
+  reversed_by_id: string | null;
+}
+
+export interface HrJournalLineView {
+  id: string;
+  account_code: string;
+  account_name_ar: string;
+  account_type: string;
+  debit: number;
+  credit: number;
+  memo: string | null;
+  partner_type: string | null;
+  partner_id: string | null;
+  cost_center_id: string | null;
+  cost_center_name: string | null;
+}
+
+export interface HrPayrollJournalResponse {
+  run: HrPayrollRun;
+  accrual: HrJournalEntryView | null;
+  accrualLines: HrJournalLineView[];
+  reversal: HrJournalEntryView | null;
+  reversalLines: HrJournalLineView[];
+}
+
+export interface HrPostPayrollRunResult {
+  ok: true;
+  alreadyPosted: boolean;
+  runId: string;
+  journalEntryId: string;
+  entryNumber: string | null;
+  entryDate?: string;
+  totals?: {
+    debit: number;
+    credit: number;
+    earnings: number;
+    employerContributions: number;
+    net: number;
+  };
+}
+
+export interface HrReversePayrollRunResult {
+  ok: true;
+  alreadyReversed: boolean;
+  runId: string;
+  reversalEntryId: string;
+  reversalNumber?: string;
+  originalEntryId?: string;
+}

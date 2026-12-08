@@ -1,7 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { TransactionRunner } from "../../../core/database/transaction-runner";
 import { ServerSession } from "../../../core/auth/session-context";
-import { BusinessRuleError, ConflictError, ValidationError } from "../../../core/errors/domain-error";
+import {
+  BusinessRuleError,
+  ConflictError,
+  ValidationError,
+} from "../../../core/errors/domain-error";
 import { HrAuthService } from "./hr-auth.service";
 import { AttendanceRepository } from "../infrastructure/attendance.repository";
 import {
@@ -20,7 +24,7 @@ export class AttendanceService {
     private readonly txRunner: TransactionRunner,
     private readonly repo: AttendanceRepository,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   /* ============================ الورديات ============================ */
 
@@ -155,9 +159,7 @@ export class AttendanceService {
           );
         }
         if (row.check_in && row.check_out && row.worked_minutes === 0) {
-          throw new BusinessRuleError(
-            `سطر ${row.work_date}: يوجد دخول وخروج بلا دقائق عمل محتسبة`,
-          );
+          throw new BusinessRuleError(`سطر ${row.work_date}: يوجد دخول وخروج بلا دقائق عمل محتسبة`);
         }
       }
 
@@ -178,7 +180,10 @@ export class AttendanceService {
 
   /* ============================ الوقت الإضافي ============================ */
 
-  async listOvertime(session: ServerSession, filters: { from?: string; to?: string; status?: string }) {
+  async listOvertime(
+    session: ServerSession,
+    filters: { from?: string; to?: string; status?: string },
+  ) {
     return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
       await this.hrAuth.assert(tx, session, "hr.attendance.record");
       const rows = await this.repo.listOvertime(tx, { ...filters, limit: 500 });

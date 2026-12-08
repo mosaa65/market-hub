@@ -84,6 +84,8 @@ import {
 import { BackupRestoreDialog } from "./backup-restore-dialog";
 import { toast } from "sonner";
 
+const LEGACY_BACKUP_RUNTIME_ENABLED = false;
+
 export function BackupSettingsCard() {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -317,16 +319,19 @@ export function BackupSettingsCard() {
                 : "Backup & Data Protection Engine v2.0"}
             </span>
             <div className="flex items-center gap-2">
-              <span className="rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-3 py-0.5 text-xs font-bold">
-                شامل 40+ جدولاً للنظام
-              </span>
-              <span className="rounded-full bg-primary/10 text-primary border border-primary/20 px-3 py-0.5 text-xs font-semibold">
-                تشفير AES-256-GCM
+              <span className="rounded-full bg-amber-500/10 text-amber-700 border border-amber-500/30 px-3 py-0.5 text-xs font-bold">
+                النسخ داخل التطبيق متوقف مؤقتًا
               </span>
             </div>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300">
+            تم إيقاف التصدير والمجدول المعتمدين على المتصفح مؤقتًا. كانا يقرآن بيانات قاعدة النظام
+            بصلاحيات جلسة المستخدم ولا ينشئان نسخة PostgreSQL كاملة تشمل تعريفات المخطط. سيُعاد
+            تفعيل النسخ بعد تجهيز عامل خادمي مخصص والتحقق من الاستعادة.
+          </div>
+
           {/* Section 1: Settings Controls */}
           <div className="p-4 rounded-2xl border border-border/80 bg-surface/80 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
@@ -353,7 +358,7 @@ export function BackupSettingsCard() {
               <Switch
                 checked={settings.enabled}
                 onCheckedChange={(v) => setSettings({ ...settings, enabled: v })}
-                disabled={!canManage}
+                disabled={!canManage || !LEGACY_BACKUP_RUNTIME_ENABLED}
               />
             </div>
 
@@ -567,7 +572,11 @@ export function BackupSettingsCard() {
                 <Clock className="size-4 text-primary" />
                 <span>المجدول التلقائي (نسخ حقيقية تنفّذ في الخلفية — ليست مجرد تذكير)</span>
               </div>
-              {schedulerStatus.enabled ? (
+              {!LEGACY_BACKUP_RUNTIME_ENABLED ? (
+                <span className="rounded-full bg-amber-500/10 text-amber-700 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-bold">
+                  متوقف مؤقتًا حتى تجهيز عامل النسخ الخادمي
+                </span>
+              ) : schedulerStatus.enabled ? (
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
                     schedulerStatus.isDue
@@ -583,35 +592,35 @@ export function BackupSettingsCard() {
                 </span>
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-              <span>
-                الدورية:{" "}
-                <strong className="text-foreground">{schedulerStatus.intervalLabelAr}</strong>
-              </span>
-              {schedulerStatus.lastRunAt && (
+            {!LEGACY_BACKUP_RUNTIME_ENABLED ? (
+              <div className="text-[11px] text-muted-foreground">
+                لن تُنفّذ المواعيد أو الوجهات المحفوظة حاليًا؛ سيعاد عرض الحالة بعد تجهيز المجدول
+                الخادمي.
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
                 <span>
-                  آخر نسخة:{" "}
-                  <strong className="text-foreground">
-                    {new Date(schedulerStatus.lastRunAt).toLocaleString("ar-YE")}
-                  </strong>
+                  الدورية:{" "}
+                  <strong className="text-foreground">{schedulerStatus.intervalLabelAr}</strong>
                 </span>
-              )}
-              {schedulerStatus.nextRunAt && (
-                <span>
-                  الموعد القادم:{" "}
-                  <strong className="text-foreground">
-                    {new Date(schedulerStatus.nextRunAt).toLocaleString("ar-YE")}
-                  </strong>
-                </span>
-              )}
-              <span>
-                الوجهة:{" "}
-                <strong className="text-foreground">
-                  سحابي (Supabase Storage) + مسارات الجهاز
-                </strong>{" "}
-                — والتنزيل اليدوي متاح دائماً
-              </span>
-            </div>
+                {schedulerStatus.lastRunAt && (
+                  <span>
+                    آخر نسخة:{" "}
+                    <strong className="text-foreground">
+                      {new Date(schedulerStatus.lastRunAt).toLocaleString("ar-YE")}
+                    </strong>
+                  </span>
+                )}
+                {schedulerStatus.nextRunAt && (
+                  <span>
+                    الموعد القادم:{" "}
+                    <strong className="text-foreground">
+                      {new Date(schedulerStatus.nextRunAt).toLocaleString("ar-YE")}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Section 1.8: مخزن النسخ السحابي (Supabase Storage — محلي/سحابي) */}
@@ -963,7 +972,7 @@ export function BackupSettingsCard() {
               <Button
                 type="button"
                 onClick={handleCreateLocalBackup}
-                disabled={creatingBackup || !canManage}
+                disabled={creatingBackup || !canManage || !LEGACY_BACKUP_RUNTIME_ENABLED}
                 className="w-full rounded-2xl gap-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-sm"
               >
                 {creatingBackup ? (
@@ -974,7 +983,7 @@ export function BackupSettingsCard() {
                 ) : (
                   <>
                     <HardDriveDownload className="h-4 w-4" />
-                    تنزيل نسخة للملفات/Downloads
+                    النسخ غير متاح مؤقتًا
                   </>
                 )}
               </Button>

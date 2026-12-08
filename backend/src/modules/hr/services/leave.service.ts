@@ -34,7 +34,7 @@ export class LeaveService {
     private readonly txRunner: TransactionRunner,
     private readonly repo: LeaveRepository,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   /* ============================ الأنواع ============================ */
 

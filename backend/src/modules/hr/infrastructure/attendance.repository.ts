@@ -255,15 +255,21 @@ export class AttendanceRepository {
           SET holiday_date = $2::date, name_ar = $3, name_en = $4, branch_id = $5::uuid,
               is_paid = $6, notes = $7
         WHERE id = $1::uuid`,
-      [id, input.holiday_date, input.name_ar, input.name_en, input.branch_id, input.is_paid, input.notes],
+      [
+        id,
+        input.holiday_date,
+        input.name_ar,
+        input.name_en,
+        input.branch_id,
+        input.is_paid,
+        input.notes,
+      ],
     );
     if (rowCount === 0) throw new NotFoundError("holiday", id);
   }
 
   async deleteHoliday(tx: PoolClient, id: string): Promise<void> {
-    const { rowCount } = await tx.query("DELETE FROM public.hr_holidays WHERE id = $1::uuid", [
-      id,
-    ]);
+    const { rowCount } = await tx.query("DELETE FROM public.hr_holidays WHERE id = $1::uuid", [id]);
     if (rowCount === 0) throw new NotFoundError("holiday", id);
   }
 

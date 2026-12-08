@@ -16,12 +16,12 @@ export const upsertDepartmentSchema = z.object({
   sort_order: z.number().int().min(0).max(9999).optional().default(100),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertDepartmentDto extends createZodDto(upsertDepartmentSchema) { }
+export class UpsertDepartmentDto extends createZodDto(upsertDepartmentSchema) {}
 
 export const departmentIdSchema = z.object({
   id: z.string().uuid({ message: "معرّف الإدارة مطلوب" }),
 });
-export class DepartmentIdDto extends createZodDto(departmentIdSchema) { }
+export class DepartmentIdDto extends createZodDto(departmentIdSchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  الوظائف                                                            */
@@ -40,12 +40,12 @@ export const upsertPositionSchema = z.object({
   sort_order: z.number().int().min(0).max(9999).optional().default(100),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertPositionDto extends createZodDto(upsertPositionSchema) { }
+export class UpsertPositionDto extends createZodDto(upsertPositionSchema) {}
 
 export const positionIdSchema = z.object({
   id: z.string().uuid({ message: "معرّف الوظيفة مطلوب" }),
 });
-export class PositionIdDto extends createZodDto(positionIdSchema) { }
+export class PositionIdDto extends createZodDto(positionIdSchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  الإعدادات                                                          */
@@ -63,7 +63,7 @@ export const updateHrSettingsSchema = z.object({
   enable_self_service: z.boolean().optional(),
   payslip_template: z.string().trim().max(120).nullable().optional(),
 });
-export class UpdateHrSettingsDto extends createZodDto(updateHrSettingsSchema) { }
+export class UpdateHrSettingsDto extends createZodDto(updateHrSettingsSchema) {}
 
 /* ------------------------------------------------------------------ */
 /*  منح القدرات                                                        */
@@ -97,10 +97,10 @@ export const grantCapabilitySchema = z.object({
     errorMap: () => ({ message: "قدرة غير معروفة" }),
   }),
 });
-export class GrantCapabilityDto extends createZodDto(grantCapabilitySchema) { }
+export class GrantCapabilityDto extends createZodDto(grantCapabilitySchema) {}
 
 export const revokeCapabilitySchema = z.object({
   user_id: z.string().uuid({ message: "معرّف المستخدم مطلوب" }),
   capability: z.enum(HR_CAPABILITIES),
 });
-export class RevokeCapabilityDto extends createZodDto(revokeCapabilitySchema) { }
+export class RevokeCapabilityDto extends createZodDto(revokeCapabilitySchema) {}

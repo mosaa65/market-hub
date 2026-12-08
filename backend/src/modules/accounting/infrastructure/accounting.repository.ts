@@ -9,6 +9,14 @@ export interface JournalLineInput {
   partner_type?: string | null;
   partner_id?: string | null;
   memo?: string | null;
+  /**
+   * بُعد مركز التكلفة — اختياري. يُستخدم للتوزيع الإداري (رواتب، مصروفات)
+   * ويبقى NULL في كل المسارات الأخرى. أُضيف في المرحلة 6 دون تغيير سلوك
+   * أي مستدعٍ قائم.
+   */
+  cost_center_id?: string | null;
+  /** بُعد المشروع — اختياري، نفس المنطق. */
+  project_id?: string | null;
 }
 
 export function roundN(value: number, digits: number): number {
@@ -78,14 +86,16 @@ export class AccountingRepository {
     lines: JournalLineInput[],
   ): Promise<number> {
     const { rowCount } = await tx.query(
-      `INSERT INTO public.journal_lines (entry_id, account_id, debit, credit, memo, partner_type, partner_id)
+      `INSERT INTO public.journal_lines (entry_id, account_id, debit, credit, memo, partner_type, partner_id, cost_center_id, project_id)
        SELECT $1::uuid, a.id,
               coalesce(l.debit, 0)::numeric,
               coalesce(l.credit, 0)::numeric,
               nullif(btrim(coalesce(l.memo, '')), ''),
               nullif(btrim(coalesce(l.partner_type, '')), ''),
-              l.partner_id::uuid
-         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid)
+              l.partner_id::uuid,
+              l.cost_center_id::uuid,
+              l.project_id::uuid
+         FROM jsonb_to_recordset($2::jsonb) AS l(account_code text, debit numeric, credit numeric, memo text, partner_type text, partner_id uuid, cost_center_id uuid, project_id uuid)
          JOIN public.accounts a ON a.code = l.account_code
         WHERE l.debit IS DISTINCT FROM 0 OR l.credit IS DISTINCT FROM 0`,
       [entryId, JSON.stringify(lines)],
@@ -148,9 +158,12 @@ export class AccountingRepository {
       memo: string | null;
       partner_type: string | null;
       partner_id: string | null;
+      cost_center_id: string | null;
+      project_id: string | null;
     }>(
       `SELECT a.code AS account_code, jl.debit::text, jl.credit::text,
-              jl.memo, jl.partner_type::text, jl.partner_id::text
+              jl.memo, jl.partner_type::text, jl.partner_id::text,
+              jl.cost_center_id::text, jl.project_id::text
          FROM public.journal_lines jl
          JOIN public.accounts a ON a.id = jl.account_id
         WHERE jl.entry_id = $1::uuid
@@ -164,6 +177,8 @@ export class AccountingRepository {
       memo: r.memo,
       partner_type: r.partner_type,
       partner_id: r.partner_id,
+      cost_center_id: r.cost_center_id,
+      project_id: r.project_id,
     }));
   }
 

@@ -29,7 +29,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class AttendanceController {
-  constructor(private readonly attendanceService: AttendanceService) { }
+  constructor(private readonly attendanceService: AttendanceService) {}
 
   /* ---------------------------- الورديات ---------------------------- */
 

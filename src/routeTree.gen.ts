@@ -79,6 +79,7 @@ import { Route as AppHrEmployeesRouteImport } from './routes/_app.hr.employees'
 import { Route as AppHrHolidaysRouteImport } from './routes/_app.hr.holidays'
 import { Route as AppHrLeavesRouteImport } from './routes/_app.hr.leaves'
 import { Route as AppHrOvertimeRouteImport } from './routes/_app.hr.overtime'
+import { Route as AppHrPayrollRouteImport } from './routes/_app.hr.payroll'
 import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
 import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
 import { Route as AppHrShiftsRouteImport } from './routes/_app.hr.shifts'
@@ -112,7 +113,10 @@ import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.state
 import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app.suppliers.$supplierId'
 import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
 import { Route as AppHrEmployeesEmployeeIdRouteImport } from './routes/_app.hr.employees.$employeeId'
+import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.payroll.adjustments'
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app.hr.payroll.components'
+import { Route as AppHrPayrollLedgerRouteImport } from './routes/_app.hr.payroll.ledger'
+import { Route as AppHrPayrollRunsRunIdRouteImport } from './routes/_app.hr.payroll.runs.$runId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -463,6 +467,11 @@ const AppHrOvertimeRoute = AppHrOvertimeRouteImport.update({
   path: '/overtime',
   getParentRoute: () => AppHrRoute,
 } as any)
+const AppHrPayrollRoute = AppHrPayrollRouteImport.update({
+  id: '/payroll',
+  path: '/payroll',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
   id: '/positions',
   path: '/positions',
@@ -638,10 +647,25 @@ const AppHrEmployeesEmployeeIdRoute =
     path: '/$employeeId',
     getParentRoute: () => AppHrEmployeesRoute,
   } as any)
+const AppHrPayrollAdjustmentsRoute = AppHrPayrollAdjustmentsRouteImport.update({
+  id: '/adjustments',
+  path: '/adjustments',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
 const AppHrPayrollComponentsRoute = AppHrPayrollComponentsRouteImport.update({
-  id: '/payroll/components',
-  path: '/payroll/components',
-  getParentRoute: () => AppHrRoute,
+  id: '/components',
+  path: '/components',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
+const AppHrPayrollLedgerRoute = AppHrPayrollLedgerRouteImport.update({
+  id: '/ledger',
+  path: '/ledger',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
+const AppHrPayrollRunsRunIdRoute = AppHrPayrollRunsRunIdRouteImport.update({
+  id: '/runs/$runId',
+  path: '/runs/$runId',
+  getParentRoute: () => AppHrPayrollRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -714,6 +738,7 @@ export interface FileRoutesByFullPath {
   '/hr/holidays': typeof AppHrHolidaysRoute
   '/hr/leaves': typeof AppHrLeavesRoute
   '/hr/overtime': typeof AppHrOvertimeRoute
+  '/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
@@ -747,7 +772,10 @@ export interface FileRoutesByFullPath {
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -819,6 +847,7 @@ export interface FileRoutesByTo {
   '/hr/holidays': typeof AppHrHolidaysRoute
   '/hr/leaves': typeof AppHrLeavesRoute
   '/hr/overtime': typeof AppHrOvertimeRoute
+  '/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/hr/positions': typeof AppHrPositionsRoute
   '/hr/settings': typeof AppHrSettingsRoute
   '/hr/shifts': typeof AppHrShiftsRoute
@@ -852,7 +881,10 @@ export interface FileRoutesByTo {
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -926,6 +958,7 @@ export interface FileRoutesById {
   '/_app/hr/holidays': typeof AppHrHolidaysRoute
   '/_app/hr/leaves': typeof AppHrLeavesRoute
   '/_app/hr/overtime': typeof AppHrOvertimeRoute
+  '/_app/hr/payroll': typeof AppHrPayrollRouteWithChildren
   '/_app/hr/positions': typeof AppHrPositionsRoute
   '/_app/hr/settings': typeof AppHrSettingsRoute
   '/_app/hr/shifts': typeof AppHrShiftsRoute
@@ -959,7 +992,10 @@ export interface FileRoutesById {
   '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
   '/_app/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/_app/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/_app/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/_app/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -1033,6 +1069,7 @@ export interface FileRouteTypes {
     | '/hr/holidays'
     | '/hr/leaves'
     | '/hr/overtime'
+    | '/hr/payroll'
     | '/hr/positions'
     | '/hr/settings'
     | '/hr/shifts'
@@ -1066,7 +1103,10 @@ export interface FileRouteTypes {
     | '/suppliers/$supplierId'
     | '/treasury/vouchers'
     | '/hr/employees/$employeeId'
+    | '/hr/payroll/adjustments'
     | '/hr/payroll/components'
+    | '/hr/payroll/ledger'
+    | '/hr/payroll/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -1138,6 +1178,7 @@ export interface FileRouteTypes {
     | '/hr/holidays'
     | '/hr/leaves'
     | '/hr/overtime'
+    | '/hr/payroll'
     | '/hr/positions'
     | '/hr/settings'
     | '/hr/shifts'
@@ -1171,7 +1212,10 @@ export interface FileRouteTypes {
     | '/suppliers/$supplierId'
     | '/treasury/vouchers'
     | '/hr/employees/$employeeId'
+    | '/hr/payroll/adjustments'
     | '/hr/payroll/components'
+    | '/hr/payroll/ledger'
+    | '/hr/payroll/runs/$runId'
   id:
     | '__root__'
     | '/'
@@ -1244,6 +1288,7 @@ export interface FileRouteTypes {
     | '/_app/hr/holidays'
     | '/_app/hr/leaves'
     | '/_app/hr/overtime'
+    | '/_app/hr/payroll'
     | '/_app/hr/positions'
     | '/_app/hr/settings'
     | '/_app/hr/shifts'
@@ -1277,7 +1322,10 @@ export interface FileRouteTypes {
     | '/_app/suppliers/$supplierId'
     | '/_app/treasury/vouchers'
     | '/_app/hr/employees/$employeeId'
+    | '/_app/hr/payroll/adjustments'
     | '/_app/hr/payroll/components'
+    | '/_app/hr/payroll/ledger'
+    | '/_app/hr/payroll/runs/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1778,6 +1826,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrOvertimeRouteImport
       parentRoute: typeof AppHrRoute
     }
+    '/_app/hr/payroll': {
+      id: '/_app/hr/payroll'
+      path: '/payroll'
+      fullPath: '/hr/payroll'
+      preLoaderRoute: typeof AppHrPayrollRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/hr/positions': {
       id: '/_app/hr/positions'
       path: '/positions'
@@ -2009,12 +2064,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrEmployeesEmployeeIdRouteImport
       parentRoute: typeof AppHrEmployeesRoute
     }
+    '/_app/hr/payroll/adjustments': {
+      id: '/_app/hr/payroll/adjustments'
+      path: '/adjustments'
+      fullPath: '/hr/payroll/adjustments'
+      preLoaderRoute: typeof AppHrPayrollAdjustmentsRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
     '/_app/hr/payroll/components': {
       id: '/_app/hr/payroll/components'
-      path: '/payroll/components'
+      path: '/components'
       fullPath: '/hr/payroll/components'
       preLoaderRoute: typeof AppHrPayrollComponentsRouteImport
-      parentRoute: typeof AppHrRoute
+      parentRoute: typeof AppHrPayrollRoute
+    }
+    '/_app/hr/payroll/ledger': {
+      id: '/_app/hr/payroll/ledger'
+      path: '/ledger'
+      fullPath: '/hr/payroll/ledger'
+      preLoaderRoute: typeof AppHrPayrollLedgerRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
+    '/_app/hr/payroll/runs/$runId': {
+      id: '/_app/hr/payroll/runs/$runId'
+      path: '/runs/$runId'
+      fullPath: '/hr/payroll/runs/$runId'
+      preLoaderRoute: typeof AppHrPayrollRunsRunIdRouteImport
+      parentRoute: typeof AppHrPayrollRoute
     }
   }
 }
@@ -2065,6 +2141,24 @@ const AppHrEmployeesRouteWithChildren = AppHrEmployeesRoute._addFileChildren(
   AppHrEmployeesRouteChildren,
 )
 
+interface AppHrPayrollRouteChildren {
+  AppHrPayrollAdjustmentsRoute: typeof AppHrPayrollAdjustmentsRoute
+  AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
+  AppHrPayrollLedgerRoute: typeof AppHrPayrollLedgerRoute
+  AppHrPayrollRunsRunIdRoute: typeof AppHrPayrollRunsRunIdRoute
+}
+
+const AppHrPayrollRouteChildren: AppHrPayrollRouteChildren = {
+  AppHrPayrollAdjustmentsRoute: AppHrPayrollAdjustmentsRoute,
+  AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
+  AppHrPayrollLedgerRoute: AppHrPayrollLedgerRoute,
+  AppHrPayrollRunsRunIdRoute: AppHrPayrollRunsRunIdRoute,
+}
+
+const AppHrPayrollRouteWithChildren = AppHrPayrollRoute._addFileChildren(
+  AppHrPayrollRouteChildren,
+)
+
 interface AppHrRouteChildren {
   AppHrAttendanceRoute: typeof AppHrAttendanceRoute
   AppHrDepartmentsRoute: typeof AppHrDepartmentsRoute
@@ -2072,10 +2166,10 @@ interface AppHrRouteChildren {
   AppHrHolidaysRoute: typeof AppHrHolidaysRoute
   AppHrLeavesRoute: typeof AppHrLeavesRoute
   AppHrOvertimeRoute: typeof AppHrOvertimeRoute
+  AppHrPayrollRoute: typeof AppHrPayrollRouteWithChildren
   AppHrPositionsRoute: typeof AppHrPositionsRoute
   AppHrSettingsRoute: typeof AppHrSettingsRoute
   AppHrShiftsRoute: typeof AppHrShiftsRoute
-  AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
 }
 
 const AppHrRouteChildren: AppHrRouteChildren = {
@@ -2085,10 +2179,10 @@ const AppHrRouteChildren: AppHrRouteChildren = {
   AppHrHolidaysRoute: AppHrHolidaysRoute,
   AppHrLeavesRoute: AppHrLeavesRoute,
   AppHrOvertimeRoute: AppHrOvertimeRoute,
+  AppHrPayrollRoute: AppHrPayrollRouteWithChildren,
   AppHrPositionsRoute: AppHrPositionsRoute,
   AppHrSettingsRoute: AppHrSettingsRoute,
   AppHrShiftsRoute: AppHrShiftsRoute,
-  AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
 }
 
 const AppHrRouteWithChildren = AppHrRoute._addFileChildren(AppHrRouteChildren)
