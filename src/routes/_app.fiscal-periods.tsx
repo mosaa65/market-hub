@@ -46,6 +46,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { CalendarRange, Lock, LockOpen, Loader2 } from "lucide-react";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 /**
  * T-19: إدارة الفترات المالية — فتح سنة، عرض الفترات الشهرية، إقفال/فتح فترة،
@@ -85,8 +86,8 @@ function FiscalPeriodsPage() {
   const { t } = useI18n();
   const [periods, setPeriods] = useState<FiscalPeriod[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const setError = useToastSetter("error");
+  const setActionError = useToastSetter("error");
   const [busy, setBusy] = useState(false);
 
   // فتح سنة جديدة
@@ -220,17 +221,6 @@ function FiscalPeriodsPage() {
           </>
         }
       />
-
-      {error && (
-        <div className="rounded-md bg-destructive/10 text-destructive px-4 py-2 text-sm">
-          {error}
-        </div>
-      )}
-      {actionError && (
-        <div className="rounded-md bg-destructive/10 text-destructive px-4 py-2 text-sm">
-          {actionError}
-        </div>
-      )}
 
       {years.map((year) => (
         <div key={year} className="space-y-2">

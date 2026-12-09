@@ -89,7 +89,7 @@ function PurchaseReturnsPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("purchase-returns", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("purchase-returns", "table");
   const navigate = useNavigate();
 
   const whName = useCallback(
@@ -309,17 +309,16 @@ function PurchaseReturnsPage() {
         key: "number",
         header: isRtl ? "رقم المرتجع" : "Return #",
         sortable: true,
-        width: "w-[160px]",
-        sortValue: (r) => r.return_number,
-        cell: (r) => <span className="font-mono text-xs font-semibold">{r.return_number}</span>,
-      },
-      {
-        key: "date",
-        header: isRtl ? "التاريخ" : "Date",
-        sortable: true,
-        width: "w-[170px]",
+        width: "w-[190px]",
         sortValue: (r) => new Date(r.created_at).getTime(),
-        cell: (r) => <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />,
+        cell: (r) => (
+          <div className="flex flex-col py-0.5">
+            <span className="truncate font-mono text-xs font-bold text-foreground">
+              {r.return_number}
+            </span>
+            <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
+          </div>
+        ),
       },
       {
         key: "supplier",

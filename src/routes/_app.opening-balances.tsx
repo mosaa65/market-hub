@@ -17,7 +17,7 @@ import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useRealtimeSubscription } from "@/domains/realtime";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   BookOpen,
   Pencil,
@@ -68,7 +68,8 @@ import {
   yer,
   type OpeningSummary,
 } from "@/lib/opening-balances";
-import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
+import { RecordsView } from "@/components/ui/records-view";
+import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsFilterPanel, RecordsSortPanel } from "@/components/ui/records-panels";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
@@ -190,7 +191,7 @@ export function OpeningBalancesPage() {
   const navigate = useNavigate();
 
   /* ------------------------------ حالة السجل ------------------------------ */
-  const [viewMode, setViewMode] = useState<RecordsViewMode>("table");
+  const [viewMode, setViewMode] = usePersistedViewMode("opening-balances", "table");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "DRAFT" | "POSTED" | "REVERSED">("all");
   const [kindFilter, setKindFilter] = useState<OpeningKindFilter>("all");
@@ -200,8 +201,6 @@ export function OpeningBalancesPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState<FilterValues>({});
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [targetReverseRow, setTargetReverseRow] = useState<OpeningLogRow | null>(null);
   const [reverseReason, setReverseReason] = useState("");
   const [reversingId, setReversingId] = useState<string | null>(null);
@@ -249,16 +248,13 @@ export function OpeningBalancesPage() {
       return postOpeningDocument(id);
     },
     onSuccess: () => {
-      setError(null);
-      setNotice("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
+      toast.success("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
       toast.success("تم ترحيل القيد الافتتاحي بنجاح إلى دفتر الأستاذ");
       setPostingId(null);
       void qc.invalidateQueries({ queryKey: ["opening", "documents"] });
       void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
     },
     onError: (e: Error) => {
-      setNotice(null);
-      setError(e.message);
       toast.error(e.message || "تعذر ترحيل القيد الافتتاحي");
       setPostingId(null);
     },
@@ -270,8 +266,7 @@ export function OpeningBalancesPage() {
       return reverseOpeningDocument(id, reason);
     },
     onSuccess: () => {
-      setError(null);
-      setNotice("تم عكس القيد الافتتاحي بنجاح");
+      toast.success("تم عكس القيد الافتتاحي بنجاح");
       toast.success("تم عكس القيد الافتتاحي بنجاح");
       setTargetReverseRow(null);
       setReverseReason("");
@@ -280,8 +275,6 @@ export function OpeningBalancesPage() {
       void qc.invalidateQueries({ queryKey: ["opening", "lines"] });
     },
     onError: (e: Error) => {
-      setNotice(null);
-      setError(e.message);
       toast.error(e.message || "تعذر عكس القيد الافتتاحي");
       setReversingId(null);
     },
@@ -755,19 +748,6 @@ export function OpeningBalancesPage() {
         error={documents.error ?? customers.error ?? suppliers.error ?? accounts.error}
       />
 
-      {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <p>{error}</p>
-        </div>
-      )}
-      {notice && !error && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-          <Check className="size-4" />
-          <p>{notice}</p>
-        </div>
-      )}
-
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <VortexMetricCard
           title="إجمالي الأصول المدينة"
@@ -816,6 +796,7 @@ export function OpeningBalancesPage() {
               onClearFilters={() => setFilters({})}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
+              viewModes={["table", "cards"]}
               onSortOpen={() => setSortOpen(true)}
               sortActive={Boolean(sort?.key)}
               sortLabel="ترتيب"

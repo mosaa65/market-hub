@@ -24,7 +24,7 @@ import {
   Trash2,
   Warehouse,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { Button } from "@/components/ui/button";
 import { RecordsSkeleton } from "@/components/ui/records-states";
 import { IconButton } from "@/components/ui/icon-button";
@@ -234,7 +234,7 @@ function TransfersPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<"all" | "incoming" | "outgoing">("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("transfers", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("transfers", "table");
   const [open, setOpen] = useState(false);
 
   const label = (en?: string | null, ar?: string | null) =>

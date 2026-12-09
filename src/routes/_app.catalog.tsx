@@ -34,7 +34,7 @@ import {
   Droplets,
   Grid3X3,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { RecordsView } from "@/components/ui/records-view";
@@ -42,6 +42,7 @@ import { PrimaryAction } from "@/components/ui/primary-action";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { useBreakpoint } from "@/design/breakpoints";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 export const Route = createFileRoute("/_app/catalog")({
   head: () => ({ meta: [{ title: "الفهرس والتصنيفات — فورتيكس ERP" }] }),
@@ -248,7 +249,7 @@ function CatalogTable({ tab }: { tab: Tab }) {
   const [open, setOpen] = useState(false);
   const [filterMakeId, setFilterMakeId] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("catalog", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("catalog", "table");
   const [sort, setSort] = useState<DataTableSort | null>(null);
 
   const table =
@@ -453,8 +454,12 @@ function CatalogTable({ tab }: { tab: Tab }) {
     setOpen(true);
   };
 
-  const requestDelete = (item: Item) => {
-    if (confirm(lang === "ar" ? "هل أنت متأكد من حذف هذا العنصر؟" : t("catalog.confirm_delete"))) {
+  const requestDelete = async (item: Item) => {
+    if (
+      await confirmAction(
+        lang === "ar" ? "هل أنت متأكد من حذف هذا العنصر؟" : t("catalog.confirm_delete"),
+      )
+    ) {
       remove.mutate(item.id);
     }
   };

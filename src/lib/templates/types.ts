@@ -13,7 +13,7 @@ export type DocumentType =
   | "payment_receipt" // سند قبض/صرف
   | "quotation" // عرض سعر
   | "delivery_note" // إذن تسليم
-  | "mill_document" // سند استلام وطحن أمانات
+  | "mill_document" // فاتورة استلام / طحن أمانات
   | "daily_ticket" // تذكرة يومية
   | string;
 

@@ -1,5 +1,5 @@
 /**
- * Market Hub (Vortex ERP) — Backup Engine & Multi-Stage Validation Pipeline v2.0
+ * Market Hub (Vortex ERP) — Legacy Backup Utilities
  *
  * Handles safe read-only data export for ALL system tables (Core, Inventory, Sales,
  * Purchases, Ledgers, Milling Module, Expense ERP, POS Services), local .vortexbak package
@@ -11,7 +11,6 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
-import { backupExportFn, backupFingerprintFn, backupRestoreFn } from "@/functions/reports/backup";
 import {
   BackupDataPayload,
   BackupFileFormat,
@@ -30,13 +29,11 @@ const SETTINGS_STORAGE_KEY = "vortex_backup_settings";
 const LOGS_STORAGE_KEY = "vortex_backup_history_logs";
 
 /* -------------------------------------------------------------------------- */
-/* SERVER-SIDE DYNAMIC BACKUP ENGINE (v3 — Migration 31 RPCs)                  */
+/* LEGACY CLIENT BACKUP TRANSPORT — DISABLED                                  */
 /* -------------------------------------------------------------------------- */
 
 /**
- * Result shape of the server-side dynamic export (RPC backup_export_all).
- * The server reads every public base table from information_schema at call
- * time — the table list adapts automatically to any new migration.
+ * Result shape retained temporarily for compatibility with the legacy UI.
  */
 export interface ServerDynamicExport {
   kind: "server_dynamic_export";
@@ -48,66 +45,16 @@ export interface ServerDynamicExport {
   tables: Record<string, any[]>;
 }
 
-export interface ServerRestoreResult {
-  restored_at: string;
-  inserted_rows: number;
-  skipped_tables: string[];
-  schema_fingerprint_mismatch: boolean;
-  current_fingerprint: string;
-}
-
 /**
- * Server-side dynamic schema fingerprint (RPC backup_schema_fingerprint).
- * SHA-256 over every public table + columns + types. Compare it against the
- * fingerprint stored inside a backup to detect schema drift between backup
- * and restore.
- */
-export async function getSchemaFingerprint(): Promise<string | null> {
-  try {
-    // عبر الباك اند (backup_schema_fingerprint المنقولة — المرحلة 12).
-    const res = await backupFingerprintFn();
-    return (res as unknown as { fingerprint: string | null }).fingerprint ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * SERVER-SIDE FULL EXPORT: calls `backup_export_all` (Migration 31).
- * SECURITY DEFINER — guarded to owner/manager inside the function. Returns
- * ALL public base tables dynamically, with capped recent rows for large log
- * tables (audit_logs, backup_logs, idempotency_keys).
+ * Refuse legacy browser-session exports. Full database snapshots must be
+ * produced by the privileged server-side backup worker.
  */
 export async function exportTenantDataServerSide(
-  maxLogRows: number = 5000,
+  _maxLogRows: number = 5000,
 ): Promise<ServerDynamicExport> {
-  // عبر الباك اند (backup_export_all المنقولة — المرحلة 12).
-  const res = await backupExportFn({ data: { maxLogRows } });
-  const exported = res as unknown as ServerDynamicExport;
-  if (!exported || exported.kind !== "server_dynamic_export" || !exported.tables) {
-    throw new Error("الحمولة الخادمية غير صالحة (kind أو tables مفقود)");
-  }
-  return exported;
-}
-
-/**
- * SERVER-SIDE FULL RESTORE: calls `backup_restore_all` (Migration 31).
- * Owner-only. Executes inside a single server transaction: disables FK
- * triggers, truncates every public base table, reinserts by column NAME
- * (adapts to new column order), resets sequences. The payload must be a
- * server_dynamic_export payload (from exportTenantDataServerSide or a
- * decrypted .vortexbak whose payload matches that shape).
- */
-export async function restoreTenantDataServerSide(
-  payload: ServerDynamicExport,
-): Promise<ServerRestoreResult> {
-  // عبر الباك اند (backup_restore_all المنقولة — المرحلة 12).
-  const res = await backupRestoreFn({ data: { payload: payload as never } });
-  const restored = res as unknown as ServerRestoreResult;
-  if (!restored || typeof restored.inserted_rows !== "number") {
-    throw new Error("نتيجة الاستعادة الخادمية غير صالحة");
-  }
-  return restored;
+  throw new Error(
+    "التصدير من جلسة المتصفح متوقف مؤقتًا لحماية بيانات النظام. النسخة الكاملة يجب أن ينشئها عامل خادمي مخصص بصلاحيات تشغيل.",
+  );
 }
 
 /**
@@ -186,10 +133,11 @@ export function getBackupLogHistoryLocal(): BackupLogRecord[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(LOGS_STORAGE_KEY);
-    if (!raw) return getDefaultMockLogs();
-    return JSON.parse(raw);
+    if (!raw) return [];
+    const history: unknown = JSON.parse(raw);
+    return Array.isArray(history) ? (history as BackupLogRecord[]) : [];
   } catch {
-    return getDefaultMockLogs();
+    return [];
   }
 }
 
@@ -230,21 +178,6 @@ export async function recordBackupLog(
   } catch (err) {
     console.warn("Could not insert backup log into DB table:", err);
   }
-}
-
-function getDefaultMockLogs(): BackupLogRecord[] {
-  return [
-    {
-      id: "log_init_01",
-      actor_name: "المالك (Owner)",
-      action_type: "manual_local",
-      storage_type: "local",
-      status: "success",
-      file_name: "vortex_backup_20261003_090000.vortexbak",
-      file_size_bytes: 4210542,
-      created_at: new Date(Date.now() - 3600000 * 12).toISOString(),
-    },
-  ];
 }
 
 /**

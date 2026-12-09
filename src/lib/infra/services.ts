@@ -23,7 +23,7 @@ export interface ServiceDefinition {
   hostPorts?: number[];
 }
 
-export const LOCAL_PROJECT_ID = "kwzqvgdyadylwnvjghqn";
+export const LOCAL_PROJECT_ID = "lnpyovtnedqrmxtrojjs";
 
 export const SERVICES: ServiceDefinition[] = [
   {

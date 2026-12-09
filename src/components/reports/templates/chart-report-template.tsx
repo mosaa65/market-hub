@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { generateDemoReportRows } from "@/lib/reports/demo-sample-data";
 import { toDateKey, todayKey } from "@/lib/time/business-date";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface ChartReportTemplateProps {
   definition: ReportDefinition;

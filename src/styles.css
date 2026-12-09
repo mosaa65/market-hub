@@ -1349,6 +1349,8 @@ ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast] .vortex-toa
   font-size: 0.745rem;
   line-height: 1.42;
   color: var(--vt-muted);
+  /* يسمح بقوائم متعددة الأسطر (مثل أسباب منع تعديل الفاتورة) */
+  white-space: pre-line;
 }
 
 /* أزرار الإجراء داخل الإشعار */
@@ -1661,13 +1663,6 @@ ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-swipin
   transform: translateX(calc(var(--seg-index, 0) * -100%));
 }
 
-.auth-error {
-  color: var(--destructive);
-  background: color-mix(in oklab, var(--destructive) 9%, transparent);
-  border: 1px solid color-mix(in oklab, var(--destructive) 22%, transparent);
-  animation: auth-error-in 0.22s ease-out;
-}
-
 .auth-enter {
   animation: auth-enter 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
@@ -1682,16 +1677,6 @@ ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-swipin
     transform: none;
   }
 }
-@keyframes auth-error-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
 @media (max-width: 480px) {
   .auth-card {
@@ -1700,8 +1685,7 @@ ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-swipin
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-enter,
-  .auth-error {
+  .auth-enter {
     animation: none;
   }
   .auth-segmented-thumb {

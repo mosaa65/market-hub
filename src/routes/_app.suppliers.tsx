@@ -30,7 +30,7 @@ import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { Ltr } from "@/components/ltr-value";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
-import { WhatsAppButton } from "@/components/whatsapp-button";
+import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { supplierMessage } from "@/lib/whatsapp-templates";
 import {
@@ -59,7 +59,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useSuppliersRealtime } from "@/domains/customers/realtime/customers-realtime";
 import { supplierKeys } from "@/lib/query-keys";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 export const Route = createFileRoute("/_app/suppliers")({
   head: () => ({ meta: [{ title: "الموردون — فورتيكس ERP" }] }),
@@ -95,7 +96,7 @@ function SuppliersPage() {
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("name_asc");
-  const [viewMode, setViewMode] = usePersistedViewMode("suppliers", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("suppliers", "table");
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
@@ -333,7 +334,7 @@ function SuppliersPage() {
         );
         return;
       }
-      if (!confirm(t("suppliers.delete_confirm"))) return;
+      if (!(await confirmAction(t("suppliers.delete_confirm")))) return;
       setDeleting(id);
       try {
         const { error } = await supabase.from("suppliers").delete().eq("id", id);
@@ -556,28 +557,29 @@ function SuppliersPage() {
         sortValue: (r) => r.phone ?? "",
         cell: (r) =>
           r.phone ? (
-            <div className="flex items-center gap-1.5" dir="ltr">
-              <span className="truncate font-mono text-xs text-muted-foreground">
+            <div className="flex items-center gap-1.5">
+              {/* الرقم نفسه LTR، لكن الخلية تبقى بمحاذاة اليمين كبقية الأعمدة. */}
+              <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
                 {toSystemDigits(r.phone)}
               </span>
-              <span onClick={(e) => e.stopPropagation()} className="shrink-0">
-                <WhatsAppButton phone={r.phone} message={whatsAppFor(r)} />
-              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const waPhone = normalizeWhatsAppPhone(r.phone);
+                  if (waPhone) openWhatsApp(waPhone, whatsAppFor(r));
+                }}
+                className="shrink-0 rounded-full p-1 text-emerald-400 transition hover:bg-emerald-500/10 hover:text-emerald-300"
+                title={lang === "ar" ? "مراسلة واتساب" : "WhatsApp"}
+              >
+                <WhatsAppIcon className="size-3.5" />
+              </button>
             </div>
           ) : (
             <span className="text-xs text-muted-foreground">—</span>
           ),
       },
-      {
-        key: "email",
-        header: t("common.email"),
-        sortable: true,
-        width: "w-[200px]",
-        sortValue: (r) => r.email ?? "",
-        cell: (r) => (
-          <Ltr className="block truncate text-xs text-muted-foreground">{r.email ?? "—"}</Ltr>
-        ),
-      },
+      // البريد الإلكتروني لا يُعرض في الجدول — يبقى في البطاقة والملف الكامل.
       {
         key: "balance",
         header: t("common.balance"),
@@ -620,9 +622,21 @@ function SuppliersPage() {
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: "w-[150px]",
+        width: "w-[190px]",
         cell: (r) => (
           <div className="inline-flex items-center gap-1.5 pe-2">
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "الملف الشخصي" : "Profile"}
+              icon={<UserRound />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                navigate({ to: "/suppliers/$supplierId", params: { supplierId: r.id } });
+              }}
+            />
             {!isSystemCashSupplierName(r.name) && (
               <IconButton
                 size="sm"
@@ -856,6 +870,9 @@ function SuppliersPage() {
             onPayment={goPayment}
             onStatement={goStatement}
             onOpen={openSupplier}
+            onProfile={(sup) =>
+              navigate({ to: "/suppliers/$supplierId", params: { supplierId: sup.id } })
+            }
           />
         )}
         renderListRow={(r) => (
@@ -868,6 +885,9 @@ function SuppliersPage() {
             onPayment={goPayment}
             onStatement={goStatement}
             onOpen={openSupplier}
+            onProfile={(sup) =>
+              navigate({ to: "/suppliers/$supplierId", params: { supplierId: sup.id } })
+            }
           />
         )}
         empty={{
@@ -922,7 +942,7 @@ function SuppliersPage() {
         onNewPurchase={() => {
           if (selectedSupplier) {
             void navigate({
-              to: "/purchase-pos" as never,
+              to: "/purchase-invoice" as never,
               search: { supplierId: selectedSupplier.id } as never,
             });
           }
@@ -1042,6 +1062,7 @@ interface SupplierRendererProps {
   onPayment: (supplier: Supplier) => void;
   onStatement: (supplier: Supplier) => void;
   onOpen: (supplier: Supplier) => void;
+  onProfile?: (supplier: Supplier) => void;
 }
 
 /** Balance phrasing + colour, shared by both presentations. */
@@ -1066,6 +1087,7 @@ function SupplierCard({
   moneyOf,
   onPayment,
   onOpen,
+  onProfile,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
   const accentClass = !r.is_active
@@ -1152,6 +1174,20 @@ function SupplierCard({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onProfile && (
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "الملف الشخصي" : "Profile"}
+              icon={<UserRound className="size-3.5" />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                onProfile(r);
+              }}
+            />
+          )}
           {!isSystemCashSupplierName(r.name) && (
             <IconButton
               size="sm"
@@ -1181,6 +1217,7 @@ function SupplierListRow({
   onPayment,
   onStatement,
   onOpen,
+  onProfile,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
 
@@ -1245,6 +1282,16 @@ function SupplierListRow({
             >
               <Wallet className="size-3.5" />
               <span className="hidden md:inline">{isRtl ? "صرف" : "Pay"}</span>
+            </button>
+          )}
+          {onProfile && (
+            <button
+              type="button"
+              onClick={() => onProfile(r)}
+              title={isRtl ? "الملف الشخصي" : "Profile"}
+              className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+            >
+              <UserRound className="size-3.5" />
             </button>
           )}
           <button

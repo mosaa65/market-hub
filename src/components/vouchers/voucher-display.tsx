@@ -123,3 +123,127 @@ export function VoucherFormActions({
     </div>
   );
 }
+
+export interface VoucherListRowProps {
+  /** Display number, already formatted (without the leading `#`). */
+  number: string;
+  /** Business date of the voucher. */
+  businessDate?: string | null;
+  /** Issue timestamp, used for the time part. */
+  createdAt?: string | null;
+  /** Party (customer / supplier / beneficiary) name. */
+  partyName: string;
+  /** Second line under the party (phone, description…). */
+  partyHint?: React.ReactNode;
+  /** Payment method chip, destination, status… shown under the number. */
+  meta?: React.ReactNode;
+  /** Formatted amount, sign included. */
+  amount: string;
+  amountLabel: string;
+  /** Colour of the accent bar and the amount. */
+  tone?: "in" | "out" | "neutral";
+  /** Row actions (view, print, WhatsApp). Clicks never activate the row. */
+  actions?: React.ReactNode;
+  /** Optional slot beside the number (copy button, status badge). */
+  numberAddon?: React.ReactNode;
+  icon?: React.ReactNode;
+  className?: string;
+  "data-qa"?: string;
+}
+
+const LIST_TONE = {
+  in: {
+    bar: "bg-emerald-500",
+    icon: "border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    amount: "text-emerald-600 dark:text-emerald-400",
+  },
+  out: {
+    bar: "bg-rose-500",
+    icon: "border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    amount: "text-foreground",
+  },
+  neutral: {
+    bar: "bg-primary",
+    icon: "border-primary/20 bg-primary/10 text-primary",
+    amount: "text-foreground",
+  },
+} as const;
+
+/**
+ * Unified list-mode row for receipt and payment vouchers.
+ *
+ * The voucher registers used to offer a "list" toggle without a list renderer,
+ * so switching to it showed an empty page. This row keeps the same reading
+ * order as the table: number + date/time, party, method, amount, actions.
+ */
+export function VoucherListRow({
+  number,
+  businessDate,
+  createdAt,
+  partyName,
+  partyHint,
+  meta,
+  amount,
+  amountLabel,
+  tone = "neutral",
+  actions,
+  numberAddon,
+  icon,
+  className,
+  "data-qa": dataQa,
+}: VoucherListRowProps) {
+  const palette = LIST_TONE[tone];
+  return (
+    <div
+      data-qa={dataQa}
+      className={cn(
+        "card-mullak group relative flex flex-col gap-2.5 rounded-2xl border p-3 transition-all duration-200 hover:border-primary/40 hover:shadow-md sm:px-4 md:flex-row md:items-center md:gap-4",
+        className,
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <span aria-hidden className={cn("h-10 w-1 shrink-0 rounded-full", palette.bar)} />
+        <span
+          aria-hidden
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-bold text-muted-foreground"
+        >
+          {icon ?? partyName.slice(0, 1).toUpperCase()}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="truncate text-[13px] font-semibold text-foreground">{partyName}</span>
+            {partyHint ? (
+              <span className="truncate text-[11px] text-muted-foreground">{partyHint}</span>
+            ) : null}
+          </div>
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="inline-flex items-center gap-0.5">
+              <span className="font-mono text-xs font-bold text-primary">#{number}</span>
+              {numberAddon}
+            </span>
+            <VoucherDateStamp businessDate={businessDate} createdAt={createdAt} size="sm" />
+          </div>
+          {meta ? (
+            <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              {meta}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/50 pt-2 md:border-t-0 md:pt-0">
+        <div className="text-start md:text-end">
+          <p className={cn("font-mono text-sm font-black tabular-nums", palette.amount)}>
+            {amount}
+          </p>
+          <p className="text-[10px] text-muted-foreground">{amountLabel}</p>
+        </div>
+        {actions ? (
+          <div className="flex items-center gap-0.5" onClick={(event) => event.stopPropagation()}>
+            {actions}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

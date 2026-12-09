@@ -30,7 +30,7 @@ import {
   ArrowRight,
   Calendar,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
 import { todayKey } from "@/lib/time/business-date";
@@ -497,7 +497,7 @@ function MillingDeliveryPage() {
       }
 
       const docNumber = (res.data as string) || `DEL-${Date.now().toString().slice(-6)}`;
-      toast.success(`تم تسجيل التسليم بنجاح — سند رقم ${docNumber}`);
+      toast.success(`تم تسجيل التسليم بنجاح — فاتورة تسليم رقم ${docNumber}`);
 
       const refreshedBalances = await balances.refetch();
       if (refreshedBalances.error) {

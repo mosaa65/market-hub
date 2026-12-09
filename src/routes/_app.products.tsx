@@ -50,7 +50,7 @@ import {
   Bookmark,
   Sparkles,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useAuth } from "@/lib/auth";
 import {
   deleteProductSafely,
@@ -280,7 +280,7 @@ function ProductsPage() {
    * user"). It used to be a plain `useState`, so leaving Products and coming
    * back silently reset the operator's choice back to the grid.
    */
-  const [viewMode, setViewMode] = usePersistedViewMode("products", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("products", "table");
   const [selectedProductDetail, setSelectedProductDetail] = useState<ProductRow | null>(null);
   const [copiedBarcode, setCopiedBarcode] = useState<string | null>(null);
   const {
@@ -1370,7 +1370,7 @@ function ProductsPage() {
 
       {/* ─── Unified records toolbar: search + filters + sort + view + columns ─── */}
       {viewMode !== "table" ? (
-        <RecordsToolbarSurface>{productToolbar}</RecordsToolbarSurface>
+        <RecordsToolbarSurface detached>{productToolbar}</RecordsToolbarSurface>
       ) : null}
       <div>
         {/* Shared panels: bottom sheet on phones, small anchored panel on

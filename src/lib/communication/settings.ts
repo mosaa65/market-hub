@@ -33,6 +33,9 @@ export interface CommunicationSettings {
     showQuantities: boolean;
     showInvoiceItems: boolean;
     showItemPrices: boolean;
+    showMillingInvoiceDetails: boolean;
+    showMillingCustodyStatement: boolean;
+    showNegativeCustodyBalances: boolean;
     showCompanyName: boolean;
     showCompanyPhone: boolean;
     showGreeting: boolean;
@@ -66,6 +69,9 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     showQuantities: true,
     showInvoiceItems: true,
     showItemPrices: true,
+    showMillingInvoiceDetails: true,
+    showMillingCustodyStatement: true,
+    showNegativeCustodyBalances: true,
     showCompanyName: true,
     showCompanyPhone: true,
     showGreeting: true,
@@ -81,8 +87,12 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     statement_share: true,
     supplier_notice: true,
     supplier_payment_voucher: true,
+    expense_voucher_share: true,
     general_customer_notice: true,
     milling_document_share: true,
+    milling_intake: true,
+    milling_processing: true,
+    milling_delivery: true,
   },
 };
 
@@ -183,6 +193,18 @@ export function normalizeCommunicationSettings(value: unknown): CommunicationSet
       showItemPrices: booleanValue(
         candidate.fields?.showItemPrices,
         DEFAULT_COMMUNICATION_SETTINGS.fields.showItemPrices,
+      ),
+      showMillingInvoiceDetails: booleanValue(
+        candidate.fields?.showMillingInvoiceDetails,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingInvoiceDetails,
+      ),
+      showMillingCustodyStatement: booleanValue(
+        candidate.fields?.showMillingCustodyStatement,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showMillingCustodyStatement,
+      ),
+      showNegativeCustodyBalances: booleanValue(
+        candidate.fields?.showNegativeCustodyBalances,
+        DEFAULT_COMMUNICATION_SETTINGS.fields.showNegativeCustodyBalances,
       ),
       showCompanyName: booleanValue(
         candidate.fields?.showCompanyName,

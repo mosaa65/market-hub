@@ -37,7 +37,7 @@ import {
   Loader2,
   Trash2,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
@@ -160,7 +160,7 @@ function CustodyProductsPage() {
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
-  const [viewMode, setViewMode] = usePersistedViewMode("milling-custody-products", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("milling-custody-products", "table");
   const [detail, setDetail] = useState<CustodyProduct | null>(null);
   const [copiedSku, setCopiedSku] = useState<string | null>(null);
 

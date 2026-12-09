@@ -25,6 +25,7 @@ import { AuthProvider } from "@/lib/auth";
 import { ModulesProvider } from "@/lib/modules";
 import { ThemeProvider, THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { Toaster } from "@/components/ui/sonner";
+import { ConfirmHost } from "@/components/ui/confirm-host";
 import { IosInstallPrompt } from "@/components/IosInstallPrompt";
 import { VortexSplashScreen } from "@/components/VortexSplashScreen";
 import { HintProvider } from "@/components/ui/hint";
@@ -198,6 +199,7 @@ function RootComponent() {
                 <Outlet />
                 <IosInstallPrompt />
                 <Toaster />
+                <ConfirmHost />
               </HintProvider>
             </ModulesProvider>
           </AuthProvider>

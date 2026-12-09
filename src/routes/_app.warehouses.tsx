@@ -19,7 +19,7 @@ import {
   X,
   Lock,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export function isSystemMainWarehouse(
   wh?: { is_default?: boolean | null; code?: string | null; name?: string | null } | null,
@@ -47,6 +47,7 @@ import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-t
 import { useBreakpoint } from "@/design/breakpoints";
 import { useRealtimeTable } from "@/lib/realtime";
 import { QUERY_KEYS } from "@/lib/query-keys";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 export const Route = createFileRoute("/_app/warehouses")({
   head: () => ({ meta: [{ title: "المستودعات — فورتيكس ERP" }] }),
@@ -84,7 +85,7 @@ function WarehousesPage() {
   const [sortKey, setSortKey] = useState<string>("default_first");
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("warehouses", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("warehouses", "table");
   const [editing, setEditing] = useState<Row | null>(null);
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -316,7 +317,7 @@ function WarehousesPage() {
   }, []);
 
   const removeRow = useCallback(
-    (id: string) => {
+    async (id: string) => {
       if (deleting) return;
       const target = data.find((w) => w.id === id);
       if (target && isSystemMainWarehouse(target)) {
@@ -327,7 +328,7 @@ function WarehousesPage() {
         );
         return;
       }
-      if (!confirm(`${t("common.delete")}?`)) return;
+      if (!(await confirmAction(`${t("common.delete")}?`))) return;
       setDeleting(id);
       remove.mutate(id, { onSettled: () => setDeleting(null) });
     },

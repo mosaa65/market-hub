@@ -4,17 +4,19 @@ import { PurchaseInvoiceComposer } from "@/components/purchases/purchase-invoice
 
 export const Route = createFileRoute("/_app/purchase-invoice")({
   head: () => ({ meta: [{ title: "فاتورة مشتريات — فورتيكس ERP" }] }),
-  validateSearch: (search: Record<string, unknown>): { editId?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { editId?: string; supplierId?: string } => ({
     editId: typeof search.editId === "string" && search.editId ? search.editId : undefined,
+    supplierId:
+      typeof search.supplierId === "string" && search.supplierId ? search.supplierId : undefined,
   }),
   component: PurchaseInvoiceRoutePage,
 });
 
 function PurchaseInvoiceRoutePage() {
-  const { editId } = Route.useSearch();
+  const { editId, supplierId } = Route.useSearch();
   return (
     <ModuleGuard moduleId="purchases">
-      <PurchaseInvoiceComposer editInvoiceId={editId} />
+      <PurchaseInvoiceComposer editInvoiceId={editId} initialSupplierId={supplierId} />
     </ModuleGuard>
   );
 }

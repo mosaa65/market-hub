@@ -29,6 +29,7 @@ import { Route as AppFiscalPeriodsRouteImport } from './routes/_app.fiscal-perio
 import { Route as AppFiscalYearCloseRouteImport } from './routes/_app.fiscal-year-close'
 import { Route as AppFixedAssetsRouteImport } from './routes/_app.fixed-assets'
 import { Route as AppGeneralLedgerRouteImport } from './routes/_app.general-ledger'
+import { Route as AppHrRouteImport } from './routes/_app.hr'
 import { Route as AppIncomeStatementRouteImport } from './routes/_app.income-statement'
 import { Route as AppInfrastructureRouteImport } from './routes/_app.infrastructure'
 import { Route as AppInventoryRouteImport } from './routes/_app.inventory'
@@ -72,6 +73,21 @@ import { Route as AppExpensesGuideRouteImport } from './routes/_app.expenses.gui
 import { Route as AppExpensesNewRouteImport } from './routes/_app.expenses.new'
 import { Route as AppExpensesServiceCostsRouteImport } from './routes/_app.expenses.service-costs'
 import { Route as AppExpensesSetupRouteImport } from './routes/_app.expenses.setup'
+import { Route as AppHrAssetsRouteImport } from './routes/_app.hr.assets'
+import { Route as AppHrAttendanceRouteImport } from './routes/_app.hr.attendance'
+import { Route as AppHrDepartmentsRouteImport } from './routes/_app.hr.departments'
+import { Route as AppHrDocumentsRouteImport } from './routes/_app.hr.documents'
+import { Route as AppHrEmployeesRouteImport } from './routes/_app.hr.employees'
+import { Route as AppHrHolidaysRouteImport } from './routes/_app.hr.holidays'
+import { Route as AppHrLeavesRouteImport } from './routes/_app.hr.leaves'
+import { Route as AppHrLoansRouteImport } from './routes/_app.hr.loans'
+import { Route as AppHrOvertimeRouteImport } from './routes/_app.hr.overtime'
+import { Route as AppHrPayrollRouteImport } from './routes/_app.hr.payroll'
+import { Route as AppHrPositionsRouteImport } from './routes/_app.hr.positions'
+import { Route as AppHrReportsRouteImport } from './routes/_app.hr.reports'
+import { Route as AppHrSettingsRouteImport } from './routes/_app.hr.settings'
+import { Route as AppHrShiftsRouteImport } from './routes/_app.hr.shifts'
+import { Route as AppHrTerminationsRouteImport } from './routes/_app.hr.terminations'
 import { Route as AppMillingCustodyDeliveryRouteImport } from './routes/_app.milling.custody-delivery'
 import { Route as AppMillingCustomerStatementRouteImport } from './routes/_app.milling.customer-statement'
 import { Route as AppMillingDeliveryRouteImport } from './routes/_app.milling.delivery'
@@ -101,6 +117,11 @@ import { Route as AppSalesReturnsNewRouteImport } from './routes/_app.sales-retu
 import { Route as AppStatementsEntityTypeRouteImport } from './routes/_app.statements.$entityType'
 import { Route as AppSuppliersSupplierIdRouteImport } from './routes/_app.suppliers.$supplierId'
 import { Route as AppTreasuryVouchersRouteImport } from './routes/_app.treasury.vouchers'
+import { Route as AppHrEmployeesEmployeeIdRouteImport } from './routes/_app.hr.employees.$employeeId'
+import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.payroll.adjustments'
+import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app.hr.payroll.components'
+import { Route as AppHrPayrollLedgerRouteImport } from './routes/_app.hr.payroll.ledger'
+import { Route as AppHrPayrollRunsRunIdRouteImport } from './routes/_app.hr.payroll.runs.$runId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -199,6 +220,11 @@ const AppFixedAssetsRoute = AppFixedAssetsRouteImport.update({
 const AppGeneralLedgerRoute = AppGeneralLedgerRouteImport.update({
   id: '/general-ledger',
   path: '/general-ledger',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppHrRoute = AppHrRouteImport.update({
+  id: '/hr',
+  path: '/hr',
   getParentRoute: () => AppRoute,
 } as any)
 const AppIncomeStatementRoute = AppIncomeStatementRouteImport.update({
@@ -416,6 +442,81 @@ const AppExpensesSetupRoute = AppExpensesSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => AppExpensesRoute,
 } as any)
+const AppHrAssetsRoute = AppHrAssetsRouteImport.update({
+  id: '/assets',
+  path: '/assets',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrAttendanceRoute = AppHrAttendanceRouteImport.update({
+  id: '/attendance',
+  path: '/attendance',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrDepartmentsRoute = AppHrDepartmentsRouteImport.update({
+  id: '/departments',
+  path: '/departments',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrDocumentsRoute = AppHrDocumentsRouteImport.update({
+  id: '/documents',
+  path: '/documents',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrEmployeesRoute = AppHrEmployeesRouteImport.update({
+  id: '/employees',
+  path: '/employees',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrHolidaysRoute = AppHrHolidaysRouteImport.update({
+  id: '/holidays',
+  path: '/holidays',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrLeavesRoute = AppHrLeavesRouteImport.update({
+  id: '/leaves',
+  path: '/leaves',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrLoansRoute = AppHrLoansRouteImport.update({
+  id: '/loans',
+  path: '/loans',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrOvertimeRoute = AppHrOvertimeRouteImport.update({
+  id: '/overtime',
+  path: '/overtime',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrPayrollRoute = AppHrPayrollRouteImport.update({
+  id: '/payroll',
+  path: '/payroll',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrPositionsRoute = AppHrPositionsRouteImport.update({
+  id: '/positions',
+  path: '/positions',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrReportsRoute = AppHrReportsRouteImport.update({
+  id: '/reports',
+  path: '/reports',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrSettingsRoute = AppHrSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrShiftsRoute = AppHrShiftsRouteImport.update({
+  id: '/shifts',
+  path: '/shifts',
+  getParentRoute: () => AppHrRoute,
+} as any)
+const AppHrTerminationsRoute = AppHrTerminationsRouteImport.update({
+  id: '/terminations',
+  path: '/terminations',
+  getParentRoute: () => AppHrRoute,
+} as any)
 const AppMillingCustodyDeliveryRoute =
   AppMillingCustodyDeliveryRouteImport.update({
     id: '/custody-delivery',
@@ -570,6 +671,32 @@ const AppTreasuryVouchersRoute = AppTreasuryVouchersRouteImport.update({
   path: '/vouchers',
   getParentRoute: () => AppTreasuryRoute,
 } as any)
+const AppHrEmployeesEmployeeIdRoute =
+  AppHrEmployeesEmployeeIdRouteImport.update({
+    id: '/$employeeId',
+    path: '/$employeeId',
+    getParentRoute: () => AppHrEmployeesRoute,
+  } as any)
+const AppHrPayrollAdjustmentsRoute = AppHrPayrollAdjustmentsRouteImport.update({
+  id: '/adjustments',
+  path: '/adjustments',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
+const AppHrPayrollComponentsRoute = AppHrPayrollComponentsRouteImport.update({
+  id: '/components',
+  path: '/components',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
+const AppHrPayrollLedgerRoute = AppHrPayrollLedgerRouteImport.update({
+  id: '/ledger',
+  path: '/ledger',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
+const AppHrPayrollRunsRunIdRoute = AppHrPayrollRunsRunIdRouteImport.update({
+  id: '/runs/$runId',
+  path: '/runs/$runId',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -591,6 +718,7 @@ export interface FileRoutesByFullPath {
   '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
+  '/hr': typeof AppHrRouteWithChildren
   '/income-statement': typeof AppIncomeStatementRoute
   '/infrastructure': typeof AppInfrastructureRoute
   '/inventory': typeof AppInventoryRoute
@@ -634,6 +762,21 @@ export interface FileRoutesByFullPath {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/hr/assets': typeof AppHrAssetsRoute
+  '/hr/attendance': typeof AppHrAttendanceRoute
+  '/hr/departments': typeof AppHrDepartmentsRoute
+  '/hr/documents': typeof AppHrDocumentsRoute
+  '/hr/employees': typeof AppHrEmployeesRouteWithChildren
+  '/hr/holidays': typeof AppHrHolidaysRoute
+  '/hr/leaves': typeof AppHrLeavesRoute
+  '/hr/loans': typeof AppHrLoansRoute
+  '/hr/overtime': typeof AppHrOvertimeRoute
+  '/hr/payroll': typeof AppHrPayrollRouteWithChildren
+  '/hr/positions': typeof AppHrPositionsRoute
+  '/hr/reports': typeof AppHrReportsRoute
+  '/hr/settings': typeof AppHrSettingsRoute
+  '/hr/shifts': typeof AppHrShiftsRoute
+  '/hr/terminations': typeof AppHrTerminationsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
@@ -663,6 +806,11 @@ export interface FileRoutesByFullPath {
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
+  '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
+  '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -684,6 +832,7 @@ export interface FileRoutesByTo {
   '/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/fixed-assets': typeof AppFixedAssetsRoute
   '/general-ledger': typeof AppGeneralLedgerRoute
+  '/hr': typeof AppHrRouteWithChildren
   '/income-statement': typeof AppIncomeStatementRoute
   '/infrastructure': typeof AppInfrastructureRoute
   '/inventory': typeof AppInventoryRoute
@@ -727,6 +876,21 @@ export interface FileRoutesByTo {
   '/expenses/new': typeof AppExpensesNewRoute
   '/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/expenses/setup': typeof AppExpensesSetupRoute
+  '/hr/assets': typeof AppHrAssetsRoute
+  '/hr/attendance': typeof AppHrAttendanceRoute
+  '/hr/departments': typeof AppHrDepartmentsRoute
+  '/hr/documents': typeof AppHrDocumentsRoute
+  '/hr/employees': typeof AppHrEmployeesRouteWithChildren
+  '/hr/holidays': typeof AppHrHolidaysRoute
+  '/hr/leaves': typeof AppHrLeavesRoute
+  '/hr/loans': typeof AppHrLoansRoute
+  '/hr/overtime': typeof AppHrOvertimeRoute
+  '/hr/payroll': typeof AppHrPayrollRouteWithChildren
+  '/hr/positions': typeof AppHrPositionsRoute
+  '/hr/reports': typeof AppHrReportsRoute
+  '/hr/settings': typeof AppHrSettingsRoute
+  '/hr/shifts': typeof AppHrShiftsRoute
+  '/hr/terminations': typeof AppHrTerminationsRoute
   '/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/milling/delivery': typeof AppMillingDeliveryRoute
@@ -756,6 +920,11 @@ export interface FileRoutesByTo {
   '/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/treasury/vouchers': typeof AppTreasuryVouchersRoute
+  '/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
+  '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -779,6 +948,7 @@ export interface FileRoutesById {
   '/_app/fiscal-year-close': typeof AppFiscalYearCloseRoute
   '/_app/fixed-assets': typeof AppFixedAssetsRoute
   '/_app/general-ledger': typeof AppGeneralLedgerRoute
+  '/_app/hr': typeof AppHrRouteWithChildren
   '/_app/income-statement': typeof AppIncomeStatementRoute
   '/_app/infrastructure': typeof AppInfrastructureRoute
   '/_app/inventory': typeof AppInventoryRoute
@@ -822,6 +992,21 @@ export interface FileRoutesById {
   '/_app/expenses/new': typeof AppExpensesNewRoute
   '/_app/expenses/service-costs': typeof AppExpensesServiceCostsRoute
   '/_app/expenses/setup': typeof AppExpensesSetupRoute
+  '/_app/hr/assets': typeof AppHrAssetsRoute
+  '/_app/hr/attendance': typeof AppHrAttendanceRoute
+  '/_app/hr/departments': typeof AppHrDepartmentsRoute
+  '/_app/hr/documents': typeof AppHrDocumentsRoute
+  '/_app/hr/employees': typeof AppHrEmployeesRouteWithChildren
+  '/_app/hr/holidays': typeof AppHrHolidaysRoute
+  '/_app/hr/leaves': typeof AppHrLeavesRoute
+  '/_app/hr/loans': typeof AppHrLoansRoute
+  '/_app/hr/overtime': typeof AppHrOvertimeRoute
+  '/_app/hr/payroll': typeof AppHrPayrollRouteWithChildren
+  '/_app/hr/positions': typeof AppHrPositionsRoute
+  '/_app/hr/reports': typeof AppHrReportsRoute
+  '/_app/hr/settings': typeof AppHrSettingsRoute
+  '/_app/hr/shifts': typeof AppHrShiftsRoute
+  '/_app/hr/terminations': typeof AppHrTerminationsRoute
   '/_app/milling/custody-delivery': typeof AppMillingCustodyDeliveryRoute
   '/_app/milling/customer-statement': typeof AppMillingCustomerStatementRoute
   '/_app/milling/delivery': typeof AppMillingDeliveryRoute
@@ -851,6 +1036,11 @@ export interface FileRoutesById {
   '/_app/statements/$entityType': typeof AppStatementsEntityTypeRoute
   '/_app/suppliers/$supplierId': typeof AppSuppliersSupplierIdRoute
   '/_app/treasury/vouchers': typeof AppTreasuryVouchersRoute
+  '/_app/hr/employees/$employeeId': typeof AppHrEmployeesEmployeeIdRoute
+  '/_app/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
+  '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
+  '/_app/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/_app/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -874,6 +1064,7 @@ export interface FileRouteTypes {
     | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
+    | '/hr'
     | '/income-statement'
     | '/infrastructure'
     | '/inventory'
@@ -917,6 +1108,21 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/hr/assets'
+    | '/hr/attendance'
+    | '/hr/departments'
+    | '/hr/documents'
+    | '/hr/employees'
+    | '/hr/holidays'
+    | '/hr/leaves'
+    | '/hr/loans'
+    | '/hr/overtime'
+    | '/hr/payroll'
+    | '/hr/positions'
+    | '/hr/reports'
+    | '/hr/settings'
+    | '/hr/shifts'
+    | '/hr/terminations'
     | '/milling/custody-delivery'
     | '/milling/customer-statement'
     | '/milling/delivery'
@@ -946,6 +1152,11 @@ export interface FileRouteTypes {
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
     | '/treasury/vouchers'
+    | '/hr/employees/$employeeId'
+    | '/hr/payroll/adjustments'
+    | '/hr/payroll/components'
+    | '/hr/payroll/ledger'
+    | '/hr/payroll/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -967,6 +1178,7 @@ export interface FileRouteTypes {
     | '/fiscal-year-close'
     | '/fixed-assets'
     | '/general-ledger'
+    | '/hr'
     | '/income-statement'
     | '/infrastructure'
     | '/inventory'
@@ -1010,6 +1222,21 @@ export interface FileRouteTypes {
     | '/expenses/new'
     | '/expenses/service-costs'
     | '/expenses/setup'
+    | '/hr/assets'
+    | '/hr/attendance'
+    | '/hr/departments'
+    | '/hr/documents'
+    | '/hr/employees'
+    | '/hr/holidays'
+    | '/hr/leaves'
+    | '/hr/loans'
+    | '/hr/overtime'
+    | '/hr/payroll'
+    | '/hr/positions'
+    | '/hr/reports'
+    | '/hr/settings'
+    | '/hr/shifts'
+    | '/hr/terminations'
     | '/milling/custody-delivery'
     | '/milling/customer-statement'
     | '/milling/delivery'
@@ -1039,6 +1266,11 @@ export interface FileRouteTypes {
     | '/statements/$entityType'
     | '/suppliers/$supplierId'
     | '/treasury/vouchers'
+    | '/hr/employees/$employeeId'
+    | '/hr/payroll/adjustments'
+    | '/hr/payroll/components'
+    | '/hr/payroll/ledger'
+    | '/hr/payroll/runs/$runId'
   id:
     | '__root__'
     | '/'
@@ -1061,6 +1293,7 @@ export interface FileRouteTypes {
     | '/_app/fiscal-year-close'
     | '/_app/fixed-assets'
     | '/_app/general-ledger'
+    | '/_app/hr'
     | '/_app/income-statement'
     | '/_app/infrastructure'
     | '/_app/inventory'
@@ -1104,6 +1337,21 @@ export interface FileRouteTypes {
     | '/_app/expenses/new'
     | '/_app/expenses/service-costs'
     | '/_app/expenses/setup'
+    | '/_app/hr/assets'
+    | '/_app/hr/attendance'
+    | '/_app/hr/departments'
+    | '/_app/hr/documents'
+    | '/_app/hr/employees'
+    | '/_app/hr/holidays'
+    | '/_app/hr/leaves'
+    | '/_app/hr/loans'
+    | '/_app/hr/overtime'
+    | '/_app/hr/payroll'
+    | '/_app/hr/positions'
+    | '/_app/hr/reports'
+    | '/_app/hr/settings'
+    | '/_app/hr/shifts'
+    | '/_app/hr/terminations'
     | '/_app/milling/custody-delivery'
     | '/_app/milling/customer-statement'
     | '/_app/milling/delivery'
@@ -1133,6 +1381,11 @@ export interface FileRouteTypes {
     | '/_app/statements/$entityType'
     | '/_app/suppliers/$supplierId'
     | '/_app/treasury/vouchers'
+    | '/_app/hr/employees/$employeeId'
+    | '/_app/hr/payroll/adjustments'
+    | '/_app/hr/payroll/components'
+    | '/_app/hr/payroll/ledger'
+    | '/_app/hr/payroll/runs/$runId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1281,6 +1534,13 @@ declare module '@tanstack/react-router' {
       path: '/general-ledger'
       fullPath: '/general-ledger'
       preLoaderRoute: typeof AppGeneralLedgerRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/hr': {
+      id: '/_app/hr'
+      path: '/hr'
+      fullPath: '/hr'
+      preLoaderRoute: typeof AppHrRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/income-statement': {
@@ -1584,6 +1844,111 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppExpensesSetupRouteImport
       parentRoute: typeof AppExpensesRoute
     }
+    '/_app/hr/assets': {
+      id: '/_app/hr/assets'
+      path: '/assets'
+      fullPath: '/hr/assets'
+      preLoaderRoute: typeof AppHrAssetsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/attendance': {
+      id: '/_app/hr/attendance'
+      path: '/attendance'
+      fullPath: '/hr/attendance'
+      preLoaderRoute: typeof AppHrAttendanceRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/departments': {
+      id: '/_app/hr/departments'
+      path: '/departments'
+      fullPath: '/hr/departments'
+      preLoaderRoute: typeof AppHrDepartmentsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/documents': {
+      id: '/_app/hr/documents'
+      path: '/documents'
+      fullPath: '/hr/documents'
+      preLoaderRoute: typeof AppHrDocumentsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/employees': {
+      id: '/_app/hr/employees'
+      path: '/employees'
+      fullPath: '/hr/employees'
+      preLoaderRoute: typeof AppHrEmployeesRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/holidays': {
+      id: '/_app/hr/holidays'
+      path: '/holidays'
+      fullPath: '/hr/holidays'
+      preLoaderRoute: typeof AppHrHolidaysRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/leaves': {
+      id: '/_app/hr/leaves'
+      path: '/leaves'
+      fullPath: '/hr/leaves'
+      preLoaderRoute: typeof AppHrLeavesRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/loans': {
+      id: '/_app/hr/loans'
+      path: '/loans'
+      fullPath: '/hr/loans'
+      preLoaderRoute: typeof AppHrLoansRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/overtime': {
+      id: '/_app/hr/overtime'
+      path: '/overtime'
+      fullPath: '/hr/overtime'
+      preLoaderRoute: typeof AppHrOvertimeRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/payroll': {
+      id: '/_app/hr/payroll'
+      path: '/payroll'
+      fullPath: '/hr/payroll'
+      preLoaderRoute: typeof AppHrPayrollRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/positions': {
+      id: '/_app/hr/positions'
+      path: '/positions'
+      fullPath: '/hr/positions'
+      preLoaderRoute: typeof AppHrPositionsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/reports': {
+      id: '/_app/hr/reports'
+      path: '/reports'
+      fullPath: '/hr/reports'
+      preLoaderRoute: typeof AppHrReportsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/settings': {
+      id: '/_app/hr/settings'
+      path: '/settings'
+      fullPath: '/hr/settings'
+      preLoaderRoute: typeof AppHrSettingsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/shifts': {
+      id: '/_app/hr/shifts'
+      path: '/shifts'
+      fullPath: '/hr/shifts'
+      preLoaderRoute: typeof AppHrShiftsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
+    '/_app/hr/terminations': {
+      id: '/_app/hr/terminations'
+      path: '/terminations'
+      fullPath: '/hr/terminations'
+      preLoaderRoute: typeof AppHrTerminationsRouteImport
+      parentRoute: typeof AppHrRoute
+    }
     '/_app/milling/custody-delivery': {
       id: '/_app/milling/custody-delivery'
       path: '/custody-delivery'
@@ -1787,6 +2152,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTreasuryVouchersRouteImport
       parentRoute: typeof AppTreasuryRoute
     }
+    '/_app/hr/employees/$employeeId': {
+      id: '/_app/hr/employees/$employeeId'
+      path: '/$employeeId'
+      fullPath: '/hr/employees/$employeeId'
+      preLoaderRoute: typeof AppHrEmployeesEmployeeIdRouteImport
+      parentRoute: typeof AppHrEmployeesRoute
+    }
+    '/_app/hr/payroll/adjustments': {
+      id: '/_app/hr/payroll/adjustments'
+      path: '/adjustments'
+      fullPath: '/hr/payroll/adjustments'
+      preLoaderRoute: typeof AppHrPayrollAdjustmentsRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
+    '/_app/hr/payroll/components': {
+      id: '/_app/hr/payroll/components'
+      path: '/components'
+      fullPath: '/hr/payroll/components'
+      preLoaderRoute: typeof AppHrPayrollComponentsRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
+    '/_app/hr/payroll/ledger': {
+      id: '/_app/hr/payroll/ledger'
+      path: '/ledger'
+      fullPath: '/hr/payroll/ledger'
+      preLoaderRoute: typeof AppHrPayrollLedgerRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
+    '/_app/hr/payroll/runs/$runId': {
+      id: '/_app/hr/payroll/runs/$runId'
+      path: '/runs/$runId'
+      fullPath: '/hr/payroll/runs/$runId'
+      preLoaderRoute: typeof AppHrPayrollRunsRunIdRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
   }
 }
 
@@ -1823,6 +2223,74 @@ const AppExpensesRouteChildren: AppExpensesRouteChildren = {
 const AppExpensesRouteWithChildren = AppExpensesRoute._addFileChildren(
   AppExpensesRouteChildren,
 )
+
+interface AppHrEmployeesRouteChildren {
+  AppHrEmployeesEmployeeIdRoute: typeof AppHrEmployeesEmployeeIdRoute
+}
+
+const AppHrEmployeesRouteChildren: AppHrEmployeesRouteChildren = {
+  AppHrEmployeesEmployeeIdRoute: AppHrEmployeesEmployeeIdRoute,
+}
+
+const AppHrEmployeesRouteWithChildren = AppHrEmployeesRoute._addFileChildren(
+  AppHrEmployeesRouteChildren,
+)
+
+interface AppHrPayrollRouteChildren {
+  AppHrPayrollAdjustmentsRoute: typeof AppHrPayrollAdjustmentsRoute
+  AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
+  AppHrPayrollLedgerRoute: typeof AppHrPayrollLedgerRoute
+  AppHrPayrollRunsRunIdRoute: typeof AppHrPayrollRunsRunIdRoute
+}
+
+const AppHrPayrollRouteChildren: AppHrPayrollRouteChildren = {
+  AppHrPayrollAdjustmentsRoute: AppHrPayrollAdjustmentsRoute,
+  AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
+  AppHrPayrollLedgerRoute: AppHrPayrollLedgerRoute,
+  AppHrPayrollRunsRunIdRoute: AppHrPayrollRunsRunIdRoute,
+}
+
+const AppHrPayrollRouteWithChildren = AppHrPayrollRoute._addFileChildren(
+  AppHrPayrollRouteChildren,
+)
+
+interface AppHrRouteChildren {
+  AppHrAssetsRoute: typeof AppHrAssetsRoute
+  AppHrAttendanceRoute: typeof AppHrAttendanceRoute
+  AppHrDepartmentsRoute: typeof AppHrDepartmentsRoute
+  AppHrDocumentsRoute: typeof AppHrDocumentsRoute
+  AppHrEmployeesRoute: typeof AppHrEmployeesRouteWithChildren
+  AppHrHolidaysRoute: typeof AppHrHolidaysRoute
+  AppHrLeavesRoute: typeof AppHrLeavesRoute
+  AppHrLoansRoute: typeof AppHrLoansRoute
+  AppHrOvertimeRoute: typeof AppHrOvertimeRoute
+  AppHrPayrollRoute: typeof AppHrPayrollRouteWithChildren
+  AppHrPositionsRoute: typeof AppHrPositionsRoute
+  AppHrReportsRoute: typeof AppHrReportsRoute
+  AppHrSettingsRoute: typeof AppHrSettingsRoute
+  AppHrShiftsRoute: typeof AppHrShiftsRoute
+  AppHrTerminationsRoute: typeof AppHrTerminationsRoute
+}
+
+const AppHrRouteChildren: AppHrRouteChildren = {
+  AppHrAssetsRoute: AppHrAssetsRoute,
+  AppHrAttendanceRoute: AppHrAttendanceRoute,
+  AppHrDepartmentsRoute: AppHrDepartmentsRoute,
+  AppHrDocumentsRoute: AppHrDocumentsRoute,
+  AppHrEmployeesRoute: AppHrEmployeesRouteWithChildren,
+  AppHrHolidaysRoute: AppHrHolidaysRoute,
+  AppHrLeavesRoute: AppHrLeavesRoute,
+  AppHrLoansRoute: AppHrLoansRoute,
+  AppHrOvertimeRoute: AppHrOvertimeRoute,
+  AppHrPayrollRoute: AppHrPayrollRouteWithChildren,
+  AppHrPositionsRoute: AppHrPositionsRoute,
+  AppHrReportsRoute: AppHrReportsRoute,
+  AppHrSettingsRoute: AppHrSettingsRoute,
+  AppHrShiftsRoute: AppHrShiftsRoute,
+  AppHrTerminationsRoute: AppHrTerminationsRoute,
+}
+
+const AppHrRouteWithChildren = AppHrRoute._addFileChildren(AppHrRouteChildren)
 
 interface AppMillingRouteChildren {
   AppMillingCustodyDeliveryRoute: typeof AppMillingCustodyDeliveryRoute
@@ -1996,6 +2464,7 @@ interface AppRouteChildren {
   AppFiscalYearCloseRoute: typeof AppFiscalYearCloseRoute
   AppFixedAssetsRoute: typeof AppFixedAssetsRoute
   AppGeneralLedgerRoute: typeof AppGeneralLedgerRoute
+  AppHrRoute: typeof AppHrRouteWithChildren
   AppIncomeStatementRoute: typeof AppIncomeStatementRoute
   AppInfrastructureRoute: typeof AppInfrastructureRoute
   AppInventoryRoute: typeof AppInventoryRoute
@@ -2053,6 +2522,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFiscalYearCloseRoute: AppFiscalYearCloseRoute,
   AppFixedAssetsRoute: AppFixedAssetsRoute,
   AppGeneralLedgerRoute: AppGeneralLedgerRoute,
+  AppHrRoute: AppHrRouteWithChildren,
   AppIncomeStatementRoute: AppIncomeStatementRoute,
   AppInfrastructureRoute: AppInfrastructureRoute,
   AppInventoryRoute: AppInventoryRoute,

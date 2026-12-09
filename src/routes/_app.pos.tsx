@@ -48,7 +48,7 @@ import {
   StickyNote,
   Wallet,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
 import { useCatalogModules } from "@/lib/catalog-modules";
@@ -101,6 +101,10 @@ import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 
 export const Route = createFileRoute("/_app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — فورتيكس ERP" }] }),
+  validateSearch: (search: Record<string, unknown>): { customerId?: string } => ({
+    customerId:
+      typeof search.customerId === "string" && search.customerId ? search.customerId : undefined,
+  }),
   component: () => (
     <ModuleGuard moduleId="pos">
       <POSPage />
@@ -353,7 +357,8 @@ function POSPage() {
   const [compatibilities, setCompatibilities] = useState<Compatibility[]>([]);
 
   const [warehouseId, setWarehouseId] = useState<string>("");
-  const [customerId, setCustomerId] = useState<string>("");
+  const { customerId: preselectedCustomerId } = Route.useSearch();
+  const [customerId, setCustomerId] = useState<string>(preselectedCustomerId ?? "");
   const [search, setSearch] = useState("");
   const [catalogSort, setCatalogSort] = useState("name_asc");
   const [catalogTableSort, setCatalogTableSort] = useState<DataTableSort>({

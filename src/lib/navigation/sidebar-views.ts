@@ -93,6 +93,13 @@ const DAILY_GROUPS: GroupDefinition[] = [
     matches: (entry) => entry.category === "opening_balances",
   },
   {
+    key: "hr",
+    titleAr: "الموارد البشرية",
+    titleEn: "Human Resources",
+    styleCategory: "hr",
+    matches: (entry) => entry.category === "hr",
+  },
+  {
     key: "reports",
     titleAr: "التقارير",
     titleEn: "Reports",
@@ -180,6 +187,7 @@ const ACTIVITY_GROUPS: GroupDefinition[] = [
   DAILY_GROUPS.find((g) => g.key === "finance")!,
   DAILY_GROUPS.find((g) => g.key === "treasury")!,
   DAILY_GROUPS.find((g) => g.key === "opening_balances")!,
+  DAILY_GROUPS.find((g) => g.key === "hr")!,
   DAILY_GROUPS.find((g) => g.key === "statements")!,
   DAILY_GROUPS.find((g) => g.key === "reports")!,
   DAILY_GROUPS.find((g) => g.key === "admin")!,

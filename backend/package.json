@@ -5,13 +5,17 @@
   "private": true,
   "scripts": {
     "build": "nest build",
+    "test:backup-worker": "npm run build && node --test dist/backup-worker/*.spec.js",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
+    "backup-worker": "node dist/backup-worker/main.js",
     "generate:openapi": "node scripts/generate-openapi.js",
     "test": "vitest run",
-    "test:e2e": "node test-routes.js"
+    "test:e2e": "node test-routes.js",
+    "backup-run-once": "node dist/backup-worker/main.js",
+    "backup-restore-staging": "node dist/backup-worker/restore.js"
   },
   "dependencies": {
     "@fastify/compress": "^9.3.0",

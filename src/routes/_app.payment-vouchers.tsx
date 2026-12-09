@@ -32,7 +32,11 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import { VoucherDateStamp, VoucherFormActions } from "@/components/vouchers/voucher-display";
+import {
+  VoucherDateStamp,
+  VoucherFormActions,
+  VoucherListRow,
+} from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
@@ -51,7 +55,7 @@ import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   VortexMetricCard,
@@ -507,31 +511,44 @@ function SupplierPaymentVouchersPage() {
     [resolveVoucherVessel, resolveMethodLabel, currencySymbol, isAr],
   );
 
-  // Helper for WhatsApp message
+  // Helper for WhatsApp message (unified with OperationSuccessModal)
   const handleWhatsAppShare = useCallback(
     (v: SupplierPaymentRecord) => {
-      const phone = v.suppliers?.phone ? v.suppliers.phone.replace(/[^0-9]/g, "") : "";
-      const sName = v.suppliers?.name || "المورد الكريم";
-      const vNum = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
-      const amt = money(Number(v.amount) || 0);
-      const date = v.payment_date ? v.payment_date.slice(0, 10) : "";
-      const methodStr = paymentMethodLabel(v.payment_method, "ar");
-      const notesStr = v.notes?.trim() ? `البيان: ${v.notes}` : "";
+      const voucherNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+      const ctx = buildUnifiedContext({
+        event: "supplier_payment_voucher",
+        moduleKey: "purchases",
+        customer: {
+          id: v.supplier_id || "",
+          name: v.suppliers?.name || (isAr ? "المورد الكريم" : "Supplier"),
+          phone: v.suppliers?.phone || null,
+          balance: v.suppliers?.balance != null ? Number(v.suppliers.balance) : 0,
+        },
+        payment: {
+          id: voucherNo,
+          receiptNumber: voucherNo,
+          date: v.payment_date || v.created_at,
+          amount: Number(v.amount) || 0,
+          method: v.payment_method || "cash",
+          remainingBalance: v.suppliers?.balance != null ? Number(v.suppliers.balance) : undefined,
+          notes: v.notes?.trim() || undefined,
+        },
+        language: isAr ? "ar" : "en",
+      });
 
-      const text = `السلام عليكم ورحمة الله وبركاته،\nالأخ / المورد: ${sName}\nتم إصدار سند صرف لصالحكم برقم: ${vNum}\nالمبلغ: ${amt} ${currencySymbol}\nطريقة الصرف: ${methodStr}\nالتاريخ: ${date}\n${notesStr ? notesStr + "\n" : ""}شكراً لتعاملكم معنا.`;
-
-      if (phone) {
-        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, "_blank");
+      const rendered = renderMessage(ctx);
+      if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
+        window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
       } else {
-        navigator.clipboard?.writeText(text);
+        navigator.clipboard?.writeText(rendered.text);
         toast.success(
           isAr
-            ? "تم نسخ رسالة سند الصرف إلى الحافظة (لا يوجد هاتف مسجل)"
-            : "Voucher message copied to clipboard",
+            ? "تم نسخ رسالة سند الصرف إلى الحافظة (لا يوجد هاتف صالح مسجل)"
+            : "Voucher message copied to clipboard (no valid phone)",
         );
       }
     },
-    [currencySymbol, isAr],
+    [isAr],
   );
 
   // Helper for viewing full voucher details
@@ -1034,6 +1051,86 @@ function SupplierPaymentVouchersPage() {
                 </div>
               </div>
             </div>
+          );
+        }}
+        renderListRow={(v) => {
+          const vNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+          const { sourceDesc } = resolveVoucherVessel(v);
+          const name = v.suppliers?.name || (isAr ? "مورد عام" : "General Supplier");
+          const phone = v.suppliers?.phone;
+          return (
+            <VoucherListRow
+              data-qa="payment-voucher-row"
+              number={toSystemDigits(vNo.replace(/^#/, ""))}
+              businessDate={v.payment_date}
+              createdAt={v.created_at}
+              partyName={name}
+              partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
+              tone="out"
+              amount={toSystemDigits(money(Number(v.amount) || 0))}
+              amountLabel={isAr ? "المبلغ المصروف" : "Amount"}
+              numberAddon={
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    copyVoucherNumber(vNo, v.id);
+                  }}
+                  className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
+                >
+                  {copiedId === v.id ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                </button>
+              }
+              meta={
+                <>
+                  <PaymentMethodChip
+                    value={v.payment_method}
+                    note={v.notes}
+                    lang={isAr ? "ar" : "en"}
+                    className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  />
+                  {sourceDesc ? <span className="truncate">{sourceDesc}</span> : null}
+                </>
+              }
+              actions={
+                <>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isAr ? "عرض التفاصيل" : "View details"}
+                    icon={<Eye />}
+                    round
+                    onClick={() => handleViewDetails(v)}
+                  />
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isAr ? "طباعة السند" : "Print voucher"}
+                    icon={<Printer />}
+                    round
+                    onClick={() => handlePrintVoucher(v)}
+                  />
+                  {phone ? (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "إرسال عبر واتساب" : "WhatsApp"}
+                      icon={<WhatsAppIcon className="size-3.5 text-emerald-600" />}
+                      round
+                      onClick={() => handleWhatsAppShare(v)}
+                    />
+                  ) : null}
+                </>
+              }
+            />
           );
         }}
         empty={{

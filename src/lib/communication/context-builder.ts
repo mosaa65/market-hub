@@ -12,6 +12,7 @@ import { todayKey } from "@/lib/time/business-date";
 import type {
   CommunicationEventType,
   CustomerContext,
+  ExpenseContext,
   InvoiceContext,
   MessageLanguage,
   MessageStyle,
@@ -26,6 +27,7 @@ export interface BuildContextOptions {
   customer?: Partial<CustomerContext> | null;
   invoice?: Partial<InvoiceContext> | null;
   payment?: Partial<PaymentContext> | null;
+  expense?: Partial<ExpenseContext> | null;
   paymentMethodOverrides?: PaymentMethodOverrides;
   statement?: Partial<StatementContext> | null;
   milling?: Partial<MillingCommunicationContext> | null;
@@ -162,12 +164,31 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     };
   }
 
+  let expenseCtx: ExpenseContext | null = null;
+  if (options.expense) {
+    expenseCtx = {
+      id: options.expense.id,
+      reference: options.expense.reference || "",
+      date: options.expense.date || todayKey(),
+      payeeName: options.expense.payeeName ?? null,
+      payeePhone: options.expense.payeePhone ?? null,
+      categoryName: options.expense.categoryName ?? null,
+      total: Number(options.expense.total ?? 0),
+      paid: Number(options.expense.paid ?? 0),
+      remaining: Number(options.expense.remaining ?? 0),
+      method: options.expense.method ?? null,
+      methodId: options.expense.methodId ?? null,
+      description: options.expense.description ?? null,
+    };
+  }
+
   return {
     event: options.event,
     customer: customerCtx,
     company,
     invoice: invoiceCtx,
     payment: paymentCtx,
+    expense: expenseCtx,
     paymentMethodOverrides: options.paymentMethodOverrides,
     statement: statementCtx,
     milling: millingCtx,

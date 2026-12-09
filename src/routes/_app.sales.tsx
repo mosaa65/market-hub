@@ -62,7 +62,7 @@ import {
   VortexCollectionSheet,
   VortexInvoiceDetailsSheet,
 } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   buildUnifiedContext,
@@ -96,8 +96,12 @@ import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 
 export const Route = createFileRoute("/_app/sales")({
-  validateSearch: (search: Record<string, unknown>): { customerId?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { customerId?: string; invoiceId?: string } => ({
     customerId: typeof search.customerId === "string" ? search.customerId : undefined,
+    // يفتح نافذة تفاصيل فاتورة محددة مباشرة (مثلاً من ملف العميل).
+    invoiceId: typeof search.invoiceId === "string" ? search.invoiceId : undefined,
   }),
   head: () => ({ meta: [{ title: "المبيعات والفواتير — فورتيكس ERP" }] }),
   component: SalesPage,
@@ -107,6 +111,7 @@ interface CustomerInfo {
   id?: string;
   name: string;
   phone?: string | null;
+  balance?: number | null;
   /** The seeded cash customer — a walk-in sale, not a named account. */
   is_system?: boolean | null;
 }
@@ -153,6 +158,7 @@ interface Line {
   entered_unit_price?: number | null;
   uom_id?: string | null;
   uom_conversion_factor?: number | null;
+  uom?: { name: string; name_ar?: string | null } | null;
   unit_price: number;
   tax: number;
   total: number;
@@ -171,7 +177,9 @@ const INVOICES_PAGE_SIZE = 50;
 const SALES_INVOICE_COUNT_QUERY_KEY = ["sales-invoices-total-count"] as const;
 
 export function SalesPage() {
-  const { customerId: searchCustomerId } = useSearch({ from: "/_app/sales" });
+  const { customerId: searchCustomerId, invoiceId: searchInvoiceId } = useSearch({
+    from: "/_app/sales",
+  });
   const { t, lang } = useI18n();
   const { isModuleEnabled } = useModules();
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
@@ -186,7 +194,7 @@ export function SalesPage() {
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
-  const [viewMode, setViewMode] = usePersistedViewMode("sales", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("sales", "table");
 
   /*
    * Two sort channels on purpose. The toolbar's sort dropdown writes
@@ -292,7 +300,7 @@ export function SalesPage() {
       const { data, error } = await supabase
         .from("sales_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,balance,is_system),warehouses(name,name_ar)",
         )
         .order("created_at", { ascending: false })
         .range(from, to);
@@ -375,6 +383,33 @@ export function SalesPage() {
       setLoadingLines(false);
     }
   }
+
+  /*
+   * فتح فاتورة بعينها من رابط خارجي (`/sales?invoiceId=`). نجلبها مباشرة بدل
+   * انتظار ظهورها في الصفحات المحمّلة، ثم نزيل المعامل حتى لا تُفتح مجدداً عند
+   * إغلاق النافذة أو تحديث الصفحة.
+   */
+  const handledInvoiceIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!searchInvoiceId || handledInvoiceIdRef.current === searchInvoiceId) return;
+    handledInvoiceIdRef.current = searchInvoiceId;
+    void (async () => {
+      const { data, error } = await supabase
+        .from("sales_invoices")
+        .select(
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+        )
+        .eq("id", searchInvoiceId)
+        .maybeSingle();
+      if (!error && data) void openInvoice(data as any as Invoice);
+      navigate({
+        to: "/sales",
+        search: (prev: Record<string, unknown>) => ({ ...prev, invoiceId: undefined }),
+        replace: true,
+      } as never);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInvoiceId]);
 
   async function openPrintPreview(inv: Invoice) {
     setSelected(inv);
@@ -528,8 +563,36 @@ export function SalesPage() {
     );
   };
 
-  const renderSalesInvoiceMessage = (inv: Invoice) => {
+  const fetchInvoiceMessageLines = async (inv: Invoice) => {
+    const sourceLines =
+      selected?.id === inv.id && lines.length > 0
+        ? lines
+        : (((
+            await supabase
+              .from("sales_invoice_items")
+              .select(
+                "id,quantity,unit_price,tax,total,line_type,stock_effect,entered_quantity,entered_unit_price,uom_id,uom_conversion_factor,products(name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar)",
+              )
+              .eq("invoice_id", inv.id)
+          ).data ?? []) as any as Line[]);
+
+    return sourceLines.map((line) => ({
+      name: isRtl
+        ? line.products?.name_ar || line.products?.name || "صنف"
+        : line.products?.name || line.products?.name_ar || "Item",
+      quantity: Number(line.entered_quantity ?? line.quantity ?? 0),
+      unit: isRtl
+        ? line.uom?.name_ar || line.uom?.name || null
+        : line.uom?.name || line.uom?.name_ar || null,
+      total: Number(line.total ?? 0),
+    }));
+  };
+
+  const renderSalesInvoiceMessage = async (inv: Invoice) => {
     const remaining = Math.max(0, Number(inv.total) - Number(inv.paid));
+    const invoiceLines = await fetchInvoiceMessageLines(inv);
+    const customerBalance =
+      inv.customers?.balance != null ? Number(inv.customers.balance) : remaining;
     return renderMessage(
       buildUnifiedContext({
         event: "invoice_share",
@@ -538,7 +601,7 @@ export function SalesPage() {
           id: inv.customer_id || "",
           name: inv.customers?.name || (isRtl ? "العميل الكريم" : "Valued Customer"),
           phone: inv.customers?.phone,
-          balance: remaining,
+          balance: customerBalance,
         },
         invoice: {
           id: inv.id,
@@ -549,6 +612,8 @@ export function SalesPage() {
           paid: Number(inv.paid),
           remaining,
           status: inv.status,
+          linesCount: invoiceLines.length,
+          lines: invoiceLines,
         },
         payment: {
           receiptNumber: inv.invoice_number,
@@ -563,8 +628,8 @@ export function SalesPage() {
     );
   };
 
-  const shareInvoiceSms = (inv: Invoice) => {
-    const rendered = renderSalesInvoiceMessage(inv);
+  const shareInvoiceSms = async (inv: Invoice) => {
+    const rendered = await renderSalesInvoiceMessage(inv);
     if (rendered.canSendSms && rendered.smsUrl) {
       window.open(rendered.smsUrl, "_blank", "noopener,noreferrer");
       return;
@@ -576,12 +641,18 @@ export function SalesPage() {
     );
   };
 
-  const shareInvoiceWhatsApp = (inv: Invoice) => {
-    const rendered = renderSalesInvoiceMessage(inv);
+  const shareInvoiceWhatsApp = async (inv: Invoice) => {
+    const whatsappWindow = window.open("about:blank", "_blank");
+    const rendered = await renderSalesInvoiceMessage(inv);
     if (rendered.canSendWhatsApp && rendered.whatsAppUrl) {
-      window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+      if (whatsappWindow) {
+        whatsappWindow.location.href = rendered.whatsAppUrl;
+      } else {
+        window.open(rendered.whatsAppUrl, "_blank", "noopener,noreferrer");
+      }
       return;
     }
+    whatsappWindow?.close();
     toast.warning(
       isRtl
         ? "تعذر الإرسال؛ تحقق من رقم العميل وتفعيل واتساب لهذا النوع من الرسائل."

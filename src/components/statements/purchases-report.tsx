@@ -18,6 +18,7 @@ import {
   exportReportToExcel,
   printLuxuryReport,
 } from "@/components/statements/report-tools";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 type PurchaseRow = {
   id: string;
@@ -58,7 +59,7 @@ export function PurchasesReport({
   const [rows, setRows] = useState<PurchaseRow[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const setError = useToastSetter("error");
   const [selectedRow, setSelectedRow] = useState<PurchaseRow | null>(null);
   const columns = [
     { key: "reference" as StatementFieldKey, label: ar ? "رقم الفاتورة" : "Invoice" },
@@ -260,12 +261,6 @@ export function PurchasesReport({
           </Button>
         </div>
       </div>
-
-      {error && (
-        <div className="border-b border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-          {error}
-        </div>
-      )}
 
       <div className="grid grid-cols-2 gap-3 border-b border-border p-4 sm:grid-cols-3">
         <Summary label={ar ? "عدد الفواتير" : "Invoices"} value={String(filteredRows.length)} />

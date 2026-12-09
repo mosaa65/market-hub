@@ -187,10 +187,7 @@ export const updateMillingIntakeSchema = z.object({
   billingBasis: z.enum(["PER_BAG", "PER_KG"]).default("PER_KG"),
   feeQuantity: z.number().min(0).default(0),
   documentDate: z.string().nullable().optional(),
-  editReason: z
-    .string()
-    .trim()
-    .min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
+  editReason: z.string().trim().min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
   expectedRevision: z.number().int().min(1).optional(),
 });
 
@@ -202,10 +199,7 @@ export const updateMillingDeliverySchema = z.object({
   lines: z.array(custodyMultiLineSchema).min(1, { message: "سطر تسليم واحد على الأقل مطلوب" }),
   notes: z.string().nullable().optional(),
   documentDate: z.string().nullable().optional(),
-  editReason: z
-    .string()
-    .trim()
-    .min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
+  editReason: z.string().trim().min(3, { message: "سبب التعديل إلزامي (3 أحرف على الأقل)" }),
   expectedRevision: z.number().int().min(1).optional(),
 });
 

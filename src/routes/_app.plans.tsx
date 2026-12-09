@@ -24,7 +24,7 @@ import { useModules, PlatformPlanId } from "@/lib/modules";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { PlanComparisonDialog } from "@/components/plan-comparison-dialog";
 

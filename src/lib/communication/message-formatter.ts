@@ -320,6 +320,9 @@ function resolveEffectiveStyle(
     case "payment_request":
       return settings.moduleStyles.collections || settings.defaultStyle;
     case "milling_document_share":
+    case "milling_intake":
+    case "milling_processing":
+    case "milling_delivery":
       return settings.moduleStyles.milling_custody || settings.defaultStyle;
     case "debt_reminder":
     case "statement_share":
@@ -328,6 +331,7 @@ function resolveEffectiveStyle(
     case "purchase_invoice_share":
     case "supplier_notice":
     case "supplier_payment_voucher":
+    case "expense_voucher_share":
       return settings.moduleStyles.purchases || settings.defaultStyle;
     default:
       return settings.defaultStyle || "detailed";
@@ -339,6 +343,10 @@ interface ResolvedMessageData {
   icon: string;
   documentTypeLabel: string;
   referenceNumber?: string | null;
+  secondaryReferenceLabel?: string | null;
+  secondaryReferenceNumber?: string | null;
+  partyLabel?: string | null;
+  partyName?: string | null;
   dateStr?: string | null;
   statusStr?: string | null;
   /** عنوان سطر الحالة؛ الافتراضي «حالة السداد». */
@@ -351,6 +359,44 @@ interface ResolvedMessageData {
   compactSummary: string;
 }
 
+function formatCountWithoutBagUnit(
+  bags: number | null | undefined,
+  weightKg: number | null | undefined,
+  language: MessageLanguage,
+): string | null {
+  return formatCustodyBalanceCount(bags, weightKg, language);
+}
+
+function formatCustodyBalanceCount(
+  bags: number | null | undefined,
+  weightKg: number | null | undefined,
+  language: MessageLanguage,
+): string | null {
+  const ar = language === "ar";
+  const b = bags != null ? Number(bags) : 0;
+  const kg = weightKg != null ? Number(weightKg) : 0;
+  const hasBags = Number.isFinite(b) && Math.abs(b) > 0.000001;
+  const hasKg = Number.isFinite(kg) && Math.abs(kg) > 0.000001;
+  if (hasBags && hasKg) {
+    return `${number(b, language)} (${number(kg, language)} ${ar ? "كجم" : "kg"})`;
+  }
+  if (hasBags) {
+    return number(b, language);
+  }
+  if (hasKg) {
+    return `${number(kg, language)} ${ar ? "كجم" : "kg"}`;
+  }
+  return null;
+}
+
+function balancesMatch(a: unknown, b: unknown): boolean {
+  if (a == null || b == null) return false;
+  const numA = Number(a);
+  const numB = Number(b);
+  if (!Number.isFinite(numA) || !Number.isFinite(numB)) return false;
+  return Math.abs(numA - numB) <= 0.01;
+}
+
 function extractMessageData(
   context: UnifiedCommunicationContext,
   language: MessageLanguage,
@@ -361,13 +407,17 @@ function extractMessageData(
   const customer = context.customer;
   const invoice = context.invoice;
   const payment = context.payment;
+  const expense = context.expense;
   const statement = context.statement;
   const milling = context.milling;
 
   switch (context.event) {
-    case "milling_document_share": {
-      const isDelivery = milling?.stage === "delivery";
-      const isMilled = milling?.stage === "milled";
+    case "milling_document_share":
+    case "milling_intake":
+    case "milling_processing":
+    case "milling_delivery": {
+      const isDelivery = context.event === "milling_delivery" || milling?.stage === "delivery";
+      const isMilled = context.event === "milling_processing" || milling?.stage === "milled";
 
       const title = ar
         ? isDelivery
@@ -383,9 +433,25 @@ function extractMessageData(
 
       const icon = isDelivery ? "📄" : isMilled ? "🌾" : "📥";
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
+      const millingInvoiceNumber =
+        !isDelivery && fields.showMillingInvoiceDetails
+          ? (milling?.invoiceNumber ??
+            (invoice?.invoiceNumber && invoice.invoiceNumber !== ref
+              ? invoice.invoiceNumber
+              : null))
+          : null;
+      const secondaryReferenceLabel =
+        millingInvoiceNumber && millingInvoiceNumber !== ref
+          ? ar
+            ? "رقم فاتورة الأجور"
+            : "Fee invoice no."
+          : null;
+      const secondaryReferenceNumber =
+        millingInvoiceNumber && millingInvoiceNumber !== ref ? millingInvoiceNumber : null;
       const dateVal = safeFormatDate(milling?.date ?? invoice?.date, language);
       // «حالة الدفع» في الرسالة تعني حالة سداد الأجور، لا مرحلة المستند.
-      const hasFees = !isDelivery && Number(milling?.grandTotal ?? 0) > 0;
+      const hasFees =
+        !isDelivery && fields.showMillingInvoiceDetails && Number(milling?.grandTotal ?? 0) > 0;
       const feeRemaining = Number(milling?.remainingAmount ?? 0);
       const feePaid = Number(milling?.paidAmount ?? 0);
       const lifecycleStatus = milling?.status ?? context.millingStatus;
@@ -420,49 +486,30 @@ function extractMessageData(
       if (fields.showQuantities) {
         if (isDelivery) {
           (milling?.items ?? []).forEach((item) => {
-            const countText =
-              item.bags != null && Number(item.bags) > 0
-                ? number(item.bags, language)
-                : item.weightKg != null
-                  ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
-                  : null;
-
+            const countText = formatCountWithoutBagUnit(item.bags, item.weightKg, language);
             const name = safeLine(item.name) || (ar ? "الناتج المسلّم" : "Delivered output");
-            const line = `• ${name}: ${countText || (ar ? "تم التسليم" : "Delivered")}`;
-
-            itemsLines.push(line);
+            itemsLines.push(`• ${name}: ${countText || (ar ? "تم التسليم" : "Delivered")}`);
           });
         } else {
           if (milling?.grainLines?.length) {
             milling.grainLines.forEach((g) => {
-              const countText =
-                g.bags != null && Number(g.bags) > 0
-                  ? number(g.bags, language)
-                  : g.weightKg != null
-                    ? `${number(g.weightKg, language)} ${ar ? "كجم" : "kg"}`
-                    : null;
+              const countText = formatCountWithoutBagUnit(g.bags, g.weightKg, language);
               itemsLines.push(
                 `• ${safeLine(g.name) || (ar ? "حبوب" : "Grain")}: ${countText || (ar ? "تم الاستلام" : "Received")}`,
               );
             });
           } else if (milling?.grainType || milling?.bagCount != null) {
-            const countText =
-              milling.bagCount != null && Number(milling.bagCount) > 0
-                ? number(milling.bagCount, language)
-                : milling.totalWeightKg != null
-                  ? `${number(milling.totalWeightKg, language)} ${ar ? "كجم" : "kg"}`
-                  : null;
+            const countText = formatCountWithoutBagUnit(
+              milling.bagCount,
+              milling.totalWeightKg,
+              language,
+            );
             itemsLines.push(
               `• ${safeLine(milling.grainType) || (ar ? "حبوب" : "Grain")}: ${countText || (ar ? "تم الاستلام" : "Received")}`,
             );
           } else if (milling?.items?.length) {
             milling.items.forEach((item) => {
-              const countText =
-                item.bags != null && Number(item.bags) > 0
-                  ? number(item.bags, language)
-                  : item.weightKg != null
-                    ? `${number(item.weightKg, language)} ${ar ? "كجم" : "kg"}`
-                    : null;
+              const countText = formatCountWithoutBagUnit(item.bags, item.weightKg, language);
               itemsLines.push(
                 `• ${safeLine(item.name) || (ar ? "حبوب" : "Grain")}: ${countText || (ar ? "تم الاستلام" : "Received")}`,
               );
@@ -516,40 +563,65 @@ function extractMessageData(
         });
       }
 
-      if (
-        milling?.includeCustodyStatement &&
+      const shouldIncludeCustodyStatement =
+        (milling?.includeCustodyStatement ?? fields.showMillingCustodyStatement) &&
+        fields.showMillingCustodyStatement &&
         milling?.fullRemainingBalances &&
         fields.showQuantities &&
-        fields.showBalances
-      ) {
+        fields.showBalances;
+
+      if (shouldIncludeCustodyStatement && milling?.fullRemainingBalances) {
+        const visibleBalances = fields.showNegativeCustodyBalances
+          ? milling.fullRemainingBalances
+          : milling.fullRemainingBalances.filter(
+              (b) =>
+                Number(b.remainingBags) >= -0.000001 && Number(b.remainingWeightKg) >= -0.000001,
+            );
+
         const custodyLines: string[] = [];
-        if (milling.fullRemainingBalances.length === 0) {
+        if (visibleBalances.length === 0) {
           custodyLines.push(
             ar
               ? "• لا توجد أي حبوب أو مطحونات متبقية طرفنا (تم تسليم كامل الرصيد بنجاح)."
               : "• No remaining grains or milled products with us (fully delivered).",
           );
         } else {
-          let sumRemBags = 0;
-          let sumRemKg = 0;
-          milling.fullRemainingBalances.forEach((b) => {
-            sumRemBags += Number(b.remainingBags) || 0;
-            sumRemKg += Number(b.remainingWeightKg) || 0;
-            const bagText =
-              Math.abs(Number(b.remainingBags) || 0) > 0.000001
-                ? `${number(b.remainingBags, language)} ${ar ? "كيس" : "bags"}`
-                : "";
-            const kgText =
-              Math.abs(Number(b.remainingWeightKg) || 0) > 0.000001
-                ? `${number(b.remainingWeightKg, language)} ${ar ? "كجم" : "kg"}`
-                : "";
-            const countText = [bagText, kgText].filter(Boolean).join(" — ");
-            custodyLines.push(`• ${safeLine(b.name)}: ${countText}`);
+          let posBags = 0;
+          let posKg = 0;
+          let negBags = 0;
+          let negKg = 0;
+          visibleBalances.forEach((b) => {
+            const bags = Number(b.remainingBags) || 0;
+            const kg = Number(b.remainingWeightKg) || 0;
+            const isNegative = bags < -0.000001 || kg < -0.000001;
+            if (isNegative) {
+              negBags += bags;
+              negKg += kg;
+            } else {
+              posBags += bags;
+              posKg += kg;
+            }
+            const countText = formatCustodyBalanceCount(bags, kg, language) || "0";
+            const negTag = isNegative ? (ar ? " ⚠️ (رصيد بالسالب)" : " ⚠️ (Negative balance)") : "";
+            custodyLines.push(`• ${safeLine(b.name)}: ${countText}${negTag}`);
           });
-          if (milling.fullRemainingBalances.length > 1) {
-            custodyLines.push(
-              `───────────────\n${ar ? "إجمالي المتبقي" : "Total remaining"}: ${number(sumRemBags, language)} (${number(sumRemKg, language)} ${ar ? "كجم" : "kg"})`,
-            );
+          if (visibleBalances.length > 1) {
+            const summaryParts: string[] = [];
+            if (posBags > 0.000001 || posKg > 0.000001) {
+              const posText = formatCustodyBalanceCount(posBags, posKg, language);
+              if (posText) {
+                summaryParts.push(`${ar ? "إجمالي المتاح" : "Total available"}: ${posText}`);
+              }
+            }
+            if (negBags < -0.000001 || negKg < -0.000001) {
+              const negText = formatCustodyBalanceCount(negBags, negKg, language);
+              if (negText) {
+                summaryParts.push(`${ar ? "إجمالي السالب" : "Total negative"}: ${negText}`);
+              }
+            }
+            if (summaryParts.length > 0) {
+              custodyLines.push(`───────────────\n${summaryParts.join("\n")}`);
+            }
           }
         }
 
@@ -602,10 +674,7 @@ function extractMessageData(
         }
       }
 
-      const customerBalanceMatchesDue =
-        customer?.balance != null &&
-        milling?.remainingAmount != null &&
-        Number(customer.balance) === Number(milling.remainingAmount);
+      const customerBalanceMatchesDue = balancesMatch(customer?.balance, milling?.remainingAmount);
       const accountBalance =
         fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
           ? amount(customer.balance)
@@ -624,6 +693,8 @@ function extractMessageData(
         icon,
         documentTypeLabel: title,
         referenceNumber: ref,
+        secondaryReferenceLabel,
+        secondaryReferenceNumber,
         dateStr: dateVal,
         statusStr,
         statusLabel,
@@ -692,10 +763,7 @@ function extractMessageData(
         }
       }
 
-      const customerBalanceMatchesDue =
-        customer?.balance != null &&
-        invoice?.remaining != null &&
-        Number(customer.balance) === Number(invoice.remaining);
+      const customerBalanceMatchesDue = balancesMatch(customer?.balance, invoice?.remaining);
       const accountBalance =
         fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
           ? amount(customer.balance)
@@ -781,10 +849,7 @@ function extractMessageData(
         }
       }
 
-      const customerBalanceMatchesDue =
-        customer?.balance != null &&
-        payment?.remainingBalance != null &&
-        Number(customer.balance) === Number(payment.remainingBalance);
+      const customerBalanceMatchesDue = balancesMatch(customer?.balance, payment?.remainingBalance);
       const accountBalance =
         fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
           ? amount(customer.balance)
@@ -907,7 +972,7 @@ function extractMessageData(
         dateStr: dateVal,
         contentSections: [],
         financialSummary,
-        accountBalance: amount(statement?.closingBalance),
+        accountBalance: null,
         compactSummary,
       };
     }
@@ -968,11 +1033,81 @@ function extractMessageData(
         icon,
         documentTypeLabel: title,
         referenceNumber: ref,
+        partyLabel: ar ? "المورد" : "Supplier",
+        partyName: customer?.name || null,
         dateStr: dateVal,
         methodStr,
         contentSections,
         financialSummary,
         accountBalance: fields.showBalances && bal ? bal : null,
+        compactSummary,
+      };
+    }
+
+    case "expense_voucher_share": {
+      const title = ar ? "سند صرف / مصروف" : "Expense voucher";
+      const icon = "🧾";
+      const ref = expense?.reference;
+      const dateVal = safeFormatDate(expense?.date ?? new Date().toISOString(), language);
+      const payee = safeLine(expense?.payeeName || customer?.name);
+      const methodStr = expense?.method
+        ? translatePaymentMethodForLanguage(
+            expense.method,
+            language,
+            context.paymentMethodOverrides,
+            expense.methodId,
+          )
+        : null;
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices && expense) {
+        financialSummary.push({
+          label: ar ? "الإجمالي" : "Total",
+          value: amount(expense.total),
+        });
+        financialSummary.push({
+          label: ar ? "المدفوع" : "Paid",
+          value: amount(expense.paid),
+        });
+        if (fields.showBalances && Number(expense.remaining) > 0.005) {
+          financialSummary.push({
+            label: ar ? "المتبقي" : "Remaining",
+            value: amount(expense.remaining),
+          });
+        }
+      }
+
+      const contentSections: Array<{ title: string; lines: string[] }> = [];
+      if (expense?.categoryName || expense?.description) {
+        const detailLines: string[] = [];
+        if (expense.categoryName) {
+          detailLines.push(`• ${ar ? "التصنيف" : "Category"}: ${safeLine(expense.categoryName)}`);
+        }
+        if (expense.description) {
+          detailLines.push(`• ${ar ? "البيان" : "Description"}: ${safeLine(expense.description)}`);
+        }
+        contentSections.push({
+          title: ar ? "📝 *تفاصيل المصروف:*" : "📝 *Expense details:*",
+          lines: detailLines,
+        });
+      }
+
+      const compactSummary = ar
+        ? `سند مصروف ${ref ? `رقم ${ref}` : ""}${payee ? ` للجهة ${payee}` : ""} بقيمة ${amount(expense?.total)} (المدفوع: ${amount(expense?.paid)}).`
+        : `Expense ${ref || ""}${payee ? ` for ${payee}` : ""}: Total ${amount(expense?.total)}, Paid ${amount(expense?.paid)}.`;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        partyLabel: ar ? "الجهة / المستفيد" : "Payee",
+        partyName: payee || null,
+        dateStr: dateVal,
+        methodStr,
+        contentSections,
+        financialSummary,
+        accountBalance: null,
         compactSummary,
       };
     }
@@ -1040,8 +1175,14 @@ export function formatConfiguredMessage(
     if (fields.showReferences && data.referenceNumber) {
       parts.push(`${ar ? "رقم" : "Ref"} ${data.referenceNumber}`);
     }
-    if (fields.showCustomerName && context.customer?.name) {
-      parts.push(`${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
+    if (fields.showReferences && data.secondaryReferenceNumber) {
+      parts.push(
+        `${data.secondaryReferenceLabel || (ar ? "فاتورة" : "Inv")} ${data.secondaryReferenceNumber}`,
+      );
+    }
+    const compactParty = safeLine(data.partyName ?? context.customer?.name);
+    if (fields.showCustomerName && compactParty) {
+      parts.push(`${data.partyLabel || (ar ? "العميل" : "Customer")}: ${compactParty}`);
     }
     if (fields.showDates && data.dateStr) {
       parts.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
@@ -1066,7 +1207,9 @@ export function formatConfiguredMessage(
       data.accountBalance != null &&
       fields.showBalances &&
       context.event !== "payment_request" &&
-      context.event !== "debt_reminder"
+      context.event !== "debt_reminder" &&
+      context.event !== "statement_share" &&
+      context.event !== "expense_voucher_share"
     ) {
       parts.push(`${ar ? "الرصيد" : "Balance"}: ${data.accountBalance}`);
     }
@@ -1108,8 +1251,14 @@ export function formatConfiguredMessage(
     if (fields.showReferences && data.referenceNumber) {
       metaLines.push(`${ar ? "رقم المرجع" : "Ref no."}: ${data.referenceNumber}`);
     }
-    if (fields.showCustomerName && context.customer?.name) {
-      metaLines.push(`${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
+    if (fields.showReferences && data.secondaryReferenceNumber) {
+      metaLines.push(
+        `${data.secondaryReferenceLabel || (ar ? "رقم الفاتورة" : "Invoice no.")}: ${data.secondaryReferenceNumber}`,
+      );
+    }
+    const standardParty = safeLine(data.partyName ?? context.customer?.name);
+    if (fields.showCustomerName && standardParty) {
+      metaLines.push(`${data.partyLabel || (ar ? "العميل" : "Customer")}: ${standardParty}`);
     }
     if (fields.showDates && data.dateStr) {
       metaLines.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
@@ -1141,7 +1290,9 @@ export function formatConfiguredMessage(
       blocks.push(
         context.event === "supplier_notice" || context.event === "supplier_payment_voucher"
           ? `*${ar ? "تفاصيل سند المورد" : "Supplier details"}*`
-          : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
+          : context.event === "expense_voucher_share"
+            ? `*${ar ? "تفاصيل المصروف" : "Expense details"}*`
+            : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
       );
       for (const f of data.financialSummary) {
         blocks.push(`• ${f.label}: ${f.value}`);
@@ -1152,7 +1303,9 @@ export function formatConfiguredMessage(
       data.accountBalance != null &&
       fields.showBalances &&
       context.event !== "payment_request" &&
-      context.event !== "debt_reminder"
+      context.event !== "debt_reminder" &&
+      context.event !== "statement_share" &&
+      context.event !== "expense_voucher_share"
     ) {
       blocks.push(
         `${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد المورد" : "Supplier balance") : ar ? "الرصيد الحالي طرفكم" : "Current balance"}: ${data.accountBalance}`,
@@ -1207,8 +1360,14 @@ export function formatConfiguredMessage(
   if (fields.showReferences && data.referenceNumber) {
     sections.push(`🔢 ${ar ? "رقم السند" : "Ref no."}: ${data.referenceNumber}`);
   }
-  if (fields.showCustomerName && context.customer?.name) {
-    sections.push(`👤 ${ar ? "العميل" : "Customer"}: ${safeLine(context.customer.name)}`);
+  if (fields.showReferences && data.secondaryReferenceNumber) {
+    sections.push(
+      `🧾 ${data.secondaryReferenceLabel || (ar ? "رقم فاتورة الأجور" : "Fee invoice no.")}: ${data.secondaryReferenceNumber}`,
+    );
+  }
+  const detailedParty = safeLine(data.partyName ?? context.customer?.name);
+  if (fields.showCustomerName && detailedParty) {
+    sections.push(`👤 ${data.partyLabel || (ar ? "العميل" : "Customer")}: ${detailedParty}`);
   }
   if (fields.showDates && data.dateStr) {
     sections.push(`📅 ${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
@@ -1239,7 +1398,12 @@ export function formatConfiguredMessage(
   }
 
   // Financial Summary Section
-  if (data.financialSummary?.length && context.event !== "milling_document_share") {
+  const isMillingEvent =
+    context.event === "milling_document_share" ||
+    context.event === "milling_intake" ||
+    context.event === "milling_processing" ||
+    context.event === "milling_delivery";
+  if (data.financialSummary?.length && !isMillingEvent) {
     const finTitle =
       context.event === "payment_received"
         ? ar
@@ -1249,14 +1413,18 @@ export function formatConfiguredMessage(
           ? ar
             ? "💳 *تفاصيل سند المورد:*"
             : "💳 *Supplier voucher details:*"
-          : ar
-            ? "💳 *بيانات الفاتورة:*"
-            : "💳 *Invoice details:*";
+          : context.event === "expense_voucher_share"
+            ? ar
+              ? "💳 *تفاصيل المصروف:*"
+              : "💳 *Expense details:*"
+            : ar
+              ? "💳 *بيانات الفاتورة:*"
+              : "💳 *Invoice details:*";
     sections.push(finTitle);
     for (const f of data.financialSummary) {
       sections.push(`• ${f.label}: ${f.value}`);
     }
-  } else if (data.financialSummary?.length && context.event === "milling_document_share") {
+  } else if (data.financialSummary?.length && isMillingEvent) {
     sections.push(`💳 *${ar ? "تفاصيل أجور الطحن:" : "Service fees:"}*`);
     for (const f of data.financialSummary) {
       sections.push(`• ${f.label}: ${f.value}`);
@@ -1268,7 +1436,9 @@ export function formatConfiguredMessage(
     data.accountBalance != null &&
     fields.showBalances &&
     context.event !== "payment_request" &&
-    context.event !== "debt_reminder"
+    context.event !== "debt_reminder" &&
+    context.event !== "statement_share" &&
+    context.event !== "expense_voucher_share"
   ) {
     sections.push(
       `⚖️ *${context.event === "supplier_notice" || context.event === "supplier_payment_voucher" ? (ar ? "رصيد حساب المورد:" : "Supplier account balance:") : ar ? "الرصيد الإجمالي على حسابكم:" : "Total account balance:"}* ${data.accountBalance}`,

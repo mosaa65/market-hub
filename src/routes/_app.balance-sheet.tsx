@@ -10,6 +10,7 @@ import { printFinancialStatement } from "@/lib/pdf";
 import { exportToCSV } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
 import { Printer, Landmark, Wallet, FileSpreadsheet } from "lucide-react";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 /**
  * T-15: الميزانية العمومية من دفتر الأستاذ.
@@ -50,7 +51,8 @@ interface ValuationRow {
 function BalanceSheetPage() {
   const { t, lang } = useI18n();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // كانت أخطاء التحميل تُخزَّن هنا دون أن تُعرض؛ الآن تظهر عبر محرك الإشعارات.
+  const setError = useToastSetter("error");
   const [valuation, setValuation] = useState<ValuationRow[]>([]);
   const [bs, setBs] = useState({
     cashOnHand: 0,

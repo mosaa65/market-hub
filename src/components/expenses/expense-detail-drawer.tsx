@@ -20,6 +20,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/lib/i18n";
+import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useAuth } from "@/lib/auth";
 import { money, moneyCell } from "@/lib/format";
 import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";
@@ -63,6 +64,7 @@ import {
 } from "lucide-react";
 import { printInvoice } from "@/lib/invoice-print";
 import type { InvoiceDoc } from "@/lib/pdf";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 type TabKey = "lines" | "payments" | "timeline" | "files";
 
@@ -677,25 +679,35 @@ export function ExpenseDetailDrawer({
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    const summary = [
-                      `${ar ? "سند مصروف" : "Expense"}: ${entry.reference}`,
-                      `${ar ? "التاريخ" : "Date"}: ${formatFormalDate(entry.expense_date, { isRtl: ar })}`,
-                      `${ar ? "الجهة" : "Payee"}: ${entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—"}`,
-                      `${ar ? "الإجمالي" : "Total"}: ${moneyCell(entry.total_amount)}`,
-                      `${ar ? "المدفوع" : "Paid"}: ${moneyCell(entry.paid_amount)}`,
-                      `${ar ? "المتبقي" : "Remaining"}: ${moneyCell(entry.remaining_amount)}`,
-                      entry.description
-                        ? `${ar ? "البيان" : "Description"}: ${entry.description}`
-                        : "",
-                    ]
-                      .filter(Boolean)
-                      .join("\n");
+                    const rendered = renderMessage(
+                      buildUnifiedContext({
+                        event: "expense_voucher_share",
+                        language: ar ? "ar" : "en",
+                        expense: {
+                          id: entry.id,
+                          reference: entry.reference,
+                          date: entry.expense_date,
+                          payeeName:
+                            entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? null,
+                          categoryName:
+                            (ar
+                              ? data?.lines?.[0]?.category_name_ar ||
+                                data?.lines?.[0]?.category_name
+                              : data?.lines?.[0]?.category_name) ?? null,
+                          total: entry.total_amount,
+                          paid: entry.paid_amount,
+                          remaining: entry.remaining_amount,
+                          method: data?.payments?.[0]?.payment_method ?? null,
+                          description: entry.description ?? null,
+                        },
+                      }),
+                    );
                     if (typeof navigator !== "undefined" && navigator.share) {
                       void navigator
-                        .share({ title: entry.reference, text: summary })
+                        .share({ title: entry.reference, text: rendered.text })
                         .catch(() => undefined);
                     } else if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      void navigator.clipboard.writeText(summary);
+                      void navigator.clipboard.writeText(rendered.text);
                     }
                   }}
                 >
@@ -1139,7 +1151,12 @@ function PaymentModal({
   const [accountId, setAccountId] = useState("");
   const [label, setLabel] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorState] = useState<string | null>(null);
+  const toastError = useToastSetter("error");
+  const setError = (message: string | null) => {
+    setErrorState(message);
+    toastError(message);
+  };
 
   // Re-seed the amount on open, and default it to the full remainder because
   // settling in full is what happens most of the time. An effect, not a memo:
@@ -1245,8 +1262,6 @@ function PaymentModal({
           <span className="text-[11px] font-medium text-muted-foreground">{t("common.note")}</span>
           <FieldInput value={note} onValueChange={setNote} placeholder={t("common.optional")} />
         </label>
-
-        {error ? <p className="text-[11px] font-medium text-destructive">{error}</p> : null}
       </div>
     </VortexDrawerDialog>
   );
@@ -1272,7 +1287,7 @@ function ReasonModal({
   const { t, lang } = useI18n();
   const ar = lang === "ar";
   const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const setError = useToastSetter("error");
 
   useEffect(() => {
     if (open) {
@@ -1328,7 +1343,6 @@ function ReasonModal({
           placeholder={ar ? "اكتب السبب…" : "Write the reason…"}
         />
       </label>
-      {error ? <p className="mt-2 text-[11px] font-medium text-destructive">{error}</p> : null}
     </VortexDrawerDialog>
   );
 }

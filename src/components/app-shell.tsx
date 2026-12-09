@@ -33,7 +33,6 @@ import { setCompanySettingsCache } from "@/lib/format";
 import { checkBackupReminderStatus } from "@/lib/backup/reminder";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
-import { startAutoBackupScheduler } from "@/lib/backup/auto-scheduler";
 import { useTheme } from "@/lib/theme";
 import { ThemePaletteQuickSwitcher } from "@/components/theme/theme-palette-quick-switcher";
 import { getSidebarSections, type SidebarSection } from "@/lib/navigation";
@@ -304,11 +303,6 @@ const SidebarContents = memo(function SidebarContents({
     () => buildSidebarView(filteredSections, preferences.mode, preferences.focusGroup),
     [filteredSections, preferences.focusGroup, preferences.mode],
   );
-
-  // مجدول النسخ الاحتياطي التلقائي — يعمل مرة واحدة عند إقلاع التطبيق
-  useEffect(() => {
-    startAutoBackupScheduler();
-  }, []);
 
   const activeGroupKey = useMemo(() => {
     return (

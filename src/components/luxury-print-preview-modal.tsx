@@ -39,7 +39,7 @@ import type { UnifiedDocumentData, InvoiceTemplateId } from "@/lib/templates";
 
 export type LuxuryPaperFormat = PrintPaperId;
 import type { InvoiceDoc } from "@/lib/pdf";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export type PrintMethodType = "thermal" | "page";
 
@@ -830,13 +830,13 @@ export function LuxuryPrintPreviewModal({
                     <div className="grid grid-cols-2 gap-2">
                       {(isThermal
                         ? [
-                            { id: "milling-thermal", label: "سند خدمة حراري" },
+                            { id: "milling-thermal", label: "فاتورة استلام وتسليم حرارية" },
                             { id: "thermal-milling", label: "إيصال حراري مفصّل" },
                             { id: "thermal", label: "إيصال حراري مختصر" },
                             { id: "thermal-qr", label: "إيصال حراري برمز QR" },
                           ]
                         : [
-                            { id: "milling-master", label: "سند خدمة وتسليم" },
+                            { id: "milling-master", label: "فاتورة استلام وتسليم رسمية" },
                             { id: "elegant", label: "فاتورة مميزة" },
                             { id: "standard", label: "فاتورة قياسية" },
                             { id: "milling-clean", label: "فاتورة مبسطة" },
@@ -936,7 +936,7 @@ export function LuxuryPrintPreviewModal({
                     ? [
                         {
                           id: "milling-thermal",
-                          label: "سند خدمة حراري",
+                          label: "فاتورة استلام وتسليم حرارية",
                           icon: <Scale className="h-4 w-4" />,
                         },
                         {
@@ -954,7 +954,7 @@ export function LuxuryPrintPreviewModal({
                     : [
                         {
                           id: "milling-master",
-                          label: "سند خدمة وتسليم",
+                          label: "فاتورة استلام وتسليم رسمية",
                           icon: <Scale className="h-4 w-4" />,
                         },
                         {

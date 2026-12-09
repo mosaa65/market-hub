@@ -33,7 +33,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   ShieldCheck,
   Trash2,
@@ -69,6 +69,7 @@ import { cn } from "@/lib/utils";
 import { CountrySelector } from "@/components/country-selector";
 import { DEFAULT_COUNTRY, Country } from "@/lib/country-data";
 import { formatPhoneE164, phoneToAuthEmail } from "@/lib/phone-utils";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 const STORE_ROLES = ["owner", "manager", "accountant", "cashier", "warehouse"] as const;
 type StoreRole = (typeof STORE_ROLES)[number];
@@ -323,7 +324,8 @@ function UsersPage() {
   }
 
   async function removeStoreRole(id: string) {
-    if (!confirm(isAr ? "هل تريد إزالة هذا الدور عن الموظف؟" : "Remove role?")) return;
+    if (!(await confirmAction(isAr ? "هل تريد إزالة هذا الدور عن الموظف؟" : "Remove role?")))
+      return;
     const { error } = await supabase.from("user_roles").delete().eq("id", id);
     if (error) return toast.error(error.message);
     toast.success(isAr ? "تم حذف الدور" : "Role removed");
@@ -337,7 +339,7 @@ function UsersPage() {
       );
     }
     if (
-      !confirm(
+      !(await confirmAction(
         active
           ? isAr
             ? "إعادة تفعيل هذا المستخدم؟ سيستعيد وصوله بنفس الحساب وبياناته."
@@ -345,7 +347,7 @@ function UsersPage() {
           : isAr
             ? "تعطيل هذا المستخدم؟ سيتم إيقاف وصوله مع الاحتفاظ ببياناته وسجلاته بالكامل."
             : "Disable this user? Access is revoked but all data and history is kept.",
-      )
+      ))
     )
       return;
 
@@ -539,11 +541,11 @@ function UsersPage() {
 
   async function revokePlatformAdmin(adminRecordId: string) {
     if (
-      !confirm(
+      !(await confirmAction(
         isAr
           ? "هل أنت متأكد من إلغاء صلاحية مدير المنصة لهذا المستخدم؟"
           : "Revoke Platform Admin privileges?",
-      )
+      ))
     )
       return;
     const { error } = await (supabase as any)

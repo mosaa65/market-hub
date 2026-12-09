@@ -5,7 +5,7 @@ import { Printer, Barcode as BarcodeIcon, Search, Camera, Plus, Wand2 } from "lu
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { money } from "@/lib/format";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { QuantityInput } from "@/components/ui/quantity-input";

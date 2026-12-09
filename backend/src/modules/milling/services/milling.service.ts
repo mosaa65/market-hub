@@ -162,7 +162,10 @@ export class MillingService {
       const allowsNegative = await this.custodyRepo.companyAllowsNegativeCustodyDelivery(tx);
 
       // B6: الحاجب بالوزن والأكياس معًا — يفشل إن لم يكن كلاهما كافياً، إلا عند تفعيل التسليم السالب.
-      if (!allowsNegative && (currentBalance.kg < input.kg || (input.bags > 0 && currentBalance.bags < input.bags))) {
+      if (
+        !allowsNegative &&
+        (currentBalance.kg < input.kg || (input.bags > 0 && currentBalance.bags < input.bags))
+      ) {
         throw new BusinessRuleError(
           `رصيد الأمانات المتاح للتسليم غير كافٍ: المتاح (${currentBalance.kg} كجم / ${currentBalance.bags} كيس)، المطلوب (${input.kg} كجم / ${input.bags} كيس)`,
         );
@@ -368,7 +371,10 @@ export class MillingService {
           doc.warehouse_id,
           line.itemId,
         );
-        if (!allowsNegative && (balance.kg < line.kg || (line.bags > 0 && balance.bags < line.bags))) {
+        if (
+          !allowsNegative &&
+          (balance.kg < line.kg || (line.bags > 0 && balance.bags < line.bags))
+        ) {
           throw new BusinessRuleError(
             `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح (${balance.kg} كجم / ${balance.bags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
           );

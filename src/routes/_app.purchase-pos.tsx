@@ -32,7 +32,7 @@ import { usePurchasePosRealtime } from "@/domains/pos/realtime/pos-realtime";
 import { todayKey } from "@/lib/time/business-date";
 import { PageGuideButton, type PageGuideConfig } from "@/components/page-guide";
 import { DollarSign, Archive, Zap, Truck } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { BarcodeScanner } from "@/components/barcode-scanner";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { useKeyboardWedge } from "@/hooks/use-keyboard-wedge";
@@ -80,6 +80,10 @@ import { useCompanyCurrency } from "@/hooks/use-company-currency";
 
 export const Route = createFileRoute("/_app/purchase-pos")({
   head: () => ({ meta: [{ title: "نقطة المشتريات — فورتيكس ERP" }] }),
+  validateSearch: (search: Record<string, unknown>): { supplierId?: string } => ({
+    supplierId:
+      typeof search.supplierId === "string" && search.supplierId ? search.supplierId : undefined,
+  }),
   component: () => (
     <ModuleGuard moduleId="purchases">
       <PurchasePOSPage />
@@ -334,7 +338,8 @@ function PurchasePOSPage() {
   const [compatibilities, setCompatibilities] = useState<Compatibility[]>([]);
 
   const [warehouseId, setWarehouseId] = useState<string>("");
-  const [supplierId, setSupplierId] = useState<string>("");
+  const { supplierId: preselectedSupplierId } = Route.useSearch();
+  const [supplierId, setSupplierId] = useState<string>(preselectedSupplierId ?? "");
   const [search, setSearch] = useState("");
   const [catalogSort, setCatalogSort] = useState("name_asc");
   const [catalogTableSort, setCatalogTableSort] = useState<{

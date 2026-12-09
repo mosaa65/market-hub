@@ -344,7 +344,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("فيصل الجماعي"));
     assert.ok(!rendered.text.includes("Invalid Date"));
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10"));
+    assert.ok(rendered.text.includes("حبوب بُر سمراء كيس 50 كيلوجرام: 10 (500 كجم)"));
     assert.ok(!rendered.text.includes("المتبقي طرفنا: 40"));
     assert.ok(rendered.text.includes("كشف رصيد الحبوب والمطحونات المتبقي طرفنا"));
     assert.ok(rendered.text.includes("دقيق بر فاخر: 40 (2,000 كجم)"));
@@ -386,7 +386,7 @@ describe("Communication Engine — Template Engine & Styles", () => {
     assert.ok(rendered.text.includes("REC-202611-0022"));
     assert.ok(rendered.text.includes("علي محمد"));
     assert.ok(rendered.text.includes("🌾 *الحبوب المستلمة:*"));
-    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10"));
+    assert.ok(rendered.text.includes("بُر أحمر بلدي: 10 (500 كجم)"));
     assert.ok(!rendered.text.includes("بُر أحمر بلدي: 10 كيس"));
     assert.ok(!rendered.text.includes("50 كجم للكيس"));
     assert.ok(!rendered.text.includes("نوفمبر"));
@@ -426,11 +426,10 @@ describe("Communication Engine — Template Engine & Styles", () => {
 
     const rendered = renderMessage(ctx, { forcedStyle: "detailed" });
     assert.ok(rendered.text.includes("📦 *النواتج المسلمة:*"));
-    assert.ok(rendered.text.includes("دقيق بر فاخر: 5"));
+    assert.ok(rendered.text.includes("دقيق بر فاخر: 5 (250 كجم)"));
     assert.ok(!rendered.text.includes("المتبقي طرفنا: 15"));
     assert.ok(!rendered.text.includes(": 5 كيس"));
     assert.ok(!rendered.text.includes("المتبقي طرفنا: 15 كيس"));
-    assert.ok(!rendered.text.includes("250 كجم"));
     assert.ok(!rendered.text.includes("750 كجم"));
     assert.ok(!rendered.text.includes("نوفمبر"));
     assert.ok(rendered.text.includes("2026/11/10"));
@@ -964,5 +963,133 @@ describe("Communication Engine — Clear payment status for every document", () 
     const text = renderMessage(ctx, { forcedStyle: "detailed" }).text;
     assert.ok(text.includes("حالة المستند: تم التسليم"), text);
     assert.ok(!text.includes("حالة السداد"));
+  });
+});
+
+describe("Communication Engine — Audit Fixes & Milling Granular Settings", () => {
+  it("does not duplicate the closing balance in statement_share messages", () => {
+    const ctx = buildUnifiedContext({
+      event: "statement_share",
+      language: "ar",
+      customer: { id: "c-stmt", name: "عميل الكشف", phone: "771234567", balance: 12500 },
+      statement: {
+        periodLabel: "2026/11/01 - 2026/11/30",
+        openingBalance: 5000,
+        totalDebit: 10000,
+        totalCredit: 2500,
+        closingBalance: 12500,
+        transactionsCount: 4,
+      },
+    });
+
+    const text = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("الرصيد الختامي"));
+    assert.ok(!text.includes("الرصيد الإجمالي على حسابكم"));
+  });
+
+  it("shows both ticket number and fee invoice number in milling intake and respects showMillingInvoiceDetails", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_intake",
+      language: "ar",
+      customer: { id: "c-in", name: "أحمد", phone: "771234567", balance: 3000 },
+      milling: {
+        stage: "intake",
+        ticketNumber: "REC-001",
+        invoiceNumber: "INV-MIL-009",
+        date: "2026-12-08",
+        grainLines: [{ name: "قمح بلدي", bags: 6, weightKg: 300 }],
+        serviceLines: [{ name: "أجور طحن", quantity: 6, unit: "كيس", unitPrice: 500, total: 3000 }],
+        subtotal: 3000,
+        grandTotal: 3000,
+        paidAmount: 0,
+        remainingAmount: 3000,
+      },
+    });
+
+    const withInvoice = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(withInvoice.includes("REC-001"));
+    assert.ok(withInvoice.includes("INV-MIL-009"));
+    assert.ok(withInvoice.includes("تفاصيل أجور الطحن"));
+
+    const withoutInvoice = renderMessage(ctx, {
+      forcedStyle: "detailed",
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showMillingInvoiceDetails: false },
+      },
+    }).text;
+    assert.ok(withoutInvoice.includes("REC-001"));
+    assert.ok(!withoutInvoice.includes("INV-MIL-009"));
+    assert.ok(!withoutInvoice.includes("تفاصيل أجور الطحن"));
+  });
+
+  it("highlights negative custody balances separately and respects custody statement settings", () => {
+    const ctx = buildUnifiedContext({
+      event: "milling_delivery",
+      language: "ar",
+      customer: { id: "c-del", name: "خالد", phone: "771234567" },
+      milling: {
+        stage: "delivery",
+        ticketNumber: "DEL-005",
+        date: "2026-12-08",
+        status: "delivered",
+        items: [{ name: "دقيق بر", bags: 5, weightKg: 250 }],
+        includeCustodyStatement: true,
+        fullRemainingBalances: [
+          { name: "دقيق بر", remainingBags: 10, remainingWeightKg: 500, itemClass: "OUTPUT" },
+          { name: "نخالة", remainingBags: -2, remainingWeightKg: -80, itemClass: "OUTPUT" },
+        ],
+      },
+    });
+
+    const full = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(full.includes("⚠️ (رصيد بالسالب)"), full);
+    assert.ok(full.includes("إجمالي المتاح: 10 (500 كجم)"), full);
+    assert.ok(full.includes("إجمالي السالب: -2 (-80 كجم)"), full);
+
+    const noNegative = renderMessage(ctx, {
+      forcedStyle: "detailed",
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showNegativeCustodyBalances: false },
+      },
+    }).text;
+    assert.ok(!noNegative.includes("رصيد بالسالب"));
+    assert.ok(!noNegative.includes("نخالة"));
+    assert.ok(noNegative.includes("دقيق بر: 10 (500 كجم)"));
+
+    const noStatement = renderMessage(ctx, {
+      forcedStyle: "detailed",
+      settings: {
+        ...DEFAULT_COMMUNICATION_SETTINGS,
+        fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showMillingCustodyStatement: false },
+      },
+    }).text;
+    assert.ok(!noStatement.includes("كشف رصيد الحبوب والمطحونات"));
+  });
+
+  it("formats expense_voucher_share cleanly without customer balance duplication", () => {
+    const ctx = buildUnifiedContext({
+      event: "expense_voucher_share",
+      language: "ar",
+      expense: {
+        reference: "EXP-2026-014",
+        date: "2026-12-08",
+        payeeName: "شركة الكهرباء",
+        categoryName: "كهرباء وطاقة",
+        total: 12000,
+        paid: 12000,
+        remaining: 0,
+        method: "cash",
+        description: "فاتورة شهر نوفمبر",
+      },
+    });
+
+    const text = renderMessage(ctx, { forcedStyle: "detailed" }).text;
+    assert.ok(text.includes("EXP-2026-014"));
+    assert.ok(text.includes("شركة الكهرباء"));
+    assert.ok(text.includes("كهرباء وطاقة"));
+    assert.ok(text.includes("فاتورة شهر نوفمبر"));
+    assert.ok(!text.includes("الرصيد الإجمالي على حسابكم"));
   });
 });

@@ -1,21 +1,13 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  Eye,
-  EyeOff,
-  Languages,
-  Moon,
-  Sun,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Languages, Moon, Sun } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { useTheme } from "@/lib/theme";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
+import { useToastMessage } from "@/hooks/use-toast-message";
 import { Button } from "@/components/ui/button";
 import { CountrySelector } from "@/components/country-selector";
 import { DEFAULT_COUNTRY, Country } from "@/lib/country-data";
@@ -169,6 +161,9 @@ function AuthPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<AuthError>(null);
+  // رسائل الدخول (بيانات خاطئة، شبكة، تحقق) تمر عبر محرك الإشعارات الموحد،
+  // ويبقى إبراز الحقل الخاطئ باللون الأحمر في النموذج نفسه.
+  useToastMessage(error?.message, "error", { id: "auth-error" });
   const idInputRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -456,18 +451,6 @@ function AuthPage() {
                 hideLabel={tr("إخفاء كلمة المرور", "Hide password")}
                 capsLabel={tr("زر الأحرف الكبيرة (Caps Lock) مفعّل", "Caps Lock is on")}
               />
-
-              <div aria-live="polite" className="min-h-0">
-                {error && (
-                  <div
-                    role="alert"
-                    className="auth-error flex items-start gap-2 rounded-xl px-3 py-2.5 text-[13px] leading-5"
-                  >
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
-                    <span>{error.message}</span>
-                  </div>
-                )}
-              </div>
 
               <Button
                 type="submit"

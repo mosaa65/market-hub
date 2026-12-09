@@ -82,6 +82,60 @@ services:
       retries: 3
       start_period: 15s
 
+  backup-worker:
+    profiles:
+      - backup
+    build:
+      context: ../backend
+      dockerfile: Dockerfile.backup-worker
+    image: vortex-erp-backup-worker:production
+    container_name: vortex-erp-backup-worker
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env.local-production
+    environment:
+      NODE_ENV: production
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-}
+      SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL in deploy/.env.local-production}
+      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?Set the server-only Supabase secret key}
+      BACKUP_ENCRYPTION_KEY_BASE64: ${BACKUP_ENCRYPTION_KEY_BASE64:-}
+      BACKUP_WORK_DIR: /var/lib/vortex-backups
+      BACKUP_DESTINATION: ${BACKUP_DESTINATION:-both}
+      BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-tenant-backups}
+      BACKUP_STORAGE_PREFIX: ${BACKUP_STORAGE_PREFIX:-system/}
+      BACKUP_FREQUENCY: ${BACKUP_FREQUENCY:-daily}
+      BACKUP_EXECUTION_TIME: ${BACKUP_EXECUTION_TIME:-00:00}
+      BACKUP_TIMEZONE: ${BACKUP_TIMEZONE:-Asia/Aden}
+      BACKUP_WEEKLY_DAY: ${BACKUP_WEEKLY_DAY:-0}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-all}
+      BACKUP_RUN_ONCE: ${BACKUP_RUN_ONCE:-false}
+      RESTORE_ADMIN_DATABASE_URL: ${RESTORE_ADMIN_DATABASE_URL:-}
+      RESTORE_STAGING_DB_NAME: ${RESTORE_STAGING_DB_NAME:-vortex_restore_staging}
+      RESTORE_STAGING_STORAGE_BUCKET: ${RESTORE_STAGING_STORAGE_BUCKET:-}
+      RESTORE_ALLOW_PRODUCTION: ${RESTORE_ALLOW_PRODUCTION:-false}
+    volumes:
+      - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups
+    networks:
+      - supabase_backend
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "const fs=require('node:fs');const p='/var/lib/vortex-backups/.backup-worker-health.json';try{const s=JSON.parse(fs.readFileSync(p,'utf8'));process.exit(Date.now()-Date.parse(s.checked_at)<120000?0:1)}catch{process.exit(1)}"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
 networks:
   app_private:
   # The official self-hosted Supabase Compose project creates this network

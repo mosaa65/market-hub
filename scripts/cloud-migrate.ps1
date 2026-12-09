@@ -29,4 +29,4 @@ $env:CLOUD_PUSH_AUTO_CONFIRM = "1"
 Write-Host "[OK] سيُستخدم SUPABASE_DB_URL من .env" -ForegroundColor Green
 Write-Host "[GO] تطبيق الترحيلات على مشروع Supabase السحابي (vortex-mill)..." -ForegroundColor Cyan
 
-& (Join-Path $PSScriptRoot "push-cloud.ps1") -ProjectRef "kwzqvgdyadylwnvjghqn"
+& (Join-Path $PSScriptRoot "push-cloud.ps1") -ProjectRef "lnpyovtnedqrmxtrojjs"

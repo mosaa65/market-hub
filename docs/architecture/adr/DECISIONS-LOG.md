@@ -1146,3 +1146,59 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
   الاختبارات التكافؤية القديمة (phase4/phase9) تتخطى الجانب القديم عبر fnExists.
 - اختبار تكافؤ حي للمرحلة 15 يبقى مرشحًا للتشغيل على قاعدة 5433 (غير عاملة
   على هذا الجهاز حاليًا)، على غرار 13د.
+
+## HR — المرحلة 6: محاسبة الرواتب (2026-12-09)
+
+### ما أُنجز
+- **المخطط (6أ):** `20261209000007_hr_payroll_accounting_foundation.sql` (حسابات
+  2222–2229/1232/5241/4912، `journal_lines.cost_center_id/project_id`،
+  `hr_ledger_account_mappings`) + إصلاح ضوابط `20261209000008_hr_payroll_accounting_guards.sql`
+  (فرادة `hr_payroll_run`، دور `EOS_EXPENSE`، وضمان قبول `EMPLOYEE` **إن كان**
+  هناك CHECK على `partner_type` — لا نضيف قيداً جديداً على مخطط حر).
+  ملاحظة مهمة: وحدات الخزينة/المبيعات تكتب `partner_type` بحروف **صغيرة**
+  (`customer`/`supplier`)؛ أي قيد مستقبلي يجب أن يقبلها، وإلا كسر ترحيلها.
+
+### إعادة ترقيم ترحيلات HR (دمج origin/main)
+- دمج `origin/main` (10 كوميتات: milling, notifications, records views, printing, settings)
+  لم يتعارض نصياً مع عمل HR، لكنه استخدم نفس بادئات الإصدار `20261207000002/3`.
+  أُعيد ترقيم ترحيلات HR إلى `20261209000002…000008` بترتيب تسلسلي سليم
+  (foundation → contracts → attendance → leave → payroll → accounting foundation → guards)،
+  و`disable_unsafe_backup_rpcs` يبقى `20261209000001`. لا تغيير في المحتوى.
+- لم يُنفَّذ أي ترحيل على قاعدة البيانات بعد، فإعادة الترقيم آمنة بلا أثر.
+- **الترحيل (6ب):** `payroll-posting.service.ts` + `payroll-accounting.repository.ts`.
+  - P-01 استحقاق: قيد واحد لكل تشغيلة، `source_type='hr_payroll_run'`, `isSystem=true`.
+  - توزيع مراكز التكلفة: مدين واحد لكل مركز على 5221 و5231.
+  - كل سطور الموظف (صافي/تأمينات/ضريبة/قرض) تحمل `partner_type='EMPLOYEE'`.
+  - P-07 عكس: `reverseJournalEntryInner` بسبب مطلوب؛ محجوب عند أي دفع.
+  - P-05 صرف قرض، P-03/P-04 تسوية قانونية، P-06 مخصص وتسوية نهاية الخدمة.
+  - التحقق قبل الكتابة: إجماليات التشغيلة = إجماليات القيد؛ توازن؛ `assertPeriodOpen`.
+  - idempotency: إعادة الترحيل تُرجع القيد القائم؛ فهرس فريد في القاعدة.
+- **الواجهة:** أزرار ترحيل/عكس في مساحة عمل التشغيلة، بطاقة القيد (استحقاق/عكس)
+  مع المدين والدائن والتوازن، صفحة ربط الحسابات `/hr/payroll/ledger`.
+
+### قرارات
+- **لا نُضيف دور `hr`** إلى `app_role`؛ الصلاحيات تُفرض عبر القدرات (ADR-005).
+- **الرابط بين الرواتب والمصروفات يبقى كما هو:** الرواتب ليست مستند مصروف.
+- **الكود لا يُحفظ في البرنامج:** كل الحسابات تُقرأ من `hr_ledger_account_mappings`.
+- **الترحيل نظامي:** `isSystem=true` يتجاوز فحص دور القيد اليدوي في المحاسبة،
+  والتحويل يمرّ عبر `HrAuthService` أولاً (`hr.payroll.post`).
+
+### بوابات المرحلة 6
+- اختبارات بناء القيود `payroll.posting.test.ts` (24) + `payroll.accounting.test.ts` (42) + `payroll.rules.test.ts` (28) خضراء.
+- `tsc` للباك إند والواجهة: 0 أخطاء.
+- `eslint .`: 0 أخطاء، 154 تحذيراً سابقاً.
+
+### دمج origin/main (2026-12-09)
+- `main` صار أصل كل عمل origin (10 كوميتات: milling editing revisions, notifications/messages,
+  backup & restore, records views, printing template catalog/settings rebuild, settings sections)
+  **بلا فقد** — `git rev-list HEAD..origin/main = 0`، وكل كوميتات origin أصبحت ancestor.
+- لا تعارض نصي؛ التعديلات تلامست فقط في `nest-client.ts`, `i18n.tsx`, `route-registry.ts`
+  (دمج تلقائي)، وتحقّقنا أن لا سطر من origin ولا سطر HR فُقد.
+- عولج:
+  - تصادم إصدارات الترحيل `20261207000002/3` بإعادة ترقيم ترحيلات HR.
+  - إضافة مفاتيح الترجمة الإنجليزية لعقد الرواتب/الربط (الأرابي فقط كان موجوداً).
+  - إصلاح خطأ سابق في origin: استيراد ناقص `openPrintWindow` في `templates/index.ts`.
+  - تنسيق (Prettier) لملفات origin الجديدة (milling/communication/expenses/settings) — لا تغيير منطق.
+  - حذف أصل `lint.json` مودع بالخطأ في main.
+- كتابة `scripts/check-migrations-order.mjs` لفحص الترتيب/التكرار (75 ملفاً، 0 تكرر).
+- **لم يُنفَّذ أي ترحيل على قاعدة البيانات** حتى الآن.

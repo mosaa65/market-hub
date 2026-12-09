@@ -44,7 +44,7 @@ import {
 } from "@/functions/expenses/expense-settings";
 import { useI18n } from "@/lib/i18n";
 import { toLegacyPaymentValue } from "@/lib/payments/payment-methods";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   EMPTY_EXPENSE_FILTERS,
   expenseKeys,
