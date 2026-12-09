@@ -1,5 +1,8 @@
 param(
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Non-interactive apply for automation/CI. Still runs every safety check
+    # (Docker target, supabase_admin identity, duplicate/unknown version guard).
+    [switch]$Yes
 )
 
 Set-StrictMode -Version Latest
@@ -32,10 +35,30 @@ function Read-EnvValue([string]$Path, [string]$Name) {
 }
 
 function Invoke-Docker([string[]]$Arguments) {
-    $output = & docker @Arguments 2>&1
-    $exitCode = $LASTEXITCODE
+    # Windows PowerShell 5.1: redirecting a native command's stderr with 2>&1
+    # wraps each stderr line in a NativeCommandError record, and with
+    # $ErrorActionPreference = 'Stop' that throws *before* we can inspect the
+    # exit code. psql legitimately writes NOTICE/WARNING lines to stderr on a
+    # fully successful run, so we must capture stderr as plain text instead
+    # of letting it terminate the script.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $raw = @(& docker @Arguments 2>&1)
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+
+    # Normalize: ErrorRecord -> its message text; everything else -> string.
+    $output = @($raw | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() }
+        else { [string]$_ }
+    })
+
     if ($exitCode -ne 0) {
-        throw "Docker command failed: docker $($Arguments -join ' ')`n$($output -join "`n")"
+        throw "Docker command failed (exit $exitCode): docker $($Arguments -join ' ')`n$($output -join "`n")"
     }
     return $output
 }
@@ -123,7 +146,11 @@ if ($DryRun) {
     return
 }
 
-$confirmation = Read-Host "Type APPLY LOCAL ADMIN MIGRATIONS to continue"
+$confirmation = if ($Yes) {
+    "APPLY LOCAL ADMIN MIGRATIONS"
+} else {
+    Read-Host "Type APPLY LOCAL ADMIN MIGRATIONS to continue"
+}
 if ($confirmation -cne "APPLY LOCAL ADMIN MIGRATIONS") {
     throw "Cancelled; no migrations were applied."
 }

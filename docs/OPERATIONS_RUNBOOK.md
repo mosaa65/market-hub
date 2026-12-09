@@ -146,7 +146,15 @@ npm run db:selfhosted:migrate:admin:local -- -DryRun
 npm run db:selfhosted:migrate:admin:local
 ```
 
+وللتطبيق غير التفاعلي (سكربتات/CI) مع تمرير كل الفحوص الأمنية نفسها:
+
+```powershell
+npm run db:selfhosted:migrate:admin:local -- -Yes
+```
+
 يتحقق المشغّل من أن الجلسة الفعلية هي `supabase_admin`، ويرفض أرقام الإصدارات المكررة أو سجلًا غير متوافق قبل أي تعديل. لا يحتاج إلى تغيير عضوية الأدوار.
+
+> **ملاحظة توافق Windows PowerShell 5.1:** المشغّل يلتقط `stderr` من `psql` كنصّ عادي (لا كخطأ). سطور `NOTICE` (مثل `schema "supabase_migrations" already exists, skipping`) طبيعية ولا تعني فشلاً، ولا توقف التطبيق. أصلح هذا في `scripts/push-local-admin-migrations.ps1` بعد أن كان `2>&1` مع `$ErrorActionPreference='Stop'` يرمي `NativeCommandError` بعد نجاح الترحيل فعلياً.
 
 ### ج. استعراض سجل الترحيلات المطبقة:
 ```powershell
