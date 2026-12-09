@@ -4,8 +4,8 @@ import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
 import { ModuleGuard, useModules } from "@/lib/modules";
-import { createFileRoute, Link, useNavigate, redirect } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, useCallback } from "react";
+import { createFileRoute, Link, useNavigate, useSearch, redirect } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingCart,
@@ -87,6 +87,10 @@ import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-vouc
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 
 export const Route = createFileRoute("/_app/purchases")({
+  validateSearch: (search: Record<string, unknown>): { invoiceId?: string } => ({
+    // يفتح نافذة تفاصيل فاتورة شراء محددة مباشرة (مثلاً من ملف المورد).
+    invoiceId: typeof search.invoiceId === "string" ? search.invoiceId : undefined,
+  }),
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="purchases">
@@ -356,6 +360,34 @@ function PurchasesPage() {
 
   // Centralized Purchases Realtime subscription via RealtimeManager
   usePurchasesRealtime({ queryKey: purchaseKeys.list() });
+
+  /*
+   * فتح فاتورة شراء بعينها من رابط خارجي (`/purchases?invoiceId=`). نجلبها
+   * مباشرة بدل انتظار ظهورها ضمن آخر 200 فاتورة، ثم نزيل المعامل حتى لا تُفتح
+   * مجدداً عند إغلاق النافذة أو تحديث الصفحة.
+   */
+  const { invoiceId: searchInvoiceId } = useSearch({ from: "/_app/purchases" });
+  const handledInvoiceIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!searchInvoiceId || handledInvoiceIdRef.current === searchInvoiceId) return;
+    handledInvoiceIdRef.current = searchInvoiceId;
+    void (async () => {
+      const { data, error } = await supabase
+        .from("purchase_invoices")
+        .select(
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,suppliers(name,phone),warehouses(name,name_ar)",
+        )
+        .eq("id", searchInvoiceId)
+        .maybeSingle();
+      if (!error && data) void openInvoice(data as unknown as Invoice);
+      navigate({
+        to: "/purchases",
+        search: (prev: Record<string, unknown>) => ({ ...prev, invoiceId: undefined }),
+        replace: true,
+      } as never);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInvoiceId]);
 
   async function openInvoice(inv: Invoice) {
     setSelected(inv);
