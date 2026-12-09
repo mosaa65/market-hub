@@ -179,12 +179,14 @@ function DocumentRow({
       )}
       <td className="px-3 py-2.5 text-end whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
         <div className="inline-flex items-center gap-1">
-          {canEdit && doc.status === "RECEIVED" && (
+          {canEdit && !["cancelled", "draft", "reversed"].includes(invoice?.status ?? "") && (
             <button
               type="button"
               onClick={() => onEdit(doc)}
               className="grid size-7 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
-              title="تعديل سند الاستلام"
+              title={
+                doc.status === "RECEIVED" ? "تعديل سند الاستلام والأجور" : "تعديل فاتورة الأجور فقط"
+              }
             >
               <Pencil className="size-3.5" />
             </button>
@@ -226,7 +228,7 @@ export function MillingDocumentsBoard({
   const [revisionsDoc, setRevisionsDoc] = useState<MillingServiceDocument | null>(null);
 
   const docs = useQuery({
-    queryKey: ["milling", "documents-board", focus],
+    queryKey: ["milling", "documents-board", focus, status, search, defaultCustomerId ?? "all"],
     queryFn: () =>
       fetchMillingDocuments({
         status: status as any,

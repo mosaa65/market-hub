@@ -363,6 +363,19 @@ export function SalesInvoiceComposer({
     getSaleEditContext(editInvoiceId)
       .then((ctx) => {
         if (cancelled) return;
+        if (ctx.linkedMillingDocument?.id) {
+          toast.info(
+            isRtl
+              ? "يتم التوجيه إلى شاشة الاستلام والأجور لتعديل فاتورة المطحنة"
+              : "Redirecting to Milling Intake & Fees editor",
+          );
+          void navigate({
+            to: "/milling/intake",
+            search: { editId: ctx.linkedMillingDocument.id } as any,
+            replace: true,
+          });
+          return;
+        }
         setEditContext(ctx);
         if (ctx.invoice.warehouse_id) {
           setWarehouseId(ctx.invoice.warehouse_id);

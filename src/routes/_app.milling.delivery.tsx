@@ -177,13 +177,13 @@ function MillingDeliveryPage() {
     },
   });
 
-  // تعيين المستودع الافتراضي
+  // تعيين المستودع الافتراضي (عند الإنشاء فقط)
   useEffect(() => {
-    if (warehouseId) return;
+    if (warehouseId || isEditMode) return;
     const list = warehouses.data ?? [];
     const preferred = list.find((w) => w.is_default) ?? list[0];
     if (preferred) setWarehouseId(preferred.id);
-  }, [warehouses.data, warehouseId]);
+  }, [warehouses.data, warehouseId, isEditMode]);
 
   // جلب سياق تعديل سند التسليم
   const editContextQuery = useQuery({
@@ -223,6 +223,9 @@ function MillingDeliveryPage() {
   const isCustomerLocked = Boolean(
     isEditMode && editContextQuery.data?.voucher?.milling_document_id,
   );
+  const isEditLoadingOrWaiting =
+    isEditMode &&
+    (editContextQuery.isLoading || (editContextQuery.isSuccess && hydratedEditId !== editId));
 
   // أرصدة منتجات العميل المتاحة
   const balances = useQuery({
@@ -276,13 +279,48 @@ function MillingDeliveryPage() {
     );
   }, [effectiveBalances, allowNegativeCustodyDelivery]);
 
+  const effectiveCustomers = useMemo(() => {
+    const base = customers.data ?? [];
+    const v = editContextQuery.data?.voucher;
+    if (!isEditMode || !v?.customer_id || base.some((c) => c.id === v.customer_id)) {
+      return base;
+    }
+    return [
+      ...base,
+      {
+        id: v.customer_id,
+        name: v.customer_name || "عميل غير نشط",
+        phone: null,
+        balance: 0,
+        is_system: false,
+      },
+    ];
+  }, [customers.data, isEditMode, editContextQuery.data]);
+
+  const effectiveWarehouses = useMemo(() => {
+    const base = warehouses.data ?? [];
+    const v = editContextQuery.data?.voucher;
+    if (!isEditMode || !v?.warehouse_id || base.some((w) => w.id === v.warehouse_id)) {
+      return base;
+    }
+    return [
+      ...base,
+      {
+        id: v.warehouse_id,
+        name: v.warehouse_name || "مستودع غير نشط",
+        name_ar: v.warehouse_name || "مستودع غير نشط",
+        is_default: false,
+      },
+    ];
+  }, [warehouses.data, isEditMode, editContextQuery.data]);
+
   const selectedCustomer = useMemo(
-    () => (customers.data ?? []).find((c) => c.id === customerId),
-    [customers.data, customerId],
+    () => effectiveCustomers.find((c) => c.id === customerId),
+    [effectiveCustomers, customerId],
   );
   const selectedWarehouse = useMemo(
-    () => (warehouses.data ?? []).find((w) => w.id === warehouseId),
-    [warehouses.data, warehouseId],
+    () => effectiveWarehouses.find((w) => w.id === warehouseId),
+    [effectiveWarehouses, warehouseId],
   );
   const warehouseName = selectedWarehouse?.name_ar || selectedWarehouse?.name || "المستودع الرئيسي";
 
@@ -430,13 +468,15 @@ function MillingDeliveryPage() {
 
   // التحقق من تجاوز الكمية المتاحة
   const hasOverdeliver = useMemo(() => {
+    if (allowNegativeCustodyDelivery) return false;
     return lines.some((l) => {
       if (!l.itemId) return false;
-      const b = balanceFor(l.itemId);
-      if (!b) return false;
       const bBags = Number(l.bags) || 0;
       const bKg = Number(l.kg) || 0;
-      return !allowNegativeCustodyDelivery && (bBags > b.bags_balance || bKg > b.kg_balance);
+      if (bBags <= 0 && bKg <= 0) return false;
+      const b = balanceFor(l.itemId);
+      if (!b) return true;
+      return bBags > Number(b.bags_balance) + 0.0005 || bKg > Number(b.kg_balance) + 0.0005;
     });
   }, [lines, available, allowNegativeCustodyDelivery]);
 
@@ -446,7 +486,12 @@ function MillingDeliveryPage() {
     !negativeCustody.isLoading &&
     !hasOverdeliver &&
     parsedLines.length > 0 &&
-    (!isEditMode || (canEditMilling && !isEditBlocked && !editContextQuery.isLoading)),
+    (!isEditMode ||
+      (canEditMilling &&
+        hydratedEditId === editId &&
+        !isEditBlocked &&
+        !editContextQuery.isLoading &&
+        !editContextQuery.isError)),
   );
 
   const editMutation = useMutation({
@@ -686,6 +731,45 @@ function MillingDeliveryPage() {
               <span>العودة لسجلات المطحنة</span>
             </Link>
           </div>
+        ) : isEditMode && editContextQuery.isError ? (
+          <div className="m-auto max-w-md rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center space-y-3">
+            <AlertCircle className="mx-auto size-8 text-rose-500" />
+            <h3 className="text-base font-black text-foreground">
+              تعذر تحميل بيانات سند التسليم للتعديل
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {editContextQuery.error instanceof Error
+                ? editContextQuery.error.message
+                : "حدث خطأ أثناء جلب سياق سند التسليم من الخادم."}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void editContextQuery.refetch()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground cursor-pointer"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>إعادة المحاولة</span>
+              </button>
+              <Link
+                to="/milling/records"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground"
+              >
+                <ArrowRight className="size-3.5" />
+                <span>العودة لسجلات المطحنة</span>
+              </Link>
+            </div>
+          </div>
+        ) : isEditLoadingOrWaiting ? (
+          <div className="m-auto max-w-md rounded-2xl border border-border/80 bg-card p-8 text-center space-y-3 shadow-xs">
+            <RefreshCw className="mx-auto size-8 animate-spin text-emerald-600" />
+            <h3 className="text-sm font-black text-foreground">
+              جارٍ تحميل بيانات سند التسليم وأرصدة الأمانات...
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              يتم استرجاع بيانات العميل والمستودع والأصناف وسجل المراجعات.
+            </p>
+          </div>
         ) : (
           <>
             {/* شريط وضع تعديل سند التسليم */}
@@ -707,12 +791,6 @@ function MillingDeliveryPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {editContextQuery.isLoading && (
-                    <span className="text-muted-foreground flex items-center gap-1">
-                      <RefreshCw className="size-3 animate-spin" />
-                      جارٍ التحميل...
-                    </span>
-                  )}
                   <button
                     type="button"
                     onClick={() => setRevisionsDrawerOpen(true)}
@@ -797,13 +875,13 @@ function MillingDeliveryPage() {
                         )}
                       >
                         <PartyPicker
-                          options={customers.data ?? []}
+                          options={effectiveCustomers}
                           value={customerId}
                           onChange={(nextId) => {
                             setCustomerId(nextId);
                             setLines([]);
                           }}
-                          autoFocus
+                          autoFocus={!isCustomerLocked}
                           onSelectForward={() => {
                             searchInputRef.current?.focus();
                             searchInputRef.current?.select();
@@ -833,7 +911,7 @@ function MillingDeliveryPage() {
                       </label>
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <WarehousePicker
-                          options={(warehouses.data ?? []).map((w) => ({
+                          options={effectiveWarehouses.map((w) => ({
                             id: w.id,
                             name: w.name,
                             name_ar: w.name_ar,
@@ -842,6 +920,7 @@ function MillingDeliveryPage() {
                           value={warehouseId}
                           onChange={setWarehouseId}
                           lang={lang}
+                          disabled={isEditBlocked}
                           dataFormNav={false}
                           onAddNew={() => setQuickWarehouseOpen(true)}
                           className="h-10 min-w-0 flex-1 rounded-2xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
@@ -1091,12 +1170,23 @@ function MillingDeliveryPage() {
                       <div className="space-y-2">
                         {lines.map((line, idx) => {
                           const b = balanceFor(line.itemId);
+                          const ctxLine = isEditMode
+                            ? editContextQuery.data?.lines?.find((cl) => cl.item_id === line.itemId)
+                            : undefined;
+                          const itemName = b?.name_ar || ctxLine?.item_name || "صنف ناتج";
+                          const itemClass = b?.item_class || ctxLine?.item_class || "FINISHED_GOOD";
                           const balBags = Number(b?.bags_balance ?? 0);
                           const balKg = Number(b?.kg_balance ?? 0);
                           const lineBags = Number(line.bags) || 0;
                           const lineKg = Number(line.kg) || 0;
-                          const isOverBags = !allowNegativeCustodyDelivery && lineBags > balBags;
-                          const isOverKg = !allowNegativeCustodyDelivery && lineKg > balKg;
+                          const isOverBags =
+                            !allowNegativeCustodyDelivery &&
+                            lineBags > 0 &&
+                            (!b || lineBags > balBags + 0.0005);
+                          const isOverKg =
+                            !allowNegativeCustodyDelivery &&
+                            lineKg > 0 &&
+                            (!b || lineKg > balKg + 0.0005);
                           const remBags = Math.max(0, balBags - lineBags);
                           const remKg = Math.max(0, balKg - lineKg);
 
@@ -1118,17 +1208,17 @@ function MillingDeliveryPage() {
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5 flex-wrap">
                                       <span className="font-bold text-xs text-foreground truncate">
-                                        {b?.name_ar || "صنف ناتج"}
+                                        {itemName}
                                       </span>
                                       <span
                                         className={cn(
                                           "rounded-full px-1.5 py-0.5 text-[9px] font-bold",
-                                          b?.item_class === "RAW_MATERIAL"
+                                          itemClass === "RAW_MATERIAL"
                                             ? "bg-amber-500/10 text-amber-700 dark:text-amber-300"
                                             : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
                                         )}
                                       >
-                                        {b?.item_class === "RAW_MATERIAL" ? "حبوب خام" : "ناتج طحن"}
+                                        {itemClass === "RAW_MATERIAL" ? "حبوب خام" : "ناتج طحن"}
                                       </span>
                                     </div>
                                   </div>

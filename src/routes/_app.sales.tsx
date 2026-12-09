@@ -149,6 +149,10 @@ interface Invoice {
   last_edit_reason?: string | null;
   customers: CustomerInfo | null;
   warehouses: { name: string; name_ar: string | null } | null;
+  milling_service_documents?:
+    | { id: string; document_number: string; status: string }
+    | Array<{ id: string; document_number: string; status: string }>
+    | null;
 }
 
 interface Line {
@@ -249,6 +253,16 @@ export function SalesPage() {
 
   const openEditInvoice = useCallback(
     (inv: Invoice) => {
+      const linkedMilling = Array.isArray(inv.milling_service_documents)
+        ? inv.milling_service_documents[0]
+        : inv.milling_service_documents;
+      if (linkedMilling?.id) {
+        void navigate({
+          to: "/milling/intake",
+          search: { editId: linkedMilling.id } as any,
+        });
+        return;
+      }
       void navigate({
         to: "/sales-invoice/new",
         search: { editId: inv.id },
@@ -300,7 +314,7 @@ export function SalesPage() {
       const { data, error } = await supabase
         .from("sales_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,balance,is_system),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status)",
         )
         .order("created_at", { ascending: false })
         .range(from, to);
@@ -397,7 +411,7 @@ export function SalesPage() {
       const { data, error } = await supabase
         .from("sales_invoices")
         .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status)",
         )
         .eq("id", searchInvoiceId)
         .maybeSingle();

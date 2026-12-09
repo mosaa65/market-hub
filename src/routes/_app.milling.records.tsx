@@ -211,10 +211,17 @@ export function MillingRecordsPage() {
 
       const allCustodyLines = (rawLines ?? []) as any[];
 
-      // Group custody lines by milling_document_id
+      const docNumberByDocId = new Map<string, string>();
+      for (const doc of (serviceDocs ?? []) as any[]) {
+        if (doc.id && doc.document_number) {
+          docNumberByDocId.set(doc.id, doc.document_number);
+        }
+      }
+
+      // Group custody lines by milling_document_id (for intake & service cycle details)
       const linesByDocId = new Map<string, MillingRecordDetailLine[]>();
-      // Group standalone delivery lines by doc_number
-      const standaloneDeliveriesByDocNum = new Map<string, any[]>();
+      // Collect every delivery voucher (both linked to a milling document and unlinked)
+      const deliveriesByDocKey = new Map<string, any[]>();
 
       for (const line of allCustodyLines) {
         const detailLine: MillingRecordDetailLine = {
@@ -236,10 +243,12 @@ export function MillingRecordsPage() {
           const existing = linesByDocId.get(line.milling_document_id) ?? [];
           existing.push(detailLine);
           linesByDocId.set(line.milling_document_id, existing);
-        } else if (line.entry_type === "DELIVERY" && line.doc_number) {
-          const existing = standaloneDeliveriesByDocNum.get(line.doc_number) ?? [];
+        }
+        if (line.entry_type === "DELIVERY") {
+          const docKey = line.doc_number || line.id;
+          const existing = deliveriesByDocKey.get(docKey) ?? [];
           existing.push(line);
-          standaloneDeliveriesByDocNum.set(line.doc_number, existing);
+          deliveriesByDocKey.set(docKey, existing);
         }
       }
 
@@ -270,11 +279,7 @@ export function MillingRecordsPage() {
         const isDelivered =
           doc.status === "DELIVERED" || totalDeliveredBags > 0 || totalDeliveredKg > 0;
         const recordType: UnifiedMillingRecord["record_type"] =
-          isDelivered && totalIntakeBags > 0
-            ? "INTAKE_DELIVERY"
-            : isDelivered
-              ? "DELIVERY"
-              : "INTAKE";
+          isDelivered && totalIntakeBags > 0 ? "INTAKE_DELIVERY" : "INTAKE";
 
         result.push({
           id: doc.id,
@@ -316,14 +321,14 @@ export function MillingRecordsPage() {
           last_edit_reason: doc.last_edit_reason ?? null,
           edit_type: "milling_intake",
           edit_target_id: doc.id,
-          can_edit: doc.status === "RECEIVED" && inv?.status !== "cancelled",
+          can_edit: !["cancelled", "draft", "reversed"].includes(inv?.status ?? ""),
           lines: docLines,
           raw_service_doc: doc,
         });
       }
 
-      // Process standalone delivery vouchers (from custodyDelivery)
-      for (const [docNum, dLines] of standaloneDeliveriesByDocNum.entries()) {
+      // Process standalone delivery vouchers (linked to a milling document or unlinked)
+      for (const [docKey, dLines] of deliveriesByDocKey.entries()) {
         const first = dLines[0];
         const maxRev = Math.max(1, ...dLines.map((l) => Number(l.revision_count ?? 1)));
         const editedLine = dLines.find((l) => l.last_edit_reason || l.last_edited_at) ?? first;
@@ -343,10 +348,15 @@ export function MillingRecordsPage() {
         const totalBags = lines.reduce((s, l) => s + l.bags_out, 0);
         const totalKg = lines.reduce((s, l) => s + l.kg_out, 0);
         const names = Array.from(new Set(lines.map((l) => l.item_name))).join("، ");
+        const docNumber = first.doc_number || `DEL-${first.id.slice(0, 8)}`;
+        const linkedMillingDocNumber = first.milling_document_id
+          ? (docNumberByDocId.get(first.milling_document_id) ?? null)
+          : null;
 
         result.push({
-          id: first.id,
-          document_number: docNum,
+          id: `delivery-${docKey}`,
+          document_number: docNumber,
+          linked_milling_doc_number: linkedMillingDocNumber,
           record_type: "DELIVERY",
           status: "DELIVERED",
           created_at: first.created_at,
@@ -383,7 +393,7 @@ export function MillingRecordsPage() {
           last_edited_at: editedLine.last_edited_at ?? null,
           last_edit_reason: editedLine.last_edit_reason ?? null,
           edit_type: "milling_delivery",
-          edit_target_id: docNum,
+          edit_target_id: first.doc_number || first.id,
           can_edit: true,
           lines,
           raw_service_doc: null,
@@ -434,15 +444,14 @@ export function MillingRecordsPage() {
 
       if (r.record_type === "INTAKE" || r.record_type === "INTAKE_DELIVERY") {
         intakeCount++;
+        totalIntakeBags += r.total_intake_bags;
+        totalIntakeKg += r.total_intake_kg;
       }
-      if (r.record_type === "DELIVERY" || r.record_type === "INTAKE_DELIVERY") {
+      if (r.record_type === "DELIVERY") {
         deliveryCount++;
+        totalDeliveredBags += r.total_delivered_bags;
+        totalDeliveredKg += r.total_delivered_kg;
       }
-
-      totalIntakeBags += r.total_intake_bags;
-      totalIntakeKg += r.total_intake_kg;
-      totalDeliveredBags += r.total_delivered_bags;
-      totalDeliveredKg += r.total_delivered_kg;
     }
 
     return {
@@ -478,8 +487,7 @@ export function MillingRecordsPage() {
    */
   const rowMatchesStatusTab = (r: UnifiedMillingRecord, tab: StatusTab) => {
     if (tab === "intake") return r.record_type === "INTAKE" || r.record_type === "INTAKE_DELIVERY";
-    if (tab === "delivery")
-      return r.record_type === "DELIVERY" || r.record_type === "INTAKE_DELIVERY";
+    if (tab === "delivery") return r.record_type === "DELIVERY";
     if (tab === "unpaid") return r.remaining > 0;
     if (tab === "paid") return r.total > 0 && r.remaining <= 0;
     return true;
@@ -645,6 +653,16 @@ export function MillingRecordsPage() {
     setCopiedDocId(id);
     toast.success(isRtl ? `تم نسخ رقم المستند: ${docNum}` : `Copied document number: ${docNum}`);
     setTimeout(() => setCopiedDocId(null), 2000);
+  };
+
+  const getEditLabel = (r: UnifiedMillingRecord) => {
+    if (r.edit_type === "milling_delivery") {
+      return isRtl ? "تعديل سند التسليم" : "Edit Delivery Voucher";
+    }
+    if (r.status !== "RECEIVED") {
+      return isRtl ? "تعديل فاتورة الأجور فقط" : "Edit Fee Invoice Only";
+    }
+    return isRtl ? "تعديل السند والأجور" : "Edit Intake & Fee";
   };
 
   const handleEditRecord = (r: UnifiedMillingRecord) => {
@@ -1022,33 +1040,42 @@ export function MillingRecordsPage() {
         header: isRtl ? "نوع السند" : "Type",
         width: "w-[120px]",
         cell: (r) => (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold",
-              r.record_type === "INTAKE"
-                ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                : r.record_type === "DELIVERY"
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                  : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20",
+          <div className="flex flex-col items-start gap-1">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold",
+                r.record_type === "INTAKE"
+                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                  : r.record_type === "DELIVERY"
+                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                    : "bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20",
+              )}
+            >
+              {r.record_type === "INTAKE" ? (
+                <>
+                  <Wheat className="size-3" />
+                  <span>{isRtl ? "استلام" : "Intake"}</span>
+                </>
+              ) : r.record_type === "DELIVERY" ? (
+                <>
+                  <Truck className="size-3" />
+                  <span>{isRtl ? "تسليم" : "Delivery"}</span>
+                </>
+              ) : (
+                <>
+                  <PackageCheck className="size-3" />
+                  <span>{isRtl ? "استلام وتسليم" : "Intake & Delivery"}</span>
+                </>
+              )}
+            </span>
+            {r.linked_milling_doc_number && (
+              <span className="font-mono text-[10px] text-muted-foreground">
+                {isRtl
+                  ? `مستند #${r.linked_milling_doc_number}`
+                  : `#${r.linked_milling_doc_number}`}
+              </span>
             )}
-          >
-            {r.record_type === "INTAKE" ? (
-              <>
-                <Wheat className="size-3" />
-                <span>{isRtl ? "استلام" : "Intake"}</span>
-              </>
-            ) : r.record_type === "DELIVERY" ? (
-              <>
-                <Truck className="size-3" />
-                <span>{isRtl ? "تسليم" : "Delivery"}</span>
-              </>
-            ) : (
-              <>
-                <PackageCheck className="size-3" />
-                <span>{isRtl ? "استلام وتسليم" : "Intake & Delivery"}</span>
-              </>
-            )}
-          </span>
+          </div>
         ),
       },
       {
@@ -1182,7 +1209,7 @@ export function MillingRecordsPage() {
                 size="sm"
                 variant="ghost"
                 tooltip
-                ariaLabel={isRtl ? "تعديل السند" : "Edit Voucher"}
+                ariaLabel={getEditLabel(r)}
                 icon={<Pencil className="text-amber-500" />}
                 round
                 onClick={() => handleEditRecord(r)}
@@ -1492,6 +1519,14 @@ export function MillingRecordsPage() {
                             : isRtl
                               ? "استلام وتسليم موحد"
                               : "Intake & Delivery"}
+                        {r.linked_milling_doc_number && (
+                          <span className="ms-1.5 font-mono text-sky-600 dark:text-sky-400">
+                            ·{" "}
+                            {isRtl
+                              ? `مستند #${r.linked_milling_doc_number}`
+                              : `#${r.linked_milling_doc_number}`}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1619,7 +1654,7 @@ export function MillingRecordsPage() {
                       type="button"
                       onClick={() => handleEditRecord(r)}
                       className="grid size-8 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                      title={isRtl ? "تعديل السند" : "Edit Voucher"}
+                      title={getEditLabel(r)}
                     >
                       <Pencil className="size-3.5" />
                     </button>
@@ -1703,6 +1738,13 @@ export function MillingRecordsPage() {
                         ? `وارد: ${r.total_intake_bags}`
                         : `منصرف: ${r.total_delivered_bags}`}
                     </span>
+                    {r.linked_milling_doc_number && (
+                      <span className="font-mono text-sky-600 dark:text-sky-400">
+                        {isRtl
+                          ? `مستند #${r.linked_milling_doc_number}`
+                          : `#${r.linked_milling_doc_number}`}
+                      </span>
+                    )}
                     <span>📍 {r.warehouse_name}</span>
                     <VortexDateBadge date={r.created_at} variant="subtle" size="sm" />
                   </div>
@@ -1773,7 +1815,7 @@ export function MillingRecordsPage() {
                       type="button"
                       onClick={() => handleEditRecord(r)}
                       className="grid size-8 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                      title={isRtl ? "تعديل السند" : "Edit Voucher"}
+                      title={getEditLabel(r)}
                     >
                       <Pencil className="size-3.5" />
                     </button>

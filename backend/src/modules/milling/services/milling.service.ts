@@ -13,6 +13,7 @@ import {
 } from "../../../core/database/payment-method-resolver";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { AccountingService } from "../../accounting/services/accounting.service";
+import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../../sales/infrastructure/sales.repository";
 import { CustodyRepository, CustodyDocumentRepository } from "../infrastructure/custody.repository";
 import {
@@ -40,6 +41,7 @@ export class MillingService {
     private readonly identityRepo: IdentityRepository,
     private readonly accountingService: AccountingService,
     private readonly salesRepo: SalesRepository,
+    private readonly cacheService: CacheService,
   ) {}
 
   private async assertMillingRole(session: ServerSession, tx: any): Promise<void> {
@@ -393,6 +395,7 @@ export class MillingService {
           referenceNumber: deliveryNumber,
           notes: input.notes ?? `تسليم من مستند ${doc.document_number}`,
           createdBy: session.userId,
+          millingDocumentId: input.documentId,
         });
       }
 
@@ -703,6 +706,7 @@ export class MillingService {
             advanceApplied > 0
               ? `فاتورة خدمة مطحنة رقم: ${invoiceNumber} (مُسوّاة من رصيد دائن: ${advanceApplied})`
               : `فاتورة خدمة مطحنة آجلة رقم: ${invoiceNumber}`,
+          createdAt: input.documentDate ?? null,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
       }
@@ -803,6 +807,9 @@ export class MillingService {
         advanceApplied,
         remaining: finalRemaining,
       };
+    }).then((res) => {
+      if (res.remaining > 0) this.cacheService.delete("catalog:customers");
+      return res;
     });
   }
 
@@ -819,17 +826,21 @@ export class MillingService {
         ? await this.salesRepo.lockSalesInvoiceForEdit(tx, doc.sales_invoice_id)
         : null;
 
-      const [grains, invoiceItems, paymentSplits, blockers, revisions] = await Promise.all([
-        this.custodyDocRepo.getMillingIntakeCustodyLines(tx, documentId),
-        doc.sales_invoice_id
-          ? this.salesRepo.getSalesInvoiceItemsSnapshot(tx, doc.sales_invoice_id)
-          : Promise.resolve([]),
-        doc.sales_invoice_id
-          ? this.salesRepo.getSalesPaymentSplitsSnapshot(tx, doc.sales_invoice_id)
-          : Promise.resolve([]),
-        this.custodyDocRepo.checkMillingIntakeBlockers(tx, documentId, doc, invoice),
-        this.custodyDocRepo.getMillingRevisions(tx, "milling_intake", documentId),
-      ]);
+      const [grains, invoiceItems, paymentSplits, editability, invoiceNetLedgerDebit, revisions] =
+        await Promise.all([
+          this.custodyDocRepo.getMillingIntakeCustodyLines(tx, documentId),
+          doc.sales_invoice_id
+            ? this.salesRepo.getSalesInvoiceItemsSnapshot(tx, doc.sales_invoice_id)
+            : Promise.resolve([]),
+          doc.sales_invoice_id
+            ? this.salesRepo.getSalesPaymentSplitsSnapshot(tx, doc.sales_invoice_id)
+            : Promise.resolve([]),
+          this.custodyDocRepo.evaluateMillingIntakeEditability(tx, documentId, doc, invoice),
+          invoice?.id
+            ? this.custodyDocRepo.getInvoiceNetCustomerLedgerDebit(tx, invoice.id, doc.customer_id)
+            : Promise.resolve(0),
+          this.custodyDocRepo.getMillingRevisions(tx, "milling_intake", documentId),
+        ]);
 
       return {
         document: doc,
@@ -837,7 +848,10 @@ export class MillingService {
         grains,
         invoiceItems,
         paymentSplits,
-        blockers,
+        editMode: editability.editMode,
+        blockers: editability.blockers,
+        custodyLockedReasons: editability.custodyLockedReasons,
+        invoiceNetLedgerDebit,
         revisions,
       };
     });
@@ -892,18 +906,20 @@ export class MillingService {
         throw new BusinessRuleError("لا توجد فاتورة أجور مرتبطة بهذا السند");
       }
 
-      const blockers = await this.custodyDocRepo.checkMillingIntakeBlockers(
+      const editability = await this.custodyDocRepo.evaluateMillingIntakeEditability(
         tx,
         documentId,
         doc,
         invoice,
       );
-      if (blockers.length > 0) {
-        throw new BusinessRuleError(blockers[0]);
+      if (editability.editMode === "blocked") {
+        throw new BusinessRuleError(editability.blockers[0] ?? "لا يمكن تعديل هذا السند");
       }
+      const isFeeOnly = editability.editMode === "fee_only";
 
       const originalDate = (invoice.sale_date || doc.received_at || "").slice(0, 10);
       const targetDate = input.documentDate ? input.documentDate.slice(0, 10) : originalDate;
+      const dateChanged = Boolean(targetDate && targetDate !== originalDate);
       await this.accountingService.assertPeriodOpen(tx, originalDate);
       await this.accountingService.assertPeriodOpen(tx, targetDate);
 
@@ -949,7 +965,6 @@ export class MillingService {
         this.salesRepo.getSalesPaymentSplitsSnapshot(tx, invoice.id),
       ]);
 
-      // حماية رصيد الأمانة: تأكد أن عكس الكميات القديمة (عند تغيير العميل أو خفض الكمية) لن يكسر رصيد العميل
       const oldByItem = new Map<string, { bags: number; kg: number }>();
       for (const og of oldGrains) {
         const cur = oldByItem.get(og.item_id) ?? { bags: 0, kg: 0 };
@@ -964,23 +979,55 @@ export class MillingService {
         cur.kg += Number(ng.kg || 0);
         newByItem.set(ng.itemId, cur);
       }
-      for (const [itemId, oldQty] of oldByItem.entries()) {
-        const bal = await this.custodyRepo.lockCustodyBalance(
-          tx,
-          doc.customer_id,
-          doc.warehouse_id,
-          itemId,
-        );
-        const addBack =
-          input.customerId === doc.customer_id && input.warehouseId === doc.warehouse_id
-            ? (newByItem.get(itemId) ?? { bags: 0, kg: 0 })
-            : { bags: 0, kg: 0 };
-        const projectedKg = bal.kg - oldQty.kg + addBack.kg;
-        const projectedBags = bal.bags - oldQty.bags + addBack.bags;
-        if (projectedKg < -0.0005 || projectedBags < -0.0005) {
+
+      if (isFeeOnly) {
+        if (input.customerId !== doc.customer_id) {
           throw new BusinessRuleError(
-            `لا يمكن تقليل الكمية أو تغيير العميل لأن جزءاً من أمانة هذا الصنف قد تم صرفه أو تسليمه بالفعل`,
+            "تم طحن أو تسليم الحبوب بالفعل — لا يمكن تغيير العميل في وضع تعديل الأجور فقط",
           );
+        }
+        if (input.warehouseId !== doc.warehouse_id) {
+          throw new BusinessRuleError(
+            "تم طحن أو تسليم الحبوب بالفعل — لا يمكن تغيير المستودع في وضع تعديل الأجور فقط",
+          );
+        }
+        if (oldByItem.size !== newByItem.size) {
+          throw new BusinessRuleError(
+            "تم طحن أو تسليم الحبوب بالفعل — لا يمكن تعديل أصناف أو كميات الحبوب المستلمة",
+          );
+        }
+        for (const [itemId, oldQty] of oldByItem.entries()) {
+          const newQty = newByItem.get(itemId);
+          if (
+            !newQty ||
+            Math.abs(oldQty.bags - newQty.bags) > 0.0005 ||
+            Math.abs(oldQty.kg - newQty.kg) > 0.0005
+          ) {
+            throw new BusinessRuleError(
+              "تم طحن أو تسليم الحبوب بالفعل — لا يمكن تعديل أصناف أو كميات الحبوب المستلمة",
+            );
+          }
+        }
+      } else {
+        // حماية رصيد الأمانة: تأكد أن عكس الكميات القديمة (عند تغيير العميل أو خفض الكمية) لن يكسر رصيد العميل
+        for (const [itemId, oldQty] of oldByItem.entries()) {
+          const bal = await this.custodyRepo.lockCustodyBalance(
+            tx,
+            doc.customer_id,
+            doc.warehouse_id,
+            itemId,
+          );
+          const addBack =
+            input.customerId === doc.customer_id && input.warehouseId === doc.warehouse_id
+              ? (newByItem.get(itemId) ?? { bags: 0, kg: 0 })
+              : { bags: 0, kg: 0 };
+          const projectedKg = bal.kg - oldQty.kg + addBack.kg;
+          const projectedBags = bal.bags - oldQty.bags + addBack.bags;
+          if (projectedKg < -0.0005 || projectedBags < -0.0005) {
+            throw new BusinessRuleError(
+              `لا يمكن تقليل الكمية أو تغيير العميل لأن جزءاً من أمانة هذا الصنف قد تم صرفه أو تسليمه بالفعل`,
+            );
+          }
         }
       }
 
@@ -990,6 +1037,7 @@ export class MillingService {
       const beforeSnapshot = {
         document: doc,
         invoice,
+        editMode: editability.editMode,
         summary: {
           bags: oldIntakeBags,
           kg: oldIntakeKg,
@@ -1011,23 +1059,27 @@ export class MillingService {
       const nextRevision = currentRevision + 1;
       const editReason = input.editReason.trim();
 
-      // ١. عكس القيد المحاسبي النشط
-      const activeEntry = await this.accountingService.findActiveEntryBySource(
-        tx,
-        "milling_service_document",
-        documentId,
+      // ١. عكس القيد المحاسبي النشط (على مستوى مستند المطحنة أو فاتورة المبيعات المربوطة)
+      const [millingActiveEntry, invoiceActiveEntry] = await Promise.all([
+        this.accountingService.findActiveEntryBySource(tx, "milling_service_document", documentId),
+        this.accountingService.findActiveEntryBySource(tx, "sales_invoice", invoice.id),
+      ]);
+      const entriesToReverse = [millingActiveEntry, invoiceActiveEntry].filter(
+        (entry, idx, arr): entry is NonNullable<typeof entry> =>
+          Boolean(entry) && arr.findIndex((e) => e?.id === entry?.id) === idx,
       );
       let reversedJournalEntryId: string | null = null;
-      if (activeEntry) {
+      for (const entry of entriesToReverse) {
+        await this.accountingService.assertPeriodOpen(tx, entry.entryDate);
         const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
-          entryId: activeEntry.id,
+          entryId: entry.id,
           reason: `تعديل سند استلام مطحنة ${doc.document_number} (مراجعة ${nextRevision}): ${editReason}`,
-          reversalDate: activeEntry.entryDate,
+          reversalDate: entry.entryDate,
         });
         reversedJournalEntryId = rev.reversalId;
       }
 
-      // ٢. عكس أثر دفتر العميل وحذف بنود الفاتورة وتقسيمات الدفع وسطور الأمانة القديمة
+      // ٢. عكس أثر دفتر العميل وحذف بنود الفاتورة وتقسيمات الدفع (وحذف سطور الأمانة فقط في التعديل الكامل)
       await this.salesRepo.reverseSalesCustomerLedger(
         tx,
         invoice.id,
@@ -1041,7 +1093,9 @@ export class MillingService {
 
       const custodyDocNumber =
         oldGrains[0]?.doc_number || (await this.custodyRepo.nextCustodyReceiptNumber(tx));
-      await this.custodyDocRepo.deleteMillingIntakeCustodyLines(tx, documentId);
+      if (!isFeeOnly) {
+        await this.custodyDocRepo.deleteMillingIntakeCustodyLines(tx, documentId);
+      }
 
       // ٣. فحص العميل الجديد (حد الائتمان وتسوية الرصيد الدائن بعد عكس الدفتر القديم)
       let advanceApplied = 0;
@@ -1086,6 +1140,9 @@ export class MillingService {
       );
 
       // ٤. تحديث رأس فاتورة الأجور ورأس مستند المطحنة
+      const preservedInvoiceCreatedAt = dateChanged ? targetDate : invoice.created_at;
+      const preservedDocReceivedAt = dateChanged ? targetDate : doc.received_at;
+
       await this.salesRepo.updateSalesInvoiceHeader(tx, {
         invoiceId: invoice.id,
         customerId: input.customerId,
@@ -1102,7 +1159,7 @@ export class MillingService {
         paid: cashPaid,
         advanceApplied,
         note: invoiceNote,
-        saleDate: targetDate,
+        saleDate: preservedInvoiceCreatedAt,
         revisionCount: nextRevision,
         editedBy: session.userId,
         editReason,
@@ -1114,7 +1171,8 @@ export class MillingService {
           : input.billingBasis === "PER_BAG"
             ? input.grains.reduce((s, g) => s + Number(g.bags || 0), 0)
             : input.grains.reduce((s, g) => s + Number(g.kg || 0), 0);
-      const feePerUnit = round2(billedQuantity > 0 ? gross / billedQuantity : gross);
+      const feePerUnit =
+        billedQuantity > 0 ? Math.round((gross / billedQuantity) * 10000) / 10000 : round2(gross);
 
       await this.salesRepo.insertSalesInvoiceItem(tx, {
         invoiceId: invoice.id,
@@ -1135,30 +1193,32 @@ export class MillingService {
         billingBasis: input.billingBasis,
         feePerUnit,
         feeQuantity: billedQuantity,
-        receivedAt: targetDate,
+        receivedAt: preservedDocReceivedAt,
         revisionCount: nextRevision,
         editedBy: session.userId,
         editReason,
       });
 
-      // ٥. إعادة إدراج سطور الحبوب في دفتر الأمانات بنفس رقم الإيصال
-      for (const g of input.grains) {
-        await this.custodyRepo.insertCustodyMovement(tx, {
-          customerId: input.customerId,
-          warehouseId: input.warehouseId,
-          itemId: g.itemId,
-          movementType: "INTAKE",
-          bags: g.bags,
-          kg: g.kg,
-          referenceNumber: custodyDocNumber,
-          notes: `استلام معدّل بموجب مستند ${doc.document_number} (v${nextRevision})`,
-          createdBy: session.userId,
-          millingDocumentId: documentId,
-          createdAt: targetDate,
-          revisionCount: nextRevision,
-          editedBy: session.userId,
-          editReason,
-        });
+      // ٥. إعادة إدراج سطور الحبوب في دفتر الأمانات (في التعديل الكامل فقط؛ في fee_only تبقى سطور الأمانة كما هي)
+      if (!isFeeOnly) {
+        for (const g of input.grains) {
+          await this.custodyRepo.insertCustodyMovement(tx, {
+            customerId: input.customerId,
+            warehouseId: input.warehouseId,
+            itemId: g.itemId,
+            movementType: "INTAKE",
+            bags: g.bags,
+            kg: g.kg,
+            referenceNumber: custodyDocNumber,
+            notes: `استلام بموجب مستند ${doc.document_number} (v${nextRevision})`,
+            createdBy: session.userId,
+            millingDocumentId: documentId,
+            createdAt: preservedDocReceivedAt,
+            revisionCount: nextRevision,
+            editedBy: session.userId,
+            editReason,
+          });
+        }
       }
 
       // ٦. ترحيل أثر دفتر العميل وتقسيمات الدفع الجديدة
@@ -1173,7 +1233,7 @@ export class MillingService {
             advanceApplied > 0
               ? `فاتورة خدمة مطحنة معدّلة (v${nextRevision}): ${invoice.invoice_number} (مُسوّاة من رصيد دائن: ${advanceApplied})`
               : `فاتورة خدمة مطحنة آجلة معدّلة (v${nextRevision}): ${invoice.invoice_number}`,
-          createdAt: targetDate,
+          createdAt: preservedInvoiceCreatedAt,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, input.customerId);
       }
@@ -1349,6 +1409,9 @@ export class MillingService {
         reversedJournalEntryId,
         newJournalEntryId,
       };
+    }).then((res) => {
+      this.cacheService.delete("catalog:customers");
+      return res;
     });
   }
 
@@ -1488,7 +1551,10 @@ export class MillingService {
               : { bags: 0, kg: 0 };
           const effectiveKg = bal.kg + reclaimed.kg;
           const effectiveBags = bal.bags + reclaimed.bags;
-          if (effectiveKg < line.kg || (line.bags > 0 && effectiveBags < line.bags)) {
+          if (
+            effectiveKg + 0.0005 < line.kg ||
+            (line.bags > 0 && effectiveBags + 0.0005 < line.bags)
+          ) {
             throw new BusinessRuleError(
               `رصيد الأمانات المتاح للتسليم غير كافٍ لأحد الأصناف: المتاح بعد استرداد السند (${effectiveKg} كجم / ${effectiveBags} كيس)، المطلوب (${line.kg} كجم / ${line.bags} كيس)`,
             );
@@ -1532,6 +1598,9 @@ export class MillingService {
         stableId: voucher.stableId,
       });
 
+      const preservedDeliveryTimestamp =
+        targetDate === originalDate ? voucher.createdAt : targetDate;
+
       for (let i = 0; i < deliveryLines.length; i++) {
         const line = deliveryLines[i];
         await this.custodyRepo.insertCustodyMovement(tx, {
@@ -1546,7 +1615,7 @@ export class MillingService {
           notes: input.notes?.trim() || null,
           createdBy: session.userId,
           millingDocumentId: voucher.millingDocumentId,
-          createdAt: targetDate,
+          createdAt: preservedDeliveryTimestamp,
           revisionCount: nextRevision,
           editedBy: session.userId,
           editReason,

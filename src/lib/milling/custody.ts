@@ -156,6 +156,7 @@ export interface MillingServiceDocument {
   warehouses?: { name: string; name_ar: string | null } | null;
   sales_invoices?: {
     invoice_number: string;
+    status?: string | null;
     subtotal?: number;
     discount?: number;
     total: number;
@@ -679,7 +680,7 @@ export async function fetchMillingServiceDocument(
        received_at, processed_at, delivered_at, billing_basis, fee_per_unit, fee_quantity,
        revision_count, last_edited_at, last_edited_by, last_edit_reason,
        customers(name, phone), warehouses(name, name_ar),
-       sales_invoices(invoice_number, subtotal, discount, total, paid, payment_method, payment_status)`,
+       sales_invoices(invoice_number, status, subtotal, discount, total, paid, payment_method, payment_status)`,
     )
     .eq("id", documentId)
     .maybeSingle();
@@ -699,7 +700,7 @@ export async function fetchMillingDocuments(options?: {
        received_at, processed_at, delivered_at, created_at, billing_basis, fee_per_unit, fee_quantity,
        revision_count, last_edited_at, last_edited_by, last_edit_reason,
        customers(name, phone), warehouses(name, name_ar),
-       sales_invoices(invoice_number, subtotal, discount, total, paid, payment_method, payment_status)`,
+       sales_invoices(invoice_number, status, subtotal, discount, total, paid, payment_method, payment_status)`,
     )
     .order("created_at", { ascending: false })
     .limit(100);
