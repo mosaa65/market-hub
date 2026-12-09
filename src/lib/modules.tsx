@@ -234,27 +234,23 @@ export const SYSTEM_MODULES: PlatformModule[] = [
   },
   {
     id: "milling_operations",
-    name: { ar: "إدارة المطاحن والأمانات", en: "Flour Mill & Toll Processing" },
+    name: { ar: "إدارة المطاحن والحبوب", en: "Flour Mill & Grain Operations" },
     description: {
-      ar: "أمانات العملاء المبسطة بجدول واحد: استلام، طحن، تسليم، وكشف حساب — بلا أوامر ولا فاقد، وبفصل تام عن المخزون التجاري",
-      en: "Simplified single-ledger customer custody: intake, milling, delivery and statement — no jobs, no loss tracking, fully separated from commercial stock",
+      ar: "دورة عمليات المطحنة المبسطة: استلام، طحن، تسليم، وكشوفات الأرصدة — بفصل تام عن المخزون التجاري",
+      en: "Simplified flour mill operations: intake, milling, delivery and balance statements, fully separated from commercial stock",
     },
     category: "enterprise",
     dependencies: ["core"],
-    /*
-     * The counter is the only operational entry point. Old direct routes stay
-     * registered for historic bookmarks but are intentionally not navigated.
-     */
     navItems: [
       "/milling/intake",
-      "/milling/records",
       "/milling/milling",
       "/milling/delivery",
+      "/milling/records",
+      "/milling/balances",
       "/milling/manufacture",
       "/milling/customer-statement",
       "/milling/custody-delivery",
       "/milling/performance",
-      "/milling/operations-guide",
       "/milling/products",
       //
       // الإنتاج وحدة مستقلة فتح صفحتها من /production لا من /milling/manufacture
@@ -267,14 +263,14 @@ export const SYSTEM_MODULES: PlatformModule[] = [
     routes: [
       "/_app/milling",
       "/_app/milling/intake",
-      "/_app/milling/records",
       "/_app/milling/milling",
       "/_app/milling/delivery",
+      "/_app/milling/records",
+      "/_app/milling/balances",
       "/_app/milling/manufacture",
       "/_app/milling/customer-statement",
       "/_app/milling/custody-delivery",
       "/_app/milling/performance",
-      "/_app/milling/operations-guide",
       "/_app/milling/products",
       "/_app/production",
       "/_app/production/orders",

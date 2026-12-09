@@ -182,7 +182,7 @@ export function MillingRecordDetailsSheet({
       };
     }
     return {
-      label: isRtl ? "مستلم في الأمانة" : "Received in Custody",
+      label: isRtl ? "مستلم في المستودع" : "Received in Mill",
       tone: "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400",
       icon: CheckCircle2,
     };
@@ -253,8 +253,8 @@ export function MillingRecordDetailsSheet({
                           : "Grain Intake & Fee Document"
                         : record.record_type === "DELIVERY"
                           ? isRtl
-                            ? "سند صرف وتسليم أمانات"
-                            : "Custody Delivery Voucher"
+                            ? "سند صرف وتسليم حبوب ونواتج"
+                            : "Grains & Outputs Delivery Voucher"
                           : isRtl
                             ? "سند استلام وتسليم موحد"
                             : "Intake & Delivery Document"}
@@ -393,7 +393,7 @@ export function MillingRecordDetailsSheet({
               <div className="relative overflow-hidden rounded-2xl border border-border/70 bg-surface-1 p-4 shadow-2xs">
                 <div className="flex items-center gap-2 text-xs font-bold text-muted-foreground mb-2">
                   <User className="size-3.5 text-primary" />
-                  <span>{isRtl ? "بيانات العميل / صاحب الأمانة" : "Customer / Account"}</span>
+                  <span>{isRtl ? "بيانات العميل" : "Customer / Account"}</span>
                 </div>
                 <div className="font-black text-base text-foreground truncate">
                   {record.customer_name}
@@ -465,7 +465,7 @@ export function MillingRecordDetailsSheet({
                   <div className="flex items-center gap-2">
                     <Wheat className="size-4 text-amber-600 dark:text-amber-400" />
                     <h3 className="font-black text-sm text-foreground">
-                      {isRtl ? "الحبوب المستلمة (الأمانات)" : "Received Custody Grains"}
+                      {isRtl ? "الحبوب المستلمة" : "Received Grains"}
                     </h3>
                   </div>
                   <div className="flex items-center gap-3 text-xs font-bold text-amber-700 dark:text-amber-300">

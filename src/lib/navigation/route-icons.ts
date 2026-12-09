@@ -57,6 +57,8 @@ import {
   HardDriveDownload,
   PanelLeft,
   MessageSquare,
+  PackageCheck,
+  Wheat,
   type LucideIcon,
 } from "lucide-react";
 
@@ -125,8 +127,10 @@ const ICONS: Record<string, LucideIcon> = {
   "milling-manufacture": Factory,
   "milling-performance": BarChart3,
   "milling-delivery": Truck,
-  "milling-statement": FileText,
-  "milling-guide": BookOpen,
+  "milling-balances": Boxes,
+  "milling-statement": Scale,
+  "milling-custody-delivery": PackageCheck,
+  "milling-products": Wheat,
   users: ShieldCheck,
   notifications: Bell,
   audit: History,

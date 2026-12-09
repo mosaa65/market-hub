@@ -441,7 +441,7 @@ function sectionLabel(section: string, isAr: boolean): string {
     payments: { ar: "سندات الصرف والمصروفات", en: "Payments & Expenses" },
     inventory: { ar: "المخزون", en: "Inventory" },
     production: { ar: "الإنتاج", en: "Production" },
-    milling: { ar: "المطحنة والأمانات", en: "Milling & Custody" },
+    milling: { ar: "المطحنة والحبوب", en: "Milling & Grains" },
     finance: { ar: "المالية والمحاسبة", en: "Finance & Ledger" },
     contacts: { ar: "العملاء والموردون", en: "Contacts" },
     operations: { ar: "العمليات", en: "Operations" },

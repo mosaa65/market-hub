@@ -311,10 +311,10 @@ export function CustomerProfileCard({
           </Section>
         )}
 
-        {/* أمانات المطحنة */}
+        {/* أرصدة المطحنة */}
         {showCustody && (
           <Section
-            title={isAr ? "أمانات المطحنة" : "Milling custody"}
+            title={isAr ? "رصيد الحبوب والمطحنة" : "Milling grain balances"}
             icon={<Wheat className="size-3.5 text-amber-500" />}
             action={
               <button

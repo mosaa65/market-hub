@@ -441,10 +441,10 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
             id="allow-negative-custody"
             icon={<Layers />}
             tone="warning"
-            label={t("تسليم أمانات المطحنة بالسالب", "Negative custody delivery (mill)")}
+            label={t("تسليم نواتج المطحنة بالسالب", "Negative milling delivery")}
             hint={t(
-              "تسليم نواتج طحن أكثر من رصيد أمانة العميل، ويبقى الفرق رصيد أمانة سالباً.",
-              "Deliver milled output above the customer's custody balance; the difference stays as negative custody.",
+              "تسليم نواتج طحن أكثر من رصيد العميل، ويبقى الفرق رصيداً سالباً عليه.",
+              "Deliver milled output above the customer's available balance; the difference stays as a negative balance.",
             )}
             checked={allowNegativeCustodyDelivery}
             disabled={!canEdit}

@@ -277,7 +277,7 @@ function MillingPerformancePage() {
 
   return (
     <ModuleGuard moduleId="milling_operations">
-      <div className="mx-auto max-w-7xl space-y-4 p-4">
+      <div className="min-w-0 flex-1 space-y-6 pb-12">
         <PageHeader
           title="تقرير أداء قسم الطحن"
           subtitle="إيراد أجور الطحن، الكميات المطحونة، ومصروفات القسم — شهرياً وبدون أي احتساب من سعة العبوة (V4)."

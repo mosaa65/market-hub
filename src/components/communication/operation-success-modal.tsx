@@ -370,14 +370,14 @@ export function OperationSuccessModal({
             <div className="flex items-center gap-2 pb-1 border-b border-primary/10">
               <Package className="size-4 text-primary" />
               <span className="font-bold text-foreground">
-                {isAr ? "كشف رصيد الأمانات المتبقي" : "Remaining Custody Balance"}
+                {isAr ? "كشف الرصيد المتبقي" : "Remaining Balance"}
               </span>
             </div>
             {millingContext.fullRemainingBalances.length === 0 ? (
               <p className="font-bold text-emerald-600 dark:text-emerald-400">
                 {isAr
-                  ? "تم تسليم كامل الرصيد — لا توجد أمانات متبقية."
-                  : "All balance delivered — no remaining custody."}
+                  ? "تم تسليم كامل الرصيد — لا توجد أرصدة متبقية."
+                  : "All balance delivered — no remaining stock."}
               </p>
             ) : (
               <div className="space-y-1.5">

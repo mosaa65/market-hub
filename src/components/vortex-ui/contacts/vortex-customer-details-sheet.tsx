@@ -533,13 +533,13 @@ export function VortexCustomerDetailsSheet({
             </div>
           </div>
 
-          {/* أمانات المطحنة — ملخص فقط؛ التفاصيل في كشف الأمانات */}
+          {/* أرصدة المطحنة — ملخص فقط؛ التفاصيل في كشف الأرصدة */}
           {showCustody && (
             <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-foreground">
                   <Wheat className="size-4 text-amber-500" />
-                  {isAr ? "أمانات المطحنة" : "Milling custody"}
+                  {isAr ? "رصيد الحبوب والمطحنة" : "Milling grain balances"}
                 </span>
                 {onOpenMillingStatement && (
                   <button
@@ -547,7 +547,7 @@ export function VortexCustomerDetailsSheet({
                     onClick={closeAfter(onOpenMillingStatement)}
                     className="inline-flex items-center gap-1 text-[11px] font-bold text-primary hover:underline"
                   >
-                    {isAr ? "كشف الأمانات" : "Custody statement"}
+                    {isAr ? "كشف الأرصدة" : "Balance statement"}
                     <ArrowUpRight className="size-3 rtl:-scale-x-100" />
                   </button>
                 )}
@@ -613,8 +613,8 @@ export function VortexCustomerDetailsSheet({
                 </span>
                 <span className="block text-[11px] text-muted-foreground">
                   {isAr
-                    ? "الفواتير والسندات وكشف الحساب والأمانات بالتفصيل"
-                    : "Invoices, receipts, statement and custody in detail"}
+                    ? "الفواتير والسندات وكشف الحساب وأرصدة الحبوب بالتفصيل"
+                    : "Invoices, receipts, statement and grain balances in detail"}
                 </span>
               </span>
               <ArrowUpRight className="size-4 shrink-0 text-muted-foreground transition group-hover:text-primary rtl:-scale-x-100" />

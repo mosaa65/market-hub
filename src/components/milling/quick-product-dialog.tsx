@@ -251,7 +251,7 @@ export function QuickProductDialog({
               صنف جديد
             </h2>
             <p className="text-[11px] text-muted-foreground">
-              ثلاثة حقول فقط — أكمل الباقي لاحقًا من «أصناف الأمانات».
+              ثلاثة حقول فقط — أكمل الباقي لاحقًا من «أصناف الحبوب والنواتج».
             </p>
           </div>
           <button

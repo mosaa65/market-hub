@@ -59,7 +59,7 @@ export const MILLING_MODES: {
     descriptionEn:
       "Unified single-screen express counter for intake, milling, billing, and customer custody without production complexity.",
     suitableForAr:
-      "أغلب المطاحن التجارية، مطاحن الحبوب المحلية، واستقبال الزبائن لطحن أكياسهم نقداً وتخزين أمانات التجار.",
+      "أغلب المطاحن التجارية، مطاحن الحبوب المحلية، واستقبال الزبائن لطحن أكياسهم نقداً وتخزين حبوب التجار.",
   },
 ];
 

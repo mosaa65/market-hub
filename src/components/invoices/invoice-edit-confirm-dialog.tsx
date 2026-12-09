@@ -168,7 +168,7 @@ export function InvoiceEditConfirmDialog({
         : "Confirm Milling Intake Edit"
       : type === "milling_delivery"
         ? isRtl
-          ? "تأكيد تعديل سند تسليم الأمانات"
+          ? "تأكيد تعديل سند التسليم"
           : "Confirm Milling Delivery Edit"
         : isRtl
           ? "تأكيد تعديل الفاتورة المعتمدة"
@@ -177,8 +177,8 @@ export function InvoiceEditConfirmDialog({
   const dialogDescription =
     type === "milling_delivery"
       ? isRtl
-        ? "سيتم تعديل سند التسليم ذرياً داخل معاملة واحدة مع التحقق من أرصدة الأمانات وحفظ نسخة تدقيق قبل وبعد."
-        : "This edit runs atomically in a single transaction, validating custody balances and recording full audit snapshots."
+        ? "سيتم تعديل سند التسليم ذرياً داخل معاملة واحدة مع التحقق من أرصدة الحبوب والنواتج وحفظ نسخة تدقيق قبل وبعد."
+        : "This edit runs atomically in a single transaction, validating grain and output balances and recording full audit snapshots."
       : type === "milling_intake"
         ? isRtl
           ? "سيتم عكس القيد المحاسبي ودفتر العميل وأسطر الاستلام السابقة ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."

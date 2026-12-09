@@ -89,7 +89,7 @@ export const CUSTODY_PRODUCTS_COLUMNS: ColumnRegistry = {
       essential: true,
       defaultVisible: true,
     },
-    { key: "role", labelAr: "نوع الأمانة", labelEn: "Custody type", defaultVisible: true },
+    { key: "role", labelAr: "تصنيف الصنف", labelEn: "Item role", defaultVisible: true },
     {
       key: "package_weight_kg",
       labelAr: "سعة العبوة",

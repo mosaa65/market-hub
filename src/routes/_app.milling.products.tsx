@@ -1,4 +1,4 @@
-﻿/**
+/**
  * /milling/products — إدارة أصناف الأمانات (حبوب خام + نواتج طحن).
  *
  * صفحة مخصصة لقسم المطحنة — تعرض فقط المنتجات المعلّمة
@@ -89,7 +89,7 @@ import {
 /* ---------------------------------------------------------- route setup -- */
 
 export const Route = createFileRoute("/_app/milling/products")({
-  head: () => ({ meta: [{ title: "أصناف الأمانات — فورتكس ERP" }] }),
+  head: () => ({ meta: [{ title: "أصناف الحبوب والنواتج — فورتكس ERP" }] }),
   component: CustodyProductsPage,
 });
 
@@ -456,7 +456,7 @@ function CustodyProductsPage() {
     ];
     list.push({
       key: "role",
-      label: isAr ? "نوع الأمانة" : "Custody type",
+      label: isAr ? "تصنيف الصنف" : "Item role",
       type: "select",
       options:
         tab === "raw"
@@ -473,7 +473,7 @@ function CustodyProductsPage() {
     () => [
       { value: "", label: isAr ? "الافتراضي" : "Default" },
       { value: "name", label: isAr ? "الاسم" : "Name" },
-      { value: "role", label: isAr ? "نوع الأمانة" : "Custody type" },
+      { value: "role", label: isAr ? "تصنيف الصنف" : "Item role" },
       { value: "package_weight_kg", label: isAr ? "سعة العبوة" : "Package weight" },
       { value: "sku", label: t("products.sku") },
     ],
@@ -519,7 +519,7 @@ function CustodyProductsPage() {
     if (col.role) {
       cols.push({
         key: "role",
-        header: isAr ? "نوع الأمانة" : "Custody type",
+        header: isAr ? "تصنيف الصنف" : "Item role",
         sortable: true,
         width: "w-[150px]",
         sortValue: (p) => resolveItemClass(p.item_class, p.item_nature, p.inventory_policy),
@@ -940,7 +940,7 @@ function CustodyProductsPage() {
         <AlertTriangle className="size-8" />
       </div>
       <h4 className="text-base font-bold text-foreground">
-        {isAr ? "تعذر تحميل أصناف الأمانات" : "Unable to load custody items"}
+        {isAr ? "تعذر تحميل أصناف الحبوب والنواتج" : "Unable to load milling items"}
       </h4>
       <p className="max-w-sm text-xs text-muted-foreground">
         {isAr
@@ -971,8 +971,8 @@ function CustodyProductsPage() {
       }
       description={
         isAr
-          ? "ابدأ بإضافة أول صنف أمانة من هذا التبويب."
-          : "Start by adding the first custody item from this tab."
+          ? "ابدأ بإضافة أول صنف من هذا التبويب."
+          : "Start by adding the first item from this tab."
       }
       action={
         <Button size="sm" icon={<Plus />} onClick={openNew}>
@@ -1079,11 +1079,11 @@ function CustodyProductsPage() {
           />
         </div>
 
-        {/* ─── تبويبات نوع الأمانة ─── */}
+        {/* ─── تبويبات تصنيف الصنف ─── */}
         <SegmentedTabs<TabValue>
           value={tab}
           onChange={setTab}
-          ariaLabel="تبويبات أصناف الأمانات"
+          ariaLabel="تبويبات أصناف الحبوب والنواتج"
           items={[
             {
               value: "raw",
@@ -1202,9 +1202,7 @@ function CustodyProductsPage() {
           empty={{
             icon: <Package />,
             title: isAr ? "لا توجد أصناف" : "No items",
-            description: isAr
-              ? "ابدأ بإضافة أول صنف أمانة."
-              : "Start by adding the first custody item.",
+            description: isAr ? "ابدأ بإضافة أول صنف." : "Start by adding the first item.",
             action: (
               <Button size="sm" icon={<Plus />} onClick={openNew}>
                 {t("common.new")}

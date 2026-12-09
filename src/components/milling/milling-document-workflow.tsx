@@ -316,7 +316,7 @@ export function MillingDocumentWorkflow({
           />
           {allowNegativeCustodyDelivery && (
             <div className="mx-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] leading-5 text-amber-800 dark:text-amber-200">
-              تسليم الأمانات بالسالب مفعّل. تجاوز النواتج المسجلة سيُظهر عجزاً على رصيد العميل.
+              التسليم بالسالب مفعّل. تجاوز النواتج المسجلة سيُظهر عجزاً على رصيد العميل.
             </div>
           )}
           <div className="space-y-3 p-4">
@@ -522,8 +522,8 @@ export function MillingDocumentWorkflow({
           documentType={printStage === "delivery" ? "delivery_note" : "mill_document"}
           title={
             printStage === "delivery"
-              ? "معاينة وطباعة سند تسليم نواتج الأمانة"
-              : "معاينة وطباعة سند استلام أمانة وفاتورة أجور"
+              ? "معاينة وطباعة سند تسليم النواتج"
+              : "معاينة وطباعة سند استلام حبوب وفاتورة أجور"
           }
           customerName={details.customers?.name || undefined}
           customerPhone={details.customers?.phone || undefined}

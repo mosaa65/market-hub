@@ -24,8 +24,8 @@ const DAILY_GROUPS: GroupDefinition[] = [
   },
   {
     key: "milling",
-    titleAr: "المطحنة والأمانات",
-    titleEn: "Milling & Grain Custody",
+    titleAr: "المطحنة والحبوب",
+    titleEn: "Milling & Grains",
     styleCategory: "milling",
     matches: (entry) => entry.category === "milling",
   },

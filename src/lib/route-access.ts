@@ -85,8 +85,11 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/milling/records": {
     allowedRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
   },
-  // التسليم وكشف الأمانات: تسليم نواتج ومستندات أمانات العميل.
+  // التسليم وكشف الأرصدة: تسليم نواتج ومستندات أرصدة العميل.
   "/milling/delivery": {
+    allowedRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
+  },
+  "/milling/balances": {
     allowedRoles: ["owner", "manager", "accountant", "warehouse", "cashier"],
   },
   "/milling/customer-statement": {

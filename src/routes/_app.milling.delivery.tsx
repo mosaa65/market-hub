@@ -64,8 +64,13 @@ import { fuzzyMatch } from "@/lib/fuzzy-search";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_app/milling/delivery")({
-  validateSearch: (search: Record<string, unknown>): { editId?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { editId?: string; customerId?: string; warehouseId?: string; itemId?: string } => ({
     editId: typeof search.editId === "string" ? search.editId : undefined,
+    customerId: typeof search.customerId === "string" ? search.customerId : undefined,
+    warehouseId: typeof search.warehouseId === "string" ? search.warehouseId : undefined,
+    itemId: typeof search.itemId === "string" ? search.itemId : undefined,
   }),
   head: () => ({ meta: [{ title: "تسليم الحبوب والنواتج — فورتكس ERP" }] }),
   component: MillingDeliveryPage,
@@ -92,7 +97,12 @@ function MillingDeliveryPage() {
   const navigate = useNavigate();
   const { hasRole } = useAuth();
   const canEditMilling = hasRole("accountant");
-  const { editId } = useSearch({ from: "/_app/milling/delivery" });
+  const {
+    editId,
+    customerId: initialCustomerId,
+    warehouseId: initialWarehouseId,
+    itemId: initialItemId,
+  } = useSearch({ from: "/_app/milling/delivery" });
   const isEditMode = Boolean(editId);
 
   const { lang } = useI18n();
@@ -100,11 +110,12 @@ function MillingDeliveryPage() {
   const negativeCustody = useNegativeCustodySetting();
   const allowNegativeCustodyDelivery = negativeCustody.data === true;
 
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(isEditMode ? "" : initialCustomerId || "");
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
-  const [warehouseId, setWarehouseId] = useState("");
+  const [warehouseId, setWarehouseId] = useState(isEditMode ? "" : initialWarehouseId || "");
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
   const [documentDate, setDocumentDate] = useState(todayKey);
+  const [hydratedPrefillKey, setHydratedPrefillKey] = useState("");
 
   // أسطر التسليم (قيم نصية لتفادي مشكلة الصفر وتسهيل الإدخال المباشر)
   const [lines, setLines] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
@@ -262,7 +273,7 @@ function MillingDeliveryPage() {
           warehouse_id: warehouseId,
           item_id: line.item_id,
           sku: line.item_sku || "",
-          name_ar: line.item_name || "صنف أمانة",
+          name_ar: line.item_name || "صنف حبوب/ناتج",
           item_class: line.item_class || "FINISHED_GOOD",
           bags_balance: Number(line.bags || 0),
           kg_balance: Number(line.kg || 0),
@@ -278,6 +289,43 @@ function MillingDeliveryPage() {
       (b) => allowNegativeCustodyDelivery || Number(b.bags_balance) > 0 || Number(b.kg_balance) > 0,
     );
   }, [effectiveBalances, allowNegativeCustodyDelivery]);
+
+  // تعبئة تلقائية للعميل والمستودع والصنف عند التحويل من شاشة الأرصدة أو الكشوفات
+  useEffect(() => {
+    if (isEditMode) return;
+    const key = `${initialCustomerId || ""}|${initialWarehouseId || ""}|${initialItemId || ""}`;
+    if (!initialCustomerId && !initialWarehouseId && !initialItemId) return;
+    if (initialCustomerId && customerId !== initialCustomerId) setCustomerId(initialCustomerId);
+    if (initialWarehouseId && warehouseId !== initialWarehouseId)
+      setWarehouseId(initialWarehouseId);
+    if (initialItemId && available.length > 0 && hydratedPrefillKey !== key) {
+      const matched = available.find((b) => b.item_id === initialItemId);
+      if (matched) {
+        setLines((prev) =>
+          prev.some((l) => l.itemId === initialItemId)
+            ? prev
+            : [...prev, { itemId: initialItemId, bags: "", kg: "" }],
+        );
+        setHydratedPrefillKey(key);
+        setTimeout(() => {
+          const el = bagsInputRefs.current.get(0);
+          if (el) {
+            el.focus();
+            el.select();
+          }
+        }, 80);
+      }
+    }
+  }, [
+    isEditMode,
+    initialCustomerId,
+    initialWarehouseId,
+    initialItemId,
+    customerId,
+    warehouseId,
+    available,
+    hydratedPrefillKey,
+  ]);
 
   const effectiveCustomers = useMemo(() => {
     const base = customers.data ?? [];
@@ -764,7 +812,7 @@ function MillingDeliveryPage() {
           <div className="m-auto max-w-md rounded-2xl border border-border/80 bg-card p-8 text-center space-y-3 shadow-xs">
             <RefreshCw className="mx-auto size-8 animate-spin text-emerald-600" />
             <h3 className="text-sm font-black text-foreground">
-              جارٍ تحميل بيانات سند التسليم وأرصدة الأمانات...
+              جارٍ تحميل بيانات سند التسليم وأرصدة العميل...
             </h3>
             <p className="text-xs text-muted-foreground">
               يتم استرجاع بيانات العميل والمستودع والأصناف وسجل المراجعات.
@@ -777,7 +825,7 @@ function MillingDeliveryPage() {
               <div className="mb-2 shrink-0 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <Pencil className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span className="font-black text-foreground">تعديل سند تسليم أمانات:</span>
+                  <span className="font-black text-foreground">تعديل سند التسليم:</span>
                   <span className="font-mono font-bold text-primary bg-background/80 border border-primary/25 px-2 py-0.5 rounded-lg">
                     {editContextQuery.data?.voucher?.document_number || editId}
                   </span>
@@ -1562,7 +1610,7 @@ function MillingDeliveryPage() {
                         <RefreshCw className="h-4 w-4 animate-spin" />
                         <span>
                           {isEditMode
-                            ? "جارٍ حفظ التعديل وتحديث سجل الأمانات…"
+                            ? "جارٍ حفظ التعديل وتحديث الأرصدة…"
                             : "جارٍ تسجيل الصرف وإصدار السند…"}
                         </span>
                       </>

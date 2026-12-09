@@ -74,7 +74,7 @@ export function CustodyAdjustmentPanel({
     <MillingPanel className="rounded-2xl border border-border/70 bg-card">
       <MillingSectionTitle
         icon={<SlidersHorizontal className="h-4 w-4" />}
-        title="تسويات الأمانات (إدخال موثّق)"
+        title="تسويات الأرصدة (إدخال موثّق)"
         subtitle="إضافة أو خصم حبوب/نواتج منفصلة بسبب إلزامي — تسوية جرد أو تصحيح"
       />
       <div className="grid gap-3 p-4 sm:grid-cols-2">
@@ -94,12 +94,12 @@ export function CustodyAdjustmentPanel({
             {direction === "add" ? (
               <>
                 <Plus className="size-4 text-emerald-600" />
-                <span className="font-bold text-emerald-600">إضافة إلى أمانة العميل</span>
+                <span className="font-bold text-emerald-600">إضافة إلى رصيد العميل</span>
               </>
             ) : (
               <>
                 <Minus className="size-4 text-rose-600" />
-                <span className="font-bold text-rose-600">خصم من أمانة العميل</span>
+                <span className="font-bold text-rose-600">خصم من رصيد العميل</span>
               </>
             )}
           </div>

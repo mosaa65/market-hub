@@ -1,11 +1,11 @@
 /**
  * /milling/milling — شاشة الطحن والتشغيل (كاونتر الطحن ونقطة المعالجة الموحدة).
  *
- * اختيار العميل والمستودع → بحث وصرف الحبوب المستهلكة من رصيد أمانات العميل
+ * اختيار العميل والمستودع → بحث وصرف الحبوب المستهلكة من رصيد حبوب العميل
  * → تسجيل النواتج المستخرجة (دقيق، نخالة، سميد) بالبحث السريع واختصارات الكيبورد
  * → مطابقة فيزيائية وميزان أوزان حي في لوحة السلة اليسرى مع الفاقد التشغيلي.
  */
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useMemo, useRef } from "react";
 import {
@@ -49,7 +49,14 @@ import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
 
 export const Route = createFileRoute("/_app/milling/milling")({
-  head: () => ({ meta: [{ title: "تشغيل الطحن ونواتج الحبوب — فورتكس ERP" }] }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { customerId?: string; warehouseId?: string; itemId?: string } => ({
+    customerId: typeof search.customerId === "string" ? search.customerId : undefined,
+    warehouseId: typeof search.warehouseId === "string" ? search.warehouseId : undefined,
+    itemId: typeof search.itemId === "string" ? search.itemId : undefined,
+  }),
+  head: () => ({ meta: [{ title: "طحن الحبوب ونواتج الطحن — فورتكس ERP" }] }),
   component: MillingMillPage,
 });
 
@@ -74,11 +81,18 @@ function MillingMillPage() {
   const { lang } = useI18n();
   const currencySymbol = useMemo(() => getCompanyCurrencySymbol(), []);
 
+  const {
+    customerId: initialCustomerId,
+    warehouseId: initialWarehouseId,
+    itemId: initialItemId,
+  } = useSearch({ from: "/_app/milling/milling" });
+
   // الحقول الأساسية
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(initialCustomerId || "");
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
-  const [warehouseId, setWarehouseId] = useState("");
+  const [warehouseId, setWarehouseId] = useState(initialWarehouseId || "");
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
+  const [hydratedSearchKey, setHydratedSearchKey] = useState("");
 
   // أسطر الحبوب المستهلكة من رصيد العميل
   const [grains, setGrains] = useState<Array<{ itemId: string; bags: string; kg: string }>>([]);
@@ -157,7 +171,7 @@ function MillingMillPage() {
     queryFn: fetchOutputItems,
   });
 
-  // أرصدة أمانات العميل
+  // أرصدة حبوب العميل
   const balances = useQuery({
     queryKey: ["milling", "balances", customerId, warehouseId],
     queryFn: () => fetchCustodyBalances(customerId || undefined, warehouseId || undefined),
@@ -172,6 +186,41 @@ function MillingMillPage() {
       ),
     [balances.data],
   );
+
+  // تعبئة تلقائية للعميل والمستودع والصنف عند التحويل من شاشة الأرصدة أو الكشوفات
+  useEffect(() => {
+    const key = `${initialCustomerId || ""}|${initialWarehouseId || ""}|${initialItemId || ""}`;
+    if (!initialCustomerId && !initialWarehouseId && !initialItemId) return;
+    if (initialCustomerId && customerId !== initialCustomerId) setCustomerId(initialCustomerId);
+    if (initialWarehouseId && warehouseId !== initialWarehouseId)
+      setWarehouseId(initialWarehouseId);
+    if (initialItemId && grainBalances.length > 0 && hydratedSearchKey !== key) {
+      const matched = grainBalances.find((b) => b.item_id === initialItemId);
+      if (matched) {
+        setGrains((prev) =>
+          prev.some((g) => g.itemId === initialItemId)
+            ? prev
+            : [...prev, { itemId: initialItemId, bags: "", kg: "" }],
+        );
+        setHydratedSearchKey(key);
+        setTimeout(() => {
+          const el = grainBagsInputRefs.current.get(0);
+          if (el) {
+            el.focus();
+            el.select();
+          }
+        }, 80);
+      }
+    }
+  }, [
+    initialCustomerId,
+    initialWarehouseId,
+    initialItemId,
+    customerId,
+    warehouseId,
+    grainBalances,
+    hydratedSearchKey,
+  ]);
 
   const selectedCustomer = useMemo(
     () => (customers.data ?? []).find((c) => c.id === customerId),

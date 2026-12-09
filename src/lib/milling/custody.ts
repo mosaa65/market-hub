@@ -1516,7 +1516,7 @@ export async function linkCustodyInvoice(
   invoiceId: string,
 ): Promise<OpResult> {
   if (!custodyEntryId || !invoiceId) {
-    return { ok: false, message: "سطر الأمانة والفاتورة مطلوبان." };
+    return { ok: false, message: "سطر التشغيل والفاتورة مطلوبان." };
   }
   try {
     await custodyLinkInvoiceFn({ data: { entryId: custodyEntryId, invoiceId } });

@@ -692,7 +692,7 @@ export function ProductionOrderHistoryPage() {
 
   return (
     <ModuleGuard moduleId="milling_operations">
-      <div className="mx-auto max-w-screen-2xl space-y-6 p-3 sm:p-5 lg:p-6 pb-14">
+      <div className="min-w-0 flex-1 space-y-6 pb-12">
         {/* ─── Top Header & Quick Action Bar ─── */}
         <PageHeader
           title={isRtl ? "سجلات تشغيلات الإنتاج" : "Production Run Register"}
@@ -703,20 +703,6 @@ export function ProductionOrderHistoryPage() {
           }
           actions={
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void query.refetch()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-muted-foreground shadow-2xs transition hover:bg-muted hover:text-foreground"
-                title={isRtl ? "تحديث السجلات" : "Refresh"}
-              >
-                <RefreshCw
-                  className={cn(
-                    "size-3.5",
-                    (query.isLoading || query.isRefetching) && "animate-spin text-primary",
-                  )}
-                />
-                <span className="hidden sm:inline">{isRtl ? "تحديث" : "Refresh"}</span>
-              </button>
               <Link
                 to="/production"
                 className="inline-flex h-9 items-center gap-2 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-xs transition hover:bg-primary/90 active:scale-95"

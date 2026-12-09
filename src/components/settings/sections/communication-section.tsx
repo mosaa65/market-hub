@@ -127,8 +127,8 @@ const MODULE_PAGES: Array<{
   {
     key: "milling_custody",
     icon: Wheat,
-    ar: "المطحنة والأمانات",
-    en: "Milling & Custody",
+    ar: "المطحنة والحبوب",
+    en: "Milling & Grains",
     descAr: "استلام الحبوب والطحن والتسليم",
     descEn: "Intake, milling and delivery vouchers",
   },
@@ -231,8 +231,8 @@ const FIELD_GROUPS: Array<{
         key: "showQuantities",
         ar: "الكميات والأوزان",
         en: "Quantities",
-        hintAr: "الأكياس والأوزان ورصيد الأمانة",
-        hintEn: "Bags, weights and custody balance",
+        hintAr: "الأكياس والأوزان ورصيد الحبوب والنواتج",
+        hintEn: "Bags, weights and grain & milling balance",
       },
       {
         key: "showInvoiceItems",
@@ -251,8 +251,8 @@ const FIELD_GROUPS: Array<{
     ],
   },
   {
-    ar: "المطحنة والأمانات",
-    en: "Milling & Custody",
+    ar: "المطحنة والحبوب",
+    en: "Milling & Grains",
     fields: [
       {
         key: "showMillingInvoiceDetails",
@@ -263,8 +263,8 @@ const FIELD_GROUPS: Array<{
       },
       {
         key: "showMillingCustodyStatement",
-        ar: "كشف أرصدة الأمانات المتبقية",
-        en: "Remaining custody statement",
+        ar: "كشف أرصدة الحبوب والنواتج المتبقية",
+        en: "Remaining grain & milling statement",
         hintAr: "إرفاق كشف الحبوب والمطحونات المتبقية للعميل في رسائل المطحنة",
         hintEn: "Attach remaining grain & milled balances in milling messages",
       },
@@ -1315,7 +1315,7 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
                   { key: "sales", icon: Receipt, ar: "فاتورة", en: "Invoice" },
                   { key: "collection", icon: Wallet, ar: "سند قبض", en: "Receipt" },
                   { key: "milling_intake", icon: Wheat, ar: "استلام وأجور", en: "Intake" },
-                  { key: "custody", icon: Package, ar: "تسليم أمانة", en: "Delivery" },
+                  { key: "custody", icon: Package, ar: "تسليم نواتج", en: "Delivery" },
                   { key: "voucher", icon: Truck, ar: "سند صرف", en: "Voucher" },
                 ] as const
               ).map((scenario) => {

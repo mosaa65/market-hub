@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Plus,
-  RefreshCw,
   Clock,
   Copy,
   Check,
@@ -1243,10 +1242,10 @@ export function MillingRecordsPage() {
   }, [isRtl, copiedDocId, canEditMilling]);
 
   return (
-    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+    <div className="min-w-0 flex-1 space-y-6 pb-12">
       {/* Page Header */}
       <PageHeader
-        title={isRtl ? "سجلات ومستندات المطحنة" : "Milling Custody Records"}
+        title={isRtl ? "سجلات ومستندات المطحنة" : "Intake & Delivery Records"}
         subtitle={
           isRtl
             ? "أرشيف وسجلات مستندات استلام الحبوب وتسليم النواتج وفواتير الأجور المرتبطة مع الفلترة، التحصيل، ومشاركة واتساب وإعادة الطباعة"
@@ -1361,21 +1360,6 @@ export function MillingRecordsPage() {
               onSortOpen={() => setSortOpen(true)}
               viewMode={viewMode}
               onViewModeChange={setViewMode}
-              end={
-                <button
-                  type="button"
-                  onClick={() => void refetch()}
-                  className="inline-flex h-9 items-center justify-center rounded-full border border-border/70 bg-surface/55 px-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                  title={isRtl ? "تحديث" : "Refresh"}
-                >
-                  <RefreshCw
-                    className={cn(
-                      "size-3.5",
-                      (isLoading || isRefetching) && "animate-spin text-primary",
-                    )}
-                  />
-                </button>
-              }
             >
               <QuickFilterBar
                 value={statusTab}
