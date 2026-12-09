@@ -29,7 +29,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class DocumentsAssetsController {
-  constructor(private readonly service: DocumentsAssetsService) { }
+  constructor(private readonly service: DocumentsAssetsService) {}
 
   /* ------------------------------ المستندات ------------------------------ */
 
@@ -57,7 +57,10 @@ export class DocumentsAssetsController {
   @Post("documents")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "حفظ مستند موظف" })
-  async saveDocument(@CurrentUser() session: ServerSession, @Body() dto: UpsertEmployeeDocumentDto) {
+  async saveDocument(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: UpsertEmployeeDocumentDto,
+  ) {
     return this.service.saveDocument(session, dto);
   }
 

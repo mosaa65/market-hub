@@ -15,4 +15,4 @@ export const reportsQuerySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100).optional(),
   limit: z.coerce.number().int().min(1).max(10000).optional(),
 });
-export class ReportsQueryDto extends createZodDto(reportsQuerySchema) { }
+export class ReportsQueryDto extends createZodDto(reportsQuerySchema) {}

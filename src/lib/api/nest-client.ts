@@ -2180,8 +2180,7 @@ export const nestApi = {
       }),
 
     /* ------------------------ المرحلة 7: المستندات ------------------------ */
-    listDocumentTypes: () =>
-      request<{ ok: true; types: HrDocumentType[] }>("hr/document-types"),
+    listDocumentTypes: () => request<{ ok: true; types: HrDocumentType[] }>("hr/document-types"),
     saveDocumentType: (dto: {
       id?: string;
       code: string;
@@ -2195,11 +2194,13 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
-    listDocuments: (filters: {
-      employee_id?: string;
-      document_type_id?: string;
-      expiring_within_days?: number;
-    } = {}) => {
+    listDocuments: (
+      filters: {
+        employee_id?: string;
+        document_type_id?: string;
+        expiring_within_days?: number;
+      } = {},
+    ) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
         if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));

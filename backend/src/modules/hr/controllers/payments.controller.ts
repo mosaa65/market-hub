@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
@@ -11,7 +20,7 @@ import { PayRunDto } from "../dto/payments.dto";
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class PaymentsController {
-  constructor(private readonly payments: PaymentsService) { }
+  constructor(private readonly payments: PaymentsService) {}
 
   @Get("payroll/runs/:id/payments")
   @ApiOperation({ summary: "ملخص المدفوع والمتبقي ودفعات التشغيلة" })

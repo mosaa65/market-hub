@@ -199,11 +199,7 @@ export class LoansRepository {
     }
   }
 
-  async activateLoan(
-    tx: PoolClient,
-    id: string,
-    entryId: string,
-  ): Promise<void> {
+  async activateLoan(tx: PoolClient, id: string, entryId: string): Promise<void> {
     await tx.query(
       `UPDATE public.hr_loans
           SET status = 'ACTIVE', disbursement_entry_id = $2::uuid,

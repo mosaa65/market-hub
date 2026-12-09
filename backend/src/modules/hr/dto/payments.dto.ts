@@ -40,9 +40,9 @@ export const payRunSchema = z
       v.payment_method === "cheque",
     { message: "يجب تحديد الصندوق أو الحساب البنكي أو طريقة دفع صالحة" },
   );
-export class PayRunDto extends createZodDto(payRunSchema) { }
+export class PayRunDto extends createZodDto(payRunSchema) {}
 
 export const paymentSummarySchema = z.object({
   run_id: uuid,
 });
-export class PaymentSummaryDto extends createZodDto(paymentSummarySchema) { }
+export class PaymentSummaryDto extends createZodDto(paymentSummarySchema) {}

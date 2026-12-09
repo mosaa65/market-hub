@@ -220,9 +220,10 @@ export class DocumentsAssetsRepository {
   }
 
   async deleteDocument(tx: PoolClient, id: string): Promise<void> {
-    const { rowCount } = await tx.query(`DELETE FROM public.hr_employee_documents WHERE id = $1::uuid`, [
-      id,
-    ]);
+    const { rowCount } = await tx.query(
+      `DELETE FROM public.hr_employee_documents WHERE id = $1::uuid`,
+      [id],
+    );
     if (rowCount === 0) throw new NotFoundError("hr_employee_document", id);
   }
 

@@ -1243,6 +1243,27 @@ const en: Dict = {
   "hr.payroll.entry_status_posted": "Posted",
   "hr.payroll.entry_status_reversed": "Reversed",
 
+  // Phase 7 — payroll payments (P-02)
+  "hr.payroll.pay": "Pay payroll",
+  "hr.payroll.pay_confirm": "Confirm payment",
+  "hr.payroll.pay_hint":
+    "Pays the run's net pay from the cashbox/bank. Partial payments are supported.",
+  "hr.payroll.payments": "Payments",
+  "hr.payroll.paid": "Paid",
+  "hr.payroll.outstanding": "Outstanding",
+  "hr.payroll.payment_method": "Payment method",
+  "hr.payroll.payment_account": "Payment account",
+  "hr.payroll.payment_date": "Payment date",
+  "hr.payroll.payment_number": "Payment no.",
+  "hr.payroll.method_bank": "Bank transfer",
+  "hr.payroll.method_cash": "Cash",
+  "hr.payroll.method_wallet": "Wallet",
+  "hr.payroll.method_cheque": "Cheque",
+  "hr.payroll.reference": "Reference",
+  "hr.payroll.notes": "Notes",
+  "hr.payroll.amount_hint": "Empty = full outstanding",
+  "hr.payroll.no_payments": "No payments recorded yet.",
+
   // HR — payroll ledger mapping (phase 6)
   "hr.ledger.title": "Payroll ledger mapping",
   "hr.ledger.subtitle":
@@ -2144,6 +2165,26 @@ const ar: Dict = {
   "hr.payroll.entry_status_draft": "مسودة",
   "hr.payroll.entry_status_posted": "مرحّل",
   "hr.payroll.entry_status_reversed": "معكوس",
+
+  // المرحلة 7 — دفعات الرواتب (P-02)
+  "hr.payroll.pay": "صرف الرواتب",
+  "hr.payroll.pay_confirm": "تأكيد الصرف",
+  "hr.payroll.pay_hint": "يصرف صافي الأجر من الصندوق/البنك، ويدعم الدفعات الجزئية.",
+  "hr.payroll.payments": "الدفعات",
+  "hr.payroll.paid": "المدفوع",
+  "hr.payroll.outstanding": "المتبقي",
+  "hr.payroll.payment_method": "طريقة الدفع",
+  "hr.payroll.payment_account": "حساب الدفع",
+  "hr.payroll.payment_date": "تاريخ الدفع",
+  "hr.payroll.payment_number": "رقم الدفعة",
+  "hr.payroll.method_bank": "تحويل بنكي",
+  "hr.payroll.method_cash": "نقداً",
+  "hr.payroll.method_wallet": "محفظة",
+  "hr.payroll.method_cheque": "شيك",
+  "hr.payroll.reference": "المرجع",
+  "hr.payroll.notes": "ملاحظات",
+  "hr.payroll.amount_hint": "فارغ = المتبقي بالكامل",
+  "hr.payroll.no_payments": "لا توجد دفعات مسجّلة بعد.",
 
   // ربط حسابات الرواتب (المرحلة 6)
   "hr.ledger.title": "ربط حسابات الرواتب",

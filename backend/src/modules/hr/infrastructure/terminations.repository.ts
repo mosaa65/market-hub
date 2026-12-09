@@ -230,7 +230,11 @@ export class TerminationsRepository {
   }
 
   /** وسم الموظف مُنهى وتعيين تاريخ الإنهاء. */
-  async terminateEmployee(tx: PoolClient, employeeId: string, lastWorkingDay: string): Promise<void> {
+  async terminateEmployee(
+    tx: PoolClient,
+    employeeId: string,
+    lastWorkingDay: string,
+  ): Promise<void> {
     await tx.query(
       `UPDATE public.hr_employees
           SET status = 'TERMINATED', termination_date = $2::date, updated_at = now()

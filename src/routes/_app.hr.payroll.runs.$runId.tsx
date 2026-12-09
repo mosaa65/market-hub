@@ -9,6 +9,7 @@ import {
   Eye,
   RotateCcw,
   Upload,
+  Wallet,
   XCircle,
 } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
@@ -31,6 +32,8 @@ import {
   useHrPayrollRun,
   useHrPayrollRunActions,
 } from "@/hooks/use-hr-payroll";
+import { PayRunModal } from "@/components/hr/pay-run-modal";
+import { PaymentsCard } from "@/components/hr/payments-card";
 import type {
   HrJournalEntryView,
   HrJournalLineView,
@@ -85,6 +88,7 @@ function RunWorkspace() {
   const [postDate, setPostDate] = useState("");
   const [reverseOpen, setReverseOpen] = useState(false);
   const [reverseReason, setReverseReason] = useState("");
+  const [payOpen, setPayOpen] = useState(false);
 
   if (isLoading) {
     return (
@@ -110,6 +114,7 @@ function RunWorkspace() {
   const canCancel = ["DRAFT", "CALCULATED", "REVIEWED", "APPROVED"].includes(run.status);
   const canPost = run.status === "APPROVED";
   const canReverse = run.status === "POSTED";
+  const canPay = run.status === "POSTED" || run.status === "PAID";
 
   const columns: DataTableColumn<HrPayrollLine>[] = [
     {
@@ -228,6 +233,12 @@ function RunWorkspace() {
                 {t("hr.payroll.reverse")}
               </Button>
             ) : null}
+            {canPay ? (
+              <Button onClick={() => setPayOpen(true)}>
+                <Wallet className="size-4" />
+                {t("hr.payroll.pay")}
+              </Button>
+            ) : null}
           </div>
         }
       />
@@ -328,6 +339,10 @@ function RunWorkspace() {
       ) : null}
 
       <JournalCard runId={run.id} journalEntryId={run.journal_entry_id} />
+
+      {canPay ? <PaymentsCard runId={run.id} /> : null}
+
+      <PayRunModal open={payOpen} runId={run.id} onClose={() => setPayOpen(false)} />
 
       <Modal
         open={postOpen}

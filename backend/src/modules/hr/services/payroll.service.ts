@@ -448,9 +448,10 @@ export class PayrollService {
     );
   }
 
+  /** صرف الرواتب يمرّ عبر HrPaymentsService (POST /hr/payroll/pay). */
   async payRun(session: ServerSession, _input: RunActionDto) {
     void session;
-    throw new BusinessRuleError("صرف الرواتب يُفعَّل في المرحلة 7 (ربط الخزينة).");
+    throw new BusinessRuleError("صرف الرواتب متاح عبر /hr/payroll/pay (خدمة الدفعات).");
   }
 
   /** العكس انتقل إلى PayrollPostingService — الرفض هنا احتياط فقط. */
