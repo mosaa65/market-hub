@@ -1184,7 +1184,21 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
   والتحويل يمرّ عبر `HrAuthService` أولاً (`hr.payroll.post`).
 
 ### بوابات المرحلة 6
-- اختبارات بناء القيود `payroll.posting.test.ts` (24) + `payroll.accounting.test.ts` (42) خضراء.
-- `tsc` للأمام والخلف: لا أخطاء في ملفات HR (خطأ `openPrintWindow` في
-  `src/lib/templates/index.ts` سابق وغير متعلق).
-- `eslint` نظيف على كل ملفات المرحلة 6.
+- اختبارات بناء القيود `payroll.posting.test.ts` (24) + `payroll.accounting.test.ts` (42) + `payroll.rules.test.ts` (28) خضراء.
+- `tsc` للباك إند والواجهة: 0 أخطاء.
+- `eslint .`: 0 أخطاء، 154 تحذيراً سابقاً.
+
+### دمج origin/main (2026-12-09)
+- `main` صار أصل كل عمل origin (10 كوميتات: milling editing revisions, notifications/messages,
+  backup & restore, records views, printing template catalog/settings rebuild, settings sections)
+  **بلا فقد** — `git rev-list HEAD..origin/main = 0`، وكل كوميتات origin أصبحت ancestor.
+- لا تعارض نصي؛ التعديلات تلامست فقط في `nest-client.ts`, `i18n.tsx`, `route-registry.ts`
+  (دمج تلقائي)، وتحقّقنا أن لا سطر من origin ولا سطر HR فُقد.
+- عولج:
+  - تصادم إصدارات الترحيل `20261207000002/3` بإعادة ترقيم ترحيلات HR.
+  - إضافة مفاتيح الترجمة الإنجليزية لعقد الرواتب/الربط (الأرابي فقط كان موجوداً).
+  - إصلاح خطأ سابق في origin: استيراد ناقص `openPrintWindow` في `templates/index.ts`.
+  - تنسيق (Prettier) لملفات origin الجديدة (milling/communication/expenses/settings) — لا تغيير منطق.
+  - حذف أصل `lint.json` مودع بالخطأ في main.
+- كتابة `scripts/check-migrations-order.mjs` لفحص الترتيب/التكرار (75 ملفاً، 0 تكرر).
+- **لم يُنفَّذ أي ترحيل على قاعدة البيانات** حتى الآن.
