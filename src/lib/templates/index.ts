@@ -25,6 +25,7 @@ import { renderElegantTemplate } from "./elegant";
 import { renderInventoryThermalTemplate, renderInventoryStandardTemplate } from "./inventory";
 import { getPrintSettings } from "./settings-store";
 import { renderFormalTemplate } from "@/lib/printing/formal";
+import { openPrintWindow } from "@/lib/print/print-window";
 
 export * from "./types";
 export * from "./settings-store";
