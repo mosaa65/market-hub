@@ -160,7 +160,7 @@ function DebtsPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [sortOpen, setSortOpen] = useState(false);
-  const [viewMode, setViewMode] = usePersistedViewMode("debts", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("debts", "table");
 
   const [collectionCustomer, setCollectionCustomer] = useState<{
     id: string;

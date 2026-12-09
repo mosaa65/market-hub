@@ -28,7 +28,7 @@ import {
   checkBackupReminderStatus,
   triggerInstantLocalBackupDownload,
 } from "@/lib/backup/reminder";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export const Route = createFileRoute("/_app/notifications")({
   head: () => ({ meta: [{ title: "Notifications — Vortex ERP" }] }),

@@ -1,7 +1,7 @@
 import React from "react";
 import { Scale, CheckCircle2, ShieldCheck, Zap, Building2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useMillingMode, MILLING_MODES, type MillingMode } from "@/lib/milling-mode";
 
 interface MillingModeSectionProps {

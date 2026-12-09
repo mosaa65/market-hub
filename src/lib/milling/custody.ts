@@ -26,12 +26,18 @@ import {
   custodyLinkInvoiceFn,
   custodyMillingFn,
   custodyMillingMultiFn,
+  getMillingDeliveryEditContextFn,
+  getMillingDeliveryRevisionsFn,
+  getMillingIntakeEditContextFn,
+  getMillingIntakeRevisionsFn,
   millingDocumentDeliveryFn,
   millingDocumentProcessFn,
+  updateMillingDeliveryFn,
+  updateMillingIntakeFn,
 } from "@/functions/milling/custody";
+import type { InvoiceRevisionRecord } from "@/lib/api/sales-bridge";
 import { convertStockFn, smartManufactureFn } from "@/functions/production/smart-manufacture";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
-import { formatFormalDateTime } from "@/lib/format-preferences";
 import type { UnifiedDocumentData } from "@/lib/templates/types";
 
 /* The generated types do not know the custody schema yet. Widening the global
@@ -142,6 +148,10 @@ export interface MillingServiceDocument {
   fee_per_unit?: number | null;
   /** P1-1: الكمية المسعّرة (عدد الأكياس أو الكيلوجرامات). */
   fee_quantity?: number | null;
+  revision_count?: number | null;
+  last_edited_at?: string | null;
+  last_edited_by?: string | null;
+  last_edit_reason?: string | null;
   customers?: { name: string; phone: string | null } | null;
   warehouses?: { name: string; name_ar: string | null } | null;
   sales_invoices?: {
@@ -575,16 +585,24 @@ export async function createMillingServiceDocumentMulti(input: {
   feeQuantity: number;
   discount?: number;
   paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
+  paymentReference?: string | null;
   paid: number;
   paymentSplits?:
     | {
         method: string;
         amount: number;
-        payment_method_id?: string;
+        payment_method_id?: string | null;
+        paymentMethodId?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
         reference?: string | null;
       }[]
     | null;
   notes?: string;
+  documentDate?: string | null;
 }): Promise<OpResult<MillingServiceDocumentCreated>> {
   const valid = (input.grains ?? []).filter(
     (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
@@ -605,24 +623,11 @@ export async function createMillingServiceDocumentMulti(input: {
   }
 
   const paymentSplits = (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
-
-  const rpcArgs: Record<string, unknown> = {
-    p_customer_id: input.customerId,
-    p_warehouse_id: input.warehouseId,
-    p_grains: valid.map((g) => ({ item_id: g.itemId, bags: g.bags, kg: g.kg })),
-    p_service_item_id: input.serviceItemId,
-    p_service_gross: input.serviceTotal ?? 0,
-    p_discount: input.discount ?? 0,
-    p_payment_method: paymentSplits.length > 1 ? "split" : input.paymentMethod,
-    p_paid:
-      paymentSplits.length > 1
-        ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
-        : (input.paid ?? 0),
-    p_notes: input.notes ?? null,
-    p_payment_splits: paymentSplits.length > 1 ? paymentSplits : [],
-    p_billing_basis: input.billingBasis,
-    p_fee_quantity: input.feeQuantity,
-  };
+  const resolvedMethod = paymentSplits.length > 1 ? "split" : input.paymentMethod;
+  const resolvedPaid =
+    paymentSplits.length > 1
+      ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
+      : (input.paid ?? 0);
 
   try {
     const created = await createMillingServiceDocumentFn({
@@ -633,20 +638,28 @@ export async function createMillingServiceDocumentMulti(input: {
         serviceItemId: input.serviceItemId,
         serviceTotal: input.serviceTotal ?? 0,
         discount: input.discount ?? 0,
-        paymentMethod: (rpcArgs.p_payment_method as string) ?? input.paymentMethod,
-        paid: Number(rpcArgs.p_paid ?? 0),
+        paymentMethod: resolvedMethod,
+        cashboxId: input.cashboxId ?? null,
+        bankAccountId: input.bankAccountId ?? null,
+        paymentMethodId: input.paymentMethodId ?? null,
+        paymentReference: input.paymentReference ?? null,
+        paid: resolvedPaid,
         paymentSplits:
           paymentSplits.length > 1
             ? paymentSplits.map((p) => ({
                 method: p.method,
                 amount: Number(p.amount),
-                payment_method_id: p.payment_method_id ?? null,
+                payment_method_id: p.payment_method_id ?? p.paymentMethodId ?? null,
+                paymentMethodId: p.paymentMethodId ?? p.payment_method_id ?? null,
+                cashboxId: p.cashboxId ?? null,
+                bankAccountId: p.bankAccountId ?? null,
                 reference: p.reference ?? null,
               }))
             : null,
         notes: input.notes ?? null,
         billingBasis: input.billingBasis,
         feeQuantity: input.feeQuantity,
+        documentDate: input.documentDate ?? null,
       },
     });
     return { ok: true, data: created };
@@ -664,6 +677,7 @@ export async function fetchMillingServiceDocument(
     .select(
       `id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
        received_at, processed_at, delivered_at, billing_basis, fee_per_unit, fee_quantity,
+       revision_count, last_edited_at, last_edited_by, last_edit_reason,
        customers(name, phone), warehouses(name, name_ar),
        sales_invoices(invoice_number, subtotal, discount, total, paid, payment_method, payment_status)`,
     )
@@ -683,6 +697,7 @@ export async function fetchMillingDocuments(options?: {
     .select(
       `id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
        received_at, processed_at, delivered_at, created_at, billing_basis, fee_per_unit, fee_quantity,
+       revision_count, last_edited_at, last_edited_by, last_edit_reason,
        customers(name, phone), warehouses(name, name_ar),
        sales_invoices(invoice_number, subtotal, discount, total, paid, payment_method, payment_status)`,
     )
@@ -1134,6 +1149,7 @@ export interface CustodyDeliveryInput {
   warehouseId: string;
   lines: CustodyLine[];
   notes?: string;
+  documentDate?: string | null;
 }
 
 export async function custodyDelivery(input: CustodyDeliveryInput): Promise<OpResult> {
@@ -1153,9 +1169,202 @@ export async function custodyDelivery(input: CustodyDeliveryInput): Promise<OpRe
         warehouseId: input.warehouseId,
         lines: validLines.map((l) => ({ itemId: l.itemId, bags: l.bags ?? 0, kg: l.kg ?? 0 })),
         notes: input.notes ?? null,
+        documentDate: input.documentDate ?? null,
       },
     });
     return { ok: true, data: id };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
+}
+
+/* --------------------------------- intake & delivery editing + revisions */
+
+export type MillingIntakeEditContext = Awaited<ReturnType<typeof getMillingIntakeEditContextFn>>;
+export type MillingDeliveryEditContext = Awaited<
+  ReturnType<typeof getMillingDeliveryEditContextFn>
+>;
+
+export interface UpdateMillingIntakeArgs {
+  customerId: string;
+  warehouseId: string;
+  grains: CustodyIntakeLineInput[];
+  serviceItemId: string;
+  serviceTotal: number;
+  billingBasis: "PER_BAG" | "PER_KG";
+  feeQuantity: number;
+  discount?: number;
+  paymentMethod: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethodId?: string | null;
+  paymentReference?: string | null;
+  paid: number;
+  paymentSplits?:
+    | {
+        method: string;
+        amount: number;
+        payment_method_id?: string | null;
+        paymentMethodId?: string | null;
+        cashboxId?: string | null;
+        bankAccountId?: string | null;
+        reference?: string | null;
+      }[]
+    | null;
+  notes?: string;
+  documentDate?: string | null;
+  editReason: string;
+  expectedRevision?: number;
+}
+
+export interface UpdateMillingIntakeResult {
+  documentId: string;
+  documentNumber: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  revisionNumber: number;
+  total: number;
+  paid: number;
+  advanceApplied: number;
+  remaining: number;
+  reversedJournalEntryId: string | null;
+  newJournalEntryId: string | null;
+}
+
+export interface UpdateMillingDeliveryArgs {
+  customerId: string;
+  warehouseId: string;
+  lines: CustodyLine[];
+  notes?: string;
+  documentDate?: string | null;
+  editReason: string;
+  expectedRevision?: number;
+}
+
+export interface UpdateMillingDeliveryResult {
+  documentId: string;
+  deliveryNumber: string;
+  revisionNumber: number;
+  totalBags: number;
+  totalKg: number;
+}
+
+export async function getMillingIntakeEditContext(
+  documentId: string,
+): Promise<MillingIntakeEditContext> {
+  return getMillingIntakeEditContextFn(documentId);
+}
+
+export async function getMillingIntakeRevisions(
+  documentId: string,
+): Promise<InvoiceRevisionRecord[]> {
+  const res = await getMillingIntakeRevisionsFn(documentId);
+  return (Array.isArray(res) ? res : []) as InvoiceRevisionRecord[];
+}
+
+export async function executeUpdateMillingIntake(
+  documentId: string,
+  input: UpdateMillingIntakeArgs,
+): Promise<OpResult<UpdateMillingIntakeResult>> {
+  const valid = (input.grains ?? []).filter(
+    (g) => g.itemId && ((g.bags ?? 0) > 0 || (g.kg ?? 0) > 0),
+  );
+  if (!input.customerId || !input.warehouseId || !input.serviceItemId) {
+    return { ok: false, message: "اختر العميل والمخزن وخدمة الطحن." };
+  }
+  if (valid.length === 0) {
+    return { ok: false, message: "سجّل نوع حبوب واحد على الأقل مع كميته." };
+  }
+  if (!input.editReason || input.editReason.trim().length < 3) {
+    return { ok: false, message: "سبب التعديل إلزامي (3 أحرف على الأقل)." };
+  }
+
+  const paymentSplits = (input.paymentSplits ?? []).filter((line) => Number(line.amount) > 0);
+  const resolvedMethod = paymentSplits.length > 1 ? "split" : input.paymentMethod;
+  const resolvedPaid =
+    paymentSplits.length > 1
+      ? Math.round(paymentSplits.reduce((sum, line) => sum + Number(line.amount), 0) * 100) / 100
+      : (input.paid ?? 0);
+
+  try {
+    const res = await updateMillingIntakeFn(documentId, {
+      customerId: input.customerId,
+      warehouseId: input.warehouseId,
+      grains: valid.map((g) => ({ itemId: g.itemId, bags: g.bags ?? 0, kg: g.kg ?? 0 })),
+      serviceItemId: input.serviceItemId,
+      serviceTotal: input.serviceTotal ?? 0,
+      discount: input.discount ?? 0,
+      paymentMethod: resolvedMethod,
+      cashboxId: input.cashboxId ?? null,
+      bankAccountId: input.bankAccountId ?? null,
+      paymentMethodId: input.paymentMethodId ?? null,
+      paymentReference: input.paymentReference ?? null,
+      paid: resolvedPaid,
+      paymentSplits:
+        paymentSplits.length > 1
+          ? paymentSplits.map((p) => ({
+              method: p.method,
+              amount: Number(p.amount),
+              payment_method_id: p.payment_method_id ?? p.paymentMethodId ?? null,
+              paymentMethodId: p.paymentMethodId ?? p.payment_method_id ?? null,
+              cashboxId: p.cashboxId ?? null,
+              bankAccountId: p.bankAccountId ?? null,
+              reference: p.reference ?? null,
+            }))
+          : null,
+      notes: input.notes ?? null,
+      billingBasis: input.billingBasis,
+      feeQuantity: input.feeQuantity,
+      documentDate: input.documentDate ?? null,
+      editReason: input.editReason.trim(),
+      expectedRevision: input.expectedRevision,
+    });
+    return { ok: true, data: res };
+  } catch (error) {
+    return { ok: false, message: translateCustodyError((error as Error).message) };
+  }
+}
+
+export async function getMillingDeliveryEditContext(
+  idOrDocNumber: string,
+): Promise<MillingDeliveryEditContext> {
+  return getMillingDeliveryEditContextFn(idOrDocNumber);
+}
+
+export async function getMillingDeliveryRevisions(
+  idOrDocNumber: string,
+): Promise<InvoiceRevisionRecord[]> {
+  const res = await getMillingDeliveryRevisionsFn(idOrDocNumber);
+  return (Array.isArray(res) ? res : []) as InvoiceRevisionRecord[];
+}
+
+export async function executeUpdateMillingDelivery(
+  idOrDocNumber: string,
+  input: UpdateMillingDeliveryArgs,
+): Promise<OpResult<UpdateMillingDeliveryResult>> {
+  if (!input.customerId) return { ok: false, message: "اختر العميل." };
+  if (!input.warehouseId) return { ok: false, message: "اختر المستودع." };
+  const validLines = (input.lines ?? []).filter(
+    (l) => l.itemId && ((l.bags ?? 0) > 0 || (l.kg ?? 0) > 0),
+  );
+  if (validLines.length === 0) {
+    return { ok: false, message: "أضف سطر تسليم واحداً على الأقل." };
+  }
+  if (!input.editReason || input.editReason.trim().length < 3) {
+    return { ok: false, message: "سبب التعديل إلزامي (3 أحرف على الأقل)." };
+  }
+
+  try {
+    const res = await updateMillingDeliveryFn(idOrDocNumber, {
+      customerId: input.customerId,
+      warehouseId: input.warehouseId,
+      lines: validLines.map((l) => ({ itemId: l.itemId, bags: l.bags ?? 0, kg: l.kg ?? 0 })),
+      notes: input.notes ?? null,
+      documentDate: input.documentDate ?? null,
+      editReason: input.editReason.trim(),
+      expectedRevision: input.expectedRevision,
+    });
+    return { ok: true, data: res };
   } catch (error) {
     return { ok: false, message: translateCustodyError((error as Error).message) };
   }

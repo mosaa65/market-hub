@@ -12,6 +12,7 @@ import {
 import { loadDebtsOverview, type DebtRow } from "@/lib/statements/debts";
 import { money } from "@/lib/format";
 import { formatFormalDate } from "@/lib/format-preferences";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 export interface DebtsReportProps {
   ar: boolean;
@@ -48,7 +49,7 @@ export function DebtsReport({ ar, onBack }: DebtsReportProps) {
   const [rows, setRows] = useState<DebtRow[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const setError = useToastSetter("error");
   const reportColumns = useMemo(() => columnsFor(entityType), [entityType]);
   const [visible, setVisible] = useState<Record<StatementFieldKey, boolean>>(() => {
     const defaults = Object.fromEntries(
@@ -295,11 +296,6 @@ export function DebtsReport({ ar, onBack }: DebtsReportProps) {
           </Button>
         </div>
       </div>
-      {error && (
-        <div className="border-b border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-          {error}
-        </div>
-      )}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-surface-2 text-muted-foreground">

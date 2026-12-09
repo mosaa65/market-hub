@@ -64,6 +64,7 @@ import {
 } from "lucide-react";
 import { printInvoice } from "@/lib/invoice-print";
 import type { InvoiceDoc } from "@/lib/pdf";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 type TabKey = "lines" | "payments" | "timeline" | "files";
 
@@ -1149,7 +1150,12 @@ function PaymentModal({
   const [accountId, setAccountId] = useState("");
   const [label, setLabel] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorState] = useState<string | null>(null);
+  const toastError = useToastSetter("error");
+  const setError = (message: string | null) => {
+    setErrorState(message);
+    toastError(message);
+  };
 
   // Re-seed the amount on open, and default it to the full remainder because
   // settling in full is what happens most of the time. An effect, not a memo:
@@ -1255,8 +1261,6 @@ function PaymentModal({
           <span className="text-[11px] font-medium text-muted-foreground">{t("common.note")}</span>
           <FieldInput value={note} onValueChange={setNote} placeholder={t("common.optional")} />
         </label>
-
-        {error ? <p className="text-[11px] font-medium text-destructive">{error}</p> : null}
       </div>
     </VortexDrawerDialog>
   );
@@ -1282,7 +1286,7 @@ function ReasonModal({
   const { t, lang } = useI18n();
   const ar = lang === "ar";
   const [reason, setReason] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const setError = useToastSetter("error");
 
   useEffect(() => {
     if (open) {
@@ -1338,7 +1342,6 @@ function ReasonModal({
           placeholder={ar ? "اكتب السبب…" : "Write the reason…"}
         />
       </label>
-      {error ? <p className="mt-2 text-[11px] font-medium text-destructive">{error}</p> : null}
     </VortexDrawerDialog>
   );
 }

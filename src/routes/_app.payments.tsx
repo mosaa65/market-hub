@@ -34,7 +34,7 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
-import { VoucherDateStamp } from "@/components/vouchers/voucher-display";
+import { VoucherDateStamp, VoucherListRow } from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
@@ -58,7 +58,7 @@ import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   VortexMetricCard,
@@ -1205,6 +1205,95 @@ function CustomerReceiptsPage() {
                 </div>
               </div>
             </div>
+          );
+        }}
+        renderListRow={(p) => {
+          const voucherNo = getVoucherDisplayNumber(p);
+          const destName = getDestinationName(p);
+          const name = p.customers?.name || (isAr ? "عميل نقدي" : "Cash Customer");
+          const phone = p.customers?.phone;
+          const isRefund = p.transaction_type === "refund";
+          const target =
+            p.sales_invoices?.invoice_number ||
+            (p.customer_payment_allocations as any)?.[0]?.sales_invoices?.invoice_number;
+          return (
+            <VoucherListRow
+              data-qa="receipt-voucher-row"
+              number={toSystemDigits(voucherNo)}
+              businessDate={p.payment_date}
+              createdAt={p.created_at}
+              partyName={name}
+              partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
+              tone={isRefund ? "out" : "in"}
+              amount={`${isRefund ? "−" : "+"}${toSystemDigits(money(Number(p.amount) || 0))}`}
+              amountLabel={isAr ? "المبلغ المقبوض" : "Amount"}
+              numberAddon={
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    copyVoucherNumber(voucherNo, p.id);
+                  }}
+                  className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
+                >
+                  {copiedId === p.id ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                </button>
+              }
+              meta={
+                <>
+                  <PaymentMethodChip
+                    value={p.payment_method}
+                    note={p.note}
+                    lang={isAr ? "ar" : "en"}
+                    className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  />
+                  {destName ? <span className="truncate">{destName}</span> : null}
+                  {target ? (
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                      <FileText className="size-2.5" />#{target}
+                    </span>
+                  ) : null}
+                </>
+              }
+              actions={
+                <>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isAr ? "عرض التفاصيل" : "View details"}
+                    icon={<Eye />}
+                    round
+                    onClick={() => handleOpenDetails(p)}
+                  />
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isAr ? "طباعة السند" : "Print voucher"}
+                    icon={<Printer />}
+                    round
+                    onClick={() => handlePrintVoucher(p)}
+                  />
+                  {phone ? (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "إرسال عبر واتساب" : "WhatsApp"}
+                      icon={<WhatsAppIcon className="size-3.5 text-emerald-600" />}
+                      round
+                      onClick={() => handleShareWhatsApp(p)}
+                    />
+                  ) : null}
+                </>
+              }
+            />
           );
         }}
         empty={{

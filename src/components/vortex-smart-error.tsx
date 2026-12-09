@@ -1,4 +1,4 @@
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter } from "@tanstack/react-router";
 import {
   RotateCcw,
@@ -203,13 +203,20 @@ export function diagnoseSystemError(error: any): DiagnosticResult {
   };
 }
 
+/**
+ * How long the diagnostic screen stays readable before a transient error is
+ * retried silently. Three seconds was too short: on a momentary delay the screen
+ * flashed and vanished before anyone could read it or copy the details.
+ */
+const AUTO_RECOVERY_SECONDS = 8;
+
 export function VortexSmartError({ error, reset }: { error: any; reset: () => void }) {
   const router = useRouter();
   const [showDetails, setShowDetails] = useState(false);
   const [copied, setCopied] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const [autoRecovering, setAutoRecovering] = useState(false);
-  const [countdown, setCountdown] = useState(3);
+  const [countdown, setCountdown] = useState(AUTO_RECOVERY_SECONDS);
   const [isPending, startTransition] = useTransition();
 
   const diagnostic = diagnoseSystemError(error);
@@ -223,9 +230,15 @@ export function VortexSmartError({ error, reset }: { error: any; reset: () => vo
     });
   }, [error, diagnostic]);
 
+  // Latest reset/router without restarting the countdown when their identity
+  // changes between renders (each tick re-renders this component).
+  const recoverRef = useRef({ reset, router });
+  recoverRef.current = { reset, router };
+
   // Smart Auto-Recovery for Transient/Delay Errors
   useEffect(() => {
     if (diagnostic.isTransient) {
+      setCountdown(AUTO_RECOVERY_SECONDS);
       setAutoRecovering(true);
       const timer = setInterval(() => {
         setCountdown((prev) => {
@@ -233,8 +246,8 @@ export function VortexSmartError({ error, reset }: { error: any; reset: () => vo
             clearInterval(timer);
             // Attempt silent recovery
             try {
-              router.invalidate();
-              reset();
+              recoverRef.current.router.invalidate();
+              recoverRef.current.reset();
             } catch (e) {
               console.warn("Silent recovery attempt completed");
             }
@@ -247,7 +260,7 @@ export function VortexSmartError({ error, reset }: { error: any; reset: () => vo
 
       return () => clearInterval(timer);
     }
-  }, [diagnostic.isTransient, reset, router]);
+  }, [diagnostic.isTransient, error]);
 
   const handleManualRetry = () => {
     setIsRetrying(true);

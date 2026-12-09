@@ -32,7 +32,11 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import { VoucherDateStamp, VoucherFormActions } from "@/components/vouchers/voucher-display";
+import {
+  VoucherDateStamp,
+  VoucherFormActions,
+  VoucherListRow,
+} from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
@@ -51,7 +55,7 @@ import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   VortexMetricCard,
@@ -1047,6 +1051,86 @@ function SupplierPaymentVouchersPage() {
                 </div>
               </div>
             </div>
+          );
+        }}
+        renderListRow={(v) => {
+          const vNo = v.voucher_number || `#PV-${v.id.slice(0, 6)}`;
+          const { sourceDesc } = resolveVoucherVessel(v);
+          const name = v.suppliers?.name || (isAr ? "مورد عام" : "General Supplier");
+          const phone = v.suppliers?.phone;
+          return (
+            <VoucherListRow
+              data-qa="payment-voucher-row"
+              number={toSystemDigits(vNo.replace(/^#/, ""))}
+              businessDate={v.payment_date}
+              createdAt={v.created_at}
+              partyName={name}
+              partyHint={phone ? <span dir="ltr">{phone}</span> : undefined}
+              tone="out"
+              amount={toSystemDigits(money(Number(v.amount) || 0))}
+              amountLabel={isAr ? "المبلغ المصروف" : "Amount"}
+              numberAddon={
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    copyVoucherNumber(vNo, v.id);
+                  }}
+                  className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
+                >
+                  {copiedId === v.id ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                </button>
+              }
+              meta={
+                <>
+                  <PaymentMethodChip
+                    value={v.payment_method}
+                    note={v.notes}
+                    lang={isAr ? "ar" : "en"}
+                    className="whitespace-nowrap rounded-lg border-border/80 bg-surface-2/60 px-2 py-0.5 text-[11px] text-muted-foreground"
+                  />
+                  {sourceDesc ? <span className="truncate">{sourceDesc}</span> : null}
+                </>
+              }
+              actions={
+                <>
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isAr ? "عرض التفاصيل" : "View details"}
+                    icon={<Eye />}
+                    round
+                    onClick={() => handleViewDetails(v)}
+                  />
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    tooltip
+                    ariaLabel={isAr ? "طباعة السند" : "Print voucher"}
+                    icon={<Printer />}
+                    round
+                    onClick={() => handlePrintVoucher(v)}
+                  />
+                  {phone ? (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "إرسال عبر واتساب" : "WhatsApp"}
+                      icon={<WhatsAppIcon className="size-3.5 text-emerald-600" />}
+                      round
+                      onClick={() => handleWhatsAppShare(v)}
+                    />
+                  ) : null}
+                </>
+              }
+            />
           );
         }}
         empty={{

@@ -57,7 +57,7 @@ const en: Dict = {
   "nav.chart_of_accounts": "Chart of Accounts Tree",
   "nav.users": "Users & Roles",
   "nav.notifications": "Notifications",
-  "nav.settings": "Settings",
+  "nav.settings": "All Settings",
   "nav.vortex_ui": "Vortex UI Showcase",
   "nav.plans": "Plans and Subscriptions",
   "nav.platform_admin": "Platform Admin",
@@ -81,6 +81,7 @@ const en: Dict = {
   "nav.treasury_registers": "Registers & Statements",
   "nav.treasury_vouchers": "Receipt & Payment Vouchers",
   "nav.section.opening_balances": "Opening Balances",
+  "nav.section.hr": "Human Resources",
   "nav.section.expenses": "Expenses",
   "nav.section.vouchers": "Receipt & Payment Vouchers",
   "nav.view.group.vouchers": "Receipt & Payment Vouchers",
@@ -121,17 +122,16 @@ const en: Dict = {
   "nav.settings_company": "Business Profile",
   "nav.settings_billing": "Invoices & Currency",
   "nav.settings_document_numbering": "Document Numbering",
-  "nav.settings_printing": "Printing & Invoice Templates",
+  "nav.settings_printing": "Printing & Templates",
   "nav.settings_payment_methods": "Payment Methods",
-  "nav.settings_activity": "Business Profile",
-  "nav.settings_stock": "Stock & Codes",
-  "nav.settings_numbers": "Numbering System",
+  "nav.settings_activity": "Business Type & Modules",
+  "nav.settings_stock": "Inventory & Valuation",
+  "nav.settings_numbers": "Number Format",
   "nav.settings_appearance": "Appearance & Language",
   "nav.settings_sidebar": "Sidebar Navigation",
-  "nav.settings_backup": "Backup & Security",
+  "nav.settings_backup": "Backup & Restore",
   "nav.settings_plan": "Plan & Subscription",
-  "nav.settings_milling": "Milling Mode",
-  "nav.settings_communication": "Customer Messaging",
+  "nav.settings_communication": "Messages & WhatsApp",
 
   // Records view — the three presentations and their chrome
   "records.view.cards": "Cards",
@@ -1217,6 +1217,48 @@ const en: Dict = {
   "role.accountant": "Accountant",
   "role.cashier": "Cashier",
   "role.warehouse": "Warehouse Keeper",
+
+  // HR — payroll accounting (phase 6)
+  "hr.payroll.post": "Post to Ledger",
+  "hr.payroll.post_confirm": "Confirm posting",
+  "hr.payroll.post_hint":
+    "One balanced accrual entry will be created for this run and the run becomes immutable. Posting into a closed fiscal period is blocked.",
+  "hr.payroll.entry_date": "Entry date (optional)",
+  "hr.payroll.entry_date_hint": "Defaults to the pay date, otherwise the period end date.",
+  "hr.payroll.reverse": "Reverse entry",
+  "hr.payroll.reverse_hint":
+    "Creates a full reversing entry with the given reason and marks the run as reversed. Posted runs are never edited — create a new run instead.",
+  "hr.payroll.reverse_reason": "Reversal reason",
+  "hr.payroll.journal": "Journal entry",
+  "hr.payroll.journal_not_posted": "This run is not posted yet — no journal entry exists.",
+  "hr.payroll.journal_accrual": "Accrual entry",
+  "hr.payroll.journal_reversal": "Reversal entry",
+  "hr.payroll.memo": "Memo",
+  "hr.payroll.debit": "Debit",
+  "hr.payroll.credit": "Credit",
+  "hr.payroll.balanced": "Balanced",
+  "hr.payroll.unbalanced": "Unbalanced",
+  "hr.payroll.partner_employee": "Employee",
+  "hr.payroll.entry_status_draft": "Draft",
+  "hr.payroll.entry_status_posted": "Posted",
+  "hr.payroll.entry_status_reversed": "Reversed",
+
+  // HR — payroll ledger mapping (phase 6)
+  "hr.ledger.title": "Payroll ledger mapping",
+  "hr.ledger.subtitle":
+    "The account codes the posting engine resolves — no account code is hard-coded in the app.",
+  "hr.ledger.accrual": "Accrual entry roles (P-01)",
+  "hr.ledger.ready": "Mapping complete",
+  "hr.ledger.problems": "role(s) need fixing",
+  "hr.ledger.check_title": "Pre-posting check",
+  "hr.ledger.check_ok": "All roles map to active, postable accounts — posting is ready.",
+  "hr.ledger.valid": "Valid",
+  "hr.ledger.invalid": "Needs fixing",
+  "hr.ledger.choose": "Choose an account",
+  "hr.ledger.missing": "not mapped",
+  "hr.ledger.inactive": "account is inactive",
+  "hr.ledger.not_postable": "account is a non-postable header",
+  "hr.ledger.no_accounts": "No postable accounts — review the chart of accounts first.",
 };
 
 const ar: Dict = {
@@ -1270,7 +1312,7 @@ const ar: Dict = {
   "nav.chart_of_accounts": "دليل الحسابات وأرصدتها",
   "nav.users": "المستخدمون والصلاحيات",
   "nav.notifications": "تنبيهات النظام",
-  "nav.settings": "إعدادات النظام",
+  "nav.settings": "كل الإعدادات",
   "nav.vortex_ui": "المكونات",
   "nav.plans": "الباقات والاشتراكات",
   "nav.production": "تشغيلة الإنتاج",
@@ -1344,17 +1386,16 @@ const ar: Dict = {
   "nav.settings_company": "بيانات المنشأة",
   "nav.settings_billing": "الفواتير والعملة",
   "nav.settings_document_numbering": "ترقيم المستندات",
-  "nav.settings_printing": "الطباعة وقوالب الفواتير",
+  "nav.settings_printing": "الطباعة والقوالب",
   "nav.settings_payment_methods": "طرق الدفع",
   "nav.settings_activity": "تخصيص النشاط",
-  "nav.settings_stock": "المخزون والرموز",
+  "nav.settings_stock": "المخزون والتقييم",
   "nav.settings_numbers": "نظام الأرقام",
   "nav.settings_appearance": "المظهر واللغة",
   "nav.settings_sidebar": "تخصيص القائمة الجانبية",
-  "nav.settings_backup": "النسخ الاحتياطي والأمان",
+  "nav.settings_backup": "النسخ الاحتياطي",
   "nav.settings_plan": "الباقة والاشتراك",
-  "nav.settings_milling": "نمط تشغيل المطحنة",
-  "nav.settings_communication": "رسائل العملاء",
+  "nav.settings_communication": "الرسائل وواتساب",
 
   // عرض السجلات — الأوضاع الثلاثة وأدواتها
   "records.view.cards": "بطاقات",
@@ -2861,6 +2902,11 @@ const dicts: Record<Lang, Dict> = { en, ar };
  */
 export function translatedKeys(lang: Lang): Set<string> {
   return new Set(Object.keys(dicts[lang]));
+}
+
+/** Translation of one key, for tests that compare names across screens. */
+export function translationFor(lang: Lang, key: string): string | undefined {
+  return dicts[lang][key];
 }
 
 interface I18nCtx {

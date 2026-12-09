@@ -75,7 +75,7 @@ export function renderThermalQrTemplate(
   const companyVat = doc.company?.vat || company.taxNumber || "";
 
   const docTitle =
-    doc.title || (doc.docType === "delivery_note" ? "سند تسليم" : "فاتورة إلكترونية معتمدة");
+    doc.title || (doc.docType === "delivery_note" ? "فاتورة تسليم" : "فاتورة إلكترونية معتمدة");
 
   const linesHtml = doc.lines
     .map(

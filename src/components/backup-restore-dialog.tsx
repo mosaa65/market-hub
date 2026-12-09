@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { validateBackupFile } from "@/lib/backup/engine";
 import { BackupValidationResult } from "@/lib/backup/types";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface BackupRestoreDialogProps {
   open: boolean;

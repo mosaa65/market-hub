@@ -39,7 +39,7 @@ import type { UnifiedDocumentData, InvoiceTemplateId } from "@/lib/templates";
 
 export type LuxuryPaperFormat = PrintPaperId;
 import type { InvoiceDoc } from "@/lib/pdf";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export type PrintMethodType = "thermal" | "page";
 
@@ -830,16 +830,16 @@ export function LuxuryPrintPreviewModal({
                     <div className="grid grid-cols-2 gap-2">
                       {(isThermal
                         ? [
-                            { id: "milling-thermal", label: "مطحنة حراري" },
-                            { id: "thermal-milling", label: "إيصال احترافي" },
-                            { id: "thermal", label: "نقطة البيع" },
-                            { id: "thermal-qr", label: "باركود و QR" },
+                            { id: "milling-thermal", label: "فاتورة استلام وتسليم حرارية" },
+                            { id: "thermal-milling", label: "إيصال حراري مفصّل" },
+                            { id: "thermal", label: "إيصال حراري مختصر" },
+                            { id: "thermal-qr", label: "إيصال حراري برمز QR" },
                           ]
                         : [
-                            { id: "milling-master", label: "خدمات المطحنة" },
-                            { id: "elegant", label: "تنفيذي فاخر" },
-                            { id: "standard", label: "قياسي مضغوط" },
-                            { id: "milling-clean", label: "مبسط كلاسيكي" },
+                            { id: "milling-master", label: "فاتورة استلام وتسليم رسمية" },
+                            { id: "elegant", label: "فاتورة مميزة" },
+                            { id: "standard", label: "فاتورة قياسية" },
+                            { id: "milling-clean", label: "فاتورة مبسطة" },
                           ]
                       ).map((template) => (
                         <Button
@@ -936,34 +936,34 @@ export function LuxuryPrintPreviewModal({
                     ? [
                         {
                           id: "milling-thermal",
-                          label: "سندات المطحنة الحراري",
+                          label: "فاتورة استلام وتسليم حرارية",
                           icon: <Scale className="h-4 w-4" />,
                         },
                         {
                           id: "thermal-milling",
-                          label: "الإيصال الحراري الاحترافي",
+                          label: "إيصال حراري مفصّل",
                           icon: <Scale className="h-4 w-4" />,
                         },
-                        { id: "thermal", label: "إيصال نقطة البيع" },
+                        { id: "thermal", label: "إيصال حراري مختصر" },
                         {
                           id: "thermal-qr",
-                          label: "باركود و QR",
+                          label: "إيصال حراري برمز QR",
                           icon: <QrCode className="h-4 w-4" />,
                         },
                       ]
                     : [
                         {
                           id: "milling-master",
-                          label: "خدمات وسندات المطحنة",
+                          label: "فاتورة استلام وتسليم رسمية",
                           icon: <Scale className="h-4 w-4" />,
                         },
                         {
                           id: "elegant",
-                          label: "تنفيذي فاخر",
+                          label: "فاتورة مميزة",
                           icon: <Sparkles className="h-4 w-4" />,
                         },
-                        { id: "standard", label: "قياسي مضغوط" },
-                        { id: "milling-clean", label: "مبسط كلاسيكي" },
+                        { id: "standard", label: "فاتورة قياسية" },
+                        { id: "milling-clean", label: "فاتورة مبسطة" },
                       ]
                   ).map((template) => (
                     <button

@@ -45,6 +45,7 @@ import {
 } from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { cn } from "@/lib/utils";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 /**
  * T-17: دفتر الأستاذ العام.
@@ -173,7 +174,8 @@ function GeneralLedgerPage() {
   const [recon, setRecon] = useState<ReconcileRow[]>([]);
   const [notPosted, setNotPosted] = useState<InvoiceStatusRow[]>([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // كانت أخطاء التحميل تُخزَّن هنا دون أن تُعرض؛ الآن تظهر عبر محرك الإشعارات.
+  const setError = useToastSetter("error");
 
   // Search & filter state
   const [search, setSearch] = useState("");

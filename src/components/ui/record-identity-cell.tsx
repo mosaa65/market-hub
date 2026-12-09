@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Check, Clock, Copy } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 import { cn } from "@/lib/utils";
 import { formatFormalDate, formatFormalDateTime } from "@/lib/format-preferences";

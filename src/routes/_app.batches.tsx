@@ -19,7 +19,7 @@ import { getBatchKpisFn } from "@/functions/inventory/get-batch-kpis";
 import { deleteProductBatchFn } from "@/functions/inventory/delete-product-batch";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { IconButton } from "@/components/ui/icon-button";
 import { RecordsView, type RecordsViewMode } from "@/components/ui/records-view";
@@ -41,6 +41,7 @@ import { useBatchSettings } from "@/hooks/use-batch-settings";
 import { BatchSettingsDialog } from "@/components/batches/batch-settings-dialog";
 import { AddBatchDialog } from "@/components/batches/add-batch-dialog";
 import { Button } from "@/components/ui/button";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 export const Route = createFileRoute("/_app/batches")({
   head: () => ({ meta: [{ title: "الدفعات وتواريخ الصلاحية — Vortex ERP" }] }),
@@ -105,7 +106,7 @@ function BatchesPage() {
   const [sortKey, setSortKey] = useState<string>("expiry_asc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
-  const [viewMode, setViewMode] = usePersistedViewMode("batches", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("batches", "table");
   const [openAddDialog, setOpenAddDialog] = useState(false);
   const [openSettingsDialog, setOpenSettingsDialog] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -399,12 +400,12 @@ function BatchesPage() {
   });
 
   const removeRow = useCallback(
-    (id: string) => {
+    async (id: string) => {
       if (deleting) return;
       if (
-        !confirm(
+        !(await confirmAction(
           isRtl ? "هل أنت متأكد من حذف هذه الدفعة وتحديث المخزون؟" : t("common.confirm_delete"),
-        )
+        ))
       )
         return;
       setDeleting(id);

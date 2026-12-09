@@ -2,35 +2,33 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Boxes,
-  Scale,
-  ShieldCheck,
-  ShieldAlert,
-  AlertTriangle,
-  FileText,
-  ArrowRight,
   ArrowLeft,
-  Check,
-  RotateCcw,
-  Sparkles,
-  Layers,
-  Calculator,
+  ArrowRight,
   BellRing,
-  QrCode,
+  Calculator,
+  Check,
+  FileText,
   Info,
-  CheckCircle2,
+  Layers,
+  QrCode,
+  Scale,
+  ShieldAlert,
+  ShieldCheck,
   TrendingUp,
 } from "lucide-react";
-import { toast } from "sonner";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { toast } from "@/components/ui/sonner";
 import { Input } from "@/components/ui/input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/ui/amount-input";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  SettingsPanel,
+  SettingsReadOnlyNote,
+  SettingsSaveBar,
+  SettingsStat,
+  SettingsSwitchRow,
+  toneClass,
+} from "@/components/settings/settings-blocks";
 import { supabase } from "@/integrations/supabase/client";
 import { setCompanyCostingMethodFn } from "@/functions/stock/set-company-costing-method";
 import { COSTING_METHOD_LABELS, type CostingMethod } from "@/lib/items";
@@ -193,7 +191,7 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
     setSettings(savedSnapshot);
     setAllowNegativeSales(savedAllowNegativeSales);
     setAllowNegativeCustodyDelivery(savedAllowNegativeCustodyDelivery);
-    toast.info(isAr ? "تم استرجاع الإعدادات السابقة" : "Changes reverted");
+    setCostingMethod(savedCostingMethod);
   }
 
   async function saveCostingMethod() {
@@ -246,861 +244,431 @@ export function StockSettingsSection({ canEdit = true, lang = "ar" }: StockSetti
 
   const previewSku = useMemo(() => generateSkuCode(101, settings), [settings]);
 
+  const costingDirty = costingLoadState === "ready" && costingMethod !== savedCostingMethod;
+  const anyDirty = isDirty || costingDirty;
+  const anySaving = isSaving || costingSaveState === "saving";
+
+  /** One save for the whole screen: valuation method first, then policies. */
+  async function handleSaveAll() {
+    if (costingDirty) await saveCostingMethod();
+    if (isDirty) await handleSave();
+  }
+
+  const t = (ar: string, en: string) => (isAr ? ar : en);
+  const Arrow = isAr ? ArrowLeft : ArrowRight;
+  const openDocumentNumbering = () =>
+    navigate({ to: "/settings", search: { section: "document-numbering" } as any });
+
+  const methods: {
+    id: CostingMethod;
+    hint: string;
+    badge: string;
+    tone: "success" | "warning" | "neutral";
+    available: boolean;
+  }[] = [
+    {
+      id: "MOVING_AVERAGE",
+      hint: t(
+        "يعيد حساب تكلفة الوحدة مع كل استلام: (V₀ + V₁) ÷ (Q₀ + Q₁)",
+        "Recalculates unit cost on every receipt: (V₀ + V₁) ÷ (Q₀ + Q₁)",
+      ),
+      badge: t("موصى به", "Recommended"),
+      tone: "success",
+      available: true,
+    },
+    {
+      id: "FIFO",
+      hint: t(
+        "الصرف من أقدم طبقات الاستلام. ترحيل الطبقات محاسبياً قيد التطوير.",
+        "Issues from the oldest receipt layers. Ledger layer posting is in progress.",
+      ),
+      badge: t("قيد التطوير", "In development"),
+      tone: "warning",
+      available: false,
+    },
+    {
+      id: "STANDARD",
+      hint: t(
+        "تكلفة معيارية محددة مسبقاً مع ترحيل فروقات الشراء (PPV).",
+        "Predetermined standard cost with purchase price variance (PPV) posting.",
+      ),
+      badge: t("مستقبلي", "Roadmap"),
+      tone: "neutral",
+      available: false,
+    },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-surface to-surface-2 p-6 shadow-sm">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-start gap-3.5">
-            <div className="rounded-2xl bg-primary/10 p-3 text-primary ring-1 ring-primary/20">
-              <Boxes className="h-6 w-6" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-lg font-bold text-foreground">
-                  {isAr ? "إعدادات وسياسات المخزون والتقييم" : "Inventory & Valuation Settings"}
-                </h2>
-                <Badge
-                  variant="outline"
-                  className="gap-1 border-primary/30 bg-primary/5 text-primary text-xs"
+    <div className="space-y-3">
+      {!canEdit && (
+        <SettingsReadOnlyNote>
+          {t(
+            "عرض فقط — تحتاج صلاحية المالك أو المدير لتعديل إعدادات المخزون.",
+            "View only — owner or manager access is required to edit inventory settings.",
+          )}
+        </SettingsReadOnlyNote>
+      )}
+
+      {/* Status strip */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <SettingsStat
+          icon={<Scale />}
+          tone="primary"
+          label={t("طريقة التقييم", "Valuation method")}
+          value={COSTING_METHOD_LABELS[costingMethod]?.[isAr ? "ar" : "en"] || costingMethod}
+        />
+        <SettingsStat
+          icon={allowNegativeSales ? <ShieldAlert /> : <ShieldCheck />}
+          tone={allowNegativeSales ? "warning" : "success"}
+          label={t("البيع بالسالب", "Negative sales")}
+          value={allowNegativeSales ? t("مسموح", "Allowed") : t("ممنوع", "Blocked")}
+        />
+        <SettingsStat
+          icon={<BellRing />}
+          tone="info"
+          label={t("حد التنبيه الافتراضي", "Default alert level")}
+          value={`${settings.defaultMinStock} ${t("وحدة", "units")}`}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        {/* 1. Valuation method */}
+        <SettingsPanel
+          icon={<Scale />}
+          title={t("طريقة تقييم المخزون", "Inventory valuation")}
+          meta={
+            <span className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+              IAS 2
+            </span>
+          }
+          bodyClassName="space-y-1.5"
+        >
+          {costingLoadState === "error" && (
+            <p className="rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+              {t(
+                "تعذر تحميل طريقة التقييم الحالية.",
+                "Could not load the current valuation method.",
+              )}
+            </p>
+          )}
+          <div
+            role="radiogroup"
+            aria-label={t("طريقة التقييم", "Valuation method")}
+            className="space-y-1.5"
+          >
+            {methods.map((method) => {
+              const selected = costingMethod === method.id;
+              const selectable = canEdit && method.available && costingLoadState === "ready";
+              return (
+                <button
+                  key={method.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={!selectable}
+                  onClick={() => setCostingMethod(method.id)}
+                  className={cn(
+                    "flex w-full min-w-0 items-start gap-2.5 rounded-lg border px-2.5 py-2 text-start transition-colors",
+                    selected
+                      ? "border-primary/50 bg-primary/[0.05]"
+                      : "border-border/60 hover:bg-muted/40",
+                    !method.available && "opacity-60",
+                    "disabled:cursor-not-allowed",
+                  )}
                 >
-                  <Sparkles className="h-3 w-3" />
-                  IAS 2
-                </Badge>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground leading-relaxed max-w-2xl">
-                {isAr
-                  ? "التحكم في طريقة تقييم التكلفة المركزية، سياسات البيع بالسالب والرقابة الصارمة، وحدود الأمان لإعادة الطلب وتوليد رموز الأصناف."
-                  : "Configure central inventory costing (IAS 2), negative sales safeguards, reorder alert thresholds, and product code generation."}
-              </p>
+                  <span
+                    className={cn(
+                      "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border",
+                      selected
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border",
+                    )}
+                  >
+                    {selected && <Check className="size-2.5" strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-foreground">
+                        {COSTING_METHOD_LABELS[method.id][isAr ? "ar" : "en"]}
+                      </span>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded px-1.5 py-px text-[10px] font-semibold",
+                          toneClass(method.tone),
+                        )}
+                      >
+                        {method.badge}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                      {method.hint}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </SettingsPanel>
+
+        {/* 2. Movement policies */}
+        <SettingsPanel
+          icon={<ShieldCheck />}
+          tone={allowNegativeSales ? "warning" : "success"}
+          title={t("سياسات حركة المخزون", "Stock movement policies")}
+          bodyClassName="space-y-1"
+        >
+          <SettingsSwitchRow
+            id="allow-negative-sales"
+            icon={allowNegativeSales ? <ShieldAlert /> : <ShieldCheck />}
+            tone={allowNegativeSales ? "warning" : "success"}
+            label={t("السماح بالبيع بالسالب", "Allow negative stock sales")}
+            hint={
+              allowNegativeSales
+                ? t(
+                    "تكتمل الفاتورة ونقطة البيع حتى مع نفاد الرصيد، ويصبح المخزون سالباً حتى تسجيل الشراء.",
+                    "Invoices and POS complete even when stock runs out; stock goes negative until the purchase is entered.",
+                  )
+                : t(
+                    "رقابة صارمة (موصى به): تُمنع الفاتورة إذا لم تتوفر الكمية فعلياً.",
+                    "Strict (recommended): a sale is blocked when the quantity isn't on hand.",
+                  )
+            }
+            checked={allowNegativeSales}
+            disabled={!canEdit}
+            onChange={setAllowNegativeSales}
+          />
+          <SettingsSwitchRow
+            id="allow-negative-custody"
+            icon={<Layers />}
+            tone="warning"
+            label={t("تسليم أمانات المطحنة بالسالب", "Negative custody delivery (mill)")}
+            hint={t(
+              "تسليم نواتج طحن أكثر من رصيد أمانة العميل، ويبقى الفرق رصيد أمانة سالباً.",
+              "Deliver milled output above the customer's custody balance; the difference stays as negative custody.",
+            )}
+            checked={allowNegativeCustodyDelivery}
+            disabled={!canEdit}
+            onChange={setAllowNegativeCustodyDelivery}
+          />
+          <p className="flex items-start gap-1.5 px-2 pt-1 text-[11px] leading-4 text-muted-foreground">
+            <Info className="mt-0.5 size-3 shrink-0 text-primary" />
+            {t(
+              "ينطبق البيع بالسالب على فواتير المبيعات ونقاط البيع فقط؛ التحويلات والصرف والتسويات والإنتاج تبقى مقيدة بالرصيد.",
+              "Negative sales applies to sales invoices and POS only; transfers, issues, adjustments and production stay limited by stock.",
+            )}
+          </p>
+        </SettingsPanel>
+
+        {/* 3. Low-stock alerts */}
+        <SettingsPanel
+          icon={<BellRing />}
+          tone="info"
+          title={t("تنبيه نقص المخزون", "Low-stock alert")}
+          bodyClassName="space-y-2"
+        >
+          <div className="grid gap-1.5">
+            <Label htmlFor="default-min-stock" className="text-xs font-semibold">
+              {t("الحد الأدنى الافتراضي للأصناف الجديدة", "Default minimum for new items")}
+            </Label>
+            <QuantityInput
+              id="default-min-stock"
+              decimals={3}
+              min={0}
+              value={settings.defaultMinStock}
+              disabled={!canEdit}
+              onValueChange={(v) => setSettings({ ...settings, defaultMinStock: v ?? 0 })}
+              className="h-9 text-xs font-bold"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">{t("سريع:", "Quick:")}</span>
+            {REORDER_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                disabled={!canEdit}
+                onClick={() => setSettings({ ...settings, defaultMinStock: preset })}
+                className={cn(
+                  "rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition-colors",
+                  settings.defaultMinStock === preset
+                    ? "border-primary/50 bg-primary/10 text-primary"
+                    : "border-border/60 bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "disabled:pointer-events-none disabled:opacity-50",
+                )}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            {t(
+              "يظهر التنبيه في لوحة التحكم ونقطة البيع واقتراحات الشراء.",
+              "Alerts show on the dashboard, in POS and in purchase suggestions.",
+            )}
+          </p>
+        </SettingsPanel>
+
+        {/* 4. Item codes */}
+        <SettingsPanel
+          icon={<QrCode />}
+          title={t("ترميز الأصناف (SKU)", "Item codes (SKU)")}
+          bodyClassName="space-y-2"
+        >
+          <SettingsSwitchRow
+            id="auto-generate-sku"
+            label={t("توليد رمز الصنف تلقائياً", "Auto-generate item code")}
+            hint={t(
+              "عند إضافة صنف جديد وترك الرمز فارغاً.",
+              "When a new item is added with an empty code.",
+            )}
+            checked={settings.autoGenerateSku}
+            disabled={!canEdit}
+            onChange={(val) => setSettings({ ...settings, autoGenerateSku: val })}
+          />
+          <div className="grid gap-1.5 px-2">
+            <Label htmlFor="sku-prefix" className="text-xs font-semibold">
+              {t("البادئة", "Prefix")}
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="sku-prefix"
+                value={settings.skuPrefix}
+                disabled={!canEdit}
+                onChange={(e) => setSettings({ ...settings, skuPrefix: e.target.value })}
+                placeholder="PRD-"
+                className="h-9 rounded-lg font-mono text-xs font-bold"
+              />
+              <span className="shrink-0 rounded-lg border border-border/60 bg-muted/50 px-2.5 py-1.5 font-mono text-xs font-bold text-primary">
+                {previewSku}
+              </span>
             </div>
           </div>
+        </SettingsPanel>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                navigate({
-                  to: "/settings",
-                  search: { section: "document-numbering" } as any,
-                });
-              }}
-              className="h-9 gap-2 rounded-xl border-border/80 bg-background/80 text-xs font-semibold hover:border-primary/40 hover:bg-muted/50"
-            >
-              <FileText className="h-4 w-4 text-primary" />
-              <span>{isAr ? "ترقيم مستندات المخزون" : "Document Numbering"}</span>
-              {isAr ? (
-                <ArrowLeft className="h-3.5 w-3.5 text-muted-foreground" />
-              ) : (
-                <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
-              )}
-            </Button>
+      {/* 5. Weighted-average simulator (read-only helper, never saved) */}
+      <SettingsPanel
+        icon={<Calculator />}
+        title={t("محاكي المتوسط المرجح", "Weighted-average simulator")}
+        meta={
+          <span className="hidden truncate text-[11px] text-muted-foreground sm:inline">
+            {t("للتجربة فقط — لا يُحفظ", "Try it out — not saved")}
+          </span>
+        }
+        bodyClassName="space-y-2.5"
+      >
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="grid gap-1">
+            <Label className="text-[11px] text-muted-foreground">
+              {t("الرصيد الحالي", "Current qty")}
+            </Label>
+            <QuantityInput
+              min={0}
+              value={simCurrentQty}
+              onValueChange={(v) => setSimCurrentQty(v ?? 0)}
+              className="h-9 font-mono text-xs font-bold"
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label className="text-[11px] text-muted-foreground">
+              {t("متوسط التكلفة", "Current avg cost")}
+            </Label>
+            <AmountInput
+              min={0}
+              value={simCurrentCost}
+              onValueChange={(v) => setSimCurrentCost(v ?? 0)}
+              className="h-9 font-mono text-xs font-bold"
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label className="text-[11px] text-muted-foreground">
+              {t("كمية الشراء", "Inbound qty")}
+            </Label>
+            <QuantityInput
+              min={0}
+              value={simInboundQty}
+              onValueChange={(v) => setSimInboundQty(v ?? 0)}
+              className="h-9 font-mono text-xs font-bold"
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label className="text-[11px] text-muted-foreground">
+              {t("سعر الشراء", "Purchase price")}
+            </Label>
+            <AmountInput
+              min={0}
+              value={simInboundCost}
+              onValueChange={(v) => setSimInboundCost(v ?? 0)}
+              className="h-9 font-mono text-xs font-bold"
+            />
           </div>
         </div>
-
-        {/* Quick status pill bar */}
-        <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-border/60 pt-4 text-xs">
-          <div className="flex items-center gap-2 rounded-xl bg-background/60 px-3 py-1.5 border border-border/50">
-            <Scale className="h-3.5 w-3.5 text-primary" />
-            <span className="text-muted-foreground">{isAr ? "طريقة التقييم:" : "Valuation:"}</span>
-            <span className="font-bold text-foreground">
-              {COSTING_METHOD_LABELS[costingMethod]?.[isAr ? "ar" : "en"] || costingMethod}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-xl bg-background/60 px-3 py-1.5 border border-border/50">
-            {allowNegativeSales ? (
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
-            ) : (
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-            )}
-            <span className="text-muted-foreground">
-              {isAr ? "البيع بالسالب:" : "Negative Sales:"}
-            </span>
-            <span
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 rounded-lg bg-muted/40 px-3 py-2 text-xs">
+          <span className="text-muted-foreground">
+            {t("المتوسط الجديد", "New average")}:{" "}
+            <b className="font-mono text-sm text-primary">{simResult.newAvg}</b>
+          </span>
+          <span className="text-muted-foreground">
+            {t("قيمة المخزون", "Stock value")}:{" "}
+            <b className="font-mono text-foreground">{simResult.totalVal.toLocaleString()}</b>
+          </span>
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
+            {t("التغير", "Change")}:
+            <TrendingUp
               className={cn(
-                "font-bold",
-                allowNegativeSales
+                "size-3.5",
+                simResult.driftPercent >= 0 ? "text-amber-500" : "text-emerald-500",
+              )}
+            />
+            <b
+              className={cn(
+                "font-mono",
+                simResult.driftPercent >= 0
                   ? "text-amber-600 dark:text-amber-400"
                   : "text-emerald-600 dark:text-emerald-400",
               )}
             >
-              {allowNegativeSales
-                ? isAr
-                  ? "مسموح (استثنائي)"
-                  : "Allowed (Permissive)"
-                : isAr
-                  ? "ممنوع (رقابة صارمة)"
-                  : "Forbidden (Strict)"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 rounded-xl bg-background/60 px-3 py-1.5 border border-border/50">
-            <BellRing className="h-3.5 w-3.5 text-muted-foreground" />
-            <span className="text-muted-foreground">
-              {isAr ? "حد التنبيه الافتراضي:" : "Default Alert:"}
-            </span>
-            <span className="font-bold text-foreground">
-              {settings.defaultMinStock} {isAr ? "وحدة" : "units"}
-            </span>
-          </div>
+              {simResult.driftPercent > 0
+                ? `+${simResult.driftPercent}%`
+                : `${simResult.driftPercent}%`}
+            </b>
+          </span>
         </div>
-      </div>
+      </SettingsPanel>
 
-      {/* Tabs navigation */}
-      <Tabs defaultValue="valuation" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-3 rounded-2xl bg-muted/60 p-1.5 h-auto">
-          <TabsTrigger
-            value="valuation"
-            className="flex items-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          >
-            <Scale className="h-4 w-4" />
-            <span>{isAr ? "التقييم والتكلفة" : "Valuation & Costing"}</span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="safeguards"
-            className="flex items-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            <span>{isAr ? "سياسات ورقابة الحركة" : "Safeguards & Policies"}</span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="thresholds"
-            className="flex items-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
-          >
-            <BellRing className="h-4 w-4" />
-            <span>{isAr ? "حدود الأمان والترميز" : "Alerts & SKU"}</span>
-          </TabsTrigger>
-        </TabsList>
-
-        {/* ========================================================================= */}
-        {/* TAB 1: VALUATION & COSTING                                                */}
-        {/* ========================================================================= */}
-        <TabsContent value="valuation" className="space-y-6 outline-none">
-          {/* Methods comparison card */}
-          <Card className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
-            <CardHeader className="border-b border-border/80 bg-muted/30 pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="rounded-2xl bg-primary/10 p-2 text-primary">
-                    <Scale className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base font-bold">
-                      {isAr
-                        ? "طريقة تقييم تكلفة المخزون للمنشأة"
-                        : "Company Inventory Valuation Method"}
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                      {isAr
-                        ? "تحدد كيفية احتساب تكلفة الوحدة المخزنية عند الاستلام وترحيل تكلفة البضاعة المباعة (COGS) في القيود المحاسبية."
-                        : "Defines inventory unit cost recalculation on receipt and Cost of Goods Sold (COGS) in accounting entries."}
-                    </CardDescription>
-                  </div>
-                </div>
-
-                {canEdit && costingMethod !== savedCostingMethod && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={saveCostingMethod}
-                    disabled={costingLoadState !== "ready" || costingSaveState === "saving"}
-                    className="h-8 gap-1.5 rounded-xl text-xs font-bold shadow-sm"
-                  >
-                    <Check className="h-3.5 w-3.5" />
-                    {costingSaveState === "saving"
-                      ? isAr
-                        ? "جارٍ الحفظ..."
-                        : "Saving..."
-                      : isAr
-                        ? "حفظ طريقة التقييم"
-                        : "Save Valuation Method"}
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-
-            <CardContent className="space-y-6 pt-6">
-              {/* Cards Grid */}
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                {/* 1. MOVING AVERAGE */}
-                <div
-                  onClick={() => canEdit && setCostingMethod("MOVING_AVERAGE")}
-                  className={cn(
-                    "relative flex cursor-pointer flex-col justify-between rounded-2xl border p-5 transition-all",
-                    costingMethod === "MOVING_AVERAGE"
-                      ? "border-primary bg-primary/[0.04] shadow-sm ring-1 ring-primary/30"
-                      : "border-border/70 bg-surface hover:border-primary/40 hover:bg-muted/30",
-                  )}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-foreground">
-                        {COSTING_METHOD_LABELS.MOVING_AVERAGE[isAr ? "ar" : "en"]}
-                      </span>
-                      <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[10px]">
-                        {isAr ? "معتمد ونشط" : "Active & Certified"}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {isAr
-                        ? "يعيد حساب تكلفة الوحدة تلقائياً مع كل استلام أو شراء جديد: (قيمة الرصيد الحالي + قيمة الوارد الجديد) ÷ (الكمية الإجمالية الجديدة)."
-                        : "Recalculates unit cost automatically on each receipt: (current stock value + new receipt value) ÷ (new total quantity)."}
-                    </p>
-                    <div className="rounded-xl bg-background/80 p-3 font-mono text-[11px] text-muted-foreground border border-border/60">
-                      <div className="font-semibold text-foreground mb-1">
-                        {isAr ? "معادلة التقييم (IAS 2):" : "Valuation Formula (IAS 2):"}
-                      </div>
-                      Avg Cost = (V₀ + V₁) / (Q₀ + Q₁)
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between text-xs">
-                    <span className="text-emerald-600 font-semibold flex items-center gap-1.5">
-                      <CheckCircle2 className="h-4 w-4" />
-                      {isAr ? "الخيار الموصى به" : "Recommended"}
-                    </span>
-                    {costingMethod === "MOVING_AVERAGE" && (
-                      <span className="font-bold text-primary">
-                        {isAr ? "محدد حالياً" : "Selected"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* 2. FIFO */}
-                <div
-                  className={cn(
-                    "relative flex flex-col justify-between rounded-2xl border p-5 opacity-80",
-                    costingMethod === "FIFO"
-                      ? "border-amber-500 bg-amber-500/5 ring-1 ring-amber-500/30"
-                      : "border-border/60 bg-muted/20",
-                  )}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-foreground">
-                        {COSTING_METHOD_LABELS.FIFO[isAr ? "ar" : "en"]}
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[10px]"
-                      >
-                        {isAr ? "قيد التطوير المحاسبي" : "In Development"}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {isAr
-                        ? "يصرف التكلفة من أقدم طبقات الاستلام أولاً. ملاحظة: الصرف المادي للدفعات المنتهية (FEFO/FIFO) متاح بالفعل، أما تقييم التكلفة الدفترية فجارٍ استكماله."
-                        : "Issues cost from oldest receipt layers. Note: physical batch expiry dispatch (FEFO/FIFO) is supported; ledger layer costing is in progress."}
-                    </p>
-                    <div className="rounded-xl bg-background/50 p-3 text-[11px] text-muted-foreground border border-border/40">
-                      {isAr
-                        ? "لا يُنصح باعتماده محاسبياً حتى اكتمال ترحيل طبقات القيود المرجحة."
-                        : "Not recommended for accounting until receipt-layer ledger posting is complete."}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-border/40 text-[11px] text-muted-foreground">
-                    {isAr
-                      ? "غير متاح كتقييم تكلفة دفترية حالياً"
-                      : "Not available as ledger costing yet"}
-                  </div>
-                </div>
-
-                {/* 3. STANDARD */}
-                <div
-                  className={cn(
-                    "relative flex flex-col justify-between rounded-2xl border p-5 opacity-80",
-                    costingMethod === "STANDARD"
-                      ? "border-amber-500 bg-amber-500/5 ring-1 ring-amber-500/30"
-                      : "border-border/60 bg-muted/20",
-                  )}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-foreground">
-                        {COSTING_METHOD_LABELS.STANDARD[isAr ? "ar" : "en"]}
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className="border-border text-muted-foreground text-[10px]"
-                      >
-                        {isAr ? "مستقبلي" : "Roadmap"}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      {isAr
-                        ? "يستخدم تكلفة معيارية محددة مسبقاً، ويتطلب ترحيل فروقات أسعار الشراء الفعلية (PPV) إلى حسابات انحراف التكلفة في دليل الحسابات."
-                        : "Uses predetermined standard cost; requires purchase price variance (PPV) posting to variance accounts in the chart of accounts."}
-                    </p>
-                    <div className="rounded-xl bg-background/50 p-3 text-[11px] text-muted-foreground border border-border/40">
-                      {isAr
-                        ? "مخصص للمنشآت الصناعية الكبرى ذات المعايير الثابتة."
-                        : "Designed for large manufacturing enterprises with fixed standards."}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-3 border-t border-border/40 text-[11px] text-muted-foreground">
-                    {isAr ? "غير مفعل في هذا الإصدار" : "Disabled in current release"}
-                  </div>
-                </div>
-              </div>
-
-              {/* Interactive Cost Simulator */}
-              <div className="rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/[0.03] to-surface p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-bold text-foreground">
-                    <Calculator className="h-4 w-4 text-primary" />
-                    <span>
-                      {isAr
-                        ? "محاكي احتساب المتوسط المرجح التفاعلي (IAS 2)"
-                        : "Interactive IAS 2 Cost Simulator"}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-muted-foreground">
-                    {isAr
-                      ? "جرب بنفسك كيف تتغير التكلفة وقيمة المخزون"
-                      : "Simulate how unit cost adjusts with new purchases"}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">
-                      {isAr ? "الرصيد الحالي بالمخزن" : "Current Stock Qty"}
-                    </Label>
-                    <QuantityInput
-                      min={0}
-                      value={simCurrentQty}
-                      onValueChange={(v) => setSimCurrentQty(v ?? 0)}
-                      className="h-9 font-mono text-xs font-bold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">
-                      {isAr ? "متوسط التكلفة الحالي" : "Current Avg Cost"}
-                    </Label>
-                    <AmountInput
-                      min={0}
-                      value={simCurrentCost}
-                      onValueChange={(v) => setSimCurrentCost(v ?? 0)}
-                      className="h-9 font-mono text-xs font-bold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">
-                      {isAr ? "الكمية المشتراة الجديدة" : "New Inbound Qty"}
-                    </Label>
-                    <QuantityInput
-                      min={0}
-                      value={simInboundQty}
-                      onValueChange={(v) => setSimInboundQty(v ?? 0)}
-                      className="h-9 font-mono text-xs font-bold"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-[11px] text-muted-foreground">
-                      {isAr ? "سعر شراء الوحدة الجديدة" : "New Purchase Price"}
-                    </Label>
-                    <AmountInput
-                      min={0}
-                      value={simInboundCost}
-                      onValueChange={(v) => setSimInboundCost(v ?? 0)}
-                      className="h-9 font-mono text-xs font-bold"
-                    />
-                  </div>
-                </div>
-
-                {/* Simulator Result Banner */}
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary/25 bg-background/80 p-4">
-                  <div className="space-y-0.5">
-                    <div className="text-[11px] text-muted-foreground">
-                      {isAr ? "المتوسط المرجح الجديد المحسوب:" : "Recalculated Weighted Average:"}
-                    </div>
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-mono text-xl font-extrabold text-primary">
-                        {simResult.newAvg}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {isAr ? "ر.ي / وحدة" : "YER / unit"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <div className="text-[11px] text-muted-foreground">
-                      {isAr ? "إجمالي قيمة أصل المخزون:" : "Total Inventory Asset Value:"}
-                    </div>
-                    <div className="font-mono text-sm font-bold text-foreground">
-                      {simResult.totalVal.toLocaleString()} {isAr ? "ر.ي" : "YER"}
-                    </div>
-                  </div>
-
-                  <div className="space-y-0.5">
-                    <div className="text-[11px] text-muted-foreground">
-                      {isAr ? "التغير في تكلفة الوحدة:" : "Unit Cost Drift:"}
-                    </div>
-                    <div className="flex items-center gap-1 font-mono text-xs font-bold">
-                      <TrendingUp
-                        className={cn(
-                          "h-3.5 w-3.5",
-                          simResult.driftPercent >= 0 ? "text-amber-500" : "text-emerald-500",
-                        )}
-                      />
-                      <span
-                        className={
-                          simResult.driftPercent >= 0
-                            ? "text-amber-600 dark:text-amber-400"
-                            : "text-emerald-600 dark:text-emerald-400"
-                        }
-                      >
-                        {simResult.driftPercent > 0
-                          ? `+${simResult.driftPercent}%`
-                          : `${simResult.driftPercent}%`}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* ========================================================================= */}
-        {/* TAB 2: SAFEGUARDS & POLICIES                                              */}
-        {/* ========================================================================= */}
-        <TabsContent value="safeguards" className="space-y-6 outline-none">
-          {/* Negative Sales Policy Card */}
-          <Card
-            className={cn(
-              "overflow-hidden rounded-3xl border transition-all shadow-sm",
-              allowNegativeSales
-                ? "border-amber-500/40 bg-amber-500/[0.02]"
-                : "border-emerald-500/40 bg-emerald-500/[0.02]",
-            )}
-          >
-            <CardHeader className="border-b border-border/80 bg-muted/30 pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={cn(
-                      "rounded-2xl p-2",
-                      allowNegativeSales
-                        ? "bg-amber-500/10 text-amber-500"
-                        : "bg-emerald-500/10 text-emerald-600",
-                    )}
-                  >
-                    {allowNegativeSales ? (
-                      <ShieldAlert className="h-5 w-5" />
-                    ) : (
-                      <ShieldCheck className="h-5 w-5" />
-                    )}
-                  </div>
-                  <div>
-                    <CardTitle className="text-base font-bold">
-                      {isAr
-                        ? "سياسة البيع بالسالب (Negative Stock Sales)"
-                        : "Negative Stock Sales Policy"}
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                      {isAr
-                        ? "تحديد ما إذا كان يُسمح لفواتير البيع ونقاط البيع بالصرف وتجاوز الرصيد المتاح عند عدم توفره بالمستودع."
-                        : "Controls whether sales invoices and POS can complete sales when on-hand stock is insufficient."}
-                    </CardDescription>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span
-                    className={cn(
-                      "text-xs font-bold",
-                      allowNegativeSales
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-emerald-600 dark:text-emerald-400",
-                    )}
-                  >
-                    {allowNegativeSales
-                      ? isAr
-                        ? "السماح الاستثنائي مُفعّل"
-                        : "Permissive Mode ON"
-                      : isAr
-                        ? "الرقابة الصارمة مُفعّلة (آمن)"
-                        : "Strict Protection ON"}
-                  </span>
-                  <Switch
-                    checked={allowNegativeSales}
-                    onCheckedChange={setAllowNegativeSales}
-                    disabled={!canEdit}
-                  />
-                </div>
-              </div>
-            </CardHeader>
-
-            <CardContent className="pt-6 space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Safe Mode Card */}
-                <div
-                  className={cn(
-                    "rounded-2xl border p-4 transition-all",
-                    !allowNegativeSales
-                      ? "border-emerald-500/50 bg-emerald-500/10 shadow-sm"
-                      : "border-border/60 bg-surface/50 opacity-60",
-                  )}
-                >
-                  <div className="flex items-center gap-2 text-xs font-bold text-foreground mb-1.5">
-                    <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                    <span>
-                      {isAr
-                        ? "وضع الرقابة الصارمة (موصى به)"
-                        : "Strict Safeguard Mode (Recommended)"}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {isAr
-                      ? "يمنع تماماً إصدار أي فاتورة بيع أو بيع POS إذا كانت الكمية غير متوفرة فعلياً في المستودع. يضمن هذا صحة تكلفة المبيعات (COGS) ودقة الجرد الدفوري."
-                      : "Completely prevents sales invoices or POS checkouts if physical quantity is insufficient. Guarantees accurate COGS and audit compliance."}
-                  </p>
-                </div>
-
-                {/* Permissive Mode Card */}
-                <div
-                  className={cn(
-                    "rounded-2xl border p-4 transition-all",
-                    allowNegativeSales
-                      ? "border-amber-500/50 bg-amber-500/10 shadow-sm"
-                      : "border-border/60 bg-surface/50 opacity-60",
-                  )}
-                >
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-700 dark:text-amber-400 mb-1.5">
-                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                    <span>
-                      {isAr ? "وضع السماح الاستثنائي (تحذير)" : "Permissive Sales Mode (Warning)"}
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {isAr
-                      ? "يسمح باستكمال البيع حتى مع نفاد الرصيد (مفيد للمتاجر السريعة عند تأخر تسجيل استلام البضاعة الواردة). يتم تسجيل الرصيد بالسالب لحين إدخال فاتورة الشراء."
-                      : "Allows sales when stock is depleted (useful for retail if receipt entry is delayed). Inventory will turn negative until the purchase invoice is entered."}
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border/70 bg-surface/60 p-4 text-xs text-muted-foreground flex items-start gap-2.5">
-                <Info className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                <div className="leading-relaxed">
-                  <span className="font-bold text-foreground">
-                    {isAr ? "نطاق الحماية المحاسبية:" : "Accounting Scope:"}{" "}
-                  </span>
-                  {isAr
-                    ? "هذا الخيار ينطبق حصراً على فواتير المبيعات ونقاط البيع. أوامر التحويل بين المستودعات، سندات الصرف، التسويات الجردية، وعمليات المطحنة والإنتاج تظل محمية وصارمة دائماً ولا تتأثر بهذا التبديل."
-                    : "This setting applies exclusively to sales invoices and POS. Warehouse transfers, manual stock issues, inventory adjustments, and production still strictly require on-hand stock."}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Negative Custody Delivery Card */}
-          <Card className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
-            <CardHeader className="border-b border-border/80 bg-muted/30 pb-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="rounded-2xl bg-amber-500/10 p-2 text-amber-500">
-                    <Layers className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <CardTitle className="text-base font-bold">
-                      {isAr
-                        ? "تسليم أمانات المطحنة بالسالب"
-                        : "Negative Custody Delivery (Milling)"}
-                    </CardTitle>
-                    <CardDescription className="text-xs">
-                      {isAr
-                        ? "خاص بحسابات أمانات الحبوب والعملاء في المطحنة (Custody Output Delivery)."
-                        : "Specific to customer grain custody balances and milling outputs."}
-                    </CardDescription>
-                  </div>
-                </div>
-
-                <Switch
-                  checked={allowNegativeCustodyDelivery}
-                  onCheckedChange={setAllowNegativeCustodyDelivery}
-                  disabled={!canEdit}
-                />
-              </div>
-            </CardHeader>
-            <CardContent className="pt-5">
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {isAr
-                  ? "يسمح بتسليم نواتج طحن أكثر من رصيد الأمانة المسجل للعميل. يظهر الفرق كرصيد أمانة سالب على ذمة العميل. هذا الإعداد معزول تماماً ولا يؤثر إطلاقاً على مخزون السلع التجارية التابع للمنشأة."
-                  : "Allows delivering milled output exceeding customer custody balance. The difference remains as negative customer custody. This is completely isolated and never affects commercial company stock."}
-              </p>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* ========================================================================= */}
-        {/* TAB 3: ALERTS & SKU AUTOMATION                                            */}
-        {/* ========================================================================= */}
-        <TabsContent value="thresholds" className="space-y-6 outline-none">
-          {/* Reorder Alerts */}
-          <Card className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
-            <CardHeader className="border-b border-border/80 bg-muted/30 pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-2xl bg-primary/10 p-2 text-primary">
-                  <BellRing className="h-5 w-5" />
-                </div>
-                <div>
-                  <CardTitle className="text-base font-bold">
-                    {isAr
-                      ? "حدود الأمان وإعادة الطلب الافتراضية"
-                      : "Default Safety Stock & Reorder Thresholds"}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {isAr
-                      ? "القيمة الافتراضية للحد الأدنى للمخزون التي تُعيّن تلقائياً للأصناف الجديدة."
-                      : "Default minimum stock threshold automatically assigned to newly created products."}
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-
-            <CardContent className="pt-6 space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                <div className="space-y-3">
-                  <Label className="text-xs font-bold text-foreground">
-                    {isAr
-                      ? "حد التنبيه الافتراضي (الكمية بالوحدة الأساسية)"
-                      : "Default Minimum Alert Threshold (Base Qty)"}
-                  </Label>
-                  <QuantityInput
-                    decimals={3}
-                    min={0}
-                    value={settings.defaultMinStock}
-                    disabled={!canEdit}
-                    onValueChange={(v) => setSettings({ ...settings, defaultMinStock: v ?? 0 })}
-                    aria-label={
-                      isAr
-                        ? "حد التنبيه الافتراضي للمخزون"
-                        : "Default minimum stock alert threshold"
-                    }
-                    className="h-10 text-sm font-bold"
-                  />
-
-                  {/* Preset chips */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] text-muted-foreground me-1">
-                      {isAr ? "اختيارات سريعة:" : "Presets:"}
-                    </span>
-                    {REORDER_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={() => setSettings({ ...settings, defaultMinStock: preset })}
-                        className={cn(
-                          "rounded-lg border px-2.5 py-1 text-xs font-mono font-semibold transition-colors",
-                          settings.defaultMinStock === preset
-                            ? "border-primary bg-primary/10 text-primary"
-                            : "border-border/60 bg-surface text-muted-foreground hover:bg-muted hover:text-foreground",
-                        )}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-border/70 bg-surface/60 p-4 space-y-2">
-                  <div className="text-xs font-bold text-foreground">
-                    {isAr ? "أين يظهر تنبيه نقص المخزون؟" : "Where do low-stock alerts appear?"}
-                  </div>
-                  <ul className="text-xs text-muted-foreground space-y-1.5 list-disc list-inside leading-relaxed">
-                    <li>
-                      {isAr
-                        ? "لوحة التحكم: مؤشر النواقص والأصناف الحرجة"
-                        : "Dashboard: Critical shortages vitals"}
-                    </li>
-                    <li>
-                      {isAr
-                        ? "شاشة نقاط البيع (POS): إشارة تحذير عند قرب نفاد الصنف"
-                        : "POS screen: Real-time stock shortage warning badge"}
-                    </li>
-                    <li>
-                      {isAr
-                        ? "مسودة المشتريات: اقتراح تلقائي بالكميات المطلوبة للتعزيز"
-                        : "Purchasing composer: Auto-suggest reorder quantities"}
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Product SKU Automation */}
-          <Card className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
-            <CardHeader className="border-b border-border/80 bg-muted/30 pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="rounded-2xl bg-primary/10 p-2 text-primary">
-                  <QrCode className="h-5 w-5" />
-                </div>
-                <div>
-                  <CardTitle className="text-base font-bold">
-                    {isAr
-                      ? "الترميز التلقائي لرمز الصنف (Product Auto-SKU)"
-                      : "Automated Product SKU Generation"}
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    {isAr
-                      ? "توليد تلقائي لرموز الأصناف الجديدة عند إنشائها دون الحاجة للإدخال اليدوي."
-                      : "Automatically compose unique product SKU codes when new items are added without one."}
-                  </CardDescription>
-                </div>
-              </div>
-            </CardHeader>
-
-            <CardContent className="pt-6 space-y-5">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="flex items-center justify-between p-4 rounded-2xl border border-border/70 bg-surface/60">
-                  <div className="space-y-0.5 me-2">
-                    <div className="text-xs font-bold text-foreground">
-                      {isAr ? "التوليد التلقائي لرمز الصنف (Auto SKU)" : "Auto-generate SKU Code"}
-                    </div>
-                    <div className="text-[11px] text-muted-foreground">
-                      {isAr
-                        ? "تأليف رمز تسلسلي تلقائياً عند إضافة منتج جديد إذا تُرِك الحقل فارغاً"
-                        : "Generate SKU automatically when creating an item if field is left blank"}
-                    </div>
-                  </div>
-                  <Switch
-                    checked={settings.autoGenerateSku}
-                    onCheckedChange={(val) => setSettings({ ...settings, autoGenerateSku: val })}
-                    disabled={!canEdit}
-                  />
-                </div>
-
-                <div className="space-y-1.5 rounded-2xl border border-border/70 bg-surface/60 p-4">
-                  <Label className="text-xs font-bold text-foreground">
-                    {isAr ? "بادئة رمز الصنف (SKU Prefix)" : "SKU Prefix"}
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      value={settings.skuPrefix}
-                      disabled={!canEdit}
-                      onChange={(e) => setSettings({ ...settings, skuPrefix: e.target.value })}
-                      placeholder="PRD-"
-                      className="h-10 rounded-xl font-mono text-xs font-bold"
-                    />
-                    <div className="flex items-center gap-1.5 shrink-0 rounded-xl bg-muted/60 px-3 py-2 border border-border/60">
-                      <span className="text-[11px] text-muted-foreground">
-                        {isAr ? "مثال:" : "Sample:"}
-                      </span>
-                      <span className="font-mono text-xs font-bold text-primary">{previewSku}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Central Document Numbering Link Banner */}
-      <Card className="overflow-hidden rounded-3xl border border-primary/20 bg-gradient-to-r from-primary/[0.04] via-surface to-background shadow-sm">
-        <CardContent className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5">
-          <div className="flex items-center gap-3.5">
-            <div className="rounded-2xl bg-primary/10 p-3 text-primary ring-1 ring-primary/20">
-              <FileText className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-sm font-bold text-foreground">
-                {isAr
-                  ? "ترقيم مستندات المخزون (سندات الاستلام، التحويل، والجرد)"
-                  : "Inventory Document Numbering"}
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                {isAr
-                  ? "تُدار وتُهيّأ قوالب ترقيم كافة مستندات المستودعات والمخزون مركزياً عبر شاشة ترقيم المستندات الموحدة."
-                  : "All inventory receipts, stock transfers, and stocktaking vouchers are configured centrally in Document Numbering."}
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="default"
-            size="sm"
-            onClick={() => {
-              navigate({
-                to: "/settings",
-                search: { section: "document-numbering" } as any,
-              });
-            }}
-            className="h-9 gap-2 rounded-xl text-xs font-bold shrink-0 shadow-sm"
-          >
-            <span>{isAr ? "فتح إدارة ترقيم المستندات" : "Open Document Numbering"}</span>
-            {isAr ? <ArrowLeft className="h-3.5 w-3.5" /> : <ArrowRight className="h-3.5 w-3.5" />}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Sticky Bottom Save Bar */}
-      {canEdit && (
-        <div
-          className={cn(
-            "sticky bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-xl backdrop-blur transition-all",
-            isDirty
-              ? "border-primary/40 bg-background/95 ring-1 ring-primary/20"
-              : "border-border/60 bg-background/80 opacity-90",
-          )}
+      {/* Document numbering shortcut */}
+      <button
+        type="button"
+        onClick={() => void openDocumentNumbering()}
+        className="flex w-full items-center gap-2.5 rounded-xl border border-border/60 bg-card px-3 py-2 text-start shadow-sm transition-colors hover:bg-muted/40"
+      >
+        <span
+          className={cn("grid size-7 shrink-0 place-items-center rounded-md", toneClass("primary"))}
         >
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              {isDirty
-                ? isAr
-                  ? "لديك تعديلات غير محفوظة في إعدادات وسياسات المخزون"
-                  : "You have unsaved changes in inventory settings"
-                : isAr
-                  ? "جميع إعدادات وسياسات المخزون محفوظة"
-                  : "All inventory settings are saved"}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {isDirty && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleReset}
-                disabled={isSaving}
-                className="h-8 gap-1.5 rounded-xl text-xs"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                {isAr ? "تراجع" : "Revert"}
-              </Button>
+          <FileText className="size-3.5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs font-semibold text-foreground">
+            {t("ترقيم مستندات المخزون", "Inventory document numbering")}
+          </span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {t(
+              "سندات الاستلام والتحويل والجرد تُدار من ترقيم المستندات.",
+              "Receipts, transfers and stock counts are set in Document Numbering.",
             )}
+          </span>
+        </span>
+        <Arrow className="size-4 shrink-0 text-muted-foreground" />
+      </button>
 
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleSave}
-              disabled={!isDirty || isSaving}
-              className="h-8 gap-1.5 rounded-xl text-xs font-bold shadow-sm"
-            >
-              <Check className="h-4 w-4" />
-              {isSaving
-                ? isAr
-                  ? "جارٍ الحفظ..."
-                  : "Saving..."
-                : isAr
-                  ? "حفظ التعديلات"
-                  : "Save Changes"}
-            </Button>
-          </div>
-        </div>
+      {canEdit && (
+        <SettingsSaveBar
+          lang={lang}
+          dirty={anyDirty}
+          saving={anySaving}
+          onSave={handleSaveAll}
+          onDiscard={handleReset}
+        />
       )}
     </div>
   );

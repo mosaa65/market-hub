@@ -21,6 +21,8 @@ import {
   Sparkles,
   Layers,
   Calendar,
+  Pencil,
+  History,
 } from "lucide-react";
 import {
   Sheet,
@@ -37,7 +39,7 @@ import { money } from "@/lib/format";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export interface MillingRecordDetailLine {
   id: string;
@@ -92,6 +94,14 @@ export interface UnifiedMillingRecord {
   // Detail item lines
   lines: MillingRecordDetailLine[];
 
+  // Revision & Audit info
+  revision_count?: number;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
+  edit_type?: "milling_intake" | "milling_delivery";
+  edit_target_id?: string;
+  can_edit?: boolean;
+
   // Raw reference
   raw_service_doc?: any;
 }
@@ -103,6 +113,9 @@ interface MillingRecordDetailsSheetProps {
   onPrint?: (record: UnifiedMillingRecord) => void;
   onWhatsApp?: (record: UnifiedMillingRecord) => void;
   onCollect?: (record: UnifiedMillingRecord) => void;
+  canEdit?: boolean;
+  onEdit?: (record: UnifiedMillingRecord) => void;
+  onViewRevisions?: (record: UnifiedMillingRecord) => void;
   isRtl?: boolean;
 }
 
@@ -113,6 +126,9 @@ export function MillingRecordDetailsSheet({
   onPrint,
   onWhatsApp,
   onCollect,
+  canEdit = false,
+  onEdit,
+  onViewRevisions,
   isRtl = true,
 }: MillingRecordDetailsSheetProps) {
   const [copied, setCopied] = useState(false);
@@ -192,6 +208,17 @@ export function MillingRecordDetailsSheet({
                       <SheetTitle className="text-xl font-black text-foreground">
                         {record.document_number}
                       </SheetTitle>
+                      {(record.revision_count ?? 1) > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => onViewRevisions?.(record)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-bold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+                          title={isRtl ? "عرض سجل التعديلات" : "View revision history"}
+                        >
+                          <History className="size-3" />
+                          <span>v{toSystemDigits(String(record.revision_count ?? 1))}</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={copyDocNumber}
@@ -261,6 +288,30 @@ export function MillingRecordDetailsSheet({
                   </Button>
                 )}
 
+                {canEdit && onEdit && record.can_edit !== false && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onEdit(record)}
+                    className="gap-2 rounded-xl border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300 font-bold shadow-xs"
+                  >
+                    <Pencil className="size-3.5" />
+                    <span>{isRtl ? "تعديل السند" : "Edit Voucher"}</span>
+                  </Button>
+                )}
+
+                {onViewRevisions && (record.revision_count ?? 1) > 1 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onViewRevisions(record)}
+                    className="gap-2 rounded-xl border-border font-bold shadow-xs hover:border-amber-500/50"
+                  >
+                    <History className="size-3.5 text-amber-500" />
+                    <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                  </Button>
+                )}
+
                 {hasRemaining && onCollect && (
                   <Button
                     size="sm"
@@ -277,6 +328,42 @@ export function MillingRecordDetailsSheet({
 
           {/* Body Content */}
           <div className="flex-1 space-y-6 p-6">
+            {/* Revision Audit Banner */}
+            {((record.revision_count ?? 1) > 1 || record.last_edit_reason) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <History className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div>
+                    <div className="font-bold text-amber-800 dark:text-amber-300">
+                      {isRtl
+                        ? `تم تعديل هذا السند (الإصدار v${toSystemDigits(String(record.revision_count ?? 1))})`
+                        : `Edited (Revision v${record.revision_count ?? 1})`}
+                    </div>
+                    {record.last_edit_reason && (
+                      <div className="mt-0.5 text-foreground/90">
+                        {isRtl ? "سبب التعديل: " : "Reason: "}
+                        {record.last_edit_reason}
+                      </div>
+                    )}
+                    {record.last_edited_at && (
+                      <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                        {formatFormalDateTime(record.last_edited_at, { isRtl }).full}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {onViewRevisions && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onViewRevisions(record)}
+                    className="h-8 rounded-lg border-amber-500/40 bg-background/70 text-xs font-bold"
+                  >
+                    {isRtl ? "عرض الفروقات" : "View Diff"}
+                  </Button>
+                )}
+              </div>
+            )}
             {/* Customer & Warehouse Cards */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {/* Customer Box */}

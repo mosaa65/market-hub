@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type Dispatch,
-  type ReactNode,
-  type SetStateAction,
-} from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -16,19 +8,18 @@ import {
   CircleDollarSign,
   Eye,
   Hash,
-  Lock,
   Percent,
   Receipt,
-  RotateCcw,
-  Save,
   ScanBarcode,
   ShoppingCart,
   Wrench,
 } from "lucide-react";
-import { ActionButton } from "@/components/ui/action-button";
-import { AutoSaveBadge } from "@/components/settings/auto-save-badge";
-import { setCompanySettingsCache } from "@/lib/format";
-import { cacheCompanyProfile } from "@/lib/printing";
+import {
+  SettingsPanel as Panel,
+  SettingsReadOnlyNote,
+  SettingsStat as StatTile,
+  SettingsSwitchRow as SwitchRow,
+} from "@/components/settings/settings-blocks";
 import {
   Command,
   CommandEmpty,
@@ -42,11 +33,8 @@ import { QuantityInput } from "@/components/ui/quantity-input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Switch } from "@/components/ui/switch";
-import { supabase } from "@/integrations/supabase/client";
 import { getCurrencyOptions, getCurrencySymbol, type CurrencyOption } from "@/lib/currencies";
 import { FlagIcon, currencyToCountryCode } from "@/components/ui/flag-icon";
-import { toast } from "sonner";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { cn } from "@/lib/utils";
 
@@ -60,135 +48,6 @@ interface InvoicingSectionProps {
 }
 
 const TAX_PRESETS = [0, 5, 10, 15] as const;
-
-/* -------------------------------------------------------------------------- */
-/*                               Small primitives                             */
-/* -------------------------------------------------------------------------- */
-
-function Panel({
-  icon,
-  title,
-  meta,
-  children,
-  className,
-  bodyClassName,
-}: {
-  icon: ReactNode;
-  title: string;
-  meta?: ReactNode;
-  children: ReactNode;
-  className?: string;
-  bodyClassName?: string;
-}) {
-  return (
-    <section
-      className={cn(
-        "min-w-0 overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm",
-        className,
-      )}
-    >
-      <header className="flex min-h-10 items-center gap-2 border-b border-border/50 px-3 py-2">
-        <span className="grid size-6 shrink-0 place-items-center rounded-md bg-tone-primary text-tone-primary-fg [&_svg]:size-3.5">
-          {icon}
-        </span>
-        <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
-          {title}
-        </h3>
-        {meta}
-      </header>
-      <div className={cn("p-3", bodyClassName)}>{children}</div>
-    </section>
-  );
-}
-
-function StatTile({
-  icon,
-  tone,
-  label,
-  value,
-}: {
-  icon: ReactNode;
-  tone: "success" | "info" | "primary" | "warning";
-  label: string;
-  value: ReactNode;
-}) {
-  const toneClass = {
-    success: "bg-tone-success text-tone-success-fg",
-    info: "bg-tone-info text-tone-info-fg",
-    primary: "bg-tone-primary text-tone-primary-fg",
-    warning: "bg-tone-warning text-tone-warning-fg",
-  }[tone];
-  return (
-    <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border/60 bg-card px-3 py-2 shadow-sm">
-      <span
-        className={cn(
-          "grid size-8 shrink-0 place-items-center rounded-lg [&_svg]:size-4",
-          toneClass,
-        )}
-      >
-        {icon}
-      </span>
-      <div className="min-w-0">
-        <div className="truncate text-sm font-bold leading-5 text-foreground tabular-nums">
-          {value}
-        </div>
-        <div className="truncate text-[11px] leading-4 text-muted-foreground">{label}</div>
-      </div>
-    </div>
-  );
-}
-
-function SwitchRow({
-  id,
-  icon,
-  iconClassName,
-  label,
-  hint,
-  badge,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  icon?: ReactNode;
-  iconClassName?: string;
-  label: string;
-  hint?: string;
-  badge?: ReactNode;
-  checked: boolean;
-  disabled: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted/50",
-        !checked && "opacity-80",
-      )}
-    >
-      {icon ? (
-        <span
-          className={cn(
-            "grid size-8 shrink-0 place-items-center rounded-lg [&_svg]:size-4",
-            iconClassName,
-          )}
-        >
-          {icon}
-        </span>
-      ) : null}
-      <label htmlFor={id} className="min-w-0 flex-1 cursor-pointer">
-        <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <span className="truncate">{label}</span>
-          {badge}
-        </span>
-        {hint ? (
-          <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{hint}</span>
-        ) : null}
-      </label>
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} />
-    </div>
-  );
-}
 
 function formatPreviewAmount(amount: number, symbol: string): string {
   const formatted = new Intl.NumberFormat("en-US", {
@@ -214,8 +73,6 @@ export function InvoicingSection({
   const t = (ar: string, en: string) => (isAr ? ar : en);
   const navigate = useNavigate();
 
-  const [isSavingCurrency, setIsSavingCurrency] = useState(false);
-  const [feeSavePulse, setFeeSavePulse] = useState(0);
   const { config: catalogConfig, updateConfig: updateCatalogConfig } = useCatalogModules();
   const currencyOptions = useMemo(() => getCurrencyOptions(lang), [lang]);
 
@@ -227,101 +84,10 @@ export function InvoicingSection({
     [currencyOptions, currencyCode],
   );
 
-  const syncedIdRef = useRef<unknown>(undefined);
-  const [savedCurrencySnapshot, setSavedCurrencySnapshot] = useState(() => ({
-    currency: form.currency ?? "YER",
-    currency_symbol: form.currency_symbol ?? "ر.ي",
-    tax_rate: form.tax_rate ?? 0,
-  }));
-
-  useEffect(() => {
-    if (form.id !== undefined && syncedIdRef.current !== form.id) {
-      syncedIdRef.current = form.id;
-      setSavedCurrencySnapshot({
-        currency: form.currency ?? "YER",
-        currency_symbol: form.currency_symbol ?? "ر.ي",
-        tax_rate: form.tax_rate ?? 0,
-      });
-    }
-  }, [form.id, form.currency, form.currency_symbol, form.tax_rate]);
-
-  const isCurrencyDirty = useMemo(() => {
-    return (
-      (form.currency ?? "YER") !== savedCurrencySnapshot.currency ||
-      (form.currency_symbol ?? "ر.ي") !== savedCurrencySnapshot.currency_symbol ||
-      String(form.tax_rate ?? 0) !== String(savedCurrencySnapshot.tax_rate)
-    );
-  }, [form.currency, form.currency_symbol, form.tax_rate, savedCurrencySnapshot]);
-
   const parsedTaxRate = useMemo(() => {
     const num = Number(form.tax_rate ?? 0);
     return Number.isFinite(num) && num >= 0 && num <= 100 ? num : 0;
   }, [form.tax_rate]);
-
-  const handleResetCurrency = () => {
-    setForm((current: any) => ({
-      ...current,
-      currency: savedCurrencySnapshot.currency,
-      currency_symbol: savedCurrencySnapshot.currency_symbol,
-      tax_rate: savedCurrencySnapshot.tax_rate,
-    }));
-  };
-
-  const handleSaveCurrency = async () => {
-    if (!canEdit || !isCurrencyDirty || isSavingCurrency) return;
-
-    const rate = Number(form.tax_rate ?? 0);
-    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
-      toast.error(
-        t(
-          "يرجى إدخال نسبة ضريبة صحيحة بين 0 و100%.",
-          "Please enter a tax rate between 0 and 100%.",
-        ),
-      );
-      return;
-    }
-
-    setIsSavingCurrency(true);
-    const payload = {
-      ...form,
-      id: form.id ?? 1,
-      tax_rate: rate,
-    };
-
-    try {
-      const result = form.id
-        ? await supabase
-            .from("company_settings")
-            .update(payload)
-            .eq("id", payload.id)
-            .select()
-            .single()
-        : await supabase.from("company_settings").insert(payload).select().single();
-
-      if (result.error) throw result.error;
-
-      const persisted = (result.data ?? payload) as Record<string, unknown>;
-      setCompanySettingsCache({ currency: String(persisted.currency ?? "YER") });
-      cacheCompanyProfile(persisted);
-      setForm(persisted);
-      setSavedCurrencySnapshot({
-        currency: String(persisted.currency ?? "YER"),
-        currency_symbol: String(persisted.currency_symbol ?? "ر.ي"),
-        tax_rate: Number(persisted.tax_rate ?? 0),
-      });
-      toast.success(
-        t("تم حفظ إعدادات العملة والضريبة بنجاح", "Currency & tax settings saved successfully"),
-      );
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : t("تعذر حفظ إعدادات العملة والضريبة.", "Could not save currency & tax settings."),
-      );
-    } finally {
-      setIsSavingCurrency(false);
-    }
-  };
 
   // Sample amounts for the live preview panel
   const sampleSubtotal = 40000;
@@ -346,42 +112,15 @@ export function InvoicingSection({
             )}
           </p>
         </div>
-
-        <span
-          role="status"
-          aria-live="polite"
-          className={cn(
-            "inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
-            isCurrencyDirty
-              ? "border-transparent bg-tone-warning text-tone-warning-fg"
-              : "border-transparent bg-tone-success text-tone-success-fg",
-          )}
-        >
-          {isCurrencyDirty ? (
-            <>
-              <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-              {t("تعديلات غير محفوظة", "Unsaved changes")}
-            </>
-          ) : (
-            <>
-              <Check className="size-3" aria-hidden="true" />
-              {t("محفوظ", "Saved")}
-            </>
-          )}
-        </span>
       </div>
 
       {!canEdit && (
-        <p
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-border/60 bg-tone-warning px-3 py-2 text-xs text-tone-warning-fg"
-        >
-          <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+        <SettingsReadOnlyNote>
           {t(
             "عرض فقط — تحتاج صلاحية المالك أو المدير لتعديل إعدادات العملة والضريبة.",
             "View only — owner or manager access is required to edit currency & tax settings.",
           )}
-        </p>
+        </SettingsReadOnlyNote>
       )}
 
       {/* ------------------------------- Stats ------------------------------ */}
@@ -522,42 +261,6 @@ export function InvoicingSection({
                 "New companies default to Yemeni Rial. Changing the currency does not convert previously recorded amounts.",
               )}
             </p>
-
-            {/* Single clean save / discard bar */}
-            {canEdit && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-                <span className="text-[11px] text-muted-foreground">
-                  {isCurrencyDirty
-                    ? t(
-                        "لديك تعديلات غير محفوظة في العملة والضريبة",
-                        "You have unsaved currency & tax changes",
-                      )
-                    : t("جميع إعدادات العملة والضريبة محفوظة", "Currency & tax settings are saved")}
-                </span>
-                <div className="flex items-center gap-2">
-                  <ActionButton
-                    type="button"
-                    size="sm"
-                    tone="ghost"
-                    icon={<RotateCcw />}
-                    disabled={!isCurrencyDirty || isSavingCurrency}
-                    onClick={handleResetCurrency}
-                  >
-                    {t("تراجع", "Discard")}
-                  </ActionButton>
-                  <ActionButton
-                    type="button"
-                    size="sm"
-                    icon={<Save />}
-                    loading={isSavingCurrency}
-                    disabled={!isCurrencyDirty || isSavingCurrency}
-                    onClick={handleSaveCurrency}
-                  >
-                    {t("حفظ العملة والضريبة", "Save currency & tax")}
-                  </ActionButton>
-                </div>
-              </div>
-            )}
           </Panel>
 
           {/* Panel 2: POS & Services options */}
@@ -575,12 +278,10 @@ export function InvoicingSection({
                 "إظهار زر في سلة نقطة البيع (POS) لإضافة بند خدمة سريعة أو أجور عمالة مباشرة.",
                 "Show a quick button in the POS cart to add custom service or labor charges.",
               )}
-              badge={<AutoSaveBadge lang={isAr ? "ar" : "en"} trigger={feeSavePulse} />}
               checked={enablePosServiceFee}
               disabled={!canEdit}
               onChange={(v) => {
                 setEnablePosServiceFee(v);
-                setFeeSavePulse((n) => n + 1);
               }}
             />
 

@@ -1150,10 +1150,18 @@ Skipping migration README.md... (file name must match pattern "<timestamp>_name.
 ## HR — المرحلة 6: محاسبة الرواتب (2026-12-09)
 
 ### ما أُنجز
-- **المخطط (6أ):** `20261207000007_hr_payroll_accounting_foundation.sql` (حسابات
+- **المخطط (6أ):** `20261209000007_hr_payroll_accounting_foundation.sql` (حسابات
   2222–2229/1232/5241/4912، `journal_lines.cost_center_id/project_id`،
-  `hr_ledger_account_mappings`) + إصلاح ضوابط `20261209000002_hr_payroll_accounting_guards.sql`
+  `hr_ledger_account_mappings`) + إصلاح ضوابط `20261209000009_hr_payroll_accounting_guards.sql`
   (قيد طرف EMPLOYEE على سطور اليومية، فرادة `hr_payroll_run`، دور `EOS_EXPENSE`).
+
+### إعادة ترقيم ترحيلات HR (دمج origin/main)
+- دمج `origin/main` (10 كوميتات: milling, notifications, records views, printing, settings)
+  لم يتعارض نصياً مع عمل HR، لكنه استخدم نفس بادئات الإصدار `20261207000002/3`.
+  أُعيد ترقيم ترحيلات HR إلى `20261209000002…000009` بترتيب تسلسلي سليم
+  (foundation → contracts → attendance → leave → payroll → accounting foundation → guards)،
+  و`disable_unsafe_backup_rpcs` يبقى `20261209000001`. لا تغيير في المحتوى.
+- لم يُنفَّذ أي ترحيل على قاعدة البيانات بعد، فإعادة الترقيم آمنة بلا أثر.
 - **الترحيل (6ب):** `payroll-posting.service.ts` + `payroll-accounting.repository.ts`.
   - P-01 استحقاق: قيد واحد لكل تشغيلة، `source_type='hr_payroll_run'`, `isSystem=true`.
   - توزيع مراكز التكلفة: مدين واحد لكل مركز على 5221 و5231.

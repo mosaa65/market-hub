@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/format";
@@ -53,6 +53,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 type ExpenseOperationMode = "CASH_PAYMENT" | "ACCRUAL_INVOICE";
 
@@ -132,6 +133,17 @@ export function ExpenseFormDialog({
   const { t, lang } = useI18n();
   const ar = lang === "ar";
   const { hasRole, isPlatformSuperadmin } = useAuth();
+  useToastMessage(
+    lookupsError
+      ? ar
+        ? "تعذر تحميل بيانات المصروفات والتصنيفات."
+        : "Expense categories could not be loaded."
+      : null,
+    "error",
+    onRetryLookups
+      ? { action: { label: ar ? "إعادة المحاولة" : "Retry", onClick: onRetryLookups } }
+      : undefined,
+  );
   const mutations = useExpenseMutations();
   const canDirectApproveAndPost = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
 
@@ -831,20 +843,6 @@ export function ExpenseFormDialog({
                   </option>
                 ))}
               </select>
-              {lookupsError ? (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                  <span>
-                    {ar
-                      ? "تعذر تحميل بيانات المصروفات والتصنيفات."
-                      : "Expense categories could not be loaded."}
-                  </span>
-                  {onRetryLookups ? (
-                    <Button type="button" variant="outline" size="sm" onClick={onRetryLookups}>
-                      {ar ? "إعادة المحاولة" : "Retry"}
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
               {!isLoadingLookups && !lookupsError && (lookups?.categories?.length ?? 0) === 0 ? (
                 <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
                   {ar

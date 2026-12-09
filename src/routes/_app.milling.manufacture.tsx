@@ -18,7 +18,7 @@ import {
   Wheat,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { ModuleGuard } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -60,6 +60,7 @@ import {
   type ProductionOutputInput,
   type ProductionProduct,
 } from "@/lib/production/production-orders";
+import { useToastMessage } from "@/hooks/use-toast-message";
 
 /*
  * المسار القديم /milling/manufacture أصبح تحويلًا توافقيًا إلى الوحدة
@@ -695,6 +696,9 @@ export function CompanyProductionPage() {
   const lookupErrorMessage = query.error
     ? translateRpcError(query.error, "ar", "تعذر تحميل بيانات الإنتاج.")
     : null;
+  useToastMessage(lookupErrorMessage, "error", {
+    action: { label: "إعادة المحاولة", onClick: () => void query.refetch() },
+  });
 
   const updateMaterial = (index: number, values: Partial<MaterialDraft>) =>
     setMaterials((current) =>
@@ -803,22 +807,6 @@ export function CompanyProductionPage() {
         dir="rtl"
         className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-2.5 max-w-[1650px] w-full mx-auto"
       >
-        {lookupErrorMessage && (
-          <div className="mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
-            <div className="flex items-center gap-2">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{lookupErrorMessage}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void query.refetch()}
-              className="rounded-lg border border-rose-500/30 bg-background px-2.5 py-1 text-[11px] font-bold hover:bg-rose-500/10 cursor-pointer"
-            >
-              إعادة المحاولة
-            </button>
-          </div>
-        )}
-
         {/* ─── الكاونتر الرئيسي: شبكة التشغيل (يمين) + سلة الملخص والترحيل (يسار) ─── */}
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 gap-2.5 overflow-hidden">
           {/* الجانب الأيمن: المواد المصروفة + النواتج المستلمة + التكاليف المباشرة + الفاقد */}

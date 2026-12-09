@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { User, Phone, Mail, MapPin, Wallet, Sparkles, X, Loader2, Check, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { CountrySelector } from "@/components/country-selector";
 import { COUNTRIES, Country, DEFAULT_COUNTRY } from "@/lib/country-data";
 import { formatPhoneE164 } from "@/lib/phone-utils";

@@ -20,7 +20,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import {
   deliverMillingServiceDocument,
   fetchMillingDocumentDetails,

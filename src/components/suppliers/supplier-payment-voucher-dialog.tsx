@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Receipt } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { PartyPicker } from "@/components/commerce/party-picker";

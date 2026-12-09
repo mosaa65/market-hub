@@ -342,7 +342,7 @@ function SettlementsPage() {
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
   const [sort, setSort] = useState<DataTableSort | null>(null);
-  const [viewMode, setViewMode] = usePersistedViewMode("settlements", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("settlements", "table");
   const settlementColumns = useColumnVisibility("settlements", SETTLEMENTS_COLUMNS);
   const navigate = useNavigate();
   const [selectedMovement, setSelectedMovement] = useState<SettlementRow | null>(null);

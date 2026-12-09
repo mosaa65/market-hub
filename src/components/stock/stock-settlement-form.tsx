@@ -16,7 +16,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { postStockAdjustment } from "@/lib/items/stock-operations";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";

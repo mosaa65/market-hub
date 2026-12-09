@@ -12,7 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { useCatalogModules } from "@/lib/catalog-modules";
 import { MillingModeSection } from "./milling-mode-section";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 interface CatalogSectionProps {
   canEdit: boolean;

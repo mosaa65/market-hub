@@ -47,7 +47,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { formatFormalDateTime, toSystemDigits } from "@/lib/format-preferences";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { isPaymentMethodValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
 

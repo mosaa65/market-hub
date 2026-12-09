@@ -15,7 +15,7 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { recalcCustomerBalanceFn } from "@/functions/treasury/recalc-customer-balance";
 import { fmtAmount } from "@/lib/statements/format";
 import type { StatementIntegrity } from "@/lib/statements/types";

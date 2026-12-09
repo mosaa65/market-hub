@@ -59,7 +59,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useBreakpoint } from "@/design/breakpoints";
 import { useSuppliersRealtime } from "@/domains/customers/realtime/customers-realtime";
 import { supplierKeys } from "@/lib/query-keys";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
+import { confirmAction } from "@/components/ui/confirm-host";
 
 export const Route = createFileRoute("/_app/suppliers")({
   head: () => ({ meta: [{ title: "الموردون — فورتيكس ERP" }] }),
@@ -95,7 +96,7 @@ function SuppliersPage() {
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("name_asc");
-  const [viewMode, setViewMode] = usePersistedViewMode("suppliers", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("suppliers", "table");
   const [edit, setEdit] = useState<Partial<Supplier> | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
@@ -333,7 +334,7 @@ function SuppliersPage() {
         );
         return;
       }
-      if (!confirm(t("suppliers.delete_confirm"))) return;
+      if (!(await confirmAction(t("suppliers.delete_confirm")))) return;
       setDeleting(id);
       try {
         const { error } = await supabase.from("suppliers").delete().eq("id", id);

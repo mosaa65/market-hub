@@ -47,7 +47,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/format";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { todayKey } from "@/lib/time/business-date";

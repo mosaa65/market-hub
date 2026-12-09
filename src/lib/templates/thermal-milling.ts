@@ -18,7 +18,7 @@ import { renderInvoiceRightsFooter, UNIVERSAL_FOOTER_CSS } from "@/lib/printing/
 import { getPrintSettings } from "./settings-store";
 
 /**
- * قالب الإيصال الحراري الاحترافي (Professional Thermal Receipt).
+ * «إيصال حراري مفصّل» (Detailed thermal receipt).
  * المعرّف البرمجي القديم `thermal-milling` محفوظ كما هو للتوافق مع الإعدادات
  * المحفوظة. التخطيط مريح للعين، واضح التبويب، بطاقات منظمة، وتفاصيل مالية
  * محددة بدقة. يعمل مع أي مستند في النظام وبمقاسات 80 مم و 58 مم.
@@ -79,7 +79,7 @@ export function renderThermalMillingTemplate(
   const docTitle =
     doc.title ||
     (doc.docType === "delivery_note"
-      ? "سند تسليم وبضاعة"
+      ? "فاتورة تسليم"
       : doc.docType === "purchase_invoice"
         ? "فاتورة توريد ومشتريات"
         : "فاتورة مبيعات سريعة");

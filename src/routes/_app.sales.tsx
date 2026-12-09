@@ -62,7 +62,7 @@ import {
   VortexCollectionSheet,
   VortexInvoiceDetailsSheet,
 } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import {
   buildUnifiedContext,
@@ -188,7 +188,7 @@ export function SalesPage() {
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [filters, setFilters] = useState<FilterValues>({});
   const [sortKey, setSortKey] = useState<string>("date_desc");
-  const [viewMode, setViewMode] = usePersistedViewMode("sales", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("sales", "table");
 
   /*
    * Two sort channels on purpose. The toolbar's sort dropdown writes

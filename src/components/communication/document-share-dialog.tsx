@@ -22,7 +22,7 @@ import {
   type MillingCommunicationContext,
 } from "@/lib/communication";
 import { useI18n } from "@/lib/i18n";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 
 export interface DocumentShareDialogProps {
   open: boolean;

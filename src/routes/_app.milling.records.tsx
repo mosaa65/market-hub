@@ -29,17 +29,21 @@ import {
   ArrowUpRight,
   User,
   ShoppingBag,
+  Pencil,
+  History,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { useMillingRealtime } from "@/domains/milling/realtime/milling-realtime";
 import { useModules } from "@/lib/modules";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { VortexMetricCard, VortexDateBadge, VortexCollectionSheet } from "@/components/vortex-ui";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { RecordsView } from "@/components/ui/records-view";
@@ -97,6 +101,9 @@ export function MillingRecordsPage() {
     from: "/_app/milling/records",
   });
   const { lang } = useI18n();
+  const { hasRole } = useAuth();
+  const canEditMilling = hasRole("accountant");
+  const navigate = useNavigate();
   const { isModuleEnabled } = useModules();
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
   const qc = useQueryClient();
@@ -110,7 +117,7 @@ export function MillingRecordsPage() {
   const [statusTab, setStatusTab] = useState<StatusTab>(
     searchType === "intake" ? "intake" : searchType === "delivery" ? "delivery" : "all",
   );
-  const [viewMode, setViewMode] = usePersistedViewMode("milling-records", "cards");
+  const [viewMode, setViewMode] = usePersistedViewMode("milling-records", "table");
   /**
    * فرز اللوحة الموحّدة `RecordsSortPanel`.
    *
@@ -129,6 +136,11 @@ export function MillingRecordsPage() {
   // Details Sheet State
   const [selectedRecord, setSelectedRecord] = useState<UnifiedMillingRecord | null>(null);
   const [copiedDocId, setCopiedDocId] = useState<string | null>(null);
+  const [revisionsTarget, setRevisionsTarget] = useState<{
+    type: "milling_intake" | "milling_delivery";
+    id: string;
+    documentNumber: string;
+  } | null>(null);
 
   // Print Preview Modal State
   const [printDoc, setPrintDoc] = useState<UnifiedDocumentData | null>(null);
@@ -161,6 +173,7 @@ export function MillingRecordsPage() {
           `
           id, document_number, customer_id, warehouse_id, sales_invoice_id, status,
           received_at, processed_at, delivered_at, created_at, billing_basis, fee_per_unit, fee_quantity,
+          revision_count, last_edited_at, last_edit_reason,
           customers(id, name, phone, balance, is_system),
           warehouses(id, name, name_ar),
           sales_invoices(id, invoice_number, status, subtotal, discount, tax, total, paid, payment_method, payment_status, note)
@@ -182,6 +195,7 @@ export function MillingRecordsPage() {
           `
           id, customer_id, warehouse_id, entry_type, item_id, doc_number,
           bags_in, bags_out, kg_in, kg_out, milling_document_id, notes, created_at,
+          revision_count, last_edited_at, last_edit_reason,
           products(id, name, name_ar, sku),
           customers(id, name, phone, balance, is_system),
           warehouses(id, name, name_ar)
@@ -297,6 +311,12 @@ export function MillingRecordsPage() {
           payment_method: inv?.payment_method || null,
           payment_status: inv?.payment_status || null,
           note: inv?.note || null,
+          revision_count: Number(doc.revision_count ?? 1),
+          last_edited_at: doc.last_edited_at ?? null,
+          last_edit_reason: doc.last_edit_reason ?? null,
+          edit_type: "milling_intake",
+          edit_target_id: doc.id,
+          can_edit: doc.status === "RECEIVED" && inv?.status !== "cancelled",
           lines: docLines,
           raw_service_doc: doc,
         });
@@ -305,6 +325,8 @@ export function MillingRecordsPage() {
       // Process standalone delivery vouchers (from custodyDelivery)
       for (const [docNum, dLines] of standaloneDeliveriesByDocNum.entries()) {
         const first = dLines[0];
+        const maxRev = Math.max(1, ...dLines.map((l) => Number(l.revision_count ?? 1)));
+        const editedLine = dLines.find((l) => l.last_edit_reason || l.last_edited_at) ?? first;
         const lines: MillingRecordDetailLine[] = dLines.map((l) => ({
           id: l.id,
           entry_type: "DELIVERY" as const,
@@ -357,6 +379,12 @@ export function MillingRecordsPage() {
           payment_method: null,
           payment_status: null,
           note: first.notes || null,
+          revision_count: maxRev,
+          last_edited_at: editedLine.last_edited_at ?? null,
+          last_edit_reason: editedLine.last_edit_reason ?? null,
+          edit_type: "milling_delivery",
+          edit_target_id: docNum,
+          can_edit: true,
           lines,
           raw_service_doc: null,
         });
@@ -617,6 +645,32 @@ export function MillingRecordsPage() {
     setCopiedDocId(id);
     toast.success(isRtl ? `تم نسخ رقم المستند: ${docNum}` : `Copied document number: ${docNum}`);
     setTimeout(() => setCopiedDocId(null), 2000);
+  };
+
+  const handleEditRecord = (r: UnifiedMillingRecord) => {
+    const editType = r.edit_type ?? (r.raw_service_doc ? "milling_intake" : "milling_delivery");
+    const targetId = r.edit_target_id ?? (editType === "milling_intake" ? r.id : r.document_number);
+    if (editType === "milling_intake") {
+      void navigate({
+        to: "/milling/intake",
+        search: { editId: targetId } as any,
+      });
+    } else {
+      void navigate({
+        to: "/milling/delivery",
+        search: { editId: targetId } as any,
+      });
+    }
+  };
+
+  const handleOpenRevisions = (r: UnifiedMillingRecord) => {
+    const editType = r.edit_type ?? (r.raw_service_doc ? "milling_intake" : "milling_delivery");
+    const targetId = r.edit_target_id ?? (editType === "milling_intake" ? r.id : r.document_number);
+    setRevisionsTarget({
+      type: editType,
+      id: targetId,
+      documentNumber: r.document_number,
+    });
   };
 
   // Quick Collect trigger
@@ -915,6 +969,19 @@ export function MillingRecordsPage() {
           <div className="flex min-w-0 flex-col gap-1 py-0.5">
             <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
               <span className="truncate">{r.document_number}</span>
+              {(r.revision_count ?? 1) > 1 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenRevisions(r);
+                  }}
+                  className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+                  title={isRtl ? "سجل التعديلات" : "Revision history"}
+                >
+                  v{toSystemDigits(String(r.revision_count ?? 1))}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -1110,6 +1177,28 @@ export function MillingRecordsPage() {
                 onClick={() => shareWhatsApp(r)}
               />
             )}
+            {canEditMilling && r.can_edit !== false && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isRtl ? "تعديل السند" : "Edit Voucher"}
+                icon={<Pencil className="text-amber-500" />}
+                round
+                onClick={() => handleEditRecord(r)}
+              />
+            )}
+            {(r.revision_count ?? 1) > 1 && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isRtl ? "سجل التعديلات" : "Revision History"}
+                icon={<History className="text-amber-500" />}
+                round
+                onClick={() => handleOpenRevisions(r)}
+              />
+            )}
             <IconButton
               size="sm"
               variant="ghost"
@@ -1124,7 +1213,7 @@ export function MillingRecordsPage() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRtl, copiedDocId]);
+  }, [isRtl, copiedDocId, canEditMilling]);
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">
@@ -1362,6 +1451,19 @@ export function MillingRecordsPage() {
                         <span className="min-w-0 truncate font-mono text-xs font-black text-foreground">
                           {r.document_number}
                         </span>
+                        {(r.revision_count ?? 1) > 1 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenRevisions(r);
+                            }}
+                            className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+                            title={isRtl ? "سجل التعديلات" : "Revision history"}
+                          >
+                            v{toSystemDigits(String(r.revision_count ?? 1))}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -1511,6 +1613,28 @@ export function MillingRecordsPage() {
                       <WhatsAppIcon className="size-3.5" />
                     </button>
                   )}
+
+                  {canEditMilling && r.can_edit !== false && (
+                    <button
+                      type="button"
+                      onClick={() => handleEditRecord(r)}
+                      className="grid size-8 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                      title={isRtl ? "تعديل السند" : "Edit Voucher"}
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                  )}
+
+                  {(r.revision_count ?? 1) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRevisions(r)}
+                      className="grid size-8 place-items-center rounded-lg border border-border bg-card text-amber-600 dark:text-amber-400 hover:bg-muted transition"
+                      title={isRtl ? "سجل التعديلات" : "Revision History"}
+                    >
+                      <History className="size-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {r.remaining > 0 && (
@@ -1553,6 +1677,19 @@ export function MillingRecordsPage() {
                     <span className="truncate font-mono text-sm font-bold text-foreground group-hover:text-primary transition-colors">
                       {r.document_number}
                     </span>
+                    {(r.revision_count ?? 1) > 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenRevisions(r);
+                        }}
+                        className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 transition hover:bg-amber-500/20 dark:text-amber-400"
+                        title={isRtl ? "سجل التعديلات" : "Revision history"}
+                      >
+                        v{toSystemDigits(String(r.revision_count ?? 1))}
+                      </button>
+                    )}
                     {renderRecordStatusBadge(r)}
                     <span className="text-xs text-muted-foreground">·</span>
                     <span className="text-xs font-bold text-foreground truncate">
@@ -1630,6 +1767,28 @@ export function MillingRecordsPage() {
                       <WhatsAppIcon className="size-3.5" />
                     </button>
                   )}
+
+                  {canEditMilling && r.can_edit !== false && (
+                    <button
+                      type="button"
+                      onClick={() => handleEditRecord(r)}
+                      className="grid size-8 place-items-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
+                      title={isRtl ? "تعديل السند" : "Edit Voucher"}
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                  )}
+
+                  {(r.revision_count ?? 1) > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRevisions(r)}
+                      className="grid size-8 place-items-center rounded-lg border border-border bg-card text-amber-600 dark:text-amber-400 hover:bg-muted transition"
+                      title={isRtl ? "سجل التعديلات" : "Revision History"}
+                    >
+                      <History className="size-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1647,7 +1806,24 @@ export function MillingRecordsPage() {
         onPrint={(r) => void handleOpenPrintPreview(r)}
         onWhatsApp={(r) => shareWhatsApp(r)}
         onCollect={(r) => triggerQuickCollect(r)}
+        canEdit={canEditMilling}
+        onEdit={(r) => {
+          setSelectedRecord(null);
+          handleEditRecord(r);
+        }}
+        onViewRevisions={(r) => handleOpenRevisions(r)}
         isRtl={isRtl}
+      />
+
+      {/* Revision History Drawer */}
+      <InvoiceRevisionsDrawer
+        open={Boolean(revisionsTarget)}
+        onOpenChange={(open) => {
+          if (!open) setRevisionsTarget(null);
+        }}
+        type={revisionsTarget?.type ?? "milling_intake"}
+        invoiceId={revisionsTarget?.id ?? null}
+        invoiceNumber={revisionsTarget?.documentNumber}
       />
 
       {/* Print Preview Modal */}

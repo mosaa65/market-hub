@@ -1,4 +1,4 @@
-import { Controller, Post, Body, UseGuards, HttpCode, HttpStatus } from "@nestjs/common";
+import { Controller, Get, Post, Patch, Body, Param, UseGuards, HttpCode, HttpStatus } from "@nestjs/common";
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
 import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
@@ -16,6 +16,8 @@ import {
   CustodyLinkInvoiceDto,
   MillingDocumentProcessDto,
   MillingServiceDocumentDto,
+  UpdateMillingIntakeDto,
+  UpdateMillingDeliveryDto,
 } from "../dto/milling.dto";
 
 @ApiTags("Milling")
@@ -132,5 +134,51 @@ export class MillingController {
     @Body() dto: MillingServiceDocumentDto,
   ) {
     return this.millingService.createServiceDocument(session, dto);
+  }
+
+  @Get("documents/service/:id/edit-context")
+  @ApiOperation({ summary: "جلب سياق تعديل سند استلام المطحنة وفاتورة الأجور والعوائق" })
+  async getIntakeEditContext(@CurrentUser() session: ServerSession, @Param("id") id: string) {
+    return this.millingService.getIntakeEditContext(session, id);
+  }
+
+  @Get("documents/service/:id/revisions")
+  @ApiOperation({ summary: "سجل مراجعات وتعديلات سند استلام المطحنة" })
+  async getIntakeRevisions(@CurrentUser() session: ServerSession, @Param("id") id: string) {
+    return this.millingService.getIntakeRevisions(session, id);
+  }
+
+  @Patch("documents/service/:id")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل سند استلام المطحنة ذرياً (عكس وإعادة ترحيل + سجل تدقيق)" })
+  async updateIntake(
+    @CurrentUser() session: ServerSession,
+    @Param("id") id: string,
+    @Body() dto: UpdateMillingIntakeDto,
+  ) {
+    return this.millingService.updateIntake(session, id, dto);
+  }
+
+  @Get("custody/delivery/:id/edit-context")
+  @ApiOperation({ summary: "جلب سياق تعديل سند تسليم أمانات المطحنة" })
+  async getDeliveryEditContext(@CurrentUser() session: ServerSession, @Param("id") id: string) {
+    return this.millingService.getDeliveryEditContext(session, id);
+  }
+
+  @Get("custody/delivery/:id/revisions")
+  @ApiOperation({ summary: "سجل مراجعات وتعديلات سند تسليم أمانات المطحنة" })
+  async getDeliveryRevisions(@CurrentUser() session: ServerSession, @Param("id") id: string) {
+    return this.millingService.getDeliveryRevisions(session, id);
+  }
+
+  @Patch("custody/delivery/:id")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل سند تسليم أمانات المطحنة ذرياً مع فحص الأرصدة والتدقيق" })
+  async updateDelivery(
+    @CurrentUser() session: ServerSession,
+    @Param("id") id: string,
+    @Body() dto: UpdateMillingDeliveryDto,
+  ) {
+    return this.millingService.updateDelivery(session, id, dto);
   }
 }

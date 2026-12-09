@@ -188,9 +188,9 @@ registerTemplate(
     id: "thermal-milling",
     // الاسم المؤسسي المعروض — يُحفظ المعرّف "thermal-milling" كما هو
     // لأن الإعدادات والمخازن والتجاوزات المحفوظة تعتمد عليه.
-    // ملاحظة: لا علاقة له بـ "milling-thermal" (قالب سندات المطحنة الحراري).
-    nameAr: "قالب الإيصال الحراري الاحترافي",
-    nameEn: "Professional Thermal Receipt",
+    // ملاحظة: لا علاقة له بـ "milling-thermal" (فاتورة استلام وتسليم حرارية).
+    nameAr: "إيصال حراري مفصّل",
+    nameEn: "Detailed thermal receipt",
     category: "thermal",
     paperSize: "80mm",
     supportedPaperProfiles: ["thermal-80", "thermal-58"],
@@ -202,8 +202,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "thermal",
-    nameAr: "قالب إيصال نقطة البيع",
-    nameEn: "Point-of-Sale Receipt",
+    nameAr: "إيصال حراري مختصر",
+    nameEn: "Compact thermal receipt",
     category: "thermal",
     paperSize: "80mm",
     supportedPaperProfiles: ["thermal-80", "thermal-58"],
@@ -215,8 +215,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "thermal-qr",
-    nameAr: "قالب الإيصال مع باركود و QR",
-    nameEn: "Thermal QR & Barcode",
+    nameAr: "إيصال حراري برمز QR",
+    nameEn: "Thermal receipt with QR",
     category: "thermal",
     paperSize: "80mm",
     supportedPaperProfiles: ["thermal-80", "thermal-58"],
@@ -228,8 +228,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "milling-clean",
-    nameAr: "قالب الفاتورة الرسمية المبسطة",
-    nameEn: "Simplified Official Invoice",
+    nameAr: "فاتورة مبسطة",
+    nameEn: "Simple invoice",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],
@@ -242,9 +242,9 @@ registerTemplate(
   {
     id: "milling-thermal",
     // ملاحظة: "milling-thermal" يختلف عن "thermal-milling":
-    // هذا سندات وتذاكر المطحنة، وذاك الإيصال الحراري الاحترافي العام.
-    nameAr: "قالب سندات وتذاكر المطحنة الحراري",
-    nameEn: "Milling Service Thermal Receipt",
+    // هذا «فاتورة استلام وتسليم حرارية»، وذاك «إيصال حراري مفصّل» العام.
+    nameAr: "فاتورة استلام وتسليم حرارية",
+    nameEn: "Thermal receiving & delivery invoice",
     category: "thermal",
     paperSize: "80mm",
     supportedPaperProfiles: ["thermal-80", "thermal-58"],
@@ -256,8 +256,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "milling-master",
-    nameAr: "قالب خدمات المطحنة والتسليم المعتمد (A4/A5)",
-    nameEn: "Milling Service & Delivery Master (A4/A5)",
+    nameAr: "فاتورة استلام وتسليم رسمية",
+    nameEn: "Receiving & delivery invoice (A4)",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],
@@ -269,8 +269,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "standard",
-    nameAr: "قالب مؤسسي قياسي",
-    nameEn: "Standard Corporate",
+    nameAr: "فاتورة قياسية",
+    nameEn: "Standard invoice",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],
@@ -282,8 +282,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "elegant",
-    nameAr: "قالب تنفيذي فاخر",
-    nameEn: "Executive Luxury",
+    nameAr: "فاتورة مميزة",
+    nameEn: "Premium invoice",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],
@@ -295,8 +295,8 @@ registerTemplate(
 registerTemplate(
   {
     id: "formal",
-    nameAr: "قالب رسمي معتمد",
-    nameEn: "Formal Corporate",
+    nameAr: "فاتورة رسمية",
+    nameEn: "Formal invoice",
     category: "standard",
     paperSize: "A4",
     supportedPaperProfiles: ["a4", "a5"],

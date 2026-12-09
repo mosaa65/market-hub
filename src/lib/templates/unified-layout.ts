@@ -836,7 +836,6 @@ export function renderUnifiedLayout(
   const companyAddress = options?.company?.address || doc.company?.address || company.address || "";
   const companyPhone = options?.company?.phone || doc.company?.phone || company.phone || "";
   const companyVat = options?.company?.taxNumber || company.taxNumber || doc.company?.vat || "";
-  const companyEmail = options?.company?.email || doc.company?.email || company.email || "";
 
   const lines = doc.lines || [];
   const rows = lines
@@ -920,7 +919,6 @@ export function renderUnifiedLayout(
             ${opts.showCompanyInfo && englishName ? `<div style="font-weight: 800; font-size: ${companyTitleSize}; color: var(--print-accent);">${esc(englishName)}</div>` : ""}
             ${opts.showCompanyInfo && companyVat ? `<div class="luxury-meta-line"><b>Tax ID:</b> <span dir="ltr">${esc(companyVat)}</span></div>` : ""}
             ${opts.showCompanyInfo && companyPhone ? `<div class="luxury-meta-line"><b>Phone:</b> <span dir="ltr">${esc(companyPhone)}</span></div>` : ""}
-            ${opts.showCompanyInfo && companyEmail ? `<div class="luxury-meta-line"><b>Email:</b> <span dir="ltr">${esc(companyEmail)}</span></div>` : ""}
             ${qrSvg ? `<div class="luxury-qr-box" style="margin-top: 6px;">${qrSvg}</div>` : ""}
           </div>
         </div>
@@ -1006,7 +1004,6 @@ export function renderUnifiedLayout(
           ${opts.showCompanyInfo && englishName ? `<div class="corporate-brand-name" dir="ltr">${esc(englishName)}</div>` : ""}
           ${opts.showCompanyInfo && companyVat ? `<div class="corporate-brand-details" dir="ltr">Tax ID: <b dir="ltr">${esc(companyVat)}</b></div>` : ""}
           ${opts.showCompanyInfo && companyPhone ? `<div class="corporate-brand-details" dir="ltr">Phone: <b dir="ltr">${esc(companyPhone)}</b></div>` : ""}
-          ${opts.showCompanyInfo && companyEmail ? `<div class="corporate-brand-details" dir="ltr">${esc(companyEmail)}</div>` : ""}
           ${qrSvg && !isLuxury ? `<div class="luxury-qr-box" style="margin-top: 4px;">${qrSvg}</div>` : ""}
         </div>
       </div>

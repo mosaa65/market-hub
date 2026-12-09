@@ -48,6 +48,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
+import { useToastSetter } from "@/hooks/use-toast-message";
 
 export const Route = createFileRoute("/_app/tax-declarations")({
   head: () => ({ meta: [{ title: "الإقرار والتسوية الضريبية — Vortex ERP" }] }),
@@ -93,8 +94,8 @@ function TaxDeclarationsPage() {
   const [history, setHistory] = useState<TaxSettlement[]>([]);
   const [loading, setLoading] = useState(false);
   const [acting, setActing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const setError = useToastSetter("error");
+  const setNotice = useToastSetter("success");
 
   // حوار اعتماد التسوية
   const [settleOpen, setSettleOpen] = useState(false);
@@ -228,19 +229,6 @@ function TaxDeclarationsPage() {
           </div>
         }
       />
-
-      {error && (
-        <div className="rounded-md bg-destructive/10 text-destructive p-3 text-sm flex items-center gap-2">
-          <AlertTriangle className="h-4 w-4" />
-          <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div className="rounded-md bg-green-500/10 text-green-700 p-3 text-sm flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4" />
-          <span>{notice}</span>
-        </div>
-      )}
 
       {/* Date Filter Card */}
       <Card>
