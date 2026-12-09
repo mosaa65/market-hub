@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronLeft, Loader2 } from "lucide-react";
+import { ArrowRight, ChevronLeft } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
 import { useI18n } from "@/lib/i18n";
@@ -9,7 +9,11 @@ import { Button } from "@/components/ui/button";
 import { openWhatsApp, normalizeWhatsAppPhone } from "@/lib/whatsapp";
 import { getCommunicationSettings } from "@/lib/communication/settings";
 import { supplierMessage } from "@/lib/whatsapp-templates";
-import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
+import {
+  SupplierFormDialog,
+  isSystemCashSupplierName,
+} from "@/components/contacts/supplier-form-dialog";
+import { ProfilePageSkeleton } from "@/components/contacts/profile/profile-skeleton";
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { SupplierProfileCard } from "@/components/suppliers/profile/supplier-profile-card";
 import {
@@ -48,6 +52,8 @@ function SupplierProfilePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [paymentOpen, setPaymentOpen] = useState(false);
+  // التعديل يفتح نموذج المورد فوق الملف مباشرة بدل الانتقال لقائمة الموردين.
+  const [editOpen, setEditOpen] = useState(false);
 
   // ─── بيانات المورد ───
   const { data: supplier, isLoading: loadingSupplier } = useQuery({
@@ -174,11 +180,7 @@ function SupplierProfilePage() {
   }, [supplier, stats.balance, isAr]);
 
   if (loadingSupplier) {
-    return (
-      <div className="grid min-h-[60vh] place-items-center">
-        <Loader2 className="size-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ProfilePageSkeleton />;
   }
 
   if (!supplier) {
@@ -242,7 +244,7 @@ function SupplierProfilePage() {
           onNewPurchase={() =>
             navigate({ to: "/purchase-pos", search: { supplierId: supplier.id } as never })
           }
-          onEdit={() => navigate({ to: "/suppliers", search: { edit: supplier.id } as never })}
+          onEdit={isCashSupplier ? undefined : () => setEditOpen(true)}
         />
 
         <div className="min-w-0 space-y-3">
@@ -270,6 +272,17 @@ function SupplierProfilePage() {
           />
         </div>
       </div>
+
+      {!isCashSupplier && (
+        <SupplierFormDialog
+          open={editOpen}
+          initial={supplier}
+          onClose={() => setEditOpen(false)}
+          onSavedComplete={() => {
+            void queryClient.invalidateQueries({ queryKey: ["supplier", supplierId] });
+          }}
+        />
+      )}
 
       <SupplierPaymentVoucherDialog
         open={paymentOpen}

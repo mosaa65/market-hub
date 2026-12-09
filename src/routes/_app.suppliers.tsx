@@ -557,8 +557,9 @@ function SuppliersPage() {
         sortValue: (r) => r.phone ?? "",
         cell: (r) =>
           r.phone ? (
-            <div className="flex items-center gap-1.5" dir="ltr">
-              <span className="truncate font-mono text-xs text-muted-foreground">
+            <div className="flex items-center gap-1.5">
+              {/* الرقم نفسه LTR، لكن الخلية تبقى بمحاذاة اليمين كبقية الأعمدة. */}
+              <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
                 {toSystemDigits(r.phone)}
               </span>
               <button
@@ -621,9 +622,21 @@ function SuppliersPage() {
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: "w-[150px]",
+        width: "w-[190px]",
         cell: (r) => (
           <div className="inline-flex items-center gap-1.5 pe-2">
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "الملف الشخصي" : "Profile"}
+              icon={<UserRound />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                navigate({ to: "/suppliers/$supplierId", params: { supplierId: r.id } });
+              }}
+            />
             {!isSystemCashSupplierName(r.name) && (
               <IconButton
                 size="sm"
@@ -857,6 +870,9 @@ function SuppliersPage() {
             onPayment={goPayment}
             onStatement={goStatement}
             onOpen={openSupplier}
+            onProfile={(sup) =>
+              navigate({ to: "/suppliers/$supplierId", params: { supplierId: sup.id } })
+            }
           />
         )}
         renderListRow={(r) => (
@@ -869,6 +885,9 @@ function SuppliersPage() {
             onPayment={goPayment}
             onStatement={goStatement}
             onOpen={openSupplier}
+            onProfile={(sup) =>
+              navigate({ to: "/suppliers/$supplierId", params: { supplierId: sup.id } })
+            }
           />
         )}
         empty={{
@@ -1043,6 +1062,7 @@ interface SupplierRendererProps {
   onPayment: (supplier: Supplier) => void;
   onStatement: (supplier: Supplier) => void;
   onOpen: (supplier: Supplier) => void;
+  onProfile?: (supplier: Supplier) => void;
 }
 
 /** Balance phrasing + colour, shared by both presentations. */
@@ -1067,6 +1087,7 @@ function SupplierCard({
   moneyOf,
   onPayment,
   onOpen,
+  onProfile,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
   const accentClass = !r.is_active
@@ -1153,6 +1174,20 @@ function SupplierCard({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onProfile && (
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={isRtl ? "الملف الشخصي" : "Profile"}
+              icon={<UserRound className="size-3.5" />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                onProfile(r);
+              }}
+            />
+          )}
           {!isSystemCashSupplierName(r.name) && (
             <IconButton
               size="sm"
@@ -1182,6 +1217,7 @@ function SupplierListRow({
   onPayment,
   onStatement,
   onOpen,
+  onProfile,
 }: SupplierRendererProps) {
   const bal = Number(r.balance);
 
@@ -1246,6 +1282,16 @@ function SupplierListRow({
             >
               <Wallet className="size-3.5" />
               <span className="hidden md:inline">{isRtl ? "صرف" : "Pay"}</span>
+            </button>
+          )}
+          {onProfile && (
+            <button
+              type="button"
+              onClick={() => onProfile(r)}
+              title={isRtl ? "الملف الشخصي" : "Profile"}
+              className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+            >
+              <UserRound className="size-3.5" />
             </button>
           )}
           <button
