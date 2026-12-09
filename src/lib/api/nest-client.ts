@@ -39,6 +39,16 @@ import type {
   HrReversePayrollRunResult,
   HrLedgerMapping,
   HrPostableAccount,
+  HrLoan,
+  HrLoanInstallment,
+  HrPaymentsSummary,
+  HrTermination,
+  HrTerminationPreview,
+  HrDocumentType,
+  HrEmployeeDocument,
+  HrEmployeeAsset,
+  HrDashboard,
+  HrReportsFilters,
 } from "@/lib/hr/types";
 
 export const API_BASE_URL =
@@ -2052,5 +2062,211 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    /* ------------------------ المرحلة 7: القروض ------------------------ */
+    listLoans: (filters: { status?: string; employee_id?: string } = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; loans: HrLoan[] }>(`hr/loans${suffix}`);
+    },
+    getLoan: (id: string) =>
+      request<{ ok: true; loan: HrLoan; installments: HrLoanInstallment[] }>(`hr/loans/${id}`),
+    createLoan: (dto: {
+      employee_id: string;
+      kind: string;
+      principal: number;
+      installments_count: number;
+      installment_amount: number;
+      start_period_id?: string | null;
+      reason?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string; loanNumber: string }>("hr/loans", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    disburseLoan: (dto: {
+      id: string;
+      payment_account_code: string;
+      entry_date?: string | null;
+      reference?: string | null;
+    }) =>
+      request<{ ok: true; journalEntryId: string; entryNumber?: string }>("hr/loans/disburse", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    cancelLoan: (id: string, reason?: string) =>
+      request<{ ok: true }>("hr/loans/cancel", {
+        method: "POST",
+        body: JSON.stringify({ id, reason }),
+      }),
+
+    /* ------------------------ المرحلة 7: الدفع (P-02) ------------------------ */
+    getPaymentsSummary: (runId: string) =>
+      request<{ ok: true } & HrPaymentsSummary>(`hr/payroll/runs/${runId}/payments`),
+    payRun: (dto: {
+      run_id: string;
+      employee_ids?: string[];
+      amount?: number;
+      payment_method: string;
+      payment_date?: string;
+      cashbox_id?: string | null;
+      bank_account_id?: string | null;
+      payment_method_id?: string | null;
+      reference?: string | null;
+      notes?: string | null;
+      idempotency_key?: string;
+    }) =>
+      request<{
+        ok: true;
+        paymentId: string;
+        paymentNumber?: string;
+        journalEntryId?: string;
+        total?: number;
+        paidTotal?: number;
+        outstanding?: number;
+        fullyPaid?: boolean;
+      }>("hr/payroll/pay", { method: "POST", body: JSON.stringify(dto) }),
+
+    /* ------------------------ المرحلة 7: الإنهاء ------------------------ */
+    listTerminations: (filters: { status?: string; employee_id?: string } = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; terminations: HrTermination[] }>(`hr/terminations${suffix}`);
+    },
+    getTermination: (id: string) =>
+      request<{ ok: true; termination: HrTermination }>(`hr/terminations/${id}`),
+    previewTermination: (employeeId: string, lastWorkingDay: string) =>
+      request<{ ok: true } & HrTerminationPreview>(
+        `hr/terminations/preview?employee_id=${encodeURIComponent(employeeId)}&last_working_day=${encodeURIComponent(lastWorkingDay)}`,
+      ),
+    createTermination: (dto: {
+      employee_id: string;
+      termination_type: string;
+      last_working_day: string;
+      reason?: string | null;
+      other_amount?: number;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string; terminationNumber: string }>("hr/terminations", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    approveTermination: (id: string) =>
+      request<{ ok: true }>("hr/terminations/approve", {
+        method: "POST",
+        body: JSON.stringify({ id }),
+      }),
+    settleTermination: (dto: {
+      id: string;
+      paid_amount?: number;
+      payment_account_code?: string;
+      entry_date?: string | null;
+    }) =>
+      request<{ ok: true; settlementEntryId: string; paymentEntryId?: string }>(
+        "hr/terminations/settle",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+    cancelTermination: (id: string, reason?: string) =>
+      request<{ ok: true }>("hr/terminations/cancel", {
+        method: "POST",
+        body: JSON.stringify({ id, reason }),
+      }),
+
+    /* ------------------------ المرحلة 7: المستندات ------------------------ */
+    listDocumentTypes: () =>
+      request<{ ok: true; types: HrDocumentType[] }>("hr/document-types"),
+    saveDocumentType: (dto: {
+      id?: string;
+      code: string;
+      name_ar: string;
+      name_en?: string | null;
+      requires_expiry: boolean;
+      is_active: boolean;
+      sort_order: number;
+    }) =>
+      request<{ ok: true; id: string }>("hr/document-types", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    listDocuments: (filters: {
+      employee_id?: string;
+      document_type_id?: string;
+      expiring_within_days?: number;
+    } = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; documents: HrEmployeeDocument[] }>(`hr/documents${suffix}`);
+    },
+    saveDocument: (dto: {
+      id?: string;
+      employee_id: string;
+      document_type_id: string;
+      document_number?: string | null;
+      issued_date?: string | null;
+      expiry_date?: string | null;
+      file_path?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string }>("hr/documents", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteDocument: (id: string) =>
+      request<{ ok: true }>(`hr/documents/${id}`, { method: "DELETE" }),
+
+    /* ------------------------ المرحلة 7: العهد ------------------------ */
+    listAssets: (filters: { employee_id?: string; status?: string } = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; assets: HrEmployeeAsset[] }>(`hr/assets${suffix}`);
+    },
+    saveAsset: (dto: {
+      id?: string;
+      employee_id: string;
+      fixed_asset_id?: string | null;
+      asset_name: string;
+      asset_code?: string | null;
+      assigned_date: string;
+      value?: number | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string }>("hr/assets", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    returnAsset: (dto: {
+      id: string;
+      returned_date: string;
+      status: string;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true }>("hr/assets/return", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    /* ------------------------ المرحلة 7: التقارير ------------------------ */
+    getHrDashboard: () => request<{ ok: true; dashboard: HrDashboard }>("hr/dashboard"),
+    hrReport: <T>(path: string, filters: HrReportsFilters = {}) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true } & T>(`hr/reports/${path}${suffix}`);
+    },
   },
 };

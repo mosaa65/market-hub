@@ -588,3 +588,186 @@ export interface HrReversePayrollRunResult {
   reversalNumber?: string;
   originalEntryId?: string;
 }
+
+/* ------------------------------------------------------------------ */
+/*  المرحلة 7 — القروض والمستندات والعهد والتقارير                      */
+/* ------------------------------------------------------------------ */
+
+export type LoanStatus = "DRAFT" | "ACTIVE" | "SETTLED" | "WRITTEN_OFF" | "CANCELLED";
+export type LoanKind = "LOAN" | "ADVANCE";
+export type TerminationStatus = "DRAFT" | "APPROVED" | "SETTLED" | "CANCELLED";
+export type TerminationType =
+  "RESIGNATION" | "DISMISSAL" | "CONTRACT_END" | "RETIREMENT" | "DEATH";
+export type AssetStatus = "ASSIGNED" | "RETURNED" | "LOST" | "DAMAGED";
+
+export interface HrLoan {
+  id: string;
+  loan_number: string | null;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  kind: LoanKind;
+  principal: number;
+  outstanding: number;
+  installment_amount: number;
+  installments_count: number;
+  start_period_id: string | null;
+  start_period_code: string | null;
+  status: LoanStatus;
+  disbursement_entry_id: string | null;
+  disbursed_at: string | null;
+  recovered_to_date: number;
+  reason: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface HrLoanInstallment {
+  id: string;
+  loan_id: string;
+  installment_no: number;
+  due_period_id: string | null;
+  due_period_code: string | null;
+  amount: number;
+  recovered_amount: number;
+  payroll_line_id: string | null;
+  recovered_at: string | null;
+}
+
+export interface HrPaymentLine {
+  line_id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  net_pay: number;
+  paid: number;
+}
+
+export interface HrPaymentRecord {
+  id: string;
+  payment_number: string | null;
+  run_id: string;
+  employee_id: string | null;
+  employee_name: string | null;
+  amount: number;
+  payment_method: string;
+  payment_date: string;
+  reference: string | null;
+  journal_entry_id: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface HrPaymentsSummary {
+  lines: HrPaymentLine[];
+  payments: HrPaymentRecord[];
+  paidTotal: number;
+  outstanding: number;
+}
+
+export interface HrTermination {
+  id: string;
+  termination_number: string | null;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  termination_type: TerminationType;
+  last_working_day: string;
+  notice_days: number;
+  reason: string | null;
+  unpaid_salary: number;
+  leave_encashment: number;
+  eos_benefit: number;
+  loan_settlement: number;
+  other_amount: number;
+  total_settlement: number;
+  final_run_id: string | null;
+  settlement_entry_id: string | null;
+  status: TerminationStatus;
+  approved_at: string | null;
+  settled_at: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface HrTerminationPreview {
+  employee: {
+    id: string;
+    employee_code: string | null;
+    full_name_ar: string;
+    hire_date: string;
+    status: string;
+  };
+  basicSalary: number;
+  leaveDays: number;
+  loanOutstanding: number;
+  eosBenefit: number;
+  leaveEncashment: number;
+  settlement: { gross: number; deductions: number; net: number };
+}
+
+export interface HrDocumentType {
+  id: string;
+  code: string;
+  name_ar: string;
+  name_en: string | null;
+  requires_expiry: boolean;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface HrEmployeeDocument {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  document_type_id: string;
+  document_type_name: string;
+  document_number: string | null;
+  issued_date: string | null;
+  expiry_date: string | null;
+  days_to_expiry: number | null;
+  file_path: string | null;
+  notes: string | null;
+}
+
+export interface HrEmployeeAsset {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  fixed_asset_id: string | null;
+  asset_name: string;
+  asset_code: string | null;
+  assigned_date: string;
+  returned_date: string | null;
+  status: AssetStatus;
+  value: number | null;
+  notes: string | null;
+}
+
+export interface HrDashboard {
+  activeEmployees: number;
+  terminatedEmployees: number;
+  newThisMonth: number;
+  payrollCostMonth: number;
+  presentToday: number;
+  absentToday: number;
+  leaveToday: number;
+  pendingLeaves: number;
+  pendingOvertime: number;
+  pendingRuns: number;
+  loansOutstanding: number;
+  docsExpiring30d: number;
+  assetsAssigned: number;
+}
+
+export interface HrReportsFilters {
+  run_id?: string;
+  department_id?: string;
+  cost_center_id?: string;
+  from?: string;
+  to?: string;
+  year?: number;
+  limit?: number;
+}

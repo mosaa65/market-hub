@@ -1,8 +1,15 @@
-import { readWorkerConfig, startBackupWorker } from "./worker";
+import { BackupWorker, readWorkerConfig } from "./worker";
 
 async function main(): Promise<void> {
   process.umask(0o077);
-  const worker = startBackupWorker(readWorkerConfig());
+  const worker = new BackupWorker(readWorkerConfig());
+  await worker.start();
+
+  if (process.env.BACKUP_RUN_ONCE?.trim().toLowerCase() === "true") {
+    const success = await worker.runNow();
+    await worker.stop();
+    if (!success) process.exitCode = 1;
+  }
 
   const shutdown = async (signal: string) => {
     console.log(`[backup-worker] received ${signal}; stopping`);

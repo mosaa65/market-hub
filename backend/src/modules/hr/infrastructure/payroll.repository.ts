@@ -534,7 +534,7 @@ export class PayrollRepository {
    */
   async employeePayrollSources(
     tx: PoolClient,
-    period: { start_date: string; end_date: string },
+    period: { id?: string | null; start_date: string; end_date: string },
     employeeIds: string[] | null,
   ): Promise<EmployeePayrollSource[]> {
     const { rows } = await tx.query(
@@ -580,12 +580,20 @@ export class PayrollRepository {
        ),
        loans AS (
          /*
-          * استرداد القروض يُفعَّل في المرحلة 6 حين يُنشأ hr_loans و
-          * hr_loan_installments. حتى ذلك الحين يُعيد صفراً صريحاً، فلا
-          * يعتمد هذا الاستعلام على جدول غير موجود (PostgreSQL يُخطّط
-          * الأسماء في SQL ثابتة حتى لو كان الفرع غير قابل للتنفيذ).
+          * القسط المستحق: مجموع أقساط القروض النشطة غير المستردة التي دورتها
+          * الحالية (أو بلا دورة) — والقرض المفتوح إجمالاً. الاسترداد الفعلي
+          * يُحدَّد لاحقاً في الخدمة بحد الرصيد والصافي المتاح (E5/E6).
           */
-         SELECT NULL::uuid AS employee_id, 0::numeric AS instalment, 0::numeric AS outstanding
+         SELECT l.employee_id,
+                COALESCE(SUM(i.amount) FILTER (
+                  WHERE i.recovered_at IS NULL
+                    AND ($4::uuid IS NULL OR i.due_period_id IS NULL OR i.due_period_id = $4::uuid)
+                ), 0) AS instalment,
+                COALESCE(SUM(l.outstanding), 0) AS outstanding
+           FROM public.hr_loans l
+           LEFT JOIN public.hr_loan_installments i ON i.loan_id = l.id
+          WHERE l.status = 'ACTIVE'
+          GROUP BY l.employee_id
        )
        SELECT e.id AS employee_id, e.employee_code, e.full_name_ar AS employee_name,
               e.department_id, d.name_ar AS department_name, e.branch_id,
@@ -607,7 +615,7 @@ export class PayrollRepository {
          LEFT JOIN unpaid_leave ul ON ul.employee_id = e.id
          LEFT JOIN loans ln ON ln.employee_id = e.id
         ORDER BY e.full_name_ar`,
-      [period.start_date, period.end_date, employeeIds],
+      [period.start_date, period.end_date, employeeIds, period.id ?? null],
     );
 
     const sources: EmployeePayrollSource[] = [];

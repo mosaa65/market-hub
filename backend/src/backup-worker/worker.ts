@@ -83,10 +83,24 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
 }
 
 export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWorkerConfig {
-  const keyText = required(env, "BACKUP_ENCRYPTION_KEY_BASE64");
-  const encryptionKey = Buffer.from(keyText, "base64");
+  const supabaseSecretKey = required(env, "SUPABASE_SECRET_KEY");
+  const explicitKey = env.BACKUP_ENCRYPTION_KEY_BASE64?.trim();
+  const encryptionKey = explicitKey
+    ? Buffer.from(explicitKey, "base64")
+    : createHash("sha256").update(`vortex-backup:${supabaseSecretKey}`).digest();
   if (encryptionKey.length !== 32) {
     throw new Error("BACKUP_ENCRYPTION_KEY_BASE64 must decode to exactly 32 bytes");
+  }
+
+  const databaseUrl =
+    env.BACKUP_DATABASE_URL?.trim() ||
+    env.SERVER_DATABASE_URL?.trim() ||
+    env.SUPABASE_DB_URL?.trim() ||
+    env.DATABASE_URL?.trim();
+  if (!databaseUrl) {
+    throw new Error(
+      "Missing required database URL: set BACKUP_DATABASE_URL or SERVER_DATABASE_URL",
+    );
   }
 
   const destination = (env.BACKUP_DESTINATION || "both") as BackupDestination;
@@ -123,9 +137,9 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWo
   }
 
   return {
-    databaseUrl: required(env, "BACKUP_DATABASE_URL"),
+    databaseUrl,
     supabaseUrl: required(env, "SUPABASE_URL").replace(/\/$/, ""),
-    supabaseSecretKey: required(env, "SUPABASE_SECRET_KEY"),
+    supabaseSecretKey,
     encryptionKey,
     workDir: path.resolve(required(env, "BACKUP_WORK_DIR")),
     destination,
@@ -415,6 +429,32 @@ export class BackupWorker {
         void this.writeHealth();
       });
     await this.running;
+  }
+
+  async runNow(): Promise<boolean> {
+    if (this.running) return false;
+    const slot = getMostRecentDueSlot(new Date(), this.config);
+    if (!slot) return false;
+
+    let success = false;
+    this.running = this.runBackup(slot)
+      .then(async (result) => {
+        success = result;
+        if (result) {
+          this.lastSuccessfulSlot = slot.id;
+          this.retryAfter = 0;
+          await writeFile(this.statePath, JSON.stringify({ lastSuccessfulSlot: slot.id }));
+        } else {
+          this.retryAfter = Date.now() + RETRY_DELAY_MS;
+        }
+      })
+      .finally(() => {
+        this.running = null;
+        void this.writeHealth();
+      });
+
+    await this.running;
+    return success;
   }
 
   private async appendDurableLog(record: BackupLogState): Promise<void> {

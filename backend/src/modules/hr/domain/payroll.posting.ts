@@ -48,7 +48,7 @@ export interface JournalLineDraft {
 }
 
 /** تقريب نصف-أعلى لمنزلتين — مطابق لـ round2 في محرك الحساب. */
-function round2(value: number): number {
+export function round2(value: number): number {
   const sign = value < 0 ? -1 : 1;
   return sign * (Math.round((Math.abs(value) + Number.EPSILON) * 100) / 100);
 }

@@ -1,0 +1,124 @@
+import { Injectable } from "@nestjs/common";
+import { TransactionRunner } from "../../../core/database/transaction-runner";
+import { businessTodayKey } from "../../../core/database/business-time";
+import { ServerSession } from "../../../core/auth/session-context";
+import { ValidationError } from "../../../core/errors/domain-error";
+import { HrAuthService } from "./hr-auth.service";
+import { HrReportsRepository } from "../infrastructure/hr-reports.repository";
+import { ReportsQueryDto } from "../dto/reports.dto";
+
+/**
+ * تقارير الموارد البشرية — المرحلة 7 (R-01…R-23).
+ *
+ * كل تقرير يُنفَّذ على الخادم (SQL في hr-reports.repository) ويُعاد كبيانات
+ * منظمة؛ الواجهة تُصدّر CSV/PDF. لا حساب تقارير في المتصفح.
+ */
+@Injectable()
+export class HrReportsService {
+  constructor(
+    private readonly txRunner: TransactionRunner,
+    private readonly repo: HrReportsRepository,
+    private readonly hrAuth: HrAuthService,
+  ) { }
+
+  async dashboard(session: ServerSession) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { dashboard: await this.repo.dashboard(tx, businessTodayKey()) };
+    });
+  }
+
+  async payrollRegister(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return {
+        rows: await this.repo.payrollRegister(tx, {
+          runId: q.run_id,
+          departmentId: q.department_id,
+          costCenterId: q.cost_center_id,
+          limit: q.limit ?? 2000,
+        }),
+      };
+    });
+  }
+
+  async payrollSummary(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.run_id) throw new ValidationError("حدّد التشغيلة لتقرير التوزيع");
+      return { rows: await this.repo.payrollSummary(tx, { runId: q.run_id }) };
+    });
+  }
+
+  async bankTransfer(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.run_id) throw new ValidationError("حدّد التشغيلة للملف البنكي");
+      return { rows: await this.repo.bankTransfer(tx, q.run_id) };
+    });
+  }
+
+  async attendance(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.from || !q.to) throw new ValidationError("حدّد نطاق التواريخ");
+      return {
+        rows: await this.repo.attendanceSummary(tx, {
+          from: q.from,
+          to: q.to,
+          departmentId: q.department_id,
+          limit: q.limit ?? 2000,
+        }),
+      };
+    });
+  }
+
+  async leave(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return {
+        rows: await this.repo.leaveReport(tx, {
+          year: q.year ?? new Date().getFullYear(),
+          departmentId: q.department_id,
+          limit: q.limit ?? 2000,
+        }),
+      };
+    });
+  }
+
+  async loans(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.loanAging(tx, q.limit ?? 500) };
+    });
+  }
+
+  async headcount(session: ServerSession) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.headcount(tx) };
+    });
+  }
+
+  async statutory(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.run_id) throw new ValidationError("حدّد التشغيلة لتقرير الالتزامات القانونية");
+      return { totals: await this.repo.statutory(tx, q.run_id) };
+    });
+  }
+
+  async eos(session: ServerSession) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.eosLiability(tx) };
+    });
+  }
+
+  async reconciliation(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.reconciliation(tx, q.limit ?? 100) };
+    });
+  }
+}

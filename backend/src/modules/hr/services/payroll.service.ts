@@ -9,6 +9,7 @@ import {
 } from "../../../core/errors/domain-error";
 import { HrAuthService } from "./hr-auth.service";
 import { PayrollRepository } from "../infrastructure/payroll.repository";
+import { LoansRepository } from "../infrastructure/loans.repository";
 import {
   computePayrollLine,
   computeTotals,
@@ -34,6 +35,7 @@ export class PayrollService {
   constructor(
     private readonly txRunner: TransactionRunner,
     private readonly repo: PayrollRepository,
+    private readonly loanRepo: LoansRepository,
     private readonly hrAuth: HrAuthService,
   ) {}
 
@@ -200,7 +202,7 @@ export class PayrollService {
 
       const sources = await this.repo.employeePayrollSources(
         tx,
-        { start_date: period.start_date, end_date: period.end_date },
+        { id: period.id, start_date: period.start_date, end_date: period.end_date },
         null,
       );
 
@@ -288,6 +290,23 @@ export class PayrollService {
       const totals = computeTotals(computed);
       await this.repo.updateRunTotals(tx, run.id, totals);
       await this.repo.markAdjustmentsApplied(tx, run.id, lineIdByEmployee);
+      // استرداد أقساط القروض: يحدّث سطور الأقساط وأرصدة القروض (بعد إنشاء السطور).
+      for (const line of computed) {
+        if (line.loansRecovered <= 0) continue;
+        const activeLoans = await this.loanRepo.listActiveLoansForEmployee(tx, line.employeeId);
+        let remaining = round2(line.loansRecovered);
+        for (const loan of activeLoans) {
+          if (remaining <= 0) break;
+          const take = round2(Math.min(remaining, loan.outstanding));
+          if (take <= 0) continue;
+          await this.loanRepo.applyRecovery(tx, {
+            loanId: loan.id,
+            payrollLineId: lineIdByEmployee.get(line.employeeId)!,
+            amount: take,
+          });
+          remaining = round2(remaining - take);
+        }
+      }
       await this.repo.setRunStatus(tx, run.id, "CALCULATED", { calculatedAt: true });
 
       const exceptions = computed.flatMap((line) =>

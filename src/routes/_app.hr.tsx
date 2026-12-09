@@ -1,5 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, BriefcaseBusiness, Settings2, Sparkles, Users } from "lucide-react";
+import {
+  AlertCircle,
+  Building2,
+  BriefcaseBusiness,
+  CalendarClock,
+  FileWarning,
+  HandCoins,
+  Settings2,
+  Sparkles,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -8,6 +19,8 @@ import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Spinner } from "@/components/ui/feedback";
 import { useHrDepartments, useHrPositions } from "@/hooks/use-hr";
+import { useHrDashboard } from "@/hooks/use-hr-phase7";
+import { formatSystemNumber } from "@/lib/format-preferences";
 
 export const Route = createFileRoute("/_app/hr")({
   head: () => ({ meta: [{ title: "الموارد البشرية — Vortex ERP" }] }),
@@ -50,6 +63,7 @@ function HrDashboard() {
   const { t } = useI18n();
   const departments = useHrDepartments();
   const positions = useHrPositions();
+  const { data: live, isLoading: liveLoading } = useHrDashboard();
 
   const deptRows = departments.data ?? [];
   const activeDepartments = deptRows.filter((d) => d.is_active).length;
@@ -72,15 +86,47 @@ function HrDashboard() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi
+          icon={<Users className="size-5" />}
+          label={t("hr.dashboard.active_employees")}
+          value={live?.activeEmployees ?? 0}
+          loading={liveLoading}
+        />
+        <Kpi
+          icon={<Wallet className="size-5" />}
+          label={t("hr.dashboard.payroll_cost")}
+          value={formatSystemNumber(live?.payrollCostMonth ?? 0)}
+          loading={liveLoading}
+        />
+        <Kpi
+          icon={<CalendarClock className="size-5" />}
+          label={t("hr.dashboard.present_today")}
+          value={live?.presentToday ?? 0}
+          loading={liveLoading}
+        />
+        <Kpi
+          icon={<AlertCircle className="size-5" />}
+          label={t("hr.dashboard.pending")}
+          value={
+            (live?.pendingLeaves ?? 0) + (live?.pendingOvertime ?? 0) + (live?.pendingRuns ?? 0)
+          }
+          loading={liveLoading}
+        />
+        <Kpi
+          icon={<HandCoins className="size-5" />}
+          label={t("hr.dashboard.loans_outstanding")}
+          value={formatSystemNumber(live?.loansOutstanding ?? 0)}
+          loading={liveLoading}
+        />
+        <Kpi
+          icon={<FileWarning className="size-5" />}
+          label={t("hr.dashboard.docs_expiring")}
+          value={live?.docsExpiring30d ?? 0}
+          loading={liveLoading}
+        />
+        <Kpi
           icon={<Building2 className="size-5" />}
           label={t("hr.dashboard.departments")}
           value={deptRows.length}
-          loading={departments.isLoading}
-        />
-        <Kpi
-          icon={<Sparkles className="size-5" />}
-          label={t("hr.dashboard.active_departments")}
-          value={activeDepartments}
           loading={departments.isLoading}
         />
         <Kpi
@@ -88,12 +134,6 @@ function HrDashboard() {
           label={t("hr.dashboard.positions")}
           value={(positions.data ?? []).length}
           loading={positions.isLoading}
-        />
-        <Kpi
-          icon={<Users className="size-5" />}
-          label={t("hr.dashboard.cost_centers")}
-          value={linkedCostCenters}
-          loading={departments.isLoading}
         />
       </div>
 
