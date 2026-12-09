@@ -18,6 +18,7 @@ import * as React from "react";
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  UserRound,
   ArrowUpRight,
   Check,
   Copy,
@@ -311,6 +312,18 @@ export function VortexCustomerDetailsSheet({
                 )}
               </SheetDescription>
             </div>
+            {/* اختصار سريع للملف الشخصي الكامل — بجانب الهوية مباشرة */}
+            {onViewProfile && (
+              <button
+                type="button"
+                onClick={closeAfter(onViewProfile)}
+                title={isAr ? "فتح الملف الشخصي" : "Open profile"}
+                className="ms-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-3 text-[11px] font-bold text-primary transition hover:bg-primary/15 active:scale-95"
+              >
+                <UserRound className="size-3.5" />
+                <span className="hidden sm:inline">{isAr ? "الملف الشخصي" : "Profile"}</span>
+              </button>
+            )}
           </div>
         </div>
 

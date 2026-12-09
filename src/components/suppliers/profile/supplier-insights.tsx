@@ -2,21 +2,19 @@
  * لوحة مؤشرات ملف المورد — توأم لوحة العميل: شريط أرقام واحد مضغوط + نشاط
  * آخر 12 شهراً (مشتريات مقابل مدفوعات) + الفواتير المفتوحة للمتابعة والسداد.
  */
-import { useMemo, useState, type ReactNode } from "react";
-import {
-  AlertTriangle,
-  Banknote,
-  BarChart3,
-  Hourglass,
-  TrendingDown,
-  TrendingUp,
-} from "lucide-react";
+import { useMemo } from "react";
+import { AlertTriangle, Banknote, BarChart3, Hourglass, ShoppingCart, Wallet } from "lucide-react";
 import { Ltr } from "@/components/ltr-value";
 import { money } from "@/lib/format";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { cn } from "@/lib/utils";
 import type { SupplierMovement } from "@/lib/statements/adapters/supplier-movements";
-import { monthKey, monthLabel } from "@/components/customers/profile/profile-months";
+import { monthKey } from "@/components/customers/profile/profile-months";
+import { ProfileStatCard } from "@/components/contacts/profile/profile-stat-card";
+import {
+  ProfileActivityChart,
+  type ChartMonth,
+} from "@/components/contacts/profile/profile-activity-chart";
 import { invoicePaidAtIssue } from "./supplier-profile-utils";
 
 export interface SupplierProfileStats {
@@ -32,7 +30,7 @@ export interface SupplierProfileStats {
   balance: number;
 }
 
-/* ─────────────── شريط المؤشرات ─────────────── */
+/* ─────────────── بطاقات الإجماليات ─────────────── */
 
 export function SupplierKpiStrip({
   stats,
@@ -44,151 +42,107 @@ export function SupplierKpiStrip({
   openCount: number;
 }) {
   const { balance } = stats;
-  const balanceTone =
-    balance > 0.009
-      ? "text-amber-600 dark:text-amber-300"
-      : balance < -0.009
-        ? "text-sky-600 dark:text-sky-300"
-        : "text-foreground";
-  const balanceLabel =
-    balance > 0.009
-      ? isAr
-        ? "مستحق للمورد"
-        : "Owed to supplier"
-      : balance < -0.009
-        ? isAr
-          ? "دفعة مقدمة لدى المورد"
-          : "Advance with supplier"
-        : isAr
-          ? "الحساب خالص"
-          : "Settled";
+  const payable = balance > 0.009;
+  const advance = balance < -0.009;
   const paidRate =
     stats.totalInvoiced > 0 ? Math.min(100, (stats.totalPaid / stats.totalInvoiced) * 100) : 0;
+  const n = (v: number) => toSystemDigits(v);
 
   return (
-    <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-sm sm:grid-cols-3 xl:grid-cols-5">
-      <div
-        className={cn(
-          "col-span-2 border-b border-border/60 p-3.5 sm:col-span-3 xl:col-span-1 xl:border-b-0 xl:border-e",
-          balance > 0.009
-            ? "bg-gradient-to-br from-amber-500/12 to-transparent"
-            : balance < -0.009
-              ? "bg-gradient-to-br from-sky-500/12 to-transparent"
-              : "",
-        )}
-      >
-        <p className="text-[10px] font-bold text-muted-foreground">{balanceLabel}</p>
-        <p className={cn("mt-0.5 font-mono text-xl font-black tabular-nums", balanceTone)}>
-          <Ltr>{money(Math.abs(balance))}</Ltr>
-        </p>
-        <p className="text-[10px] text-muted-foreground">
-          {balance > 0.009
+    <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
+      <ProfileStatCard
+        icon={<Wallet />}
+        title={
+          payable
             ? isAr
-              ? `${toSystemDigits(openCount)} فاتورة غير مسددة`
-              : `${openCount} unpaid invoices`
-            : balance < -0.009
+              ? "مستحق للمورد"
+              : "Owed to supplier"
+            : advance
               ? isAr
-                ? "تُخصم من المشتريات الآجلة"
-                : "Offsets credit purchases"
+                ? "دفعة مقدمة لدى المورد"
+                : "Advance with supplier"
               : isAr
-                ? "لا مستحقات"
-                : "No dues"}
-        </p>
-      </div>
-      <Kpi
-        label={isAr ? "إجمالي المشتريات" : "Total purchases"}
-        value={money(stats.totalInvoiced)}
-        hint={
-          isAr
-            ? `${toSystemDigits(stats.invoicesCount)} فاتورة · متوسط ${money(stats.avgInvoice)}`
-            : `${stats.invoicesCount} invoices · avg ${money(stats.avgInvoice)}`
+                ? "الرصيد الحالي"
+                : "Current balance"
         }
+        value={money(Math.abs(balance))}
+        tone={payable ? "amber" : advance ? "sky" : "default"}
+        highlight
+        hintDot={payable ? "bg-amber-500" : advance ? "bg-sky-500" : "bg-muted-foreground"}
+        hint={
+          payable
+            ? isAr
+              ? "مطلوب سداده للمورد"
+              : "To pay"
+            : advance
+              ? isAr
+                ? "تُخصم من المشتريات الآجلة القادمة"
+                : "Offsets upcoming credit purchases"
+              : isAr
+                ? "لا توجد مستحقات"
+                : "Nothing owed"
+        }
+        rows={[
+          {
+            label: isAr ? "آخر حركة" : "Last activity",
+            value: stats.lastActivity ? (
+              <Ltr>{formatFormalDate(stats.lastActivity, { isRtl: isAr })}</Ltr>
+            ) : (
+              "—"
+            ),
+          },
+        ]}
       />
-      <Kpi
-        label={isAr ? "المدفوع للمورد" : "Paid"}
+      <ProfileStatCard
+        icon={<ShoppingCart />}
+        title={isAr ? "إجمالي المشتريات" : "Total purchases"}
+        value={money(stats.totalInvoiced)}
+        tone="default"
+        iconTone="primary"
+        rows={[
+          { label: isAr ? "عدد الفواتير" : "Invoices", value: n(stats.invoicesCount) },
+          {
+            label: isAr ? "متوسط الفاتورة" : "Avg. invoice",
+            value: <Ltr>{money(stats.avgInvoice)}</Ltr>,
+          },
+        ]}
+      />
+      <ProfileStatCard
+        icon={<Banknote />}
+        title={isAr ? "المدفوع للمورد" : "Paid"}
         value={money(stats.totalPaid)}
         tone="emerald"
-        hint={
-          stats.totalInvoiced > 0
-            ? isAr
-              ? `نسبة السداد ${toSystemDigits(Math.round(paidRate))}٪`
-              : `${Math.round(paidRate)}% paid`
-            : isAr
-              ? "لا فواتير بعد"
-              : "No invoices yet"
-        }
         meter={stats.totalInvoiced > 0 ? paidRate : undefined}
+        rows={[
+          {
+            label: isAr ? "نسبة السداد" : "Paid rate",
+            value: stats.totalInvoiced > 0 ? `${n(Math.round(paidRate))}٪` : "—",
+            tone: "emerald",
+          },
+          { label: isAr ? "سندات الصرف" : "Vouchers", value: n(stats.paymentsCount) },
+        ]}
       />
-      <Kpi
-        label={isAr ? "متبقٍ على الفواتير" : "Open dues"}
+      <ProfileStatCard
+        icon={<Hourglass />}
+        title={isAr ? "متبقٍ على الفواتير" : "Open dues"}
         value={money(stats.totalRemaining)}
-        tone={stats.totalRemaining > 0 ? "amber" : "default"}
-        hint={
-          isAr
-            ? `${toSystemDigits(stats.paymentsCount)} سند صرف`
-            : `${stats.paymentsCount} vouchers`
-        }
+        tone={stats.totalRemaining > 0.009 ? "amber" : "default"}
+        iconTone="amber"
+        rows={[
+          {
+            label: isAr ? "غير مسددة" : "Unpaid",
+            value: n(openCount),
+            tone: openCount > 0 ? "amber" : "default",
+          },
+          {
+            label: isAr
+              ? `المرتجعات (${n(stats.returnsCount)})`
+              : `Returns (${stats.returnsCount})`,
+            value: <Ltr>{money(stats.totalReturns)}</Ltr>,
+            tone: stats.totalReturns > 0 ? "sky" : "default",
+          },
+        ]}
       />
-      <Kpi
-        label={isAr ? "المرتجعات" : "Returns"}
-        value={money(stats.totalReturns)}
-        tone={stats.totalReturns > 0 ? "sky" : "default"}
-        hint={
-          stats.lastActivity
-            ? `${isAr ? "آخر حركة" : "Last"} ${formatFormalDate(stats.lastActivity, { isRtl: isAr })}`
-            : isAr
-              ? "لا حركات بعد"
-              : "No activity"
-        }
-        className="col-span-2 sm:col-span-1"
-      />
-    </div>
-  );
-}
-
-function Kpi({
-  label,
-  value,
-  hint,
-  tone = "default",
-  meter,
-  className,
-}: {
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: "default" | "emerald" | "amber" | "sky";
-  meter?: number;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "min-w-0 border-b border-e border-border/60 p-3.5 last:border-e-0 xl:border-b-0",
-        className,
-      )}
-    >
-      <p className="truncate text-[10px] font-bold text-muted-foreground">{label}</p>
-      <p
-        className={cn(
-          "mt-0.5 truncate font-mono text-[15px] font-black tabular-nums",
-          tone === "emerald"
-            ? "text-emerald-600 dark:text-emerald-300"
-            : tone === "amber"
-              ? "text-amber-600 dark:text-amber-300"
-              : tone === "sky"
-                ? "text-sky-600 dark:text-sky-300"
-                : "text-foreground",
-        )}
-      >
-        <Ltr>{value}</Ltr>
-      </p>
-      {meter !== undefined && (
-        <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${meter}%` }} />
-        </div>
-      )}
-      {hint && <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{hint}</p>}
     </div>
   );
 }
@@ -202,17 +156,15 @@ export function SupplierActivityChart({
   movements: SupplierMovement[];
   isAr: boolean;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
-
-  const months = useMemo(() => {
+  const months = useMemo<ChartMonth[]>(() => {
     const now = new Date();
-    const list: Array<{ key: string; purchases: number; paid: number; count: number }> = [];
+    const list: ChartMonth[] = [];
     for (let i = 11; i >= 0; i -= 1) {
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       list.push({
         key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-        purchases: 0,
-        paid: 0,
+        primary: 0,
+        secondary: 0,
         count: 0,
       });
     }
@@ -221,131 +173,27 @@ export function SupplierActivityChart({
       const i = index.get(monthKey(m.occurredAt));
       if (i === undefined) continue;
       if (m.kind === "invoice") {
-        list[i].purchases += m.amount;
+        list[i].primary += m.amount;
         list[i].count += 1;
-        list[i].paid += invoicePaidAtIssue(m);
+        list[i].secondary += invoicePaidAtIssue(m);
       } else if (m.kind === "payment") {
-        list[i].paid += m.amount;
+        list[i].secondary += m.amount;
       }
     }
     return list;
   }, [movements]);
 
-  const max = Math.max(1, ...months.map((m) => Math.max(m.purchases, m.paid)));
-  const active = hover ?? months.length - 1;
-  const focus = months[active];
-  const prev = months[active - 1];
-  const change =
-    prev && prev.purchases > 0 ? ((focus.purchases - prev.purchases) / prev.purchases) * 100 : null;
-  const hasAny = months.some((m) => m.purchases > 0 || m.paid > 0);
-
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-            <BarChart3 className="size-3.5 text-primary" />
-            {isAr ? "التوريد آخر 12 شهراً" : "Last 12 months"}
-          </h3>
-          <p className="mt-1 text-[10px] text-muted-foreground">
-            {monthLabel(focus.key, isAr, true)} ·{" "}
-            {isAr ? `${toSystemDigits(focus.count)} فاتورة` : `${focus.count} invoices`}
-          </p>
-        </div>
-        <div className="text-end">
-          <p className="font-mono text-sm font-black tabular-nums text-foreground">
-            <Ltr>{money(focus.purchases)}</Ltr>
-          </p>
-          <p className="flex items-center justify-end gap-1 text-[10px]">
-            <span className="text-emerald-600 dark:text-emerald-300">
-              {isAr ? "دُفع" : "Paid"} <Ltr>{money(focus.paid)}</Ltr>
-            </span>
-            {change !== null && Number.isFinite(change) && (
-              <span
-                className={cn(
-                  "inline-flex items-center font-bold",
-                  change >= 0 ? "text-primary" : "text-muted-foreground",
-                )}
-              >
-                {change >= 0 ? (
-                  <TrendingUp className="size-3" />
-                ) : (
-                  <TrendingDown className="size-3" />
-                )}
-                {toSystemDigits(Math.abs(Math.round(change)))}٪
-              </span>
-            )}
-          </p>
-        </div>
-      </div>
-
-      {hasAny ? (
-        <div
-          className="mt-3 flex h-24 flex-1 items-end gap-1 sm:gap-1.5"
-          dir="ltr"
-          onMouseLeave={() => setHover(null)}
-        >
-          {months.map((m, i) => (
-            <button
-              key={m.key}
-              type="button"
-              onMouseEnter={() => setHover(i)}
-              onFocus={() => setHover(i)}
-              onClick={() => setHover(i)}
-              className="group relative flex h-full flex-1 flex-col items-center justify-end gap-1 outline-none"
-              aria-label={`${monthLabel(m.key, isAr, true)}: ${money(m.purchases)}`}
-            >
-              <div className="flex h-full w-full items-end justify-center gap-[2px]">
-                <span
-                  className={cn(
-                    "w-1/2 max-w-[10px] rounded-t-sm transition-all",
-                    i === active ? "bg-primary" : "bg-primary/30 group-hover:bg-primary/60",
-                  )}
-                  style={{
-                    height: `${Math.max(m.purchases > 0 ? 4 : 0, (m.purchases / max) * 100)}%`,
-                  }}
-                />
-                <span
-                  className={cn(
-                    "w-1/2 max-w-[10px] rounded-t-sm transition-all",
-                    i === active
-                      ? "bg-emerald-500"
-                      : "bg-emerald-500/30 group-hover:bg-emerald-500/60",
-                  )}
-                  style={{ height: `${Math.max(m.paid > 0 ? 4 : 0, (m.paid / max) * 100)}%` }}
-                />
-              </div>
-              <span
-                className={cn(
-                  "text-[9px] leading-none",
-                  i === active ? "font-bold text-foreground" : "text-muted-foreground",
-                )}
-              >
-                {isAr ? toSystemDigits(String(Number(m.key.slice(5)))) : monthLabel(m.key, false)}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="mt-3 grid flex-1 place-items-center rounded-xl border border-dashed border-border/70 py-6 text-[11px] text-muted-foreground">
-          {isAr ? "لا توريد خلال آخر 12 شهراً" : "No activity in the last 12 months"}
-        </div>
-      )}
-
-      <div className="mt-2 flex items-center gap-3 text-[10px] text-muted-foreground">
-        <Legend className="bg-primary">{isAr ? "مشتريات" : "Purchases"}</Legend>
-        <Legend className="bg-emerald-500">{isAr ? "مدفوعات" : "Paid"}</Legend>
-      </div>
-    </div>
-  );
-}
-
-function Legend({ className, children }: { className: string; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1">
-      <span className={cn("size-2 rounded-sm", className)} />
-      {children}
-    </span>
+    <ProfileActivityChart
+      months={months}
+      isAr={isAr}
+      icon={<BarChart3 />}
+      title={isAr ? "التوريد آخر 12 شهراً" : "Purchases · last 12 months"}
+      primaryLabel={isAr ? "مشتريات" : "Purchases"}
+      secondaryLabel={isAr ? "مدفوعات" : "Paid"}
+      countUnit={isAr ? "فاتورة" : "invoices"}
+      emptyText={isAr ? "لا توريد خلال آخر 12 شهراً" : "No activity in the last 12 months"}
+    />
   );
 }
 
@@ -373,11 +221,13 @@ export function SupplierOpenInvoices({
   const now = Date.now();
 
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
+    <div className="flex h-full flex-col rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm sm:p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="flex items-center gap-1.5 text-xs font-bold text-foreground">
-            <Hourglass className="size-3.5 text-amber-500" />
+          <h3 className="flex items-center gap-2 text-xs font-bold text-foreground">
+            <span className="grid size-7 place-items-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Hourglass className="size-3.5" />
+            </span>
             {isAr ? "فواتير غير مسددة" : "Unpaid invoices"}
             {open.length > 0 && (
               <span className="rounded-full bg-amber-500/15 px-1.5 text-[10px] text-amber-700 dark:text-amber-300">

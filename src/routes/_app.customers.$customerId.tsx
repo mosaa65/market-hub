@@ -1,13 +1,19 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Loader2, ArrowRight } from "lucide-react";
+import { ChevronLeft, ArrowRight } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useRealtimeTable } from "@/lib/realtime";
 import { useI18n } from "@/lib/i18n";
 import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
 import { CustomerRefundDialog } from "@/components/customers/customer-refund-dialog";
+import {
+  CustomerFormDialog,
+  isSystemCashCustomerName,
+} from "@/components/contacts/customer-form-dialog";
+import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
+import { ProfilePageSkeleton } from "@/components/contacts/profile/profile-skeleton";
 import { useModules } from "@/lib/modules";
 import { Button } from "@/components/ui/button";
 import { CustomerProfileCard } from "@/components/customers/profile/customer-profile-card";
@@ -55,6 +61,9 @@ function CustomerProfilePage() {
   const { isModuleEnabled } = useModules();
   const { index: ledgerIndex } = useDebtIndex("customer");
   const [refundOpen, setRefundOpen] = useState(false);
+  // التحصيل والتعديل يفتحان نماذجهما فوق الملف مباشرة بدل الانتقال لشاشة أخرى.
+  const [collectOpen, setCollectOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const queryClient = useQueryClient();
 
   // ─── بيانات العميل ───
@@ -211,11 +220,7 @@ function CustomerProfilePage() {
   ).length;
 
   if (loadingCustomer) {
-    return (
-      <div className="grid min-h-[60vh] place-items-center">
-        <Loader2 className="size-8 animate-spin text-primary" />
-      </div>
-    );
+    return <ProfilePageSkeleton />;
   }
 
   if (!customer) {
@@ -241,7 +246,12 @@ function CustomerProfilePage() {
       params: { entityType: "customer" },
       search: { customerId: customer.id } as never,
     });
-  const goCollect = () => navigate({ to: "/debts", search: { customerId: customer.id } as never });
+  const goCollect = () => setCollectOpen(true);
+  const refreshCustomer = () => {
+    void queryClient.invalidateQueries({ queryKey: ["customer", customerId] });
+    void queryClient.invalidateQueries({ queryKey: ["customer-movements", customerId] });
+  };
+  const canEdit = !isSystemCashCustomerName(customer.name);
   const openInvoice = (invoiceId: string) =>
     navigate({ to: "/sales", search: { invoiceId } as never });
   const canCollect = isModuleEnabled("payments");
@@ -293,7 +303,7 @@ function CustomerProfilePage() {
           onCollect={goCollect}
           onRefund={() => setRefundOpen(true)}
           onNewSale={() => navigate({ to: "/pos", search: { customerId: customer.id } as never })}
-          onEdit={() => navigate({ to: "/customers", search: { edit: customer.id } as never })}
+          onEdit={canEdit ? () => setEditOpen(true) : undefined}
           custodyEnabled={custodyEnabled}
           custody={custody}
           custodyMoney={custodyMoney}
@@ -343,6 +353,22 @@ function CustomerProfilePage() {
           />
         </div>
       </div>
+
+      <VortexCollectionSheet
+        open={collectOpen}
+        onOpenChange={setCollectOpen}
+        customer={{ id: customer.id, name: customer.name, phone: customer.phone, balance }}
+        onSuccess={refreshCustomer}
+      />
+
+      {canEdit && (
+        <CustomerFormDialog
+          open={editOpen}
+          initial={customer}
+          onClose={() => setEditOpen(false)}
+          onSavedComplete={refreshCustomer}
+        />
+      )}
 
       <CustomerRefundDialog
         open={refundOpen}

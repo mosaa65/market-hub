@@ -61,7 +61,8 @@ interface CustomerProfileCardProps {
   onCollect: () => void;
   onRefund: () => void;
   onNewSale: () => void;
-  onEdit: () => void;
+  /** غير مُمرَّر للحساب النقدي النظامي المحمي من التعديل. */
+  onEdit?: () => void;
   custodyEnabled: boolean;
   custody: CustodyBalance[];
   custodyMoney: CustodyMoneyRow[];
@@ -174,7 +175,7 @@ export function CustomerProfileCard({
         <RoundAction label={isAr ? "كشف حساب" : "Statement"} onClick={onStatement}>
           <FileText className="size-4" />
         </RoundAction>
-        <RoundAction label={isAr ? "تعديل" : "Edit"} onClick={onEdit}>
+        <RoundAction label={isAr ? "تعديل" : "Edit"} onClick={onEdit} disabled={!onEdit}>
           <Pencil className="size-4" />
         </RoundAction>
       </div>

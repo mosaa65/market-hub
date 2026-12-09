@@ -53,7 +53,8 @@ interface SupplierProfileCardProps {
   onLedger: () => void;
   onPay: () => void;
   onNewPurchase: () => void;
-  onEdit: () => void;
+  /** غير مُمرَّر للحساب النقدي النظامي المحمي من التعديل. */
+  onEdit?: () => void;
 }
 
 export function SupplierProfileCard({
@@ -149,7 +150,7 @@ export function SupplierProfileCard({
         <RoundAction label={isAr ? "كشف حساب" : "Statement"} onClick={onStatement}>
           <FileText className="size-4" />
         </RoundAction>
-        <RoundAction label={isAr ? "تعديل" : "Edit"} onClick={onEdit}>
+        <RoundAction label={isAr ? "تعديل" : "Edit"} onClick={onEdit} disabled={!onEdit}>
           <Pencil className="size-4" />
         </RoundAction>
       </div>
