@@ -285,6 +285,11 @@ export const nestApi = {
         }>;
         canEdit: boolean;
         blockers: string[];
+        linkedMillingDocument?: {
+          id: string;
+          documentNumber: string;
+          status: string;
+        } | null;
         revisions: Array<{
           id: string;
           document_type: string;
@@ -1572,6 +1577,7 @@ export const nestApi = {
           last_edited_by: string | null;
           last_edit_reason: string | null;
           customer_name: string | null;
+          customer_phone: string | null;
           warehouse_name: string | null;
         };
         invoice: Record<string, any> | null;
@@ -1585,10 +1591,14 @@ export const nestApi = {
           created_at: string;
           item_name: string | null;
           sku: string | null;
+          package_weight_kg: string | null;
         }>;
         invoiceItems: Array<Record<string, any>>;
         paymentSplits: Array<Record<string, any>>;
+        editMode: "full" | "fee_only" | "blocked";
         blockers: string[];
+        custodyLockedReasons: string[];
+        invoiceNetLedgerDebit: number;
         revisions: Array<Record<string, any>>;
       }>(`milling/documents/service/${encodeURIComponent(id)}/edit-context`),
 

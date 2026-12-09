@@ -89,6 +89,9 @@ import {
   toLegacyPaymentValue,
   paymentMethodLabel,
 } from "@/lib/payments/payment-methods";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { QUERY_KEYS } from "@/lib/query-keys";
 import { MillingDocumentWorkflow } from "@/components/milling/milling-document-workflow";
 import {
   MillingPanel,
@@ -127,6 +130,7 @@ interface CustomerOption {
   name: string;
   phone?: string | null;
   balance?: number | null;
+  credit_limit?: number | null;
   is_system?: boolean | null;
 }
 
@@ -227,24 +231,27 @@ function MillingIntakePage() {
   const [showWorkflow, setShowWorkflow] = useState(false);
   const [quickGrainDialogOpen, setQuickGrainDialogOpen] = useState(false);
 
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
+
   // استعلام العملاء مع الهاتف والرصيد
   const customers = useQuery({
     queryKey: ["milling", "customers"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("customers")
-        .select("id, name, phone, balance, is_system")
+        .select("id, name, phone, balance, credit_limit, is_system")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;
       return (data ?? []) as CustomerOption[];
     },
   });
-
-  const selectedCustomer = useMemo(
-    () => (customers.data ?? []).find((c) => c.id === customerId),
-    [customers.data, customerId],
-  );
 
   // استعلام المستودعات
   const warehouses = useQuery({
@@ -260,13 +267,13 @@ function MillingIntakePage() {
     },
   });
 
-  // تحديد المستودع الافتراضي تلقائياً
+  // تحديد المستودع الافتراضي تلقائياً (عند الإنشاء فقط)
   useEffect(() => {
-    if (warehouseId) return;
+    if (warehouseId || isEditMode) return;
     const list = warehouses.data ?? [];
     const preferred = list.find((w) => w.is_default) ?? list[0];
     if (preferred) setWarehouseId(preferred.id);
-  }, [warehouses.data, warehouseId]);
+  }, [warehouses.data, warehouseId, isEditMode]);
 
   // استعلام أصناف الحبوب الخام
   const grainItems = useQuery({
@@ -290,7 +297,11 @@ function MillingIntakePage() {
       recognized: bagUnit || kgUnit,
     };
   }, [serviceItem.data]);
-  const billingBasis = serviceUnit.basis;
+
+  const [billingBasisOverride, setBillingBasisOverride] = useState<"PER_BAG" | "PER_KG" | null>(
+    null,
+  );
+  const billingBasis = billingBasisOverride ?? serviceUnit.basis;
   const billingUnitLabel = billingBasis === "PER_BAG" ? "كيس" : "كجم";
 
   // ضبط السعر الافتراضي من سعر البيع في صنف الخدمة لكل وحدة فوترة (عند الإنشاء فقط).
@@ -312,6 +323,7 @@ function MillingIntakePage() {
   useEffect(() => {
     if (!editId) {
       setHydratedEditId(null);
+      setBillingBasisOverride(null);
       setEditReason("");
       setEditConfirmOpen(false);
     }
@@ -335,13 +347,28 @@ function MillingIntakePage() {
     }));
     setLines(nextLines);
 
-    const rate = Number(doc.fee_per_unit ?? 0);
-    const invSubtotal = Number(inv?.subtotal ?? 0);
-    if (rate > 0) setFeePerUnit(String(rate));
+    const basis =
+      doc.billing_basis === "PER_BAG"
+        ? ("PER_BAG" as const)
+        : doc.billing_basis === "PER_KG"
+          ? ("PER_KG" as const)
+          : null;
+    setBillingBasisOverride(basis);
+
+    const resolvedBasis = basis ?? serviceUnit.basis;
     const bagsSum = nextLines.reduce((s, l) => s + (Number(l.bags) || 0), 0);
     const kgSum = nextLines.reduce((s, l) => s + (Number(l.kg) || 0), 0);
-    const basis = doc.billing_basis === "PER_BAG" ? "PER_BAG" : "PER_KG";
-    const expectedSubtotal = (basis === "PER_BAG" ? bagsSum : kgSum) * rate;
+    const billedQty = resolvedBasis === "PER_BAG" ? bagsSum : kgSum;
+    const rate = Number(doc.fee_per_unit ?? 0);
+    const invSubtotal = Number(inv?.subtotal ?? 0);
+    if (rate > 0) {
+      setFeePerUnit(String(rate));
+    } else if (invSubtotal > 0 && billedQty > 0) {
+      setFeePerUnit(String(Math.round((invSubtotal / billedQty) * 10000) / 10000));
+    } else {
+      setFeePerUnit("");
+    }
+    const expectedSubtotal = billedQty * rate;
     if (invSubtotal > 0 && (rate <= 0 || Math.abs(invSubtotal - expectedSubtotal) > 0.01)) {
       setServicePrice(String(invSubtotal));
     } else {
@@ -369,12 +396,12 @@ function MillingIntakePage() {
     if (pm === "split" && Array.isArray(ctx.paymentSplits) && ctx.paymentSplits.length > 0) {
       setSplitPayments(
         ctx.paymentSplits.map((s: any) => ({
-          method: s.payment_method,
+          method: s.method || s.payment_method || "cash",
           amount: Number(s.amount || 0),
-          payment_method_id: s.payment_method_id || s.payment_method,
+          payment_method_id: s.payment_method_id || s.method || s.payment_method || "cash",
           cashboxId: s.cashbox_id || null,
           bankAccountId: s.bank_account_id || null,
-          reference: s.reference || undefined,
+          reference: s.reference_no || s.reference || undefined,
         })),
       );
     } else {
@@ -386,10 +413,91 @@ function MillingIntakePage() {
     setPaid(pm === "credit" ? "" : String(cashPaidVal));
     if (cleanNote || disc > 0) setShowAdditionalFields(true);
     setHydratedEditId(editId);
-  }, [editId, editContextQuery.data, hydratedEditId]);
+  }, [editId, editContextQuery.data, hydratedEditId, serviceUnit.basis]);
 
+  const effectiveCustomers = useMemo(() => {
+    const base = customers.data ?? [];
+    const doc = editContextQuery.data?.document;
+    if (!isEditMode || !doc?.customer_id || base.some((c) => c.id === doc.customer_id)) {
+      return base;
+    }
+    return [
+      ...base,
+      {
+        id: doc.customer_id,
+        name: doc.customer_name || "عميل غير نشط",
+        phone: doc.customer_phone ?? null,
+        balance: 0,
+        credit_limit: null,
+        is_system: false,
+      },
+    ];
+  }, [customers.data, isEditMode, editContextQuery.data]);
+
+  const paymentCustomers = useMemo(() => {
+    const doc = editContextQuery.data?.document;
+    const oldNetDebit = Number(editContextQuery.data?.invoiceNetLedgerDebit ?? 0);
+    if (!isEditMode || !doc?.customer_id || Math.abs(oldNetDebit) <= 0.0001) {
+      return effectiveCustomers;
+    }
+    return effectiveCustomers.map((c) =>
+      c.id === doc.customer_id ? { ...c, balance: Number(c.balance ?? 0) - oldNetDebit } : c,
+    );
+  }, [effectiveCustomers, isEditMode, editContextQuery.data]);
+
+  const selectedCustomer = useMemo(
+    () => effectiveCustomers.find((c) => c.id === customerId),
+    [effectiveCustomers, customerId],
+  );
+
+  const effectiveWarehouses = useMemo(() => {
+    const base = warehouses.data ?? [];
+    const doc = editContextQuery.data?.document;
+    if (!isEditMode || !doc?.warehouse_id || base.some((w) => w.id === doc.warehouse_id)) {
+      return base;
+    }
+    return [
+      ...base,
+      {
+        id: doc.warehouse_id,
+        name: doc.warehouse_name || "مستودع غير نشط",
+        name_ar: doc.warehouse_name || "مستودع غير نشط",
+        is_default: false,
+      },
+    ];
+  }, [warehouses.data, isEditMode, editContextQuery.data]);
+
+  const effectiveGrainItems = useMemo(() => {
+    const base = grainItems.data ?? [];
+    const ctxGrains = editContextQuery.data?.grains ?? [];
+    if (!isEditMode || ctxGrains.length === 0) return base;
+    const existingIds = new Set(base.map((g) => g.id));
+    const missing: ProductOption[] = [];
+    for (const g of ctxGrains) {
+      if (!existingIds.has(g.item_id)) {
+        existingIds.add(g.item_id);
+        missing.push({
+          id: g.item_id,
+          sku: g.sku || "",
+          name: g.item_name || "صنف حبوب",
+          name_ar: g.item_name || "صنف حبوب",
+          item_class: "RAW_MATERIAL",
+          sale_price: 0,
+          package_weight_kg: g.package_weight_kg ? Number(g.package_weight_kg) : null,
+        });
+      }
+    }
+    return missing.length > 0 ? [...base, ...missing] : base;
+  }, [grainItems.data, isEditMode, editContextQuery.data]);
+
+  const editMode = editContextQuery.data?.editMode ?? (isEditMode ? "full" : undefined);
+  const isFeeOnlyEdit = isEditMode && editMode === "fee_only";
+  const custodyLockedReasons = editContextQuery.data?.custodyLockedReasons ?? [];
   const editBlockers = editContextQuery.data?.blockers ?? [];
   const isEditBlocked = isEditMode && editBlockers.length > 0;
+  const isEditLoadingOrWaiting =
+    isEditMode &&
+    (editContextQuery.isLoading || (editContextQuery.isSuccess && hydratedEditId !== editId));
 
   // رصيد حبوب العميل
   const balances = useQuery({
@@ -476,7 +584,7 @@ function MillingIntakePage() {
     setLines((current) =>
       current.map((line, index) => {
         if (index !== idx) return line;
-        const item = (grainItems.data ?? []).find((g: ProductOption) => g.id === line.itemId);
+        const item = effectiveGrainItems.find((g: ProductOption) => g.id === line.itemId);
         const unit = Number(item?.package_weight_kg ?? 0);
         const autoKg = b > 0 && unit > 0 ? String(b * unit) : line.kg;
         return { ...line, bags: v, kg: autoKg };
@@ -508,11 +616,24 @@ function MillingIntakePage() {
   const discountInvalid = currentDiscount > 0 && currentDiscount >= currentSubtotal;
   const grandTotal = Math.max(0, currentSubtotal - currentDiscount);
   const paymentSplits = splitPayments;
+  const splitInitialLines = useMemo(
+    () =>
+      splitPayments.map((s, idx) => ({
+        key: `${s.payment_method_id}-${idx}`,
+        methodId: s.payment_method_id,
+        amount: String(s.amount),
+        reference: s.reference,
+        cashboxId: s.cashboxId ?? undefined,
+        bankAccountId: s.bankAccountId ?? undefined,
+        autoAmount: s.autoAmount,
+      })),
+    [splitPayments],
+  );
 
   const payment = usePaymentPanel({
     total: grandTotal,
     state: { method: paymentMethod, paidRaw: paid, customerId },
-    customers: customers.data ?? [],
+    customers: isEditMode ? paymentCustomers : effectiveCustomers,
   });
   const isCredit = payment.isCredit;
   // المدفوع الفعلي = النقد المحصَّل + ما يُسوّى تلقائياً من الرصيد الدائن للعميل.
@@ -559,7 +680,12 @@ function MillingIntakePage() {
     currentSubtotal > 0 &&
     !discountInvalid &&
     payment.isPayable &&
-    (!isEditMode || (canEditMilling && !isEditBlocked && !editContextQuery.isLoading)),
+    (!isEditMode ||
+      (canEditMilling &&
+        hydratedEditId === editId &&
+        !isEditBlocked &&
+        !editContextQuery.isLoading &&
+        !editContextQuery.isError)),
   );
 
   const editMutation = useMutation({
@@ -606,6 +732,8 @@ function MillingIntakePage() {
       );
       void qc.invalidateQueries({ queryKey: ["milling"] });
       void qc.invalidateQueries({ queryKey: ["milling-records-list"] });
+      void qc.invalidateQueries({ queryKey: QUERY_KEYS.invoices });
+      void qc.invalidateQueries({ queryKey: QUERY_KEYS.customers });
       void qc.invalidateQueries({ queryKey: ["sales"] });
       void qc.invalidateQueries({ queryKey: ["customers"] });
       void navigate({ to: "/milling/records" });
@@ -843,6 +971,7 @@ function MillingIntakePage() {
     setPaid("");
     setPaidAuto(true);
     setDiscount("");
+    setBillingBasisOverride(null);
     searchInputRef.current?.focus();
   }
 
@@ -958,6 +1087,45 @@ function MillingIntakePage() {
               <span>العودة لسجلات المطحنة</span>
             </Link>
           </div>
+        ) : isEditMode && editContextQuery.isError ? (
+          <div className="m-auto max-w-md rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center space-y-3">
+            <AlertCircle className="mx-auto size-8 text-rose-500" />
+            <h3 className="text-base font-black text-foreground">
+              تعذر تحميل بيانات سند الاستلام للتعديل
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              {editContextQuery.error instanceof Error
+                ? editContextQuery.error.message
+                : "حدث خطأ أثناء جلب سياق السند من الخادم."}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void editContextQuery.refetch()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground cursor-pointer"
+              >
+                <RefreshCw className="size-3.5" />
+                <span>إعادة المحاولة</span>
+              </button>
+              <Link
+                to="/milling/records"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-4 py-2 text-xs font-bold text-foreground"
+              >
+                <ArrowRight className="size-3.5" />
+                <span>العودة لسجلات المطحنة</span>
+              </Link>
+            </div>
+          </div>
+        ) : isEditLoadingOrWaiting ? (
+          <div className="m-auto max-w-md rounded-2xl border border-border/80 bg-card p-8 text-center space-y-3 shadow-xs">
+            <RefreshCw className="mx-auto size-8 animate-spin text-primary" />
+            <h3 className="text-sm font-black text-foreground">
+              جارٍ تحميل بيانات سند الاستلام والأجور...
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              يتم استرجاع بيانات العميل والحبوب والفاتورة وسجل المراجعات.
+            </p>
+          </div>
         ) : (
           <>
             {/* شريط وضع التعديل والحماية */}
@@ -965,7 +1133,9 @@ function MillingIntakePage() {
               <div className="mb-2 shrink-0 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <Pencil className="size-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                  <span className="font-black text-foreground">تعديل سند استلام وأجور:</span>
+                  <span className="font-black text-foreground">
+                    {isFeeOnlyEdit ? "تعديل فاتورة أجور سند مطحنة:" : "تعديل سند استلام وأجور:"}
+                  </span>
                   <span className="font-mono font-bold text-primary bg-background/80 border border-primary/25 px-2 py-0.5 rounded-lg">
                     {editContextQuery.data?.document?.document_number || "..."}
                   </span>
@@ -979,12 +1149,6 @@ function MillingIntakePage() {
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {editContextQuery.isLoading && (
-                    <span className="text-muted-foreground flex items-center gap-1">
-                      <RefreshCw className="size-3 animate-spin" />
-                      جارٍ التحميل...
-                    </span>
-                  )}
                   <button
                     type="button"
                     onClick={() => setRevisionsDrawerOpen(true)}
@@ -1000,6 +1164,20 @@ function MillingIntakePage() {
                     <span>إلغاء</span>
                   </Link>
                 </div>
+                {isFeeOnlyEdit && !isEditBlocked && (
+                  <div className="w-full mt-1 rounded-xl border border-sky-500/35 bg-sky-500/10 px-3 py-1.5 text-sky-800 dark:text-sky-200 flex items-start gap-2">
+                    <AlertCircle className="size-4 shrink-0 mt-0.5 text-sky-600 dark:text-sky-400" />
+                    <div className="space-y-0.5">
+                      <span className="font-bold block">
+                        تم طحن أو تسليم الحبوب — تعديل الأجور والدفع فقط (العميل والمستودع وأصناف
+                        الحبوب مقفلة):
+                      </span>
+                      {custodyLockedReasons.map((reason, i) => (
+                        <div key={i}>• {reason}</div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {editBlockers.length > 0 && (
                   <div className="w-full mt-1 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-rose-700 dark:text-rose-300 flex items-start gap-2">
                     <AlertCircle className="size-4 shrink-0 mt-0.5" />
@@ -1025,16 +1203,19 @@ function MillingIntakePage() {
                     <h3 className="text-sm font-bold text-foreground">بيانات استلام حبوب العميل</h3>
                   </div>
                   <div className="flex items-center gap-2">
-                    {grainItems.data && grainItems.data.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setQuickGrainDialogOpen(true)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-                      >
-                        <Plus className="size-3.5" />
-                        <span>صنف حبوب جديد</span>
-                      </button>
-                    )}
+                    {grainItems.data &&
+                      grainItems.data.length > 0 &&
+                      !isFeeOnlyEdit &&
+                      !isEditBlocked && (
+                        <button
+                          type="button"
+                          onClick={() => setQuickGrainDialogOpen(true)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                        >
+                          <Plus className="size-3.5" />
+                          <span>صنف حبوب جديد</span>
+                        </button>
+                      )}
                     {!isEditMode && (
                       <button
                         type="button"
@@ -1056,16 +1237,21 @@ function MillingIntakePage() {
                       <label className="block text-xs font-semibold text-muted-foreground mb-1.5">
                         العميل صاحب الحبوب *
                       </label>
-                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <div
+                        className={cn(
+                          "flex min-w-0 flex-1 items-center gap-1.5",
+                          (isFeeOnlyEdit || isEditBlocked) && "pointer-events-none opacity-65",
+                        )}
+                      >
                         <PartyPicker
-                          options={customers.data ?? []}
+                          options={effectiveCustomers}
                           value={customerId}
                           onChange={setCustomerId}
                           lang={lang}
                           label={lang === "ar" ? "العميل" : "Customer"}
                           emptyLabel={lang === "ar" ? "اختر العميل…" : "Select customer…"}
                           kind="customer"
-                          autoFocus
+                          autoFocus={!isFeeOnlyEdit && !isEditBlocked}
                           onSelectForward={() => {
                             searchInputRef.current?.focus();
                             searchInputRef.current?.select();
@@ -1074,8 +1260,9 @@ function MillingIntakePage() {
                         />
                         <button
                           type="button"
+                          disabled={isFeeOnlyEdit || isEditBlocked}
                           onClick={() => setQuickCustomerOpen(true)}
-                          className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 cursor-pointer"
+                          className="grid size-9 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary shadow-xs transition hover:border-primary/40 hover:bg-primary/15 active:scale-95 cursor-pointer disabled:opacity-50"
                           title={lang === "ar" ? "إضافة عميل جديد" : "Add customer"}
                           aria-label={lang === "ar" ? "إضافة عميل جديد" : "Add customer"}
                         >
@@ -1090,7 +1277,7 @@ function MillingIntakePage() {
                       </label>
                       <div className="flex min-w-0 flex-1 items-center gap-1.5">
                         <WarehousePicker
-                          options={(warehouses.data ?? []).map((w) => ({
+                          options={effectiveWarehouses.map((w) => ({
                             id: w.id,
                             name: w.name,
                             name_ar: w.name_ar,
@@ -1099,14 +1286,16 @@ function MillingIntakePage() {
                           value={warehouseId}
                           onChange={setWarehouseId}
                           lang={lang}
+                          disabled={isFeeOnlyEdit || isEditBlocked}
                           dataFormNav={false}
                           onAddNew={() => setQuickWarehouseOpen(true)}
                           className="h-10 min-w-0 flex-1 rounded-2xl border-amber-500/20 bg-amber-500/[0.035] text-xs hover:border-amber-500/50 hover:bg-amber-500/[0.07]"
                         />
                         <button
                           type="button"
+                          disabled={isFeeOnlyEdit || isEditBlocked}
                           onClick={() => setQuickWarehouseOpen(true)}
-                          className="grid size-9 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 cursor-pointer"
+                          className="grid size-9 shrink-0 place-items-center rounded-full border border-amber-500/25 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-xs transition hover:border-amber-500/40 hover:bg-amber-500/15 active:scale-95 cursor-pointer disabled:opacity-50"
                           title={lang === "ar" ? "إضافة مستودع جديد" : "Add warehouse"}
                           aria-label={lang === "ar" ? "إضافة مستودع جديد" : "Add warehouse"}
                         >
@@ -1185,6 +1374,7 @@ function MillingIntakePage() {
                       ref={searchInputRef}
                       type="text"
                       value={searchQuery}
+                      disabled={isFeeOnlyEdit || isEditBlocked}
                       onFocus={() => setSearchOpen(true)}
                       onChange={(e) => {
                         setSearchQuery(e.target.value);
@@ -1211,8 +1401,12 @@ function MillingIntakePage() {
                           setSearchOpen(false);
                         }
                       }}
-                      placeholder="ابحث عن نوع الحبوب (اسم، كود، سعة عبوة) أو اضغط Enter للإضافة…"
-                      className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      placeholder={
+                        isFeeOnlyEdit
+                          ? "تم طحن أو تسليم الحبوب — أسطر الحبوب مقفلة للتعديل المالي فقط"
+                          : "ابحث عن نوع الحبوب (اسم، كود، سعة عبوة) أو اضغط Enter للإضافة…"
+                      }
+                      className="h-10 w-full rounded-xl border border-border/80 bg-background ps-9 pe-9 text-xs font-medium text-foreground outline-none transition placeholder:text-muted-foreground hover:border-primary/50 focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60"
                     />
                     {searchQuery ? (
                       <button
@@ -1368,13 +1562,18 @@ function MillingIntakePage() {
                       </div>
 
                       {lines.map((line, idx) => {
-                        const selectedItem = (grainItems.data ?? []).find(
+                        const selectedItem = effectiveGrainItems.find(
                           (g: ProductOption) => g.id === line.itemId,
                         );
-                        const itemName = selectedItem?.name_ar || selectedItem?.name || "صنف حبوب";
-                        const pkgWeight = selectedItem?.package_weight_kg
-                          ? Number(selectedItem.package_weight_kg)
-                          : null;
+                        const ctxGrain = isEditMode
+                          ? editContextQuery.data?.grains?.find((g) => g.item_id === line.itemId)
+                          : undefined;
+                        const itemName =
+                          selectedItem?.name_ar ||
+                          selectedItem?.name ||
+                          ctxGrain?.item_name ||
+                          "صنف حبوب";
+                        const itemSku = selectedItem?.sku || ctxGrain?.sku || "";
                         return (
                           <div
                             key={idx}
@@ -1391,9 +1590,9 @@ function MillingIntakePage() {
                                     {itemName}
                                   </span>
                                 </div>
-                                {selectedItem?.sku && (
+                                {itemSku && (
                                   <span className="font-mono text-[10px] text-muted-foreground">
-                                    كود: {selectedItem.sku}
+                                    كود: {itemSku}
                                   </span>
                                 )}
                               </div>
@@ -1412,6 +1611,7 @@ function MillingIntakePage() {
                                     type="text"
                                     inputMode="numeric"
                                     data-form-nav
+                                    disabled={isFeeOnlyEdit || isEditBlocked}
                                     value={line.bags}
                                     onChange={(e) => {
                                       const val = e.target.value.replace(/[^0-9]/g, "");
@@ -1424,7 +1624,7 @@ function MillingIntakePage() {
                                       }
                                     }}
                                     placeholder="0"
-                                    className="h-9 w-full rounded-lg border border-border bg-background px-2 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
+                                    className="h-9 w-full rounded-lg border border-border bg-background px-2 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-65"
                                   />
                                 </div>
                               </div>
@@ -1440,6 +1640,7 @@ function MillingIntakePage() {
                                     type="text"
                                     inputMode="decimal"
                                     data-form-nav
+                                    disabled={isFeeOnlyEdit || isEditBlocked}
                                     value={line.kg}
                                     onChange={(e) => {
                                       const val = e.target.value.replace(/[^0-9.]/g, "");
@@ -1457,7 +1658,7 @@ function MillingIntakePage() {
                                       }
                                     }}
                                     placeholder="0.00"
-                                    className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-8 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20"
+                                    className="h-9 w-full rounded-lg border border-border bg-background ps-2 pe-8 text-center text-sm font-bold text-foreground outline-none transition focus:border-primary focus:ring-1 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-65"
                                   />
                                   <span className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-muted-foreground">
                                     كجم
@@ -1468,9 +1669,12 @@ function MillingIntakePage() {
                               {/* زر حذف السطر */}
                               <button
                                 type="button"
+                                disabled={isFeeOnlyEdit || isEditBlocked}
                                 onClick={() => removeLine(idx)}
-                                title="حذف هذا البند"
-                                className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive active:scale-95 cursor-pointer"
+                                title={
+                                  isFeeOnlyEdit ? "مقفل بعد الطحن أو التسليم" : "حذف هذا البند"
+                                }
+                                className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive active:scale-95 cursor-pointer disabled:pointer-events-none disabled:opacity-35"
                               >
                                 <Trash2 className="size-4" />
                               </button>
@@ -1498,7 +1702,7 @@ function MillingIntakePage() {
                       كجم
                     </span>
                   </div>
-                  {lines.length > 0 && (
+                  {lines.length > 0 && !isFeeOnlyEdit && !isEditBlocked && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1522,9 +1726,40 @@ function MillingIntakePage() {
                     <ReceiptText className="size-4 text-primary" />
                     <h3 className="text-xs font-bold text-foreground">سلة الخدمة والأجور</h3>
                   </div>
-                  <span className="rounded-full border border-border/80 bg-background px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                    الفوترة: لكل {billingUnitLabel}
-                  </span>
+                  <div className="inline-flex items-center rounded-full border border-border/80 bg-background p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      disabled={isEditBlocked}
+                      onClick={() => {
+                        setBillingBasisOverride("PER_BAG");
+                        setServicePrice("");
+                      }}
+                      className={cn(
+                        "rounded-full px-2 py-0.5 transition cursor-pointer",
+                        billingBasis === "PER_BAG"
+                          ? "bg-primary text-primary-foreground font-bold"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      لكل كيس
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isEditBlocked}
+                      onClick={() => {
+                        setBillingBasisOverride("PER_KG");
+                        setServicePrice("");
+                      }}
+                      className={cn(
+                        "rounded-full px-2 py-0.5 transition cursor-pointer",
+                        billingBasis === "PER_KG"
+                          ? "bg-primary text-primary-foreground font-bold"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      لكل كجم
+                    </button>
+                  </div>
                 </div>
 
                 {/* جسم السلة القابل للتمرير */}
@@ -1652,7 +1887,7 @@ function MillingIntakePage() {
                               setPaid("");
                             }
                           }}
-                          disabled={submit.isPending}
+                          disabled={submit.isPending || editMutation.isPending || isEditBlocked}
                           className="min-w-0"
                           settlementClassName="w-full sm:w-[calc(150%+0.25rem)]"
                           onChooseSplit={() => setSplitEditorOpen(true)}
@@ -1678,7 +1913,7 @@ function MillingIntakePage() {
                           }}
                           min={0}
                           showInWords={false}
-                          disabled={isCredit}
+                          disabled={isCredit || isEditBlocked}
                           data-form-nav
                           placeholder={isCredit ? "0.00 (آجل)" : "المدفوع"}
                           className={cn(
@@ -2000,6 +2235,15 @@ function MillingIntakePage() {
           onOpenChange={setSplitEditorOpen}
           total={grandTotal}
           context="sales"
+          initialLines={splitInitialLines}
+          accountOptions={{
+            cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+            banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+            wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
+          }}
+          defaultCashboxId={defaultCashbox?.id}
+          defaultBankAccountId={defaultBank?.id}
+          defaultWalletAccountId={defaultWallet?.id}
           onConfirm={(splits) => {
             setSplitPayments(splits);
             setPaymentMethod(splits.length > 1 ? "split" : (splits[0]?.method ?? "credit"));

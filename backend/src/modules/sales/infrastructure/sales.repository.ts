@@ -744,6 +744,29 @@ export class SalesRepository {
     return blockers;
   }
 
+  async getLinkedMillingDocumentByInvoiceId(
+    tx: PoolClient,
+    invoiceId: string,
+  ): Promise<{ id: string; documentNumber: string; status: string } | null> {
+    const { rows } = await tx.query<{
+      id: string;
+      document_number: string;
+      status: string;
+    }>(
+      `SELECT id::text, document_number, status::text
+         FROM public.milling_service_documents
+        WHERE sales_invoice_id = $1::uuid
+        LIMIT 1`,
+      [invoiceId],
+    );
+    if (!rows[0]) return null;
+    return {
+      id: rows[0].id,
+      documentNumber: rows[0].document_number,
+      status: rows[0].status,
+    };
+  }
+
   async restoreSalesBatchesAndDeleteItems(tx: PoolClient, invoiceId: string): Promise<void> {
     const { rows: allocs } = await tx.query<{
       batch_id: string;

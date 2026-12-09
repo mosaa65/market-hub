@@ -56,6 +56,7 @@ export interface MillingRecordDetailLine {
 export interface UnifiedMillingRecord {
   id: string;
   document_number: string;
+  linked_milling_doc_number?: string | null;
   record_type: "INTAKE" | "DELIVERY" | "INTAKE_DELIVERY";
   status: "RECEIVED" | "PROCESSED" | "DELIVERED";
   created_at: string;
@@ -137,6 +138,19 @@ export function MillingRecordDetailsSheet({
 
   const isIntake = record.record_type === "INTAKE" || record.record_type === "INTAKE_DELIVERY";
   const isDelivery = record.record_type === "DELIVERY" || record.record_type === "INTAKE_DELIVERY";
+
+  const editButtonLabel =
+    record.edit_type === "milling_delivery"
+      ? isRtl
+        ? "تعديل سند التسليم"
+        : "Edit Delivery"
+      : record.status !== "RECEIVED"
+        ? isRtl
+          ? "تعديل فاتورة الأجور فقط"
+          : "Edit Fee Invoice Only"
+        : isRtl
+          ? "تعديل السند والأجور"
+          : "Edit Intake & Fee";
 
   const intakeLines = record.lines.filter((l) => l.entry_type === "INTAKE");
   const deliveryLines = record.lines.filter((l) => l.entry_type === "DELIVERY");
@@ -245,6 +259,15 @@ export function MillingRecordDetailsSheet({
                             ? "سند استلام وتسليم موحد"
                             : "Intake & Delivery Document"}
                     </SheetDescription>
+                    {record.linked_milling_doc_number && (
+                      <div className="mt-1 inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-sky-700 dark:text-sky-300">
+                        <span>
+                          {isRtl
+                            ? `مرتبط بمستند الطحن #${record.linked_milling_doc_number}`
+                            : `Linked to #${record.linked_milling_doc_number}`}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -296,7 +319,7 @@ export function MillingRecordDetailsSheet({
                     className="gap-2 rounded-xl border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300 font-bold shadow-xs"
                   >
                     <Pencil className="size-3.5" />
-                    <span>{isRtl ? "تعديل السند" : "Edit Voucher"}</span>
+                    <span>{editButtonLabel}</span>
                   </Button>
                 )}
 

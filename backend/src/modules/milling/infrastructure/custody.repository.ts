@@ -202,6 +202,7 @@ export class CustodyDocumentRepository {
       last_edited_by: string | null;
       last_edit_reason: string | null;
       customer_name: string | null;
+      customer_phone: string | null;
       warehouse_name: string | null;
     }>(
       `SELECT d.id::text, d.document_number, d.customer_id::text, d.warehouse_id::text,
@@ -210,6 +211,7 @@ export class CustodyDocumentRepository {
               coalesce(d.revision_count, 1) AS revision_count,
               d.last_edited_at::text, d.last_edited_by::text, d.last_edit_reason,
               c.name AS customer_name,
+              c.phone AS customer_phone,
               coalesce(w.name_ar, w.name) AS warehouse_name
          FROM public.milling_service_documents d
          LEFT JOIN public.customers c ON c.id = d.customer_id
@@ -232,11 +234,13 @@ export class CustodyDocumentRepository {
       created_at: string;
       item_name: string | null;
       sku: string | null;
+      package_weight_kg: string | null;
     }>(
       `SELECT cl.id::text, cl.item_id::text, cl.doc_number,
               cl.bags_in::text, cl.kg_in::text, cl.notes, cl.created_at::text,
               coalesce(p.name_ar, p.name) AS item_name,
-              p.sku
+              p.sku,
+              p.package_weight_kg::text AS package_weight_kg
          FROM public.custody_ledger cl
          LEFT JOIN public.products p ON p.id = cl.item_id
         WHERE cl.milling_document_id = $1::uuid
@@ -248,24 +252,29 @@ export class CustodyDocumentRepository {
     return rows;
   }
 
-  async checkMillingIntakeBlockers(
+  async evaluateMillingIntakeEditability(
     tx: PoolClient,
     documentId: string,
     doc: { status: string; received_at: string; sales_invoice_id: string },
     invoice: { status: string; sale_date: string } | null,
-  ): Promise<string[]> {
-    const blockers: string[] = [];
+  ): Promise<{
+    editMode: "full" | "fee_only" | "blocked";
+    blockers: string[];
+    custodyLockedReasons: string[];
+  }> {
+    const financialBlockers: string[] = [];
+    const custodyLockedReasons: string[] = [];
 
     if (doc.status !== "RECEIVED") {
-      blockers.push(
+      custodyLockedReasons.push(
         doc.status === "PROCESSED"
-          ? "تم طحن حبوب هذا المستند بالفعل ولا يمكن تعديل بيانات الاستلام"
-          : "تم تسليم هذا المستند وإغلاقه ولا يمكن تعديل بيانات الاستلام",
+          ? "تم طحن حبوب هذا المستند بالفعل — الحبوب والعميل والمستودع مقفلة، ويسمح بتعديل الأجور والدفع فقط"
+          : "تم تسليم هذا المستند وإغلاقه — الحبوب والعميل والمستودع مقفلة، ويسمح بتعديل الأجور والدفع فقط",
       );
     }
 
     if (invoice && ["draft", "cancelled", "reversed"].includes(invoice.status)) {
-      blockers.push("فاتورة الأجور المرتبطة ملغاة أو مسودة أو معكوسة");
+      financialBlockers.push("فاتورة الأجور المرتبطة ملغاة أو مسودة أو معكوسة");
     }
 
     const docDate = (invoice?.sale_date || doc.received_at || "").slice(0, 10);
@@ -276,7 +285,7 @@ export class CustodyDocumentRepository {
         [docDate],
       );
       if (periodRows[0]?.status === "CLOSED") {
-        blockers.push(`الفترة المالية لتاريخ السند (${docDate}) مقفلة`);
+        financialBlockers.push(`الفترة المالية لتاريخ السند (${docDate}) مقفلة`);
       }
     }
 
@@ -321,27 +330,65 @@ export class CustodyDocumentRepository {
       ),
     ]);
 
-    if (Number(downstreamCustodyRes.rows[0]?.cnt ?? 0) > 0) {
-      blockers.push("توجد حركات طحن أو تسليم لاحقة مرتبطة بمستند الاستلام");
+    if (Number(downstreamCustodyRes.rows[0]?.cnt ?? 0) > 0 && doc.status === "RECEIVED") {
+      custodyLockedReasons.push("توجد حركات طحن أو تسليم لاحقة مرتبطة بمستند الاستلام — بيانات الحبوب مقفلة");
     }
     if (Number(returnsRes.rows[0]?.cnt ?? 0) > 0) {
-      blockers.push("توجد مرتجعات مبيعات مسجلة على فاتورة أجور الطحن");
+      financialBlockers.push("توجد مرتجعات مبيعات مسجلة على فاتورة أجور الطحن");
     }
     if (
       Number(allocRes.rows[0]?.cnt ?? 0) > 0 ||
       Number(directPayRes.rows[0]?.cnt ?? 0) > 0 ||
       Number(openingCreditRes.rows[0]?.cnt ?? 0) > 0
     ) {
-      blockers.push("توجد سندات قبض أو تخصيصات سداد مرتبطة بفاتورة أجور الطحن");
+      financialBlockers.push("توجد سندات قبض أو تخصيصات سداد مرتبطة بفاتورة أجور الطحن");
     }
     if (Number(chequesRes.rows[0]?.cnt ?? 0) > 0) {
-      blockers.push("يوجد شيك مسجل ومرتبط بفاتورة أجور الطحن");
+      financialBlockers.push("يوجد شيك مسجل ومرتبط بفاتورة أجور الطحن");
     }
     if (Number(loyaltyRes.rows[0]?.cnt ?? 0) > 0) {
-      blockers.push("توجد حركات نقاط ولاء مرتبطة بفاتورة أجور الطحن");
+      financialBlockers.push("توجد حركات نقاط ولاء مرتبطة بفاتورة أجور الطحن");
     }
 
-    return blockers;
+    const editMode =
+      financialBlockers.length > 0
+        ? "blocked"
+        : custodyLockedReasons.length > 0
+          ? "fee_only"
+          : "full";
+
+    return {
+      editMode,
+      blockers: financialBlockers,
+      custodyLockedReasons,
+    };
+  }
+
+  async checkMillingIntakeBlockers(
+    tx: PoolClient,
+    documentId: string,
+    doc: { status: string; received_at: string; sales_invoice_id: string },
+    invoice: { status: string; sale_date: string } | null,
+  ): Promise<string[]> {
+    const res = await this.evaluateMillingIntakeEditability(tx, documentId, doc, invoice);
+    return [...res.blockers, ...res.custodyLockedReasons];
+  }
+
+  async getInvoiceNetCustomerLedgerDebit(
+    tx: PoolClient,
+    invoiceId: string,
+    customerId: string | null,
+  ): Promise<number> {
+    if (!invoiceId || !customerId) return 0;
+    const { rows } = await tx.query<{ net_debit: string }>(
+      `SELECT coalesce(sum(debit - credit), 0)::text AS net_debit
+         FROM public.customer_ledger
+        WHERE reference_type = 'sales_invoice'
+          AND reference_id = $1::uuid
+          AND customer_id = $2::uuid`,
+      [invoiceId, customerId],
+    );
+    return Math.round(Number(rows[0]?.net_debit ?? 0) * 100) / 100;
   }
 
   async deleteMillingIntakeCustodyLines(tx: PoolClient, documentId: string): Promise<void> {
@@ -636,7 +683,7 @@ export class CustodyDocumentRepository {
         }>(
           `SELECT r.id::text, r.document_type, r.document_id::text, r.document_number,
                   r.revision_number, r.edit_reason, r.edited_by::text,
-                  coalesce(p.full_name, p.email, r.edited_by::text) AS edited_by_name,
+                  coalesce(nullif(trim(p.full_name), ''), r.edited_by::text) AS edited_by_name,
                   r.edited_at::text, r.before_snapshot, r.after_snapshot,
                   r.reversed_journal_entry_id::text, r.new_journal_entry_id::text
              FROM public.invoice_revisions r
@@ -666,7 +713,7 @@ export class CustodyDocumentRepository {
     }>(
       `SELECT r.id::text, r.document_type, r.document_id::text, r.document_number,
               r.revision_number, r.edit_reason, r.edited_by::text,
-              coalesce(p.full_name, p.email, r.edited_by::text) AS edited_by_name,
+              coalesce(nullif(trim(p.full_name), ''), r.edited_by::text) AS edited_by_name,
               r.edited_at::text, r.before_snapshot, r.after_snapshot,
               r.reversed_journal_entry_id::text, r.new_journal_entry_id::text
          FROM public.invoice_revisions r

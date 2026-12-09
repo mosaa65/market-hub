@@ -732,11 +732,12 @@ export class SalesService {
       const header = await this.salesRepo.lockSalesInvoiceForEdit(tx, invoiceId);
       if (!header) throw new NotFoundError("sales invoice", invoiceId);
 
-      const [items, paymentSplits, blockers, revisions] = await Promise.all([
+      const [items, paymentSplits, blockers, revisions, linkedMillingDocument] = await Promise.all([
         this.salesRepo.getSalesInvoiceItemsSnapshot(tx, invoiceId),
         this.salesRepo.getSalesPaymentSplitsSnapshot(tx, invoiceId),
         this.salesRepo.checkSalesInvoiceBlockers(tx, invoiceId, header),
         this.salesRepo.getInvoiceRevisions(tx, "sales_invoice", invoiceId),
+        this.salesRepo.getLinkedMillingDocumentByInvoiceId(tx, invoiceId),
       ]);
 
       return {
@@ -745,6 +746,7 @@ export class SalesService {
         paymentSplits,
         canEdit: blockers.length === 0,
         blockers,
+        linkedMillingDocument,
         revisions,
       };
     });
