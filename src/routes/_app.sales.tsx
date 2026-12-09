@@ -96,8 +96,12 @@ import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 
 export const Route = createFileRoute("/_app/sales")({
-  validateSearch: (search: Record<string, unknown>): { customerId?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { customerId?: string; invoiceId?: string } => ({
     customerId: typeof search.customerId === "string" ? search.customerId : undefined,
+    // يفتح نافذة تفاصيل فاتورة محددة مباشرة (مثلاً من ملف العميل).
+    invoiceId: typeof search.invoiceId === "string" ? search.invoiceId : undefined,
   }),
   head: () => ({ meta: [{ title: "المبيعات والفواتير — فورتيكس ERP" }] }),
   component: SalesPage,
@@ -173,7 +177,9 @@ const INVOICES_PAGE_SIZE = 50;
 const SALES_INVOICE_COUNT_QUERY_KEY = ["sales-invoices-total-count"] as const;
 
 export function SalesPage() {
-  const { customerId: searchCustomerId } = useSearch({ from: "/_app/sales" });
+  const { customerId: searchCustomerId, invoiceId: searchInvoiceId } = useSearch({
+    from: "/_app/sales",
+  });
   const { t, lang } = useI18n();
   const { isModuleEnabled } = useModules();
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
@@ -377,6 +383,33 @@ export function SalesPage() {
       setLoadingLines(false);
     }
   }
+
+  /*
+   * فتح فاتورة بعينها من رابط خارجي (`/sales?invoiceId=`). نجلبها مباشرة بدل
+   * انتظار ظهورها في الصفحات المحمّلة، ثم نزيل المعامل حتى لا تُفتح مجدداً عند
+   * إغلاق النافذة أو تحديث الصفحة.
+   */
+  const handledInvoiceIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!searchInvoiceId || handledInvoiceIdRef.current === searchInvoiceId) return;
+    handledInvoiceIdRef.current = searchInvoiceId;
+    void (async () => {
+      const { data, error } = await supabase
+        .from("sales_invoices")
+        .select(
+          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,is_system),warehouses(name,name_ar)",
+        )
+        .eq("id", searchInvoiceId)
+        .maybeSingle();
+      if (!error && data) void openInvoice(data as any as Invoice);
+      navigate({
+        to: "/sales",
+        search: (prev: Record<string, unknown>) => ({ ...prev, invoiceId: undefined }),
+        replace: true,
+      } as never);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInvoiceId]);
 
   async function openPrintPreview(inv: Invoice) {
     setSelected(inv);

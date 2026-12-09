@@ -186,9 +186,14 @@ function specLabel(spec: ProductSpec, isRtl: boolean): string {
 
 export interface SalesInvoiceComposerProps {
   editInvoiceId?: string;
+  /** عميل يُحدَّد مسبقاً عند القدوم من بطاقة العميل أو ملفه. */
+  initialCustomerId?: string;
 }
 
-export function SalesInvoiceComposer({ editInvoiceId }: SalesInvoiceComposerProps = {}) {
+export function SalesInvoiceComposer({
+  editInvoiceId,
+  initialCustomerId,
+}: SalesInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -235,7 +240,7 @@ export function SalesInvoiceComposer({ editInvoiceId }: SalesInvoiceComposerProp
    * the POS does.
    */
   const [cashCustomerId, setCashCustomerId] = useState("");
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(initialCustomerId ?? "");
 
   //
   // Holds a CATALOGUE id (e.g. 'kuraimi_bank'), because that is what the picker

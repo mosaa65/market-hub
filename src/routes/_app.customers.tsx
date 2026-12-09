@@ -416,12 +416,11 @@ function CustomersPage() {
         sortValue: (r) => r.phone ?? "",
         cell: (r) =>
           r.phone ? (
-            <div
-              className="flex items-center gap-1.5"
-              dir="ltr"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <span className="truncate font-mono text-xs text-muted-foreground">{r.phone}</span>
+            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {/* الرقم نفسه LTR، لكن الخلية تبقى بمحاذاة اليمين كبقية الأعمدة. */}
+              <span className="truncate font-mono text-xs text-muted-foreground" dir="ltr">
+                {r.phone}
+              </span>
               <CustomerCommunicationMenu
                 customer={{
                   id: r.id,
@@ -449,16 +448,7 @@ function CustomersPage() {
             <span className="text-xs text-muted-foreground">—</span>
           ),
       },
-      {
-        key: "email",
-        header: t("common.email"),
-        sortable: true,
-        width: "w-[200px]",
-        sortValue: (r) => r.email ?? "",
-        cell: (r) => (
-          <Ltr className="block truncate text-xs text-muted-foreground">{r.email ?? "—"}</Ltr>
-        ),
-      },
+      // البريد الإلكتروني لا يُعرض في الجدول — يبقى في البطاقة والملف الكامل.
       {
         key: "balance",
         header: t("common.balance"),
@@ -527,9 +517,21 @@ function CustomersPage() {
         key: "actions",
         header: t("common.actions"),
         align: "end",
-        width: "w-[150px]",
+        width: "w-[190px]",
         cell: (r) => (
           <div className="inline-flex items-center gap-1.5 pe-2">
+            <IconButton
+              size="sm"
+              variant="outline"
+              tooltip
+              ariaLabel={lang === "ar" ? "الملف الشخصي" : "Profile"}
+              icon={<UserRound />}
+              round
+              onClick={(event) => {
+                event.stopPropagation();
+                navigate({ to: "/customers/$customerId", params: { customerId: r.id } });
+              }}
+            />
             {isModuleEnabled("payments") && (
               <IconButton
                 size="sm"
@@ -1423,6 +1425,15 @@ function CustomersPage() {
                     </button>
                   )}
                   <button
+                    onClick={() =>
+                      navigate({ to: "/customers/$customerId", params: { customerId: r.id } })
+                    }
+                    title={lang === "ar" ? "الملف الشخصي" : "Profile"}
+                    className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                  >
+                    <UserRound className="size-3.5" />
+                  </button>
+                  <button
                     onClick={() => goStatement(r)}
                     title={`${lang === "ar" ? "كشف حساب" : "Statement"} (F5)`}
                     className="grid size-8 place-items-center rounded-lg border border-border bg-surface text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
@@ -1470,7 +1481,13 @@ function CustomersPage() {
         custodyMoney={custodyMoney}
         onPayment={() => selected && goPayment(selected)}
         onStatement={() => selected && goStatement(selected)}
-        onNewSale={() => selected && goPOS(selected)}
+        onNewSale={() => {
+          if (selected)
+            void navigate({
+              to: "/sales-invoice/new" as never,
+              search: { customerId: selected.id } as never,
+            });
+        }}
         onViewProfile={() => {
           if (selected) {
             const targetId = selected.id;
@@ -1488,7 +1505,11 @@ function CustomersPage() {
           if (selected) void handleCustomerSMS(selected, lang);
         }}
         onOpenMillingStatement={() => {
-          if (selected) void navigate({ to: "/milling/customers" as never });
+          if (selected)
+            void navigate({
+              to: "/milling/customer-statement" as never,
+              search: { customerId: selected.id } as never,
+            });
         }}
         onOpenInvoice={handleOpenInvoiceByNumber}
       />
