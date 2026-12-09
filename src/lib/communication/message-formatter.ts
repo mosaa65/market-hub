@@ -416,10 +416,8 @@ function extractMessageData(
     case "milling_intake":
     case "milling_processing":
     case "milling_delivery": {
-      const isDelivery =
-        context.event === "milling_delivery" || milling?.stage === "delivery";
-      const isMilled =
-        context.event === "milling_processing" || milling?.stage === "milled";
+      const isDelivery = context.event === "milling_delivery" || milling?.stage === "delivery";
+      const isMilled = context.event === "milling_processing" || milling?.stage === "milled";
 
       const title = ar
         ? isDelivery
@@ -437,7 +435,10 @@ function extractMessageData(
       const ref = milling?.ticketNumber ?? context.millingDocumentNumber;
       const millingInvoiceNumber =
         !isDelivery && fields.showMillingInvoiceDetails
-          ? milling?.invoiceNumber ?? (invoice?.invoiceNumber && invoice.invoiceNumber !== ref ? invoice.invoiceNumber : null)
+          ? (milling?.invoiceNumber ??
+            (invoice?.invoiceNumber && invoice.invoiceNumber !== ref
+              ? invoice.invoiceNumber
+              : null))
           : null;
       const secondaryReferenceLabel =
         millingInvoiceNumber && millingInvoiceNumber !== ref
@@ -573,7 +574,8 @@ function extractMessageData(
         const visibleBalances = fields.showNegativeCustodyBalances
           ? milling.fullRemainingBalances
           : milling.fullRemainingBalances.filter(
-              (b) => Number(b.remainingBags) >= -0.000001 && Number(b.remainingWeightKg) >= -0.000001,
+              (b) =>
+                Number(b.remainingBags) >= -0.000001 && Number(b.remainingWeightKg) >= -0.000001,
             );
 
         const custodyLines: string[] = [];
@@ -847,10 +849,7 @@ function extractMessageData(
         }
       }
 
-      const customerBalanceMatchesDue = balancesMatch(
-        customer?.balance,
-        payment?.remainingBalance,
-      );
+      const customerBalanceMatchesDue = balancesMatch(customer?.balance, payment?.remainingBalance);
       const accountBalance =
         fields.showBalances && customer?.balance != null && !customerBalanceMatchesDue
           ? amount(customer.balance)

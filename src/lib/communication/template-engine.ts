@@ -47,8 +47,7 @@ export function isCommunicationEventEnabled(
     context.event === "milling_delivery"
   ) {
     return (
-      (settings.events.milling_document_share ?? true) &&
-      (settings.events[context.event] ?? true)
+      (settings.events.milling_document_share ?? true) && (settings.events[context.event] ?? true)
     );
   }
   return settings.events[context.event] ?? true;

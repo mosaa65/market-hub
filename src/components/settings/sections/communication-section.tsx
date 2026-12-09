@@ -326,7 +326,11 @@ const EVENT_GROUPS: Array<{
       { key: "milling_intake", ar: "استلام الحبوب والأجور", en: "Grain intake & fees" },
       { key: "milling_processing", ar: "تشغيل وطحن الحبوب", en: "Milling processing" },
       { key: "milling_delivery", ar: "تسليم الحبوب والنواتج", en: "Grain & output delivery" },
-      { key: "milling_document_share", ar: "سندات المطحنة (عام)", en: "Milling documents (master)" },
+      {
+        key: "milling_document_share",
+        ar: "سندات المطحنة (عام)",
+        en: "Milling documents (master)",
+      },
       { key: "general_customer_notice", ar: "رسالة عامة للعميل", en: "General notice" },
     ],
   },
@@ -693,7 +697,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
           ],
           includeCustodyStatement: true,
           fullRemainingBalances: [
-            { name: "دقيق بر فاخر", remainingBags: 40, remainingWeightKg: 2000, itemClass: "OUTPUT" },
+            {
+              name: "دقيق بر فاخر",
+              remainingBags: 40,
+              remainingWeightKg: 2000,
+              itemClass: "OUTPUT",
+            },
             { name: "نخالة ناعمة", remainingBags: -2, remainingWeightKg: -80, itemClass: "OUTPUT" },
           ],
         },
@@ -709,7 +718,12 @@ export function CommunicationSection({ canEdit, lang }: CommunicationSectionProp
         language,
         style: forced,
         paymentMethodOverrides,
-        customer: { id: "preview-sup", name: "شركة المطاحن الحديثة", phone: "771234567", balance: 45000 },
+        customer: {
+          id: "preview-sup",
+          name: "شركة المطاحن الحديثة",
+          phone: "771234567",
+          balance: 45000,
+        },
         payment: {
           receiptNumber: "PV-202611-0031",
           date: now,

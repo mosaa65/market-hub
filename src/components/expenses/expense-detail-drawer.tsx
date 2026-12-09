@@ -691,7 +691,8 @@ export function ExpenseDetailDrawer({
                             entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? null,
                           categoryName:
                             (ar
-                              ? data?.lines?.[0]?.category_name_ar || data?.lines?.[0]?.category_name
+                              ? data?.lines?.[0]?.category_name_ar ||
+                                data?.lines?.[0]?.category_name
                               : data?.lines?.[0]?.category_name) ?? null,
                           total: entry.total_amount,
                           paid: entry.paid_amount,
