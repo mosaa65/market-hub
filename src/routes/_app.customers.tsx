@@ -449,16 +449,7 @@ function CustomersPage() {
             <span className="text-xs text-muted-foreground">—</span>
           ),
       },
-      {
-        key: "email",
-        header: t("common.email"),
-        sortable: true,
-        width: "w-[200px]",
-        sortValue: (r) => r.email ?? "",
-        cell: (r) => (
-          <Ltr className="block truncate text-xs text-muted-foreground">{r.email ?? "—"}</Ltr>
-        ),
-      },
+      // البريد الإلكتروني لا يُعرض في الجدول — يبقى في البطاقة والملف الكامل.
       {
         key: "balance",
         header: t("common.balance"),
@@ -1470,7 +1461,13 @@ function CustomersPage() {
         custodyMoney={custodyMoney}
         onPayment={() => selected && goPayment(selected)}
         onStatement={() => selected && goStatement(selected)}
-        onNewSale={() => selected && goPOS(selected)}
+        onNewSale={() => {
+          if (selected)
+            void navigate({
+              to: "/sales-invoice/new" as never,
+              search: { customerId: selected.id } as never,
+            });
+        }}
         onViewProfile={() => {
           if (selected) {
             const targetId = selected.id;
@@ -1488,7 +1485,11 @@ function CustomersPage() {
           if (selected) void handleCustomerSMS(selected, lang);
         }}
         onOpenMillingStatement={() => {
-          if (selected) void navigate({ to: "/milling/customers" as never });
+          if (selected)
+            void navigate({
+              to: "/milling/customer-statement" as never,
+              search: { customerId: selected.id } as never,
+            });
         }}
         onOpenInvoice={handleOpenInvoiceByNumber}
       />

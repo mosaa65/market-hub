@@ -136,6 +136,16 @@ export function VortexInvoiceDetailsSheet({
   const isRtl = lang === "ar";
   const { currencySymbol } = useCompanyCurrency();
 
+  /**
+   * كل زر إجراء ينفذ عمله ثم يغلق النافذة — الإجراء يفتح شاشته أو نافذته
+   * الخاصة، فلا معنى لبقاء التفاصيل معلقة خلفه. النسخ وحده لا يغلق.
+   */
+  const closeAfter = (fn?: () => void | Promise<void>) => () => {
+    if (!fn) return;
+    void fn();
+    onOpenChange(false);
+  };
+
   const [localCopied, setLocalCopied] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
 
@@ -352,7 +362,7 @@ export function VortexInvoiceDetailsSheet({
             {(invoice.revision_count ?? 1) > 1 && onViewRevisions && (
               <button
                 type="button"
-                onClick={onViewRevisions}
+                onClick={closeAfter(onViewRevisions)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
               >
                 <History className="size-3.5" />
@@ -497,7 +507,7 @@ export function VortexInvoiceDetailsSheet({
                     {onWhatsApp && (
                       <button
                         type="button"
-                        onClick={onWhatsApp}
+                        onClick={closeAfter(onWhatsApp)}
                         title={isRtl ? "محادثة واتساب" : "WhatsApp"}
                         className="p-1 rounded text-emerald-600 hover:bg-emerald-500/10"
                       >
@@ -662,7 +672,7 @@ export function VortexInvoiceDetailsSheet({
                   variant="outline"
                   size="sm"
                   disabled={!partyPhone}
-                  onClick={onWhatsApp}
+                  onClick={closeAfter(onWhatsApp)}
                   className="rounded-xl h-9 gap-1.5 text-xs border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10"
                 >
                   <WhatsAppIcon className="size-3.5 shrink-0" />
@@ -675,7 +685,7 @@ export function VortexInvoiceDetailsSheet({
                   variant="outline"
                   size="sm"
                   disabled={!partyPhone}
-                  onClick={onSms}
+                  onClick={closeAfter(onSms)}
                   className="rounded-xl h-9 gap-1.5 text-xs border-blue-500/30 text-blue-600 hover:bg-blue-500/10"
                 >
                   <MessageSquare className="size-3.5 shrink-0" />
@@ -687,7 +697,7 @@ export function VortexInvoiceDetailsSheet({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={onPdf}
+                  onClick={closeAfter(onPdf)}
                   className="rounded-xl h-9 gap-1.5 text-xs"
                 >
                   <FileDown className="size-3.5 text-primary shrink-0" />
@@ -702,7 +712,7 @@ export function VortexInvoiceDetailsSheet({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={onEditInvoice}
+                  onClick={closeAfter(onEditInvoice)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
                 >
                   <Pencil className="size-3.5 shrink-0" />
@@ -714,7 +724,7 @@ export function VortexInvoiceDetailsSheet({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={onViewRevisions}
+                  onClick={closeAfter(onViewRevisions)}
                   className="rounded-xl h-9 gap-1.5 text-xs"
                 >
                   <History className="size-3.5 shrink-0" />
@@ -725,7 +735,7 @@ export function VortexInvoiceDetailsSheet({
               {onQuickCollect && remaining > 0 && invoice.status !== "cancelled" && (
                 <Button
                   size="sm"
-                  onClick={onQuickCollect}
+                  onClick={closeAfter(onQuickCollect)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white flex-1 sm:flex-initial"
                 >
                   <Wallet className="size-3.5 shrink-0" />
@@ -736,7 +746,7 @@ export function VortexInvoiceDetailsSheet({
               {onPrint && (
                 <Button
                   size="sm"
-                  onClick={onPrint}
+                  onClick={closeAfter(onPrint)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold flex-1 sm:flex-initial"
                 >
                   <Printer className="size-3.5 shrink-0" />
@@ -748,7 +758,7 @@ export function VortexInvoiceDetailsSheet({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={onAddLandedCosts}
+                  onClick={closeAfter(onAddLandedCosts)}
                   className="rounded-xl h-9 gap-1.5 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10 flex-1 sm:flex-initial"
                 >
                   <Truck className="size-3.5 shrink-0" />

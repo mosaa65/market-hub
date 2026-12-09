@@ -79,9 +79,14 @@ interface SavedPurchaseInvoice {
 
 export interface PurchaseInvoiceComposerProps {
   editInvoiceId?: string;
+  /** مورد يُحدَّد مسبقاً عند القدوم من بطاقة المورد أو ملفه. */
+  initialSupplierId?: string;
 }
 
-export function PurchaseInvoiceComposer({ editInvoiceId }: PurchaseInvoiceComposerProps = {}) {
+export function PurchaseInvoiceComposer({
+  editInvoiceId,
+  initialSupplierId,
+}: PurchaseInvoiceComposerProps = {}) {
   const { lang, t } = useI18n();
   const isRtl = lang === "ar";
   const isEditMode = Boolean(editInvoiceId);
@@ -92,7 +97,7 @@ export function PurchaseInvoiceComposer({ editInvoiceId }: PurchaseInvoiceCompos
 
   // States
   const [suppliers, setSuppliers] = useState<SummarySupplier[]>([]);
-  const [supplierId, setSupplierId] = useState("");
+  const [supplierId, setSupplierId] = useState(initialSupplierId ?? "");
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [products, setProducts] = useState<PurchasableProduct[]>([]);
