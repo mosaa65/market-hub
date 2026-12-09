@@ -17,7 +17,7 @@ export const upsertDocumentTypeSchema = z.object({
   is_active: z.boolean().default(true),
   sort_order: z.number().int().min(0).max(100000).default(100),
 });
-export class UpsertDocumentTypeDto extends createZodDto(upsertDocumentTypeSchema) { }
+export class UpsertDocumentTypeDto extends createZodDto(upsertDocumentTypeSchema) {}
 
 /* ------------------------- مستندات الموظفين ------------------------- */
 
@@ -31,7 +31,7 @@ export const upsertEmployeeDocumentSchema = z.object({
   file_path: z.string().trim().max(500).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertEmployeeDocumentDto extends createZodDto(upsertEmployeeDocumentSchema) { }
+export class UpsertEmployeeDocumentDto extends createZodDto(upsertEmployeeDocumentSchema) {}
 
 export const documentListSchema = z.object({
   employee_id: uuid.optional(),
@@ -40,7 +40,7 @@ export const documentListSchema = z.object({
   expiring_within_days: z.coerce.number().int().min(0).max(365).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
-export class DocumentListDto extends createZodDto(documentListSchema) { }
+export class DocumentListDto extends createZodDto(documentListSchema) {}
 
 /* ------------------------- عهد الأصول ------------------------- */
 
@@ -54,7 +54,7 @@ export const upsertEmployeeAssetSchema = z.object({
   value: z.number().finite().min(0).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class UpsertEmployeeAssetDto extends createZodDto(upsertEmployeeAssetSchema) { }
+export class UpsertEmployeeAssetDto extends createZodDto(upsertEmployeeAssetSchema) {}
 
 export const returnAssetSchema = z.object({
   id: uuid,
@@ -62,11 +62,11 @@ export const returnAssetSchema = z.object({
   status: z.enum(["RETURNED", "LOST", "DAMAGED"]).default("RETURNED"),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class ReturnAssetDto extends createZodDto(returnAssetSchema) { }
+export class ReturnAssetDto extends createZodDto(returnAssetSchema) {}
 
 export const assetListSchema = z.object({
   employee_id: uuid.optional(),
   status: z.enum(["ASSIGNED", "RETURNED", "LOST", "DAMAGED"]).optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
-export class AssetListDto extends createZodDto(assetListSchema) { }
+export class AssetListDto extends createZodDto(assetListSchema) {}

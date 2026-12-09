@@ -43,7 +43,7 @@ export class TerminationsService {
     private readonly accounting: AccountingService,
     private readonly hrAuth: HrAuthService,
     private readonly assets: DocumentsAssetsService,
-  ) { }
+  ) {}
 
   async list(session: ServerSession, filters: TerminationListDto) {
     return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
@@ -80,7 +80,10 @@ export class TerminationsService {
         hireDate: employee.hire_date,
         lastWorkingDay,
       });
-      const leaveEncashment = computeLeaveEncashment({ remainingDays: leaveDays, basicSalary: basic });
+      const leaveEncashment = computeLeaveEncashment({
+        remainingDays: leaveDays,
+        basicSalary: basic,
+      });
       const settlement = computeSettlement({
         unpaidSalary: 0,
         leaveEncashment,
@@ -130,7 +133,10 @@ export class TerminationsService {
         hireDate: employee.hire_date,
         lastWorkingDay: input.last_working_day,
       });
-      const leaveEncashment = computeLeaveEncashment({ remainingDays: leaveDays, basicSalary: basic });
+      const leaveEncashment = computeLeaveEncashment({
+        remainingDays: leaveDays,
+        basicSalary: basic,
+      });
       const settlement = computeSettlement({
         unpaidSalary: 0,
         leaveEncashment,
@@ -163,7 +169,11 @@ export class TerminationsService {
         [
           session.userId,
           id,
-          JSON.stringify({ termination_number: number, net: settlement.net, type: input.termination_type }),
+          JSON.stringify({
+            termination_number: number,
+            net: settlement.net,
+            type: input.termination_type,
+          }),
         ],
       );
 
@@ -187,7 +197,10 @@ export class TerminationsService {
         [
           session.userId,
           termination.id,
-          JSON.stringify({ employee_id: termination.employee_id, last_working_day: termination.last_working_day }),
+          JSON.stringify({
+            employee_id: termination.employee_id,
+            last_working_day: termination.last_working_day,
+          }),
         ],
       );
       return { ok: true as const };
@@ -212,7 +225,11 @@ export class TerminationsService {
       if (termination.status !== "APPROVED") {
         throw new ConflictError("يجب اعتماد الإنهاء قبل تسويته");
       }
-      if (termination.total_settlement <= 0 && termination.leave_encashment <= 0 && termination.eos_benefit <= 0) {
+      if (
+        termination.total_settlement <= 0 &&
+        termination.leave_encashment <= 0 &&
+        termination.eos_benefit <= 0
+      ) {
         throw new BusinessRuleError("لا يوجد مستحق للتسوية");
       }
 

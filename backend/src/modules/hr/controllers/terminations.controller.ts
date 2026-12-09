@@ -26,7 +26,7 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class TerminationsController {
-  constructor(private readonly terminations: TerminationsService) { }
+  constructor(private readonly terminations: TerminationsService) {}
 
   @Get("terminations")
   @ApiOperation({ summary: "سجل إنهاء الخدمة" })

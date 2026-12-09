@@ -30,7 +30,7 @@ export class LoansService {
     private readonly postingRepo: PayrollAccountingRepository,
     private readonly accounting: AccountingService,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   async list(session: ServerSession, filters: LoanListDto) {
     return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
@@ -179,11 +179,21 @@ export class LoansService {
         [
           session.userId,
           loan.id,
-          JSON.stringify({ loan_number: loan.loan_number, amount: loan.principal, journal_entry_id: entryId }),
+          JSON.stringify({
+            loan_number: loan.loan_number,
+            amount: loan.principal,
+            journal_entry_id: entryId,
+          }),
         ],
       );
 
-      return { ok: true as const, alreadyDisbursed: false, loanId: loan.id, journalEntryId: entryId, entryNumber };
+      return {
+        ok: true as const,
+        alreadyDisbursed: false,
+        loanId: loan.id,
+        journalEntryId: entryId,
+        entryNumber,
+      };
     });
   }
 

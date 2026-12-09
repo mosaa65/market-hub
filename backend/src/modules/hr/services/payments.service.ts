@@ -32,7 +32,7 @@ export class PaymentsService {
     private readonly postingRepo: PayrollAccountingRepository,
     private readonly accounting: AccountingService,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   async summary(session: ServerSession, runId: string) {
     return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
@@ -102,7 +102,11 @@ export class PaymentsService {
         const due = round2(Math.max(0, line.net_pay - line.paid));
         const take = round2(Math.min(due, budget));
         if (take <= 0) continue;
-        allocations.push({ employeeId: line.employee_id, employeeName: line.employee_name, amount: take });
+        allocations.push({
+          employeeId: line.employee_id,
+          employeeName: line.employee_name,
+          amount: take,
+        });
         budget = round2(budget - take);
       }
 

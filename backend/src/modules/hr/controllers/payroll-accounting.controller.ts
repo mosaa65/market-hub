@@ -16,7 +16,6 @@ import { PayrollPostingService } from "../services/payroll-posting.service";
 import {
   EosProvisionDto,
   EosSettlementDto,
-  LoanDisbursementDto,
   PostPayrollRunDto,
   RemittanceDto,
   ReversePayrollRunDto,
@@ -90,15 +89,6 @@ export class PayrollAccountingController {
   @ApiOperation({ summary: "تسوية التأمينات والضريبة (P-03/P-04)" })
   async remit(@CurrentUser() session: ServerSession, @Body() dto: RemittanceDto) {
     return this.posting.remitStatutory(session, dto);
-  }
-
-  /* ------------------------- P-05 ------------------------- */
-
-  @Post("loans/disburse")
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "صرف قرض/سلفة موظف (P-05)" })
-  async disburse(@CurrentUser() session: ServerSession, @Body() dto: LoanDisbursementDto) {
-    return this.posting.disburseLoan(session, dto);
   }
 
   /* ------------------------- P-06 ------------------------- */

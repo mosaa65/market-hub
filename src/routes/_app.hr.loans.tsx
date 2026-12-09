@@ -16,6 +16,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { AmountInput } from "@/components/ui/amount-input";
+import { QuantityInput } from "@/components/ui/quantity-input";
 import {
   Select,
   SelectContent,
@@ -321,11 +322,13 @@ function LoansPage() {
                 />
               </FormField>
               <FormField label={t("hr.loans.installments_count")}>
-                <Input
-                  type="number"
+                <QuantityInput
+                  value={Number(form.installments_count) || null}
+                  onValueChange={(v) =>
+                    setForm((f) => ({ ...f, installments_count: String(v ?? 1) }))
+                  }
+                  decimals={0}
                   min={1}
-                  value={form.installments_count}
-                  onChange={(e) => setForm((f) => ({ ...f, installments_count: e.target.value }))}
                 />
               </FormField>
               <FormField label={t("hr.loans.installment")}>

@@ -596,8 +596,7 @@ export interface HrReversePayrollRunResult {
 export type LoanStatus = "DRAFT" | "ACTIVE" | "SETTLED" | "WRITTEN_OFF" | "CANCELLED";
 export type LoanKind = "LOAN" | "ADVANCE";
 export type TerminationStatus = "DRAFT" | "APPROVED" | "SETTLED" | "CANCELLED";
-export type TerminationType =
-  "RESIGNATION" | "DISMISSAL" | "CONTRACT_END" | "RETIREMENT" | "DEATH";
+export type TerminationType = "RESIGNATION" | "DISMISSAL" | "CONTRACT_END" | "RETIREMENT" | "DEATH";
 export type AssetStatus = "ASSIGNED" | "RETURNED" | "LOST" | "DAMAGED";
 
 export interface HrLoan {

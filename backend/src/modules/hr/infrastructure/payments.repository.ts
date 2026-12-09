@@ -202,11 +202,15 @@ export class PaymentsRepository {
     return rows[0]?.default_account_code ?? null;
   }
 
-  async verifyVessel(tx: PoolClient, opts: { cashbox_id?: string | null; bank_account_id?: string | null }) {
+  async verifyVessel(
+    tx: PoolClient,
+    opts: { cashbox_id?: string | null; bank_account_id?: string | null },
+  ) {
     if (opts.cashbox_id) {
-      const { rows } = await tx.query(`SELECT 1 FROM public.cashboxes WHERE id = $1::uuid AND is_active`, [
-        opts.cashbox_id,
-      ]);
+      const { rows } = await tx.query(
+        `SELECT 1 FROM public.cashboxes WHERE id = $1::uuid AND is_active`,
+        [opts.cashbox_id],
+      );
       if (!rows[0]) throw new NotFoundError("cashbox", opts.cashbox_id);
     }
     if (opts.bank_account_id) {

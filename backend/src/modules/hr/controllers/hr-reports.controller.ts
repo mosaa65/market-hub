@@ -11,7 +11,7 @@ import { ReportsQueryDto } from "../dto/reports.dto";
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class HrReportsController {
-  constructor(private readonly reports: HrReportsService) { }
+  constructor(private readonly reports: HrReportsService) {}
 
   @Get("dashboard")
   @ApiOperation({ summary: "لوحة الموارد البشرية" })

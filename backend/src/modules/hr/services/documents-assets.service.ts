@@ -20,7 +20,7 @@ export class DocumentsAssetsService {
     private readonly txRunner: TransactionRunner,
     private readonly repo: DocumentsAssetsRepository,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   /* ------------------------------ المستندات ------------------------------ */
 

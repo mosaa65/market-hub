@@ -160,10 +160,7 @@ export class HrReportsRepository {
     }));
   }
 
-  async payrollSummary(
-    tx: PoolClient,
-    filters: { runId: string },
-  ): Promise<PayrollSummaryRow[]> {
+  async payrollSummary(tx: PoolClient, filters: { runId: string }): Promise<PayrollSummaryRow[]> {
     const { rows } = await tx.query(
       `SELECT l.department_name, l.cost_center_id, c.name_ar AS cost_center_name,
               COUNT(*)::int AS employees,

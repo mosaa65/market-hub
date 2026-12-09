@@ -19,7 +19,7 @@ export class HrReportsService {
     private readonly txRunner: TransactionRunner,
     private readonly repo: HrReportsRepository,
     private readonly hrAuth: HrAuthService,
-  ) { }
+  ) {}
 
   async dashboard(session: ServerSession) {
     return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {

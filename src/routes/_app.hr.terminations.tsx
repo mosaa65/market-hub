@@ -14,6 +14,7 @@ import { FormGrid, FormSection, FormActions } from "@/components/ui/form-layout"
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { AmountInput } from "@/components/ui/amount-input";
 import {
   Select,
   SelectContent,
@@ -357,11 +358,7 @@ function TerminationsPage() {
               />
             </div>
             <FormField label={t("hr.terminations.paid_amount")}>
-              <Input
-                type="number"
-                value={payAmount}
-                onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
-              />
+              <AmountInput value={payAmount} onValueChange={(v) => setPayAmount(v ?? 0)} />
             </FormField>
             <FormField label={t("hr.terminations.payment_account")} required>
               <Select value={payAccount} onValueChange={setPayAccount}>

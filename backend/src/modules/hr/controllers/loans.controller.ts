@@ -14,19 +14,14 @@ import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
 import { ServerSession } from "../../../core/auth/session-context";
 import { LoansService } from "../services/loans.service";
-import {
-  CreateLoanDto,
-  DisburseLoanDto,
-  LoanActionDto,
-  LoanListDto,
-} from "../dto/loans.dto";
+import { CreateLoanDto, DisburseLoanDto, LoanActionDto, LoanListDto } from "../dto/loans.dto";
 
 @ApiTags("HR — Loans")
 @ApiBearerAuth()
 @UseGuards(SupabaseAuthGuard)
 @Controller("hr")
 export class LoansController {
-  constructor(private readonly loans: LoansService) { }
+  constructor(private readonly loans: LoansService) {}
 
   @Get("loans")
   @ApiOperation({ summary: "سجل القروض والسلف" })

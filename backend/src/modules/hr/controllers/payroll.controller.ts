@@ -116,13 +116,6 @@ export class PayrollController {
     return this.payrollService.cancelRun(session, { id, reason: body?.reason ?? null });
   }
 
-  @Post("payroll/runs/:id/pay")
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "صرف — المرحلة 7" })
-  async pay(@CurrentUser() session: ServerSession, @Param("id") id: string) {
-    return this.payrollService.payRun(session, { id });
-  }
-
   /* ---------------------------- التعديلات ---------------------------- */
 
   @Get("payroll/adjustments")

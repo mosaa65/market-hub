@@ -17,7 +17,7 @@ export const createLoanSchema = z.object({
   reason: z.string().trim().max(500).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),
 });
-export class CreateLoanDto extends createZodDto(createLoanSchema) { }
+export class CreateLoanDto extends createZodDto(createLoanSchema) {}
 
 export const disburseLoanSchema = z.object({
   id: uuid,
@@ -25,19 +25,17 @@ export const disburseLoanSchema = z.object({
   entry_date: isoDate.nullable().optional(),
   reference: z.string().trim().max(200).nullable().optional(),
 });
-export class DisburseLoanDto extends createZodDto(disburseLoanSchema) { }
+export class DisburseLoanDto extends createZodDto(disburseLoanSchema) {}
 
 export const loanActionSchema = z.object({
   id: uuid,
   reason: z.string().trim().max(500).nullable().optional(),
 });
-export class LoanActionDto extends createZodDto(loanActionSchema) { }
+export class LoanActionDto extends createZodDto(loanActionSchema) {}
 
 export const loanListSchema = z.object({
-  status: z
-    .enum(["DRAFT", "ACTIVE", "SETTLED", "WRITTEN_OFF", "CANCELLED"])
-    .optional(),
+  status: z.enum(["DRAFT", "ACTIVE", "SETTLED", "WRITTEN_OFF", "CANCELLED"]).optional(),
   employee_id: uuid.optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),
 });
-export class LoanListDto extends createZodDto(loanListSchema) { }
+export class LoanListDto extends createZodDto(loanListSchema) {}
