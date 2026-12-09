@@ -11,21 +11,40 @@
 --     قيداً ضيّقاً يمنع 'EMPLOYEE'. هذا الترحيل يضمن قبول EMPLOYEE مع
 --     إبقاء الأنواع القائمة — فلا يفشل ترحيل الرواتب P-01 على أي نشر.
 --   * قيد المصدر hr_payroll_run: قيد استحقاق واحد لكل تشغيلة مهما تكرّرت
---     المحاولة (idempotency على مستوى قاعدة البيانات). العكس يحمل
---     source_type='hr_payroll_reversal' فيبقى مسموحاً.
+--     المحاولة (idempotency على مستوى قاعدة البيانات). العكس يُنشأ عبر
+--     AccountingService.reverseJournalEntryInner ويحمل source_type='journal_entry'
+--     فلم يتعارض مع هذا الفهرس.
+--   * إن لم يوجد أي CHECK على partner_type (وهو الحال في هذا المشروع) لا
+--     نضيف واحداً — التطبيق يفرض القيم، والمخطط يبقى حراً.
 --   * كل الصفوف القائمة تبقى كما هي؛ لا نُعاد كتابة أي بيانات.
 -- ============================================================================
 
 BEGIN;
 
 -- ── 1) قيد طرف سطور اليومية ─────────────────────────────────────────────────
--- إن وُجد قيد يرتّب partner_type نستبدله بقيد شامل لا يكسر أي نوع قائم.
+-- مخطط الأساس `journal_lines.partner_type` عمود نصي حر بلا CHECK، ووحدات
+-- الخزينة والمبيعات تكتب "customer"/"supplier" بحروف صغيرة. لذلك:
+--   * إن لم يوجد أي CHECK ⇒ لا نضيف واحداً (نُبقي الحرية كما هي، والتطبيق
+--     هو من يفرض القيم — فلا نكسر أي نوع قائم أو مستقبلي).
+--   * إن وُجد CHECK ضيّق يمنع EMPLOYEE ⇒ نستبدله بقيد شامل يقبل كل القيم
+--     المستخدمة فعلياً في الكود (بحالتي الأحرف) مع EMPLOYEE.
 
 DO $$
 DECLARE
+  v_has_partner_check boolean;
   v_has_employee boolean;
   v_constraint text;
 BEGIN
+  SELECT bool_or(pg_get_constraintdef(oid) ILIKE '%partner_type%')
+    INTO v_has_partner_check
+    FROM pg_constraint
+   WHERE conrelid = 'public.journal_lines'::regclass
+     AND contype = 'c';
+
+  IF NOT COALESCE(v_has_partner_check, false) THEN
+    RETURN; -- لا قيد أصلاً — لا نضيف واحداً.
+  END IF;
+
   SELECT bool_or(pg_get_constraintdef(oid) ILIKE '%EMPLOYEE%')
     INTO v_has_employee
     FROM pg_constraint
@@ -52,6 +71,8 @@ BEGIN
     CHECK (
       partner_type IS NULL
       OR partner_type IN (
+        -- القيم التي يكتبها الكود فعلياً (حروف صغيرة) + قيم علوية
+        'customer', 'supplier', 'cash_supplier', 'employee', 'other',
         'CUSTOMER', 'SUPPLIER', 'CASH_SUPPLIER', 'EMPLOYEE', 'OTHER'
       )
     );
