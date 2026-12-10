@@ -732,12 +732,20 @@ export class SalesService {
       const header = await this.salesRepo.lockSalesInvoiceForEdit(tx, invoiceId);
       if (!header) throw new NotFoundError("sales invoice", invoiceId);
 
-      const [items, paymentSplits, blockers, revisions, linkedMillingDocument] = await Promise.all([
+      const [
+        items,
+        paymentSplits,
+        blockers,
+        revisions,
+        linkedMillingDocument,
+        invoiceNetLedgerDebit,
+      ] = await Promise.all([
         this.salesRepo.getSalesInvoiceItemsSnapshot(tx, invoiceId),
         this.salesRepo.getSalesPaymentSplitsSnapshot(tx, invoiceId),
         this.salesRepo.checkSalesInvoiceBlockers(tx, invoiceId, header),
         this.salesRepo.getInvoiceRevisions(tx, "sales_invoice", invoiceId),
         this.salesRepo.getLinkedMillingDocumentByInvoiceId(tx, invoiceId),
+        this.salesRepo.getInvoiceNetCustomerLedgerDebit(tx, invoiceId, header.customer_id),
       ]);
 
       return {
@@ -747,6 +755,9 @@ export class SalesService {
         canEdit: blockers.length === 0,
         blockers,
         linkedMillingDocument,
+        // What the current version of the invoice owes on its customer's ledger;
+        // the editor subtracts it so the credit limit is not counted twice.
+        invoiceNetLedgerDebit,
         revisions,
       };
     });
@@ -920,6 +931,14 @@ export class SalesService {
       }
       await this.salesRepo.restoreSalesBatchesAndDeleteItems(tx, invoiceId);
 
+      // رصيد العميل الأصلي قبل عكس الفاتورة: مرجع قاعدة «التعديل لا يزيد المديونية»
+      // في فحص حد الائتمان (تعديل ينقص أو يُبقي الآجل مسموح ولو كان العميل فوق الحد).
+      let balanceBeforeEdit: number | null = null;
+      if (header.customer_id) {
+        await this.salesRepo.customerBalanceLock(tx, header.customer_id);
+        balanceBeforeEdit = await this.salesRepo.getCustomerBalance(tx, header.customer_id);
+      }
+
       // ٣. عكس أثر دفتر العميل القديم وحذف تقسيمات الدفع القديمة
       await this.salesRepo.reverseSalesCustomerLedger(
         tx,
@@ -941,15 +960,19 @@ export class SalesService {
           throw new BusinessRuleError("يجب تحديد عميل للفواتير الآجلة أو التي تحوي متبقياً");
         }
         await this.salesRepo.customerBalanceLock(tx, input.customerId);
-        const { allowed, currentBalance, creditLimit } =
+        const { allowed, currentBalance, creditLimit, projectedBalance } =
           await this.salesRepo.customerCreditLimitAllows(
             tx,
             input.customerId,
             remainingBeforeCredit,
+            {
+              balanceBeforeEdit:
+                input.customerId === header.customer_id ? balanceBeforeEdit : null,
+            },
           );
         if (!allowed) {
           throw new BusinessRuleError(
-            `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remainingBeforeCredit}) يتجاوز الحد (${creditLimit})`,
+            `تجاوز حد الائتمان للعميل: الرصيد بعد التعديل (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
           );
         }
 

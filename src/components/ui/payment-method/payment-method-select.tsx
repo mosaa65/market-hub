@@ -823,7 +823,61 @@ export function PaymentMethodSelect({
                 </CommandGroup>
               )}
 
-              {/* 2. البنوك والتحويلات */}
+              {/* 2. الآجل والذمم — ثانيًا بعد النقد مباشرة لأنه الأكثر استخدامًا */}
+              {groupedMethods.creditList.length > 0 && (
+                <CommandGroup
+                  heading={
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
+                      <Coins className="size-3.5" />
+                      {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
+                    </span>
+                  }
+                  className="mb-1"
+                >
+                  {groupedMethods.creditList.map((method) => {
+                    const active = !isSplitMode && selected?.id === method.id;
+                    return (
+                      <CommandItem
+                        key={method.id}
+                        value={`${method.nameAr} ${method.nameEn ?? ""} آجل ذمم دين`}
+                        onSelect={() => choose(method)}
+                        className={cn(
+                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
+                          active
+                            ? "border-primary/40 bg-primary/10"
+                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
+                        )}
+                      >
+                        <PaymentMethodAvatar
+                          methodId={method.id}
+                          iconKey={method.iconKey}
+                          ledgerKind="CREDIT"
+                          className="size-8"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-bold text-foreground">
+                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
+                          </span>
+                          <span className="block truncate text-[10px] text-muted-foreground">
+                            {t("customerReceivable")}
+                          </span>
+                        </div>
+                        <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-2xs">
+                          {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
+                        </span>
+                        <Check
+                          className={cn(
+                            "size-4 shrink-0 text-primary",
+                            active ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                      </CommandItem>
+                    );
+                  })}
+                </CommandGroup>
+              )}
+
+              {/* 3. البنوك والتحويلات */}
               {groupedMethods.bankList.length > 0 && (
                 <CommandGroup
                   heading={
@@ -876,7 +930,7 @@ export function PaymentMethodSelect({
                 </CommandGroup>
               )}
 
-              {/* 3. المحافظ الرقمية */}
+              {/* 4. المحافظ الرقمية */}
               {groupedMethods.walletList.length > 0 && (
                 <CommandGroup
                   heading={
@@ -929,7 +983,7 @@ export function PaymentMethodSelect({
                 </CommandGroup>
               )}
 
-              {/* 4. البطاقات والشبكة */}
+              {/* 5. البطاقات والشبكة */}
               {groupedMethods.cardList.length > 0 && (
                 <CommandGroup
                   heading={
@@ -970,60 +1024,6 @@ export function PaymentMethodSelect({
                           </span>
                         </div>
                         {account?.code && <AccountCodeBadge code={account.code} />}
-                        <Check
-                          className={cn(
-                            "size-4 shrink-0 text-primary",
-                            active ? "opacity-100" : "opacity-0",
-                          )}
-                        />
-                      </CommandItem>
-                    );
-                  })}
-                </CommandGroup>
-              )}
-
-              {/* 5. الآجل والذمم */}
-              {groupedMethods.creditList.length > 0 && (
-                <CommandGroup
-                  heading={
-                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-primary/80">
-                      <Coins className="size-3.5" />
-                      {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
-                    </span>
-                  }
-                  className="mb-1"
-                >
-                  {groupedMethods.creditList.map((method) => {
-                    const active = !isSplitMode && selected?.id === method.id;
-                    return (
-                      <CommandItem
-                        key={method.id}
-                        value={`${method.nameAr} ${method.nameEn ?? ""} آجل ذمم دين`}
-                        onSelect={() => choose(method)}
-                        className={cn(
-                          "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition",
-                          active
-                            ? "border-primary/40 bg-primary/10"
-                            : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]",
-                        )}
-                      >
-                        <PaymentMethodAvatar
-                          methodId={method.id}
-                          iconKey={method.iconKey}
-                          ledgerKind="CREDIT"
-                          className="size-8"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-bold text-foreground">
-                            {isAr ? method.nameAr : (method.nameEn ?? method.nameAr)}
-                          </span>
-                          <span className="block truncate text-[10px] text-muted-foreground">
-                            {t("customerReceivable")}
-                          </span>
-                        </div>
-                        <span className="rounded-md border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-2xs">
-                          {ledgerKindLabel("CREDIT", isAr ? "ar" : "en")}
-                        </span>
                         <Check
                           className={cn(
                             "size-4 shrink-0 text-primary",

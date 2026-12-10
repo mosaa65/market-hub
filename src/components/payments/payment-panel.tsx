@@ -58,6 +58,7 @@ import {
   resolvePayment,
   roundMoney,
   type PaymentCustomer,
+  type PaymentEditBaseline,
   type PaymentResolution,
   type ResolvePaymentInput,
 } from "@/lib/payments/payment-rules";
@@ -74,6 +75,8 @@ export interface PaymentPanelInput {
   total: number;
   state: PaymentPanelState;
   customers?: PaymentCustomer[];
+  /** While editing a posted invoice: what its original version owes. */
+  editBaseline?: PaymentEditBaseline | null;
 }
 
 export interface PaymentPanelResult extends Omit<PaymentResolution, "blockingReason"> {
@@ -94,6 +97,7 @@ export function usePaymentPanel({
   total,
   state,
   customers,
+  editBaseline,
 }: PaymentPanelInput): PaymentPanelResult {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
@@ -105,6 +109,7 @@ export function usePaymentPanel({
       paidRaw: state.paidRaw,
       customerId: state.customerId,
       customers,
+      editBaseline,
     });
 
     let blockingReason: string | null = null;
@@ -120,15 +125,15 @@ export function usePaymentPanel({
         break;
       case "credit_limit":
         blockingReason = isRtl
-          ? `تجاوز حد الائتمان: الرصيد الحالي ${money(Number(rules.customer?.balance ?? 0))}، حد العميل ${money(Number(rules.creditLimit ?? 0))}`
-          : `Credit limit exceeded: balance ${money(Number(rules.customer?.balance ?? 0))}, limit ${money(Number(rules.creditLimit ?? 0))}`;
+          ? `تجاوز حد الائتمان: الرصيد بعد العملية ${money(rules.projectedBalance)}، حد العميل ${money(Number(rules.creditLimit ?? 0))}`
+          : `Credit limit exceeded: balance after this operation ${money(rules.projectedBalance)}, limit ${money(Number(rules.creditLimit ?? 0))}`;
         break;
       default:
         blockingReason = null;
     }
 
     return { ...rules, isPayable: rules.payable, blockingReason };
-  }, [total, state, customers, t, isRtl]);
+  }, [total, state, customers, editBaseline, t, isRtl]);
 }
 
 /**

@@ -278,11 +278,26 @@ export class SalesRepository {
     return rows[0].id;
   }
 
+  /**
+   * Credit-limit check for a debt about to be booked on a customer.
+   *
+   * `balanceBeforeEdit` is set only when an existing invoice of THIS customer is
+   * being edited (and its old ledger rows were already reversed). An edit that
+   * leaves the customer owing no more than before the edit is always allowed —
+   * even above the limit — because reducing or keeping a debt is never what the
+   * limit protects against. Mirrors `creditLimitAllows` in the web app.
+   */
   async customerCreditLimitAllows(
     tx: PoolClient,
     customerId: string,
     incrementalDebit: number,
-  ): Promise<{ allowed: boolean; currentBalance: number; creditLimit: number }> {
+    opts: { balanceBeforeEdit?: number | null } = {},
+  ): Promise<{
+    allowed: boolean;
+    currentBalance: number;
+    creditLimit: number;
+    projectedBalance: number;
+  }> {
     const { rows } = await tx.query<{
       credit_limit: string | null;
       balance: string | null;
@@ -296,9 +311,48 @@ export class SalesRepository {
     if (!row) throw new NotFoundError("customer", customerId);
     const limit = Number(row.credit_limit);
     const current = Number(row.balance);
-    if (limit <= 0) return { allowed: true, currentBalance: current, creditLimit: limit };
-    const allowed = current + incrementalDebit <= limit;
-    return { allowed, currentBalance: current, creditLimit: limit };
+    const projected = Math.round((current + incrementalDebit) * 100) / 100;
+    if (limit <= 0) {
+      return { allowed: true, currentBalance: current, creditLimit: limit, projectedBalance: projected };
+    }
+    const withinLimit = projected <= limit + 0.005;
+    const notWorseThanBefore =
+      opts.balanceBeforeEdit !== null &&
+      opts.balanceBeforeEdit !== undefined &&
+      projected <= Math.round(opts.balanceBeforeEdit * 100) / 100 + 0.005;
+    return {
+      allowed: withinLimit || notWorseThanBefore,
+      currentBalance: current,
+      creditLimit: limit,
+      projectedBalance: projected,
+    };
+  }
+
+  /** Current stored balance of a customer (0 when missing). */
+  async getCustomerBalance(tx: PoolClient, customerId: string): Promise<number> {
+    const { rows } = await tx.query<{ balance: string | null }>(
+      "SELECT coalesce(balance, 0)::text AS balance FROM public.customers WHERE id = $1::uuid",
+      [customerId],
+    );
+    return Math.round(Number(rows[0]?.balance ?? 0) * 100) / 100;
+  }
+
+  /** Net debit (debit − credit) a sales invoice currently leaves on a customer's ledger. */
+  async getInvoiceNetCustomerLedgerDebit(
+    tx: PoolClient,
+    invoiceId: string,
+    customerId: string | null,
+  ): Promise<number> {
+    if (!invoiceId || !customerId) return 0;
+    const { rows } = await tx.query<{ net_debit: string }>(
+      `SELECT coalesce(sum(debit - credit), 0)::text AS net_debit
+         FROM public.customer_ledger
+        WHERE reference_type = 'sales_invoice'
+          AND reference_id = $1::uuid
+          AND customer_id = $2::uuid`,
+      [invoiceId, customerId],
+    );
+    return Math.round(Number(rows[0]?.net_debit ?? 0) * 100) / 100;
   }
 
   async recalculateCustomerBalance(tx: PoolClient, customerId: string): Promise<number> {

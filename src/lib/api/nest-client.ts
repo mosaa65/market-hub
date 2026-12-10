@@ -359,6 +359,8 @@ export const nestApi = {
         }>;
         canEdit: boolean;
         blockers: string[];
+        /** Net debit the current version of the invoice leaves on its customer. */
+        invoiceNetLedgerDebit?: number;
         linkedMillingDocument?: {
           id: string;
           documentNumber: string;

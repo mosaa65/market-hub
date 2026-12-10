@@ -105,6 +105,31 @@ function BalanceChip({ balance, lang }: { balance: number; lang: string }) {
   );
 }
 
+/** cmdk item value for the pinned system party (trimmed, as cmdk stores it). */
+function pinnedItemValue(option: PartyOption): string {
+  return `${option.name} __default__`.trim();
+}
+
+/** cmdk item value for a regular party (trimmed, as cmdk stores it). */
+function regularItemValue(option: PartyOption): string {
+  return `${option.name} ${option.phone ?? ""} ${option.balance ?? ""}`.trim();
+}
+
+/** Icon tile of the system cash party — one look in the trigger and in the list. */
+function SystemPartyIcon({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center rounded-xl bg-primary/15 text-primary",
+        className,
+      )}
+      aria-hidden="true"
+    >
+      <ShoppingBag className="size-4" />
+    </span>
+  );
+}
+
 function partyCommandFilter(value: string, search: string): number {
   if (!search) return 1;
   const normVal = normalizeForSearch(value);
@@ -137,6 +162,9 @@ export function PartyPicker({
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  /** The row the keyboard cursor is on (cmdk's controlled value). */
+  const [activeItem, setActiveItem] = useState("");
+  const listRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const pointerFocusRef = useRef(false);
@@ -145,14 +173,38 @@ export function PartyPicker({
   const fallbackLabel = emptyLabel ?? (isArabic ? "اختر جهة" : "Select party");
   const PartyIcon = kind === "customer" ? UserRound : Truck;
 
+  /**
+   * Where the cursor starts when the list opens: on the party already chosen,
+   * otherwise on the system cash party (the default for a counter sale).
+   */
+  const initialActiveItem = (): string => {
+    const current = options.find((option) => option.id === value);
+    if (current) return current.is_system ? pinnedItemValue(current) : regularItemValue(current);
+    const cashParty = options.find((option) => option.is_system);
+    return cashParty ? pinnedItemValue(cashParty) : "";
+  };
+
   const setPickerOpen = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) {
       setSearch("");
     } else {
+      setActiveItem(initialActiveItem());
       requestAnimationFrame(() => searchInputRef.current?.focus());
     }
   };
+
+  // Bring the pre-selected row into view once the list has rendered.
+  useEffect(() => {
+    if (!open || search) return;
+    const frame = requestAnimationFrame(() => {
+      listRef.current
+        ?.querySelector<HTMLElement>('[cmdk-item][aria-selected="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!autoFocus) return;
@@ -304,16 +356,20 @@ export function PartyPicker({
         >
           {/* الجانب الأيمن: الأفاتار + اسم العميل/المورد موزون في المنتصف تماماً دون أي تشويش */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span
-              className={cn(
-                "grid size-7 shrink-0 place-items-center overflow-hidden rounded-full text-[11px] font-extrabold text-white shadow-xs ring-1 ring-black/5",
-                selected
-                  ? `${nameColorClass(selected.name)} bg-gradient-to-br`
-                  : "bg-primary/10 text-primary",
-              )}
-            >
-              {selected ? nameInitial(selected.name) : <PartyIcon className="size-4" />}
-            </span>
+            {isPinnedSelected ? (
+              <SystemPartyIcon className="size-7 rounded-lg [&_svg]:size-3.5" />
+            ) : (
+              <span
+                className={cn(
+                  "grid size-7 shrink-0 place-items-center overflow-hidden rounded-full text-[11px] font-extrabold text-white shadow-xs ring-1 ring-black/5",
+                  selected
+                    ? `${nameColorClass(selected.name)} bg-gradient-to-br`
+                    : "bg-primary/10 text-primary",
+                )}
+              >
+                {selected ? nameInitial(selected.name) : <PartyIcon className="size-4" />}
+              </span>
+            )}
             <span className="truncate text-xs font-bold text-foreground leading-normal">
               {selected?.name ?? fallbackLabel}
             </span>
@@ -372,6 +428,8 @@ export function PartyPicker({
           dir={isArabic ? "rtl" : "ltr"}
           filter={partyCommandFilter}
           shouldFilter={true}
+          value={activeItem}
+          onValueChange={setActiveItem}
           className="rounded-none bg-transparent"
         >
           <CommandInput
@@ -382,7 +440,7 @@ export function PartyPicker({
             placeholder={isArabic ? "ابحث بالاسم أو الهاتف..." : "Search name or phone..."}
             className="h-11 text-xs"
           />
-          <CommandList className="max-h-[min(22rem,48dvh)] p-1.5">
+          <CommandList ref={listRef} className="max-h-[min(22rem,48dvh)] p-1.5">
             {pinned.length > 0 && (
               <>
                 <CommandGroup
@@ -399,7 +457,7 @@ export function PartyPicker({
                     return (
                       <CommandItem
                         key={option.id}
-                        value={`${option.name} __default__`}
+                        value={pinnedItemValue(option)}
                         onSelect={() => select(option.id)}
                         className={`flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start transition ${
                           active
@@ -407,9 +465,7 @@ export function PartyPicker({
                             : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
                         }`}
                       >
-                        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
-                          <ShoppingBag className="size-4" />
-                        </span>
+                        <SystemPartyIcon className="size-8" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-xs font-bold text-foreground">
                             {option.name}
@@ -470,7 +526,7 @@ export function PartyPicker({
                   return (
                     <CommandItem
                       key={option.id}
-                      value={`${option.name} ${option.phone ?? ""} ${option.balance ?? ""}`}
+                      value={regularItemValue(option)}
                       onSelect={() => select(option.id)}
                       className={`min-h-14 items-start gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset transition-colors ${active ? "bg-primary/[0.09] text-foreground ring-primary/25 shadow-[0_1px_4px_oklch(0_0_0/0.05)]" : "ring-transparent hover:bg-primary/[0.04]"}`}
                     >
