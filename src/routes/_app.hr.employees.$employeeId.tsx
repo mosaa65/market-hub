@@ -26,6 +26,10 @@ import {
   useHrEmployeeComponentMutations,
   useHrSalaryComponents,
 } from "@/hooks/use-hr-employees";
+import { useHrAttendance } from "@/hooks/use-hr-attendance";
+import { useHrLeaveBalances, useHrLeaveRequests } from "@/hooks/use-hr-leave";
+import { useHrLoans } from "@/hooks/use-hr-phase7";
+import { useHrDocuments, useHrAssets } from "@/hooks/use-hr-phase7";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import type { ContractStatus, ContractType, HrContract, HrEmployeeComponent } from "@/lib/hr/types";
@@ -60,7 +64,9 @@ function Row({ label, value }: { label: string; value: string | null | undefined
 function EmployeeDetailPage() {
   const { t } = useI18n();
   const { employeeId } = Route.useParams();
-  const [tab, setTab] = useState<"profile" | "contracts" | "salary">("profile");
+  const [tab, setTab] = useState<
+    "profile" | "contracts" | "salary" | "attendance" | "leaves" | "loans" | "documents" | "assets"
+  >("profile");
   const [editOpen, setEditOpen] = useState(false);
 
   const { data, isLoading, error } = useHrEmployee(employeeId);
@@ -114,6 +120,11 @@ function EmployeeDetailPage() {
           { value: "profile", label: t("hr.employees.tab_profile") },
           { value: "contracts", label: t("hr.employees.tab_contracts") },
           { value: "salary", label: t("hr.employees.tab_salary") },
+          { value: "attendance", label: t("hr.employees.tab_attendance") },
+          { value: "leaves", label: t("hr.employees.tab_leaves") },
+          { value: "loans", label: t("hr.employees.tab_loans") },
+          { value: "documents", label: t("hr.employees.tab_documents") },
+          { value: "assets", label: t("hr.employees.tab_assets") },
         ]}
       />
 
@@ -122,6 +133,11 @@ function EmployeeDetailPage() {
       {tab === "salary" ? (
         <SalaryTab employeeId={employeeId} canViewSalary={data.canViewSalary} />
       ) : null}
+      {tab === "attendance" ? <AttendanceTab employeeId={employeeId} /> : null}
+      {tab === "leaves" ? <LeavesTab employeeId={employeeId} /> : null}
+      {tab === "loans" ? <LoansTab employeeId={employeeId} /> : null}
+      {tab === "documents" ? <DocumentsTab employeeId={employeeId} /> : null}
+      {tab === "assets" ? <AssetsTab employeeId={employeeId} /> : null}
 
       <EmployeeFormModal open={editOpen} onClose={() => setEditOpen(false)} employee={employee} />
     </div>
@@ -677,6 +693,323 @@ function SalaryTabBody({ employeeId }: { employeeId: string }) {
           </FormGrid>
         </FormSection>
       </Modal>
+    </Card>
+  );
+}
+
+/* ============================ تبويبات الملف 360 ============================ */
+
+function SectionList({
+  loading,
+  error,
+  rows,
+  empty,
+}: {
+  loading: boolean;
+  error: unknown;
+  rows: React.ReactNode;
+  empty: boolean;
+}) {
+  if (loading) {
+    return (
+      <div className="flex justify-center py-12">
+        <Spinner />
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <EmptyState
+        title="تعذّر تحميل البيانات"
+        description={error instanceof Error ? error.message : undefined}
+      />
+    );
+  }
+  if (empty) {
+    return <EmptyState title="لا توجد بيانات" />;
+  }
+  return <div className="panel-elevated -mx-1 overflow-x-auto sm:mx-0">{rows}</div>;
+}
+
+function AttendanceTab({ employeeId }: { employeeId: string }) {
+  const { t } = useI18n();
+  const from = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
+    .toISOString()
+    .slice(0, 10);
+  const to = new Date().toISOString().slice(0, 10);
+  const {
+    data: days = [],
+    isLoading,
+    error,
+  } = useHrAttendance({
+    from,
+    to,
+    employee_id: employeeId,
+  });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-section">{t("hr.employees.tab_attendance")}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SectionList
+          loading={isLoading}
+          error={error}
+          empty={!days.length}
+          rows={
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-start text-muted-foreground">
+                  <th className="p-2 text-start">التاريخ</th>
+                  <th className="p-2 text-start">الحالة</th>
+                  <th className="p-2 text-start">الوردية</th>
+                  <th className="p-2 text-end">دقائق العمل</th>
+                  <th className="p-2 text-end">تأخير</th>
+                  <th className="p-2 text-end">إضافي</th>
+                </tr>
+              </thead>
+              <tbody>
+                {days.map((d) => (
+                  <tr key={d.id} className="border-b last:border-0">
+                    <td className="p-2 tabular-nums">{formatFormalDate(d.work_date)}</td>
+                    <td className="p-2">
+                      <StatusBadge tone="neutral">
+                        {t(`hr.attendance.status_${d.status.toLowerCase()}`)}
+                      </StatusBadge>
+                    </td>
+                    <td className="p-2">{d.shift_name ?? "—"}</td>
+                    <td className="p-2 text-end tabular-nums">{d.worked_minutes}</td>
+                    <td className="p-2 text-end tabular-nums">{d.late_minutes}</td>
+                    <td className="p-2 text-end tabular-nums">{d.overtime_minutes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function LeavesTab({ employeeId }: { employeeId: string }) {
+  const { t } = useI18n();
+  const year = new Date().getFullYear();
+  const {
+    data: balances = [],
+    isLoading,
+    error,
+  } = useHrLeaveBalances({ year, employee_id: employeeId });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-section">
+          {t("hr.employees.tab_leaves")} — {year}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SectionList
+          loading={isLoading}
+          error={error}
+          empty={!balances.length}
+          rows={
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-2 text-start">نوع الإجازة</th>
+                  <th className="p-2 text-end">المستحق</th>
+                  <th className="p-2 text-end">مرحّل</th>
+                  <th className="p-2 text-end">مستحق حتى الآن</th>
+                  <th className="p-2 text-end">مستخدم</th>
+                  <th className="p-2 text-end">الرصيد</th>
+                </tr>
+              </thead>
+              <tbody>
+                {balances.map((b, i) => (
+                  <tr key={`${b.leave_type_id}-${i}`} className="border-b last:border-0">
+                    <td className="p-2 font-medium">{b.leave_type_name}</td>
+                    <td className="p-2 text-end tabular-nums">{b.entitled_days}</td>
+                    <td className="p-2 text-end tabular-nums">{b.carried_forward}</td>
+                    <td className="p-2 text-end tabular-nums">{b.accrued_days}</td>
+                    <td className="p-2 text-end tabular-nums">{b.used_days}</td>
+                    <td className="p-2 text-end font-semibold tabular-nums">{b.balance_days}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function LoansTab({ employeeId }: { employeeId: string }) {
+  const { t } = useI18n();
+  const { data: loans = [], isLoading, error } = useHrLoans({ employee_id: employeeId });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-section">{t("hr.employees.tab_loans")}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SectionList
+          loading={isLoading}
+          error={error}
+          empty={!loans.length}
+          rows={
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-2 text-start">القرض</th>
+                  <th className="p-2 text-start">النوع</th>
+                  <th className="p-2 text-end">الأصل</th>
+                  <th className="p-2 text-end">المسدد</th>
+                  <th className="p-2 text-end">المتبقي</th>
+                  <th className="p-2 text-start">الحالة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loans.map((l) => (
+                  <tr key={l.id} className="border-b last:border-0">
+                    <td className="p-2 font-medium">{l.loan_number ?? "—"}</td>
+                    <td className="p-2">{l.kind === "ADVANCE" ? "سلفة" : "قرض"}</td>
+                    <td className="p-2 text-end tabular-nums">{l.principal}</td>
+                    <td className="p-2 text-end tabular-nums">{l.recovered_to_date}</td>
+                    <td className="p-2 text-end tabular-nums">{l.outstanding}</td>
+                    <td className="p-2">
+                      <StatusBadge tone={l.status === "ACTIVE" ? "info" : "neutral"}>
+                        {l.status}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function DocumentsTab({ employeeId }: { employeeId: string }) {
+  const { t } = useI18n();
+  const { data: documents = [], isLoading, error } = useHrDocuments({ employee_id: employeeId });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-section">{t("hr.employees.tab_documents")}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SectionList
+          loading={isLoading}
+          error={error}
+          empty={!documents.length}
+          rows={
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-2 text-start">النوع</th>
+                  <th className="p-2 text-start">الرقم</th>
+                  <th className="p-2 text-start">الإصدار</th>
+                  <th className="p-2 text-start">الانتهاء</th>
+                  <th className="p-2 text-start">المتبقي</th>
+                </tr>
+              </thead>
+              <tbody>
+                {documents.map((d) => (
+                  <tr key={d.id} className="border-b last:border-0">
+                    <td className="p-2 font-medium">{d.document_type_name}</td>
+                    <td className="p-2" dir="ltr">
+                      {d.document_number ?? "—"}
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {d.issued_date ? formatFormalDate(d.issued_date) : "—"}
+                    </td>
+                    <td className="p-2 tabular-nums">
+                      {d.expiry_date ? formatFormalDate(d.expiry_date) : "—"}
+                    </td>
+                    <td className="p-2">
+                      {d.days_to_expiry == null ? (
+                        "—"
+                      ) : (
+                        <StatusBadge
+                          tone={
+                            d.days_to_expiry < 0
+                              ? "danger"
+                              : d.days_to_expiry <= 30
+                                ? "warning"
+                                : "success"
+                          }
+                        >
+                          {d.days_to_expiry} يوم
+                        </StatusBadge>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        />
+      </CardContent>
+    </Card>
+  );
+}
+
+function AssetsTab({ employeeId }: { employeeId: string }) {
+  const { t } = useI18n();
+  const { data: assets = [], isLoading, error } = useHrAssets({ employee_id: employeeId });
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-section">{t("hr.employees.tab_assets")}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <SectionList
+          loading={isLoading}
+          error={error}
+          empty={!assets.length}
+          rows={
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-2 text-start">العهدة</th>
+                  <th className="p-2 text-start">الرمز</th>
+                  <th className="p-2 text-start">الاستلام</th>
+                  <th className="p-2 text-start">الإرجاع</th>
+                  <th className="p-2 text-start">الحالة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assets.map((a) => (
+                  <tr key={a.id} className="border-b last:border-0">
+                    <td className="p-2 font-medium">{a.asset_name}</td>
+                    <td className="p-2" dir="ltr">
+                      {a.asset_code ?? "—"}
+                    </td>
+                    <td className="p-2 tabular-nums">{formatFormalDate(a.assigned_date)}</td>
+                    <td className="p-2 tabular-nums">
+                      {a.returned_date ? formatFormalDate(a.returned_date) : "—"}
+                    </td>
+                    <td className="p-2">
+                      <StatusBadge tone={a.status === "RETURNED" ? "neutral" : "info"}>
+                        {a.status}
+                      </StatusBadge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          }
+        />
+      </CardContent>
     </Card>
   );
 }

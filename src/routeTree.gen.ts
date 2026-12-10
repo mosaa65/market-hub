@@ -121,6 +121,7 @@ import { Route as AppHrEmployeesEmployeeIdRouteImport } from './routes/_app.hr.e
 import { Route as AppHrPayrollAdjustmentsRouteImport } from './routes/_app.hr.payroll.adjustments'
 import { Route as AppHrPayrollComponentsRouteImport } from './routes/_app.hr.payroll.components'
 import { Route as AppHrPayrollLedgerRouteImport } from './routes/_app.hr.payroll.ledger'
+import { Route as AppHrPayrollPayslipsRouteImport } from './routes/_app.hr.payroll.payslips'
 import { Route as AppHrPayrollRunsRunIdRouteImport } from './routes/_app.hr.payroll.runs.$runId'
 
 const IndexRoute = IndexRouteImport.update({
@@ -691,6 +692,11 @@ const AppHrPayrollLedgerRoute = AppHrPayrollLedgerRouteImport.update({
   path: '/ledger',
   getParentRoute: () => AppHrPayrollRoute,
 } as any)
+const AppHrPayrollPayslipsRoute = AppHrPayrollPayslipsRouteImport.update({
+  id: '/payslips',
+  path: '/payslips',
+  getParentRoute: () => AppHrPayrollRoute,
+} as any)
 const AppHrPayrollRunsRunIdRoute = AppHrPayrollRunsRunIdRouteImport.update({
   id: '/runs/$runId',
   path: '/runs/$runId',
@@ -809,6 +815,7 @@ export interface FileRoutesByFullPath {
   '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
   '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesByTo {
@@ -923,6 +930,7 @@ export interface FileRoutesByTo {
   '/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
   '/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
   '/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRoutesById {
@@ -1039,6 +1047,7 @@ export interface FileRoutesById {
   '/_app/hr/payroll/adjustments': typeof AppHrPayrollAdjustmentsRoute
   '/_app/hr/payroll/components': typeof AppHrPayrollComponentsRoute
   '/_app/hr/payroll/ledger': typeof AppHrPayrollLedgerRoute
+  '/_app/hr/payroll/payslips': typeof AppHrPayrollPayslipsRoute
   '/_app/hr/payroll/runs/$runId': typeof AppHrPayrollRunsRunIdRoute
 }
 export interface FileRouteTypes {
@@ -1155,6 +1164,7 @@ export interface FileRouteTypes {
     | '/hr/payroll/adjustments'
     | '/hr/payroll/components'
     | '/hr/payroll/ledger'
+    | '/hr/payroll/payslips'
     | '/hr/payroll/runs/$runId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -1269,6 +1279,7 @@ export interface FileRouteTypes {
     | '/hr/payroll/adjustments'
     | '/hr/payroll/components'
     | '/hr/payroll/ledger'
+    | '/hr/payroll/payslips'
     | '/hr/payroll/runs/$runId'
   id:
     | '__root__'
@@ -1384,6 +1395,7 @@ export interface FileRouteTypes {
     | '/_app/hr/payroll/adjustments'
     | '/_app/hr/payroll/components'
     | '/_app/hr/payroll/ledger'
+    | '/_app/hr/payroll/payslips'
     | '/_app/hr/payroll/runs/$runId'
   fileRoutesById: FileRoutesById
 }
@@ -2179,6 +2191,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppHrPayrollLedgerRouteImport
       parentRoute: typeof AppHrPayrollRoute
     }
+    '/_app/hr/payroll/payslips': {
+      id: '/_app/hr/payroll/payslips'
+      path: '/payslips'
+      fullPath: '/hr/payroll/payslips'
+      preLoaderRoute: typeof AppHrPayrollPayslipsRouteImport
+      parentRoute: typeof AppHrPayrollRoute
+    }
     '/_app/hr/payroll/runs/$runId': {
       id: '/_app/hr/payroll/runs/$runId'
       path: '/runs/$runId'
@@ -2239,6 +2258,7 @@ interface AppHrPayrollRouteChildren {
   AppHrPayrollAdjustmentsRoute: typeof AppHrPayrollAdjustmentsRoute
   AppHrPayrollComponentsRoute: typeof AppHrPayrollComponentsRoute
   AppHrPayrollLedgerRoute: typeof AppHrPayrollLedgerRoute
+  AppHrPayrollPayslipsRoute: typeof AppHrPayrollPayslipsRoute
   AppHrPayrollRunsRunIdRoute: typeof AppHrPayrollRunsRunIdRoute
 }
 
@@ -2246,6 +2266,7 @@ const AppHrPayrollRouteChildren: AppHrPayrollRouteChildren = {
   AppHrPayrollAdjustmentsRoute: AppHrPayrollAdjustmentsRoute,
   AppHrPayrollComponentsRoute: AppHrPayrollComponentsRoute,
   AppHrPayrollLedgerRoute: AppHrPayrollLedgerRoute,
+  AppHrPayrollPayslipsRoute: AppHrPayrollPayslipsRoute,
   AppHrPayrollRunsRunIdRoute: AppHrPayrollRunsRunIdRoute,
 }
 

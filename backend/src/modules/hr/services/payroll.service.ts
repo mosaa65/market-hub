@@ -437,6 +437,38 @@ export class PayrollService {
   }
 
   /**
+   * كشوف رواتب التشغيلة (FR-PAY-9): بيان لكل موظف بمكوّناته وبياناته البنكية.
+   * متاح للمعتمد/المصروف أيضاً — الكشف يعكس ما تم ترحيله فعلاً، لا يعيد حسابه.
+   */
+  async listPayslips(session: ServerSession, runId: string) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.salary.view");
+      const run = await this.repo.getRun(tx, runId);
+      if (!run) throw new NotFoundError("payroll_run", runId);
+
+      const lines = await this.repo.listLines(tx, runId);
+      const components = await this.repo.listLineComponentsForRun(tx, runId);
+      const employees = await this.repo.payslipEmployeeInfo(tx, runId);
+
+      const employeeByLine = new Map(employees.map((e) => [e.line_id, e]));
+      const componentsByLine = new Map<string, Array<(typeof components)[number]>>();
+      for (const component of components) {
+        const bucket = componentsByLine.get(component.line_id);
+        if (bucket) bucket.push(component);
+        else componentsByLine.set(component.line_id, [component]);
+      }
+
+      const payslips = lines.map((line) => ({
+        line,
+        employee: employeeByLine.get(line.id) ?? null,
+        components: componentsByLine.get(line.id) ?? [],
+      }));
+
+      return { run, payslips };
+    });
+  }
+
+  /**
    * الترحيل المحاسبي انتقل إلى PayrollPostingService (المرحلة 6) عبر
    * POST /hr/payroll/runs/:id/post. لا يوجد مسار احتياطي هنا — الرفض الصريح
    * أدناه يمنع أي استدعاء قديم من "النجاح" بلا قيد.

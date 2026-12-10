@@ -230,6 +230,18 @@ export interface HrShift {
   notes: string | null;
 }
 
+export interface HrShiftAssignment {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  shift_id: string;
+  shift_name: string;
+  effective_from: string;
+  effective_to: string | null;
+  notes: string | null;
+}
+
 export interface HrHoliday {
   id: string;
   holiday_date: string;
@@ -437,6 +449,7 @@ export interface HrPayrollLine {
 
 export interface HrPayrollLineComponent {
   id: string;
+  line_id?: string;
   component_code: string;
   component_name: string;
   component_type: ComponentType;
@@ -446,6 +459,28 @@ export interface HrPayrollLineComponent {
   amount: number;
   source: string;
   account_code: string | null;
+}
+
+export interface HrPayslipEmployee {
+  line_id: string;
+  employee_id: string;
+  employee_code: string;
+  full_name_ar: string;
+  full_name_en: string | null;
+  national_id: string | null;
+  department_name: string | null;
+  position_name: string | null;
+  branch_name: string | null;
+  bank_name: string | null;
+  iban: string | null;
+  bank_account: string | null;
+  hire_date: string | null;
+}
+
+export interface HrPayslip {
+  line: HrPayrollLine;
+  employee: HrPayslipEmployee | null;
+  components: HrPayrollLineComponent[];
 }
 
 export interface HrPayrollException {

@@ -520,6 +520,70 @@ export class PayrollRepository {
     }));
   }
 
+  /** كل مكوّنات كل أسطر التشغيلة في استعلام واحد (لكشوف الرواتب). */
+  async listLineComponentsForRun(
+    tx: PoolClient,
+    runId: string,
+  ): Promise<Array<LineComponentRow & { line_id: string }>> {
+    const { rows } = await tx.query(
+      `SELECT c.id, c.line_id, c.component_code, c.component_name,
+              c.component_type::text AS component_type, c.calc::text AS calc,
+              c.quantity, c.rate, c.amount, c.source, c.account_code
+         FROM public.hr_payroll_line_components c
+         JOIN public.hr_payroll_lines l ON l.id = c.line_id
+        WHERE l.run_id = $1::uuid
+        ORDER BY c.component_type, c.component_code`,
+      [runId],
+    );
+    return rows.map((r) => ({
+      ...r,
+      quantity: num(r.quantity),
+      rate: num(r.rate),
+      amount: num(r.amount) ?? 0,
+    }));
+  }
+
+  /**
+   * بيانات الطباعة لكشف راتب: الموظف + الفرع + بيانات البنك.
+   * لا تُعاد رواتب/مكوّنات هنا — تُقرأ من hr_payroll_lines الملتقطة وقت الحساب.
+   */
+  async payslipEmployeeInfo(
+    tx: PoolClient,
+    runId: string,
+  ): Promise<
+    Array<{
+      line_id: string;
+      employee_id: string;
+      employee_code: string;
+      full_name_ar: string;
+      full_name_en: string | null;
+      national_id: string | null;
+      department_name: string | null;
+      position_name: string | null;
+      branch_name: string | null;
+      bank_name: string | null;
+      iban: string | null;
+      bank_account: string | null;
+      hire_date: string | null;
+    }>
+  > {
+    const { rows } = await tx.query(
+      `SELECT l.id AS line_id, e.id AS employee_id, e.employee_code, e.full_name_ar,
+              e.full_name_en, e.national_id, e.bank_name, e.iban, e.bank_account,
+              e.hire_date::text AS hire_date,
+              d.name_ar AS department_name, p.name_ar AS position_name,
+              w.name AS branch_name
+         FROM public.hr_payroll_lines l
+         JOIN public.hr_employees e ON e.id = l.employee_id
+         LEFT JOIN public.hr_departments d ON d.id = e.department_id
+         LEFT JOIN public.hr_positions p ON p.id = e.position_id
+         LEFT JOIN public.warehouses w ON w.id = e.branch_id
+        WHERE l.run_id = $1::uuid`,
+      [runId],
+    );
+    return rows;
+  }
+
   /* ------------------- معطيات الحساب لكل موظف ------------------- */
 
   /**

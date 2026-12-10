@@ -5,7 +5,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { nestApi } from "@/lib/api/nest-client";
-import type { HrAttendanceFilters, HrAttendanceInput, HrHoliday, HrShift } from "@/lib/hr/types";
+import type {
+  HrAttendanceFilters,
+  HrAttendanceInput,
+  HrHoliday,
+  HrShift,
+  HrShiftAssignment,
+} from "@/lib/hr/types";
 import { hrKeys } from "@/hooks/use-hr";
 
 function errorMessage(error: unknown): string {
@@ -15,6 +21,8 @@ function errorMessage(error: unknown): string {
 
 export const attendanceKeys = {
   shifts: () => [...hrKeys.all, "shifts"] as const,
+  shiftAssignments: (filters: { employee_id?: string; shift_id?: string; active_on?: string }) =>
+    [...hrKeys.all, "shift-assignments", filters] as const,
   holidays: (year?: number) => [...hrKeys.all, "holidays", year ?? "all"] as const,
   days: (filters: HrAttendanceFilters) => [...hrKeys.all, "attendance", filters] as const,
   overtime: (filters: { from?: string; to?: string; status?: string }) =>
@@ -52,6 +60,50 @@ export function useHrShiftMutations() {
     onError: (error) => toast.error(errorMessage(error)),
   });
   return { save, remove };
+}
+
+/* --------------------------- إسناد الورديات --------------------------- */
+
+export function useHrShiftAssignments(
+  filters: { employee_id?: string; shift_id?: string; active_on?: string } = {},
+) {
+  return useQuery({
+    queryKey: attendanceKeys.shiftAssignments(filters),
+    queryFn: () => nestApi.hr.listShiftAssignments(filters),
+    select: (data) => data.assignments,
+    staleTime: 30_000,
+  });
+}
+
+export function useHrShiftAssignmentMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => qc.invalidateQueries({ queryKey: [...hrKeys.all, "shift-assignments"] });
+
+  const assign = useMutation({
+    mutationFn: (dto: {
+      employee_id: string;
+      shift_id: string;
+      effective_from: string;
+      effective_to?: string | null;
+      notes?: string | null;
+    }) => nestApi.hr.assignShift(dto),
+    onSuccess: () => {
+      invalidate();
+      toast.success("تم إسناد الوردية");
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => nestApi.hr.deleteShiftAssignment(id),
+    onSuccess: () => {
+      invalidate();
+      toast.success("تم إلغاء الإسناد");
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+
+  return { assign, remove };
 }
 
 /* ------------------------------ العطلات ------------------------------ */

@@ -30,10 +30,12 @@ import type {
   HrPayrollLineComponent,
   HrPayrollPeriod,
   HrPayrollRun,
+  HrPayslip,
   HrPosition,
   HrSalaryComponent,
   HrSettings,
   HrShift,
+  HrShiftAssignment,
   HrPayrollJournalResponse,
   HrPostPayrollRunResult,
   HrReversePayrollRunResult,
@@ -1805,6 +1807,8 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+
+    getBackupStatus: () => request<{ ok: true; status: any }>("reports/backup-status"),
   },
 
   // HR Domain — الموارد البشرية
@@ -1918,6 +1922,32 @@ export const nestApi = {
         body: JSON.stringify(dto),
       }),
     deleteShift: (id: string) => request<{ ok: true }>(`hr/shifts/${id}`, { method: "DELETE" }),
+
+    listShiftAssignments: (
+      filters: { employee_id?: string; shift_id?: string; active_on?: string } = {},
+    ) => {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(filters)) {
+        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
+      }
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return request<{ ok: true; assignments: HrShiftAssignment[] }>(
+        `hr/shift-assignments${suffix}`,
+      );
+    },
+    assignShift: (dto: {
+      employee_id: string;
+      shift_id: string;
+      effective_from: string;
+      effective_to?: string | null;
+      notes?: string | null;
+    }) =>
+      request<{ ok: true; id: string }>("hr/shift-assignments", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+    deleteShiftAssignment: (id: string) =>
+      request<{ ok: true }>(`hr/shift-assignments/${id}`, { method: "DELETE" }),
 
     listHolidays: (year?: number) =>
       request<{ ok: true; holidays: HrHoliday[] }>(`hr/holidays${year ? `?year=${year}` : ""}`),
@@ -2078,6 +2108,10 @@ export const nestApi = {
       request<{ ok: true; run: HrPayrollRun; lines: HrPayrollLine[] }>(`hr/payroll/runs/${id}`),
     getPayrollLine: (lineId: string) =>
       request<{ ok: true; components: HrPayrollLineComponent[] }>(`hr/payroll/lines/${lineId}`),
+    getPayrollPayslips: (runId: string) =>
+      request<{ ok: true; run: HrPayrollRun; payslips: HrPayslip[] }>(
+        `hr/payroll/runs/${runId}/payslips`,
+      ),
     createPayrollRun: (dto: { period_id: string; notes?: string | null }) =>
       request<{ ok: true; id: string; runNumber: string; workingDays: number }>("hr/payroll/runs", {
         method: "POST",

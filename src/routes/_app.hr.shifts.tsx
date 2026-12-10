@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
-import { Clock, Pencil, Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { CalendarRange, Clock, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -15,8 +15,17 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { QuantityInput } from "@/components/ui/quantity-input";
-import { useHrShiftMutations, useHrShifts } from "@/hooks/use-hr-attendance";
-import type { HrShift } from "@/lib/hr/types";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { Spinner, EmptyState } from "@/components/ui/feedback";
+import {
+  useHrShiftAssignments,
+  useHrShiftAssignmentMutations,
+  useHrShiftMutations,
+  useHrShifts,
+} from "@/hooks/use-hr-attendance";
+import { useHrEmployees } from "@/hooks/use-hr-employees";
+import { formatFormalDate } from "@/lib/format-preferences";
+import type { HrShift, HrShiftAssignment } from "@/lib/hr/types";
 
 export const Route = createFileRoute("/_app/hr/shifts")({
   head: () => ({ meta: [{ title: "الورديات — Vortex ERP" }] }),
@@ -53,6 +62,24 @@ const EMPTY: FormState = {
 };
 
 function ShiftsPage() {
+  const [tab, setTab] = useState<"shifts" | "roster">("shifts");
+  const { t } = useI18n();
+  return (
+    <div className="space-y-6">
+      <SegmentedTabs
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "shifts", label: t("hr.shifts.title") },
+          { value: "roster", label: t("hr.roster.title") },
+        ]}
+      />
+      {tab === "shifts" ? <ShiftsTab /> : <ShiftRosterTab />}
+    </div>
+  );
+}
+
+function ShiftsTab() {
   const { t } = useI18n();
   const { data: rows = [], isLoading, error, refetch } = useHrShifts();
   const { save, remove } = useHrShiftMutations();
@@ -348,6 +375,235 @@ function ShiftsPage() {
       >
         <p className="text-sm text-muted-foreground">{t("common.confirm_delete")}</p>
         <p className="mt-2 font-medium">{confirmDelete?.name_ar}</p>
+      </Modal>
+    </div>
+  );
+}
+
+/* ============================ جدول الورديات (الإسنادات) ============================ */
+
+function ShiftRosterTab() {
+  const { t } = useI18n();
+  const { data: shifts = [] } = useHrShifts();
+  const { data: employeesData } = useHrEmployees({ status: "ACTIVE" });
+  const employees = useMemo(() => employeesData?.employees ?? [], [employeesData]);
+  const { data: assignments = [], isLoading, error, refetch } = useHrShiftAssignments();
+  const { assign, remove } = useHrShiftAssignmentMutations();
+
+  const [open, setOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<HrShiftAssignment | null>(null);
+  const [employeeId, setEmployeeId] = useState("");
+  const [shiftId, setShiftId] = useState("");
+  const [from, setFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [to, setTo] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const employeeOptions = useMemo(
+    () => employees.map((e) => ({ id: e.id, label: `${e.employee_code} — ${e.full_name_ar}` })),
+    [employees],
+  );
+
+  function openNew() {
+    setEmployeeId("");
+    setShiftId(shifts.find((s) => s.is_active)?.id ?? "");
+    setFrom(new Date().toISOString().slice(0, 10));
+    setTo("");
+    setNotes("");
+    setOpen(true);
+  }
+
+  const columns: DataTableColumn<HrShiftAssignment>[] = [
+    {
+      key: "employee",
+      header: t("hr.roster.employee"),
+      sortable: true,
+      cell: (row) => (
+        <div className="flex items-center gap-2">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-primary">
+            <CalendarRange className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate font-medium">{row.employee_name}</p>
+            <p className="truncate text-caption text-muted-foreground">{row.employee_code}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "shift",
+      header: t("hr.roster.shift"),
+      cell: (row) => <span className="font-medium">{row.shift_name}</span>,
+    },
+    {
+      key: "period",
+      header: t("hr.roster.period"),
+      cell: (row) => (
+        <span className="text-xs tabular-nums">
+          {formatFormalDate(row.effective_from)} —{" "}
+          {row.effective_to ? formatFormalDate(row.effective_to) : t("hr.roster.open_ended")}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      header: t("common.actions"),
+      align: "end",
+      cell: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          <IconButton
+            ariaLabel={t("common.delete")}
+            variant="danger"
+            icon={<Trash2 className="size-4" />}
+            onClick={() => setConfirmDelete(row)}
+          />
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title={t("hr.roster.title")}
+        subtitle={t("hr.roster.subtitle")}
+        actions={
+          <Button onClick={openNew} disabled={!shifts.length || !employees.length}>
+            <UserPlus className="size-4" />
+            {t("hr.roster.assign")}
+          </Button>
+        }
+      />
+
+      <ListPage
+        columns={columns}
+        rows={assignments}
+        rowKey={(r) => r.id}
+        loading={isLoading}
+        error={error instanceof Error ? error : null}
+        onRetry={() => void refetch()}
+        empty={{
+          title: t("hr.roster.empty"),
+          icon: <CalendarRange className="size-5" />,
+          action: (
+            <Button size="sm" onClick={openNew} disabled={!shifts.length || !employees.length}>
+              <UserPlus className="size-4" />
+              {t("hr.roster.assign")}
+            </Button>
+          ),
+        }}
+      />
+
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t("hr.roster.assign")}
+        size="md"
+        footer={
+          <FormActions
+            cancel={
+              <Button variant="outline" onClick={() => setOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+            }
+            submit={
+              <Button
+                loading={assign.isPending}
+                onClick={() => {
+                  if (!employeeId || !shiftId || !from) return;
+                  assign.mutate(
+                    {
+                      employee_id: employeeId,
+                      shift_id: shiftId,
+                      effective_from: from,
+                      effective_to: to || null,
+                      notes: notes.trim() || null,
+                    },
+                    { onSuccess: () => setOpen(false) },
+                  );
+                }}
+              >
+                {t("common.save")}
+              </Button>
+            }
+          />
+        }
+      >
+        <FormSection title={t("hr.roster.title")}>
+          <FormGrid cols={2}>
+            <FormField label={t("hr.roster.employee")} required>
+              <select
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+              >
+                <option value="">— {t("hr.roster.employee")} —</option>
+                {employeeOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label={t("hr.roster.shift")} required>
+              <select
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={shiftId}
+                onChange={(e) => setShiftId(e.target.value)}
+              >
+                <option value="">— {t("hr.roster.shift")} —</option>
+                {shifts
+                  .filter((s) => s.is_active)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name_ar} ({s.start_time}–{s.end_time})
+                    </option>
+                  ))}
+              </select>
+            </FormField>
+            <FormField label={t("hr.roster.from")} required>
+              <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} dir="ltr" />
+            </FormField>
+            <FormField label={t("hr.roster.to")}>
+              <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} dir="ltr" />
+            </FormField>
+            <FormField label={t("common.notes")} className="sm:col-span-2">
+              <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
+            </FormField>
+          </FormGrid>
+        </FormSection>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        title={t("common.confirm_delete")}
+        size="sm"
+        footer={
+          <FormActions
+            cancel={
+              <Button variant="outline" onClick={() => setConfirmDelete(null)}>
+                {t("common.cancel")}
+              </Button>
+            }
+            submit={
+              <Button
+                variant="destructive"
+                loading={remove.isPending}
+                onClick={() => {
+                  if (confirmDelete)
+                    remove.mutate(confirmDelete.id, { onSuccess: () => setConfirmDelete(null) });
+                }}
+              >
+                {t("common.delete")}
+              </Button>
+            }
+          />
+        }
+      >
+        <p className="text-sm text-muted-foreground">{t("common.confirm_delete")}</p>
+        <p className="mt-2 font-medium">
+          {confirmDelete?.employee_name} — {confirmDelete?.shift_name}
+        </p>
       </Modal>
     </div>
   );

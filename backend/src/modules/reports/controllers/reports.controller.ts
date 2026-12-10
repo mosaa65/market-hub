@@ -31,4 +31,11 @@ export class ReportsController {
     const statement = await this.reportsService.getSupplierStatement(session, dto);
     return { ok: true, statement };
   }
+
+  @Get("backup-status")
+  @ApiOperation({ summary: "حالة العامل والسجل الفعلي للنسخ الاحتياطي" })
+  async getBackupStatus(@CurrentUser() session: ServerSession) {
+    const status = await this.reportsService.getBackupStatus(session);
+    return { ok: true, status };
+  }
 }

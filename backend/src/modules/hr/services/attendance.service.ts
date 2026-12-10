@@ -81,6 +81,75 @@ export class AttendanceService {
     });
   }
 
+  /* ============================ إسناد الورديات ============================ */
+
+  async listShiftAssignments(
+    session: ServerSession,
+    filters: { employee_id?: string; shift_id?: string; active_on?: string },
+  ) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.attendance.record");
+      const rows = await this.repo.listShiftAssignments(tx, {
+        employeeId: filters.employee_id,
+        shiftId: filters.shift_id,
+        activeOn: filters.active_on,
+      });
+      return { assignments: rows };
+    });
+  }
+
+  async assignShift(session: ServerSession, input: AssignShiftDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.attendance.approve");
+
+      if (input.effective_to && input.effective_to < input.effective_from) {
+        throw new ValidationError("تاريخ نهاية الإسناد لا يمكن أن يسبق بدايته");
+      }
+
+      const overlaps = await this.repo.shiftAssignmentOverlaps(tx, {
+        employeeId: input.employee_id,
+        effectiveFrom: input.effective_from,
+        effectiveTo: input.effective_to ?? null,
+      });
+      if (overlaps) {
+        throw new ConflictError("يوجد إسناد وردية آخر يتقاطع مع الفترة المحددة لهذا الموظف");
+      }
+
+      const id = await this.repo.insertShiftAssignment(tx, session.userId, {
+        employee_id: input.employee_id,
+        shift_id: input.shift_id,
+        effective_from: input.effective_from,
+        effective_to: input.effective_to ?? null,
+        notes: input.notes?.trim() || null,
+      });
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'hr.shift.assigned', 'hr_shift_assignment', $2::uuid, $3::jsonb)`,
+        [
+          session.userId,
+          id,
+          JSON.stringify({
+            employee_id: input.employee_id,
+            shift_id: input.shift_id,
+            from: input.effective_from,
+            to: input.effective_to ?? null,
+          }),
+        ],
+      );
+
+      return { ok: true as const, id };
+    });
+  }
+
+  async deleteShiftAssignment(session: ServerSession, id: string) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.attendance.approve");
+      await this.repo.deleteShiftAssignment(tx, id);
+      return { ok: true as const };
+    });
+  }
+
   /* ============================ العطلات ============================ */
 
   async listHolidays(session: ServerSession, year?: number) {

@@ -17,6 +17,7 @@ import { ServerSession } from "../../../core/auth/session-context";
 import { AttendanceService } from "../services/attendance.service";
 import {
   UpsertShiftDto,
+  AssignShiftDto,
   UpsertHolidayDto,
   AttendanceListDto,
   SaveAttendanceDto,
@@ -52,6 +53,38 @@ export class AttendanceController {
   @ApiOperation({ summary: "حذف وردية غير مُسندة" })
   async deleteShift(@CurrentUser() session: ServerSession, @Param("id") id: string) {
     return this.attendanceService.deleteShift(session, id);
+  }
+
+  /* ------------------------ إسناد الورديات ------------------------ */
+
+  @Get("shift-assignments")
+  @ApiOperation({ summary: "قائمة إسنادات الورديات (جدول الورديات)" })
+  async listShiftAssignments(
+    @CurrentUser() session: ServerSession,
+    @Query("employee_id") employeeId?: string,
+    @Query("shift_id") shiftId?: string,
+    @Query("active_on") activeOn?: string,
+  ) {
+    const result = await this.attendanceService.listShiftAssignments(session, {
+      employee_id: employeeId,
+      shift_id: shiftId,
+      active_on: activeOn,
+    });
+    return { ok: true, ...result };
+  }
+
+  @Post("shift-assignments")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إسناد وردية لموظف لفترة" })
+  async assignShift(@CurrentUser() session: ServerSession, @Body() dto: AssignShiftDto) {
+    return this.attendanceService.assignShift(session, dto);
+  }
+
+  @Delete("shift-assignments/:id")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "إلغاء إسناد وردية" })
+  async deleteShiftAssignment(@CurrentUser() session: ServerSession, @Param("id") id: string) {
+    return this.attendanceService.deleteShiftAssignment(session, id);
   }
 
   /* ---------------------------- العطلات ---------------------------- */

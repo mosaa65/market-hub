@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
   appendFile,
-  chmod,
   mkdir,
   readFile,
   readdir,
@@ -372,7 +371,6 @@ export class BackupWorker {
 
   async start(): Promise<void> {
     await mkdir(this.config.workDir, { recursive: true, mode: 0o700 });
-    await chmod(this.config.workDir, 0o700);
     this.statePath = path.join(this.config.workDir, ".backup-worker-state.json");
     this.healthPath = path.join(this.config.workDir, ".backup-worker-health.json");
     try {

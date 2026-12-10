@@ -84,6 +84,13 @@ export class PayrollController {
     return { ok: true, ...result };
   }
 
+  @Get("payroll/runs/:id/payslips")
+  @ApiOperation({ summary: "كشوف رواتب التشغيلة (بيانات الطباعة)" })
+  async listPayslips(@CurrentUser() session: ServerSession, @Param("id") id: string) {
+    const result = await this.payrollService.listPayslips(session, id);
+    return { ok: true, ...result };
+  }
+
   @Post("payroll/runs/:id/calculate")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "حساب/إعادة حساب التشغيلة" })
