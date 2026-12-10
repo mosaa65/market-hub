@@ -452,6 +452,81 @@ export type Database = {
           },
         ];
       };
+      payment_due_reminders: {
+        Row: {
+          amount: number;
+          amount_mode: string;
+          baseline_paid: number;
+          cancelled_at: string | null;
+          completed_at: string | null;
+          completed_by: string | null;
+          created_at: string;
+          created_by: string | null;
+          customer_id: string;
+          due_date: string;
+          id: string;
+          invoice_total: number;
+          last_reminded_at: string | null;
+          note: string | null;
+          reminded_count: number;
+          rescheduled_count: number;
+          sales_invoice_id: string;
+          source_document_id: string | null;
+          source_document_number: string | null;
+          source_kind: string;
+          status: string;
+          updated_at: string;
+        };
+        Insert: {
+          amount: number;
+          amount_mode?: string;
+          baseline_paid?: number;
+          cancelled_at?: string | null;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          customer_id?: string;
+          due_date: string;
+          id?: string;
+          invoice_total?: number;
+          last_reminded_at?: string | null;
+          note?: string | null;
+          reminded_count?: number;
+          rescheduled_count?: number;
+          sales_invoice_id: string;
+          source_document_id?: string | null;
+          source_document_number?: string | null;
+          source_kind?: string;
+          status?: string;
+          updated_at?: string;
+        };
+        Update: {
+          amount?: number;
+          amount_mode?: string;
+          baseline_paid?: number;
+          cancelled_at?: string | null;
+          completed_at?: string | null;
+          completed_by?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          customer_id?: string;
+          due_date?: string;
+          id?: string;
+          invoice_total?: number;
+          last_reminded_at?: string | null;
+          note?: string | null;
+          reminded_count?: number;
+          rescheduled_count?: number;
+          sales_invoice_id?: string;
+          source_document_id?: string | null;
+          source_document_number?: string | null;
+          source_kind?: string;
+          status?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       product_batches: {
         Row: {
           batch_number: string;

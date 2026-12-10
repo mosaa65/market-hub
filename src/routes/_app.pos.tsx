@@ -98,6 +98,10 @@ import { PartyPicker } from "@/components/commerce/party-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { useQueryClient } from "@tanstack/react-query";
+import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
+import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
+import type { DueReminderDraft } from "@/lib/payment-reminders/schedule";
 
 export const Route = createFileRoute("/_app/pos")({
   head: () => ({ meta: [{ title: "نقطة البيع — فورتيكس ERP" }] }),
@@ -395,6 +399,9 @@ function POSPage() {
   const [showAdditionalFields, setShowAdditionalFields] = useState(Boolean(note || discount));
   /** Transfer reference — appended to the note on submit; no DB column needed. */
   const [transferRef, setTransferRef] = useState("");
+  /** تذكير موعد سداد المتبقي — يُحفظ بعد صدور الفاتورة فقط. */
+  const [dueReminder, setDueReminder] = useState<DueReminderDraft | null>(null);
+  const reminderQueryClient = useQueryClient();
   const [saleDate, setSaleDate] = useState(todayKey);
 
   // Mobile workspace: catalogue is never mounted behind the cart on phones.
@@ -2253,6 +2260,21 @@ function POSPage() {
         },
       });
 
+      // تذكير الاستحقاق بالمتبقي الفعلي الذي سجله الخادم (بعد الرصيد الدائن).
+      const reminderDraft = dueReminder;
+      setDueReminder(null);
+      if (reminderDraft) {
+        void persistDueReminderAfterSave({
+          draft: reminderDraft,
+          salesInvoiceId: invoiceId,
+          remaining: recordedRemainingDebt,
+          sourceKind: "pos",
+          sourceDocumentNumber: invoiceNumber,
+          isRtl: lang === "ar",
+          queryClient: reminderQueryClient,
+        });
+      }
+
       const printSettings = getUnifiedPrintSettings();
       const printOverride = printSettings.overrides.customer_invoice;
       const printBehavior = printOverride?.behavior ?? printSettings.behavior;
@@ -3521,6 +3543,20 @@ function POSPage() {
                   />
                 )}
               </div>
+
+              <DueReminderControl
+                value={dueReminder}
+                onChange={setDueReminder}
+                remaining={remainingDebt}
+                eligible={
+                  Boolean(selectedCustomer) &&
+                  !selectedCustomer?.is_system &&
+                  (isSplitPayment ? splitPayment.isPayable : singlePayment.isPayable)
+                }
+                customerName={selectedCustomer?.name}
+                isRtl={lang === "ar"}
+                disabled={loading}
+              />
 
               <div>
                 <button

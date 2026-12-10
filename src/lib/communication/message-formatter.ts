@@ -325,6 +325,7 @@ function resolveEffectiveStyle(
     case "milling_delivery":
       return settings.moduleStyles.milling_custody || settings.defaultStyle;
     case "debt_reminder":
+    case "payment_due_reminder":
     case "statement_share":
     case "general_customer_notice":
       return settings.moduleStyles.debts_statements || settings.defaultStyle;
@@ -343,6 +344,10 @@ interface ResolvedMessageData {
   icon: string;
   documentTypeLabel: string;
   referenceNumber?: string | null;
+  /** عنوان سطر المرجع؛ الافتراضي «رقم السند». */
+  referenceLabel?: string | null;
+  /** عنوان سطر التاريخ؛ الافتراضي «التاريخ». */
+  dateLabel?: string | null;
   secondaryReferenceLabel?: string | null;
   secondaryReferenceNumber?: string | null;
   partyLabel?: string | null;
@@ -873,6 +878,152 @@ function extractMessageData(
       };
     }
 
+    case "payment_due_reminder": {
+      const due = context.dueReminder;
+      const days = Number(due?.daysUntilDue ?? 0);
+      const isOverdue = days < 0;
+      const isToday = days === 0;
+      const isMilling = due?.sourceKind === "milling";
+      const title = ar
+        ? isOverdue
+          ? "تذكير بموعد سداد فات أوانه"
+          : isToday
+            ? "تذكير بموعد السداد اليوم"
+            : "تذكير بموعد سداد قريب"
+        : isOverdue
+          ? "Overdue payment reminder"
+          : isToday
+            ? "Payment due today"
+            : "Upcoming payment reminder";
+      const icon = isOverdue ? "⏰" : "🔔";
+      const ref = invoice?.invoiceNumber;
+      const dueDateText = due?.dueDate ? safeFormatDate(due.dueDate, language) : null;
+      const amountDue = Number(due?.amountDue ?? invoice?.remaining ?? 0);
+      const docLabel = ar
+        ? isMilling
+          ? "أجور الطحن"
+          : "الفاتورة"
+        : isMilling
+          ? "milling fees"
+          : "invoice";
+
+      const relative = ar
+        ? isOverdue
+          ? `متأخر ${Math.abs(days)} ${Math.abs(days) === 1 ? "يوم" : Math.abs(days) === 2 ? "يومان" : Math.abs(days) <= 10 ? "أيام" : "يوماً"}`
+          : isToday
+            ? "اليوم"
+            : days === 1
+              ? "غداً"
+              : `بعد ${days} ${days === 2 ? "يومين" : days <= 10 ? "أيام" : "يوماً"}`
+        : isOverdue
+          ? `${Math.abs(days)} day(s) overdue`
+          : isToday
+            ? "today"
+            : `in ${days} day(s)`;
+
+      const financialSummary: Array<{ label: string; value: string }> = [];
+      if (fields.showPrices) {
+        financialSummary.push({
+          label: ar ? "المبلغ المستحق في الموعد" : "Amount due",
+          value: amount(amountDue),
+        });
+        if (invoice?.total != null) {
+          financialSummary.push({
+            label: ar ? `إجمالي ${docLabel}` : "Invoice total",
+            value: amount(invoice.total),
+          });
+        }
+        if (invoice?.paid != null && Number(invoice.paid) > 0) {
+          financialSummary.push({ label: ar ? "المدفوع" : "Paid", value: amount(invoice.paid) });
+        }
+        if (
+          fields.showBalances &&
+          invoice?.remaining != null &&
+          !balancesMatch(invoice.remaining, amountDue)
+        ) {
+          financialSummary.push({
+            label: ar ? "إجمالي المتبقي على الفاتورة" : "Invoice balance",
+            value: amount(invoice.remaining),
+          });
+        }
+      }
+      if (dueDateText) {
+        financialSummary.push({
+          label: ar ? "تاريخ الاستحقاق" : "Due date",
+          value: `${dueDateText} (${relative})`,
+        });
+      }
+
+      const accountBalance =
+        fields.showBalances &&
+        customer?.balance != null &&
+        Number(customer.balance) > 0 &&
+        !balancesMatch(customer.balance, amountDue) &&
+        !balancesMatch(customer.balance, invoice?.remaining)
+          ? amount(customer.balance)
+          : null;
+
+      const invoiceItems = fields.showInvoiceItems
+        ? (invoice?.lines ?? []).map((line) => {
+            const quantity = number(line.quantity, language);
+            const unit = safeLine(line.unit);
+            const lineTotal = fields.showItemPrices && line.total != null ? amount(line.total) : "";
+            const quantityText = fields.showQuantities
+              ? `${quantity}${unit ? ` ${unit}` : ""}`
+              : "";
+            const details = [quantityText, lineTotal].filter(Boolean).join(" — ");
+            return `• ${safeLine(line.name)}${details ? `: ${details}` : ""}`;
+          })
+        : [];
+      const contentSections = invoiceItems.length
+        ? [
+            {
+              title: ar ? `🧾 *تفاصيل ${docLabel}:*` : "🧾 *Invoice details:*",
+              lines: invoiceItems,
+            },
+          ]
+        : [];
+
+      const refText = ref ? (ar ? ` رقم ${ref}` : ` #${ref}`) : "";
+      const isFull = due?.mode !== "partial";
+      const whatAr = fields.showPrices
+        ? isFull
+          ? `المبلغ المتبقي ${amount(amountDue)} على ${docLabel}${refText}`
+          : `مبلغ ${amount(amountDue)} من المتبقي على ${docLabel}${refText}`
+        : `المتبقي على ${docLabel}${refText}`;
+      const whatEn = fields.showPrices
+        ? `${amount(amountDue)} on ${docLabel}${refText}`
+        : `the balance on ${docLabel}${refText}`;
+      const introduction = ar
+        ? isOverdue
+          ? `نذكّركم بلطف أن موعد سداد ${whatAr} كان بتاريخ ${dueDateText ?? "—"}، نرجو التكرم بالسداد أو التواصل معنا لترتيب موعد مناسب.`
+          : isToday
+            ? `نذكّركم بأن اليوم هو الموعد المتفق عليه لسداد ${whatAr}. شاكرين لكم التزامكم.`
+            : `نذكّركم بالموعد المتفق عليه لسداد ${whatAr} بتاريخ ${dueDateText ?? "—"} (${relative}).`
+        : isOverdue
+          ? `A friendly reminder that ${whatEn} was due on ${dueDateText ?? "—"}. Please settle it or contact us.`
+          : isToday
+            ? `Today is the agreed date to settle ${whatEn}. Thank you.`
+            : `A reminder that ${whatEn} is due on ${dueDateText ?? "—"} (${relative}).`;
+
+      const compactSummary = introduction;
+
+      return {
+        title,
+        icon,
+        documentTypeLabel: title,
+        referenceNumber: ref,
+        referenceLabel: ar ? (isMilling ? "رقم فاتورة الأجور" : "رقم الفاتورة") : "Invoice no.",
+        dateStr: safeFormatDate(invoice?.date, language),
+        dateLabel: ar ? "تاريخ الفاتورة" : "Invoice date",
+        introduction,
+        contentSections,
+        financialSummary,
+        accountBalance,
+        compactSummary,
+      };
+    }
+
     case "payment_request":
     case "debt_reminder": {
       const isRequest = context.event === "payment_request";
@@ -1185,7 +1336,7 @@ export function formatConfiguredMessage(
       parts.push(`${data.partyLabel || (ar ? "العميل" : "Customer")}: ${compactParty}`);
     }
     if (fields.showDates && data.dateStr) {
-      parts.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
+      parts.push(`${data.dateLabel || (ar ? "التاريخ" : "Date")}: ${data.dateStr}`);
     }
     if (data.statusStr && fields.showBalances) {
       parts.push(
@@ -1249,7 +1400,9 @@ export function formatConfiguredMessage(
 
     const metaLines: string[] = [];
     if (fields.showReferences && data.referenceNumber) {
-      metaLines.push(`${ar ? "رقم المرجع" : "Ref no."}: ${data.referenceNumber}`);
+      metaLines.push(
+        `${data.referenceLabel || (ar ? "رقم المرجع" : "Ref no.")}: ${data.referenceNumber}`,
+      );
     }
     if (fields.showReferences && data.secondaryReferenceNumber) {
       metaLines.push(
@@ -1261,7 +1414,7 @@ export function formatConfiguredMessage(
       metaLines.push(`${data.partyLabel || (ar ? "العميل" : "Customer")}: ${standardParty}`);
     }
     if (fields.showDates && data.dateStr) {
-      metaLines.push(`${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
+      metaLines.push(`${data.dateLabel || (ar ? "التاريخ" : "Date")}: ${data.dateStr}`);
     }
     if (data.statusStr && fields.showBalances) {
       metaLines.push(
@@ -1292,7 +1445,9 @@ export function formatConfiguredMessage(
           ? `*${ar ? "تفاصيل سند المورد" : "Supplier details"}*`
           : context.event === "expense_voucher_share"
             ? `*${ar ? "تفاصيل المصروف" : "Expense details"}*`
-            : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
+            : context.event === "payment_due_reminder"
+              ? `*${ar ? "تفاصيل الاستحقاق" : "Due details"}*`
+              : `*${ar ? "البيانات المالية" : "Financial summary"}*`,
       );
       for (const f of data.financialSummary) {
         blocks.push(`• ${f.label}: ${f.value}`);
@@ -1358,7 +1513,9 @@ export function formatConfiguredMessage(
 
   // Key Header Fields with distinct Emojis
   if (fields.showReferences && data.referenceNumber) {
-    sections.push(`🔢 ${ar ? "رقم السند" : "Ref no."}: ${data.referenceNumber}`);
+    sections.push(
+      `🔢 ${data.referenceLabel || (ar ? "رقم السند" : "Ref no.")}: ${data.referenceNumber}`,
+    );
   }
   if (fields.showReferences && data.secondaryReferenceNumber) {
     sections.push(
@@ -1370,7 +1527,7 @@ export function formatConfiguredMessage(
     sections.push(`👤 ${data.partyLabel || (ar ? "العميل" : "Customer")}: ${detailedParty}`);
   }
   if (fields.showDates && data.dateStr) {
-    sections.push(`📅 ${ar ? "التاريخ" : "Date"}: ${data.dateStr}`);
+    sections.push(`📅 ${data.dateLabel || (ar ? "التاريخ" : "Date")}: ${data.dateStr}`);
   }
   if (data.statusStr && fields.showBalances) {
     // حالة السداد تحمل رمزها (✅/🟡/🔴) فيصير هو رمز السطر بدل تكرار رمزين.
@@ -1417,9 +1574,13 @@ export function formatConfiguredMessage(
             ? ar
               ? "💳 *تفاصيل المصروف:*"
               : "💳 *Expense details:*"
-            : ar
-              ? "💳 *بيانات الفاتورة:*"
-              : "💳 *Invoice details:*";
+            : context.event === "payment_due_reminder"
+              ? ar
+                ? "📌 *تفاصيل الاستحقاق:*"
+                : "📌 *Due details:*"
+              : ar
+                ? "💳 *بيانات الفاتورة:*"
+                : "💳 *Invoice details:*";
     sections.push(finTitle);
     for (const f of data.financialSummary) {
       sections.push(`• ${f.label}: ${f.value}`);

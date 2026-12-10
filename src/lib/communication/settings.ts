@@ -81,6 +81,7 @@ export const DEFAULT_COMMUNICATION_SETTINGS: CommunicationSettings = {
     payment_received: true,
     payment_request: true,
     debt_reminder: true,
+    payment_due_reminder: true,
     invoice_created: true,
     invoice_share: true,
     purchase_invoice_share: true,

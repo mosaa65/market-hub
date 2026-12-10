@@ -304,6 +304,7 @@ const EVENT_GROUPS: Array<{
       { key: "payment_received", ar: "استلام دفعة", en: "Payment receipt" },
       { key: "payment_request", ar: "طلب سداد", en: "Payment request" },
       { key: "debt_reminder", ar: "تذكير بالرصيد", en: "Balance reminder" },
+      { key: "payment_due_reminder", ar: "تذكير موعد استحقاق", en: "Due date reminder" },
       { key: "statement_share", ar: "ملخص كشف الحساب", en: "Statement summary" },
     ],
   },

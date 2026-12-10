@@ -16,6 +16,7 @@ export const COMMUNICATION_EVENT_TYPES = [
   "payment_received",
   "payment_request",
   "debt_reminder",
+  "payment_due_reminder",
   "invoice_created",
   "invoice_share",
   "purchase_invoice_share",
@@ -164,6 +165,23 @@ export interface ExpenseContext {
   description?: string | null;
 }
 
+/** موعد سداد متفق عليه لمتبقي فاتورة (تذكير الاستحقاق). */
+export interface DueReminderContext {
+  /** تاريخ الاستحقاق YYYY-MM-DD. */
+  dueDate: string;
+  /** المبلغ المستحق الآن من هذا الوعد (بعد خصم ما حُصّل منذ إنشائه). */
+  amountDue: number;
+  /** المبلغ الأصلي المتفق عليه. */
+  promisedAmount: number;
+  /** كامل المتبقي أم جزء منه. */
+  mode: "full" | "partial";
+  /** الأيام حتى الاستحقاق؛ سالب = متأخر. */
+  daysUntilDue: number;
+  /** مصدر الفاتورة لعنوان أوضح (أجور الطحن مثلاً). */
+  sourceKind?: "sales_invoice" | "pos" | "milling";
+  sourceDocumentNumber?: string | null;
+}
+
 export interface UnifiedCommunicationContext {
   customer?: CustomerContext | null;
   company?: CompanyProfile | null;
@@ -175,6 +193,7 @@ export interface UnifiedCommunicationContext {
   milling?: MillingCommunicationContext | null;
   millingDocumentNumber?: string | null;
   millingStatus?: string | null;
+  dueReminder?: DueReminderContext | null;
   event: CommunicationEventType;
   language?: MessageLanguage;
   style?: MessageStyle;
