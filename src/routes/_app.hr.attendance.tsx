@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { CalendarDays, Clock, Save } from "lucide-react";
+import { CalendarDays, Clock, Save, Upload } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -142,11 +142,19 @@ function AttendancePage() {
         title={t("hr.attendance.title")}
         subtitle={t("hr.attendance.subtitle")}
         actions={
-          <Button onClick={saveAll} disabled={dirtyRows.length === 0} loading={save.isPending}>
-            <Save className="size-4" />
-            {t("hr.attendance.save_all")}
-            {dirtyRows.length > 0 ? ` (${dirtyRows.length})` : ""}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline">
+              <Link to="/hr/attendance/import">
+                <Upload className="size-4" />
+                {t("hr.attendance.import")}
+              </Link>
+            </Button>
+            <Button onClick={saveAll} disabled={dirtyRows.length === 0} loading={save.isPending}>
+              <Save className="size-4" />
+              {t("hr.attendance.save_all")}
+              {dirtyRows.length > 0 ? ` (${dirtyRows.length})` : ""}
+            </Button>
+          </div>
         }
       />
 

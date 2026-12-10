@@ -89,4 +89,74 @@ export class HrReportsController {
     const result = await this.reports.reconciliation(session, q);
     return { ok: true, ...result };
   }
+
+  @Get("reports/payroll-cost-trend")
+  @ApiOperation({ summary: "R-05 اتجاه كلفة الرواتب" })
+  async payrollCostTrend(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.payrollCostTrend(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/lateness")
+  @ApiOperation({ summary: "R-10 تفصيل التأخير والغياب" })
+  async lateness(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.latenessDetail(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/overtime")
+  @ApiOperation({ summary: "R-11 تقرير الوقت الإضافي" })
+  async overtime(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.overtimeReport(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/advances")
+  @ApiOperation({ summary: "R-15 سجل السلف" })
+  async advances(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.advanceRegister(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/turnover")
+  @ApiOperation({ summary: "R-17 الدوران والمغادرات" })
+  async turnover(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.turnover(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/employee-cost")
+  @ApiOperation({ summary: "R-19 بيان تكلفة الموظف" })
+  async employeeCost(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.employeeCostStatement(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/contract-expiry")
+  @ApiOperation({ summary: "R-20 عقود تنتهي قريباً" })
+  async contractExpiry(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.expiringContracts(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/document-expiry")
+  @ApiOperation({ summary: "R-21 مستندات تنتهي قريباً" })
+  async documentExpiry(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.expiringDocuments(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/asset-custody")
+  @ApiOperation({ summary: "R-22 سجل العهد" })
+  async assetCustody(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.assetCustody(session, q);
+    return { ok: true, ...result };
+  }
+
+  @Get("reports/expense-overlap")
+  @ApiOperation({ summary: "R-23 تداخل المصروفات مع الرواتب" })
+  async expenseOverlap(@CurrentUser() session: ServerSession, @Query() q: ReportsQueryDto) {
+    const result = await this.reports.expenseOverlap(session, q);
+    return { ok: true, ...result };
+  }
 }

@@ -61,10 +61,10 @@ describe("backup scheduler", () => {
     assert.equal(slot?.instant.toISOString(), "2026-12-07T12:00:00.000Z");
   });
 
-  it("generates readable UTC names with a padded sequence", () => {
+  it("generates readable 12-hour UTC names with a padded sequence", () => {
     assert.equal(
-      buildBackupFileName(new Date("2026-12-09T01:02:03.456Z"), 42),
-      "VortexERP_Backup_20261209T010203Z_000042.vortexbak",
+      buildBackupFileName(new Date("2026-12-09T13:02:03.456Z"), 42),
+      "VortexERP - Backup - 2026-12-09 - 01-02-03-PM-UTC - 000042.vortexbak",
     );
   });
 });

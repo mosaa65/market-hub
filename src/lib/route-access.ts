@@ -145,6 +145,7 @@ export const ROUTE_ACCESS: Record<string, RouteAccessRule> = {
   "/hr/departments": { allowedRoles: ["owner", "manager"] },
   "/hr/positions": { allowedRoles: ["owner", "manager"] },
   "/hr/attendance": { allowedRoles: ["owner", "manager", "accountant", "warehouse"] },
+  "/hr/attendance/import": { allowedRoles: ["owner", "manager"] },
   "/hr/shifts": { allowedRoles: ["owner", "manager"] },
   "/hr/holidays": { allowedRoles: ["owner", "manager"] },
   "/hr/overtime": { allowedRoles: ["owner", "manager"] },

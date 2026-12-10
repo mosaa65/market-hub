@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type {
   HrAttendanceDay,
   HrAttendanceFilters,
+  HrAttendanceImportRow,
   HrAttendanceInput,
   HrCapability,
   HrContract,
@@ -1968,6 +1969,22 @@ export const nestApi = {
     },
     saveAttendance: (rows: HrAttendanceInput[]) =>
       request<{ ok: true; affected: number }>("hr/attendance", {
+        method: "POST",
+        body: JSON.stringify({ rows }),
+      }),
+    importAttendance: (rows: HrAttendanceImportRow[]) =>
+      request<{
+        ok: true;
+        total: number;
+        imported: number;
+        failed: number;
+        errors: Array<{
+          row: number;
+          employee_code: string;
+          work_date: string;
+          reason: string;
+        }>;
+      }>("hr/attendance/import", {
         method: "POST",
         body: JSON.stringify({ rows }),
       }),

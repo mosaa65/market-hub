@@ -14,9 +14,12 @@ import {
   UpsertHolidayDto,
   AttendanceListDto,
   SaveAttendanceDto,
+  ImportAttendanceDto,
   UpsertOvertimeDto,
   DecideOvertimeDto,
 } from "../dto/attendance.dto";
+
+type AttendanceInput = SaveAttendanceDto["rows"][number];
 
 @Injectable()
 export class AttendanceService {
@@ -244,6 +247,102 @@ export class AttendanceService {
       );
 
       return { ok: true as const, affected };
+    });
+  }
+
+  /* ============================ استيراد الحضور ============================ */
+
+  /**
+   * استيراد دفعة حضور (صنف CSV في الواجهة). يعيد ملخص الاستيراد وأسباب فشل كل صف:
+   *   - employee_code غير موجود
+   *   - الحالة غير منطقية (حضور بصفر دقائق)
+   * لا يفشل الطلب كلّه بسبب صفّ واحد غير صالح (متطلب التصدير الجماعي).
+   */
+  async importAttendance(session: ServerSession, input: ImportAttendanceDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.attendance.record");
+
+      const valid: AttendanceInput[] = [];
+      const errors: Array<{ row: number; employee_code: string; work_date: string; reason: string }> =
+        [];
+      const seen = new Set<string>();
+      const codeCache = new Map<string, string | null>();
+
+      for (let i = 0; i < input.rows.length; i++) {
+        const r = input.rows[i];
+        const line = i + 2; // +1 للعنوان، +1 لأن الصفوف تبدأ من 1
+        const key = `${r.employee_code}::${r.work_date}`;
+        if (seen.has(key)) {
+          errors.push({
+            row: line,
+            employee_code: r.employee_code,
+            work_date: r.work_date,
+            reason: "صف مكرر لنفس الموظف والتاريخ",
+          });
+          continue;
+        }
+        seen.add(key);
+
+        let employeeId = codeCache.get(r.employee_code);
+        if (employeeId === undefined) {
+          employeeId = await this.repo.employeeIdByCode(tx, r.employee_code);
+          codeCache.set(r.employee_code, employeeId);
+        }
+        if (!employeeId) {
+          errors.push({
+            row: line,
+            employee_code: r.employee_code,
+            work_date: r.work_date,
+            reason: "رمز الموظف غير موجود",
+          });
+          continue;
+        }
+
+        const worked = r.worked_minutes ?? 0;
+        if (r.status === "PRESENT" && worked === 0) {
+          errors.push({
+            row: line,
+            employee_code: r.employee_code,
+            work_date: r.work_date,
+            reason: "حالة حاضر بدون دقائق عمل",
+          });
+          continue;
+        }
+
+        valid.push({
+          employee_id: employeeId,
+          work_date: r.work_date,
+          status: r.status,
+          check_in: r.check_in ?? null,
+          check_out: r.check_out ?? null,
+          worked_minutes: worked,
+          late_minutes: r.late_minutes ?? 0,
+          early_minutes: r.early_minutes ?? 0,
+          overtime_minutes: r.overtime_minutes ?? 0,
+          notes: r.notes ?? null,
+        });
+      }
+
+      const affected = valid.length
+        ? await this.repo.upsertAttendanceRows(tx, session.userId, valid, "IMPORT")
+        : 0;
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'hr.attendance.imported', 'hr_attendance', NULL, $2::jsonb)`,
+        [
+          session.userId,
+          JSON.stringify({ total: input.rows.length, imported: affected, failed: errors.length }),
+        ],
+      );
+
+      return {
+        ok: true as const,
+        total: input.rows.length,
+        imported: affected,
+        failed: errors.length,
+        errors: errors.slice(0, 200),
+      };
     });
   }
 

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock3,
   Database,
+  Download,
   FolderArchive,
   RefreshCw,
   RotateCcw,
@@ -111,6 +112,35 @@ export function BackupStatusDashboard() {
   }, [loadStatus]);
 
   const latest = status?.logs[0] ?? null;
+
+  const downloadPackage = async (fileName: string) => {
+    try {
+      const session = await supabase.auth.getSession();
+      const token = session.data.session?.access_token;
+      if (!token) throw new Error(isAr ? "يرجى تسجيل الدخول أولاً" : "Please sign in first");
+
+      const response = await fetch(
+        `${API_BASE_URL.replace(/\/$/, "")}/reports/backup-download/${encodeURIComponent(fileName)}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body?.error?.message || body?.message || "تعذر تنزيل النسخة");
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذر تنزيل النسخة");
+    }
+  };
 
   return (
     <Card className="lg:col-span-2 rounded-3xl border-border/80 shadow-sm">
@@ -269,13 +299,14 @@ export function BackupStatusDashboard() {
                     <TableHead>{isAr ? "الاسم" : "Name"}</TableHead>
                     <TableHead>{isAr ? "الحجم" : "Size"}</TableHead>
                     <TableHead>{isAr ? "الحالة" : "Status"}</TableHead>
+                    <TableHead className="text-center">{isAr ? "تنزيل" : "Download"}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {status.logs.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={4}
+                        colSpan={5}
                         className="py-8 text-center text-xs text-muted-foreground"
                       >
                         {isAr ? "لا توجد عمليات مسجلة بعد" : "No operations recorded yet"}
@@ -309,6 +340,18 @@ export function BackupStatusDashboard() {
                               {isAr ? "فشلت" : "Failed"}
                             </span>
                           )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <Button
+                            asChild
+                            variant="link"
+                            onClick={() => {
+                              const url = `${API_BASE_URL.replace(/\/$/, "")}/reports/backup-file/${log.id}`;
+                              window.open(url, "_blank");
+                            }}
+                          >
+                            <Download className="h-4 w-4 text-muted-foreground" />
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))

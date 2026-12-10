@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { FileText, Plus, Pencil, Trash2, AlertTriangle } from "lucide-react";
+import { FileText, Plus, Pencil, Trash2, AlertTriangle, Tags } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -23,9 +23,9 @@ import {
 } from "@/components/ui/select";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { useHrDocumentMutations, useHrDocuments, useHrDocumentTypes } from "@/hooks/use-hr-phase7";
+import { useHrDocumentTypeMutations } from "@/hooks/use-hr-phase7";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import type { HrEmployeeDocument } from "@/lib/hr/types";
-
 export const Route = createFileRoute("/_app/hr/documents")({
   head: () => ({ meta: [{ title: "مستندات الموظفين — Vortex ERP" }] }),
   component: () => (
@@ -73,11 +73,22 @@ function DocumentsPage() {
   const { data: empData } = useHrEmployees({});
   const employees = empData?.employees ?? [];
   const { save, remove } = useHrDocumentMutations();
+  const { save: saveType } = useHrDocumentTypeMutations();
 
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<FormState>(EMPTY);
   const [confirmDelete, setConfirmDelete] = useState<HrEmployeeDocument | null>(null);
+  const [typesOpen, setTypesOpen] = useState(false);
+  const [typeForm, setTypeForm] = useState({
+    id: undefined as string | undefined,
+    code: "",
+    name_ar: "",
+    name_en: "",
+    requires_expiry: true,
+    is_active: true,
+    sort_order: "100",
+  });
 
   const filtered = rows.filter((r) => {
     const q = query.trim().toLowerCase();
@@ -182,15 +193,21 @@ function DocumentsPage() {
         title={t("hr.documents.title")}
         subtitle={t("hr.documents.subtitle")}
         actions={
-          <Button
-            onClick={() => {
-              setForm(EMPTY);
-              setOpen(true);
-            }}
-          >
-            <Plus className="size-4" />
-            {t("hr.documents.new")}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={() => setTypesOpen(true)}>
+              <Tags className="size-4" />
+              {t("hr.documents.types")}
+            </Button>
+            <Button
+              onClick={() => {
+                setForm(EMPTY);
+                setOpen(true);
+              }}
+            >
+              <Plus className="size-4" />
+              {t("hr.documents.new")}
+            </Button>
+          </div>
         }
       />
 
@@ -351,6 +368,177 @@ function DocumentsPage() {
         }
       >
         <p className="text-sm text-muted-foreground">{t("hr.documents.delete_hint")}</p>
+      </Modal>
+
+      <Modal
+        open={typesOpen}
+        onClose={() => setTypesOpen(false)}
+        title={t("hr.documents.types")}
+        size="lg"
+        footer={
+          <FormActions
+            cancel={
+              <Button variant="outline" onClick={() => setTypesOpen(false)}>
+                {t("common.close")}
+              </Button>
+            }
+          />
+        }
+      >
+        <div className="space-y-4">
+          <div className="panel-elevated -mx-1 overflow-x-auto sm:mx-0">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="p-2 text-start">الرمز</th>
+                  <th className="p-2 text-start">الاسم</th>
+                  <th className="p-2 text-start">يتطلب انتهاءً</th>
+                  <th className="p-2 text-start">الحالة</th>
+                  <th className="p-2 text-end">تعديل</th>
+                </tr>
+              </thead>
+              <tbody>
+                {types.map((ty) => (
+                  <tr key={ty.id} className="border-b last:border-0">
+                    <td className="p-2 font-mono text-xs">{ty.code}</td>
+                    <td className="p-2 font-medium">{ty.name_ar}</td>
+                    <td className="p-2">{ty.requires_expiry ? "نعم" : "لا"}</td>
+                    <td className="p-2">
+                      <StatusBadge tone={ty.is_active ? "success" : "neutral"}>
+                        {ty.is_active ? "نشط" : "معطّل"}
+                      </StatusBadge>
+                    </td>
+                    <td className="p-2 text-end">
+                      <IconButton
+                        ariaLabel="تعديل"
+                        icon={<Pencil className="size-4" />}
+                        onClick={() =>
+                          setTypeForm({
+                            id: ty.id,
+                            code: ty.code,
+                            name_ar: ty.name_ar,
+                            name_en: ty.name_en ?? "",
+                            requires_expiry: ty.requires_expiry,
+                            is_active: ty.is_active,
+                            sort_order: String(ty.sort_order),
+                          })
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+                {!types.length ? (
+                  <tr>
+                    <td colSpan={5} className="p-4 text-center text-muted-foreground">
+                      لا توجد أنواع مستندات
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+
+          <FormSection title={typeForm.id ? "تعديل نوع" : "نوع جديد"}>
+            <FormGrid cols={2}>
+              <FormField label="الرمز" required>
+                <Input
+                  dir="ltr"
+                  value={typeForm.code}
+                  onChange={(e) => setTypeForm((f) => ({ ...f, code: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="الاسم بالعربية" required>
+                <Input
+                  value={typeForm.name_ar}
+                  onChange={(e) => setTypeForm((f) => ({ ...f, name_ar: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="الاسم بالإنجليزية">
+                <Input
+                  dir="ltr"
+                  value={typeForm.name_en}
+                  onChange={(e) => setTypeForm((f) => ({ ...f, name_en: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="الترتيب">
+                <Input
+                  dir="ltr"
+                  value={typeForm.sort_order}
+                  onChange={(e) => setTypeForm((f) => ({ ...f, sort_order: e.target.value }))}
+                />
+              </FormField>
+            </FormGrid>
+            <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={typeForm.requires_expiry}
+                  onChange={(e) =>
+                    setTypeForm((f) => ({ ...f, requires_expiry: e.target.checked }))
+                  }
+                />
+                يتطلب تاريخ انتهاء
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={typeForm.is_active}
+                  onChange={(e) => setTypeForm((f) => ({ ...f, is_active: e.target.checked }))}
+                />
+                نشط
+              </label>
+              <div className="ms-auto flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setTypeForm({
+                      id: undefined,
+                      code: "",
+                      name_ar: "",
+                      name_en: "",
+                      requires_expiry: true,
+                      is_active: true,
+                      sort_order: "100",
+                    })
+                  }
+                >
+                  نوع جديد
+                </Button>
+                <Button
+                  loading={saveType.isPending}
+                  disabled={!typeForm.code.trim() || !typeForm.name_ar.trim()}
+                  onClick={() =>
+                    saveType.mutate(
+                      {
+                        id: typeForm.id,
+                        code: typeForm.code.trim(),
+                        name_ar: typeForm.name_ar.trim(),
+                        name_en: typeForm.name_en.trim() || null,
+                        requires_expiry: typeForm.requires_expiry,
+                        is_active: typeForm.is_active,
+                        sort_order: Number(typeForm.sort_order) || 100,
+                      },
+                      {
+                        onSuccess: () =>
+                          setTypeForm({
+                            id: undefined,
+                            code: "",
+                            name_ar: "",
+                            name_en: "",
+                            requires_expiry: true,
+                            is_active: true,
+                            sort_order: "100",
+                          }),
+                      },
+                    )
+                  }
+                >
+                  {t("common.save")}
+                </Button>
+              </div>
+            </div>
+          </FormSection>
+        </div>
       </Modal>
     </div>
   );

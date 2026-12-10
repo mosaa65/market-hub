@@ -453,15 +453,16 @@ export class AttendanceRepository {
     tx: PoolClient,
     userId: string,
     rows: AttendanceRowInput[],
+    source: "MANUAL" | "IMPORT" = "MANUAL",
   ): Promise<number> {
     let affected = 0;
     for (const row of rows) {
       const { rowCount } = await tx.query(
         `INSERT INTO public.hr_attendance_days
            (employee_id, work_date, shift_id, status, check_in, check_out,
-            worked_minutes, late_minutes, early_minutes, overtime_minutes, notes, created_by)
+            worked_minutes, late_minutes, early_minutes, overtime_minutes, notes, created_by, source)
          VALUES ($1::uuid, $2::date, $3::uuid, $4::public.hr_attendance_status,
-                 $5::time, $6::time, $7, $8, $9, $10, $11, $12::uuid)
+                 $5::time, $6::time, $7, $8, $9, $10, $11, $12::uuid, $13::public.hr_attendance_source)
          ON CONFLICT (employee_id, work_date) DO UPDATE SET
            shift_id = EXCLUDED.shift_id,
            status = EXCLUDED.status,
@@ -472,6 +473,7 @@ export class AttendanceRepository {
            early_minutes = EXCLUDED.early_minutes,
            overtime_minutes = EXCLUDED.overtime_minutes,
            notes = EXCLUDED.notes,
+           source = EXCLUDED.source,
            updated_at = now()`,
         [
           row.employee_id,
@@ -486,11 +488,21 @@ export class AttendanceRepository {
           row.overtime_minutes,
           row.notes ?? null,
           userId,
+          source,
         ],
       );
       affected += rowCount ?? 0;
     }
     return affected;
+  }
+
+  /** يبحث عن موظف برمز الموظف (لاستيراد الحضور). */
+  async employeeIdByCode(tx: PoolClient, code: string): Promise<string | null> {
+    const { rows } = await tx.query<{ id: string }>(
+      "SELECT id FROM public.hr_employees WHERE employee_code = $1 LIMIT 1",
+      [code],
+    );
+    return rows[0]?.id ?? null;
   }
 
   async deleteAttendanceDay(tx: PoolClient, employeeId: string, workDate: string): Promise<void> {

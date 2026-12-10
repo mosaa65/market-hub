@@ -216,6 +216,19 @@ export type AttendanceStatus =
 
 export type OvertimeStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
+export interface HrAttendanceImportRow {
+  employee_code: string;
+  work_date: string;
+  status: AttendanceStatus;
+  check_in?: string | null;
+  check_out?: string | null;
+  worked_minutes?: number;
+  late_minutes?: number;
+  early_minutes?: number;
+  overtime_minutes?: number;
+  notes?: string | null;
+}
+
 export interface HrShift {
   id: string;
   code: string;
@@ -798,10 +811,14 @@ export interface HrDashboard {
 
 export interface HrReportsFilters {
   run_id?: string;
+  employee_id?: string;
   department_id?: string;
   cost_center_id?: string;
   from?: string;
   to?: string;
   year?: number;
+  months?: number;
+  window_days?: number;
+  status?: string;
   limit?: number;
 }

@@ -21,6 +21,7 @@ import {
   UpsertHolidayDto,
   AttendanceListDto,
   SaveAttendanceDto,
+  ImportAttendanceDto,
   UpsertOvertimeDto,
   DecideOvertimeDto,
 } from "../dto/attendance.dto";
@@ -128,6 +129,15 @@ export class AttendanceController {
   @ApiOperation({ summary: "حفظ حضور جماعي (upsert على الموظف والتاريخ)" })
   async saveAttendance(@CurrentUser() session: ServerSession, @Body() dto: SaveAttendanceDto) {
     return this.attendanceService.saveAttendance(session, dto);
+  }
+
+  /* ---------------------------- استيراد الحضور ---------------------------- */
+
+  @Post("attendance/import")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "استيراد دفعة حضور (CSV) مع تقرير أخطاء لكل صف" })
+  async importAttendance(@CurrentUser() session: ServerSession, @Body() dto: ImportAttendanceDto) {
+    return this.attendanceService.importAttendance(session, dto);
   }
 
   /* ---------------------------- الوقت الإضافي ---------------------------- */

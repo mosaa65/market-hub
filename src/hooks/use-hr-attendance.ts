@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { nestApi } from "@/lib/api/nest-client";
 import type {
   HrAttendanceFilters,
+  HrAttendanceImportRow,
   HrAttendanceInput,
   HrHoliday,
   HrShift,
@@ -157,6 +158,18 @@ export function useHrAttendanceMutation() {
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: [...hrKeys.all, "attendance"] });
       toast.success(`تم حفظ الحضور (${data.affected} صف)`);
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+}
+
+export function useHrAttendanceImport() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (rows: HrAttendanceImportRow[]) => nestApi.hr.importAttendance(rows),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: [...hrKeys.all, "attendance"] });
+      toast.success(`تم استيراد ${data.imported} صف، وفشل ${data.failed}`);
     },
     onError: (error) => toast.error(errorMessage(error)),
   });

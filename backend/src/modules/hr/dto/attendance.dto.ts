@@ -92,6 +92,32 @@ export const saveAttendanceSchema = z.object({
 });
 export class SaveAttendanceDto extends createZodDto(saveAttendanceSchema) {}
 
+/**
+ * استيراد الحضور: صفوف خام كما في الملف (رمز الموظف + التاريخ + حالة + أوقات).
+ * التحويل إلى employee_id يتم على الخادم، والصفوف الفاشلة تُعاد بأسبابها.
+ */
+export const importAttendanceRowSchema = z.object({
+  employee_code: z.string().trim().min(1, { message: "رمز الموظف مطلوب" }).max(40),
+  work_date: isoDate,
+  status: z.enum(ATTENDANCE_STATUSES).default("PRESENT"),
+  check_in: timeStr.nullable().optional(),
+  check_out: timeStr.nullable().optional(),
+  worked_minutes: z.number().int().min(0).max(1440).optional(),
+  late_minutes: z.number().int().min(0).max(1440).optional(),
+  early_minutes: z.number().int().min(0).max(1440).optional(),
+  overtime_minutes: z.number().int().min(0).max(1440).optional(),
+  notes: z.string().trim().max(500).nullable().optional(),
+});
+export type ImportAttendanceRow = z.infer<typeof importAttendanceRowSchema>;
+
+export const importAttendanceSchema = z.object({
+  rows: z
+    .array(importAttendanceRowSchema)
+    .min(1, { message: "لا توجد صفوف للاستيراد" })
+    .max(5000, { message: "الحد الأقصى 5000 صف في المرة الواحدة" }),
+});
+export class ImportAttendanceDto extends createZodDto(importAttendanceSchema) {}
+
 export const attendanceDaySchema = z.object({
   employee_id: z.string().uuid(),
   work_date: isoDate,

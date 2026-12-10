@@ -79,4 +79,21 @@ export class ReportsService {
       logs,
     };
   }
+
+  async getBackupPackage(session: ServerSession, fileName: string) {
+    const appMetadata = session.claims?.app_metadata as Record<string, unknown> | undefined;
+    const role = (appMetadata?.role as string | undefined) || session.role;
+    if (!session.userId || !["owner", "manager", "platform_admin"].includes(String(role))) {
+      throw new AuthorizationError("حقوق المالك أو المدير مطلوبة لتنزيل النسخ الاحتياطي");
+    }
+    if (!/^VortexERP - Backup - [0-9]{4}-[0-9]{2}-[0-9]{2} - .+\.vortexbak$/.test(fileName)) {
+      throw new AuthorizationError("اسم ملف النسخة غير صالح");
+    }
+    const workDir = process.env.BACKUP_WORK_DIR || "/var/lib/vortex-backups";
+    const packagePath = path.join(workDir, fileName);
+    if (path.dirname(packagePath) !== path.resolve(workDir)) {
+      throw new AuthorizationError("مسار ملف النسخة غير مسموح");
+    }
+    return readFile(packagePath);
+  }
 }
