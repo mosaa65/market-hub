@@ -22,6 +22,7 @@ import {
   Download,
   Database,
   Loader2,
+  CalendarClock,
 } from "lucide-react";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
@@ -29,6 +30,10 @@ import {
   triggerInstantLocalBackupDownload,
 } from "@/lib/backup/reminder";
 import { toast } from "@/components/ui/sonner";
+import {
+  DueRemindersPanel,
+  useDueReminderStats,
+} from "@/components/payment-reminders/due-reminders-panel";
 
 export const Route = createFileRoute("/_app/notifications")({
   head: () => ({ meta: [{ title: "Notifications — Vortex ERP" }] }),
@@ -50,9 +55,10 @@ interface AlertItem {
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
-  const [activeTab, setActiveTab] = useState<"all" | "danger" | "stock" | "finance" | "backup">(
-    "all",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "all" | "danger" | "stock" | "finance" | "backup" | "due"
+  >("all");
+  const dueStats = useDueReminderStats();
   const [searchQuery, setSearchQuery] = useState("");
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
 
@@ -277,7 +283,31 @@ function NotificationsPage() {
       />
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-5">
+        <div
+          onClick={() => setActiveTab("due")}
+          className="col-span-2 cursor-pointer lg:col-span-1"
+        >
+          <VortexMetricCard
+            title={isAr ? "مواعيد السداد" : "Payment Due Dates"}
+            value={num(dueStats.open)}
+            currency=""
+            subtitle={
+              dueStats.urgent > 0
+                ? isAr
+                  ? `${num(dueStats.urgent)} مستحقة اليوم أو متأخرة`
+                  : `${num(dueStats.urgent)} due today or overdue`
+                : isAr
+                  ? "وعود سداد العملاء"
+                  : "Customer payment promises"
+            }
+            badge={dueStats.urgent > 0 ? (isAr ? "مستحق" : "Due") : undefined}
+            icon={<CalendarClock className="size-5" />}
+            iconClassName="bg-sky-500/10 text-sky-600 dark:text-sky-400"
+            highlight={activeTab === "due"}
+          />
+        </div>
+
         <div onClick={() => setActiveTab("danger")} className="cursor-pointer">
           <VortexMetricCard
             title={isAr ? "تنبيهات حرجة" : "Critical Alerts"}
@@ -328,250 +358,285 @@ function NotificationsPage() {
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-3 shadow-xs">
-        {/* Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => setActiveTab("all")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-              activeTab === "all"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            }`}
-          >
-            <span>{isAr ? "الكل" : "All"}</span>
-            <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-              {num(counts.total)}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("danger")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-              activeTab === "danger"
-                ? "bg-rose-600 text-white shadow-sm"
-                : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            }`}
-          >
-            <span>{isAr ? "حرجة وعاجلة" : "Critical"}</span>
-            {counts.danger > 0 && (
-              <span className="rounded-full bg-rose-500/20 text-rose-500 dark:text-rose-300 px-1.5 py-0.2 text-[10px] font-mono">
-                {num(counts.danger)}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab("backup")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-              activeTab === "backup"
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            }`}
-          >
-            <span>{isAr ? "النسخ الاحتياطي" : "Backup"}</span>
-            {counts.backup > 0 && (
-              <span className="rounded-full bg-white/20 text-white px-1.5 py-0.2 text-[10px] font-mono">
-                {num(counts.backup)}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab("stock")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-              activeTab === "stock"
-                ? "bg-amber-600 text-white shadow-sm"
-                : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            }`}
-          >
-            <span>{isAr ? "المخزون" : "Stock"}</span>
-            <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-              {num(counts.stock)}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab("finance")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-              activeTab === "finance"
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
-            }`}
-          >
-            <span>{isAr ? "المالية والديون" : "Finance"}</span>
-            <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
-              {num(counts.finance)}
-            </span>
-          </button>
-        </div>
-
-        {/* Quick Search */}
-        <div className="relative min-w-[200px] sm:min-w-[260px]">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={isAr ? "بحث في التنبيهات..." : "Search alerts..."}
-            className="w-full rounded-xl border border-border/80 bg-surface-2/60 ps-8 pe-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 transition"
-          />
-        </div>
-      </div>
-
-      {/* Notifications List Container */}
-      <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
-        {isLoading ? (
-          <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
-            <RefreshCw className="size-6 animate-spin text-primary" />
-            <span className="text-xs font-medium">
-              {isAr ? "جاري فحص مؤشرات النظام والتنبيهات..." : "Checking system alerts..."}
-            </span>
+      {activeTab === "due" ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-sm font-bold">
+              <CalendarClock className="size-4 text-sky-600" />
+              {isAr ? "تذكيرات مواعيد السداد" : "Payment due reminders"}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setActiveTab("all")}
+              className="rounded-xl px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+            >
+              {isAr ? "عودة لكل التنبيهات" : "Back to all alerts"}
+            </button>
           </div>
-        ) : filteredAlerts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="grid size-14 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 mb-3 shadow-inner">
-              <CheckCircle2 className="size-7" />
+          <DueRemindersPanel isAr={isAr} />
+        </>
+      ) : (
+        <>
+          {/* Filter and Search Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-3 shadow-xs">
+            {/* Tabs */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => setActiveTab("all")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "all"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "الكل" : "All"}</span>
+                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                  {num(counts.total)}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("due")}
+                className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-muted-foreground transition-all hover:bg-surface-2 hover:text-foreground"
+              >
+                <span>{isAr ? "مواعيد السداد" : "Due dates"}</span>
+                {dueStats.urgent > 0 && (
+                  <span className="rounded-full bg-sky-500/15 px-1.5 py-0.2 font-mono text-[10px] text-sky-600 dark:text-sky-300">
+                    {num(dueStats.urgent)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setActiveTab("danger")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "danger"
+                    ? "bg-rose-600 text-white shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "حرجة وعاجلة" : "Critical"}</span>
+                {counts.danger > 0 && (
+                  <span className="rounded-full bg-rose-500/20 text-rose-500 dark:text-rose-300 px-1.5 py-0.2 text-[10px] font-mono">
+                    {num(counts.danger)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setActiveTab("backup")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "backup"
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "النسخ الاحتياطي" : "Backup"}</span>
+                {counts.backup > 0 && (
+                  <span className="rounded-full bg-white/20 text-white px-1.5 py-0.2 text-[10px] font-mono">
+                    {num(counts.backup)}
+                  </span>
+                )}
+              </button>
+
+              <button
+                onClick={() => setActiveTab("stock")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "stock"
+                    ? "bg-amber-600 text-white shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "المخزون" : "Stock"}</span>
+                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                  {num(counts.stock)}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setActiveTab("finance")}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                  activeTab === "finance"
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                }`}
+              >
+                <span>{isAr ? "المالية والديون" : "Finance"}</span>
+                <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] font-mono">
+                  {num(counts.finance)}
+                </span>
+              </button>
             </div>
-            <h3 className="text-base font-bold text-foreground">
-              {isAr ? "لا توجد تنبيهات في هذا القسم" : "All clear in this section"}
-            </h3>
-            <p className="mt-1 text-xs text-muted-foreground max-w-sm">
-              {isAr
-                ? "كافة مؤشرات المخزون والذمم والنسخ الاحتياطي ضمن الحدود المستقرة."
-                : "All indicators are operating within normal limits."}
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-border/60">
-            {filteredAlerts.map((alert) => {
-              const isDanger = alert.severity === "danger";
-              const isWarn = alert.severity === "warn";
-              const isBackup = alert.kind === "backup_due";
 
-              return (
-                <div
-                  key={alert.id}
-                  className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 transition-all duration-150 ${
-                    isBackup
-                      ? "bg-amber-500/5 hover:bg-amber-500/10 border-s-4 border-s-amber-500"
-                      : "hover:bg-surface-2/50"
-                  }`}
-                >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    {/* Severity Icon */}
+            {/* Quick Search */}
+            <div className="relative min-w-[200px] sm:min-w-[260px]">
+              <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={isAr ? "بحث في التنبيهات..." : "Search alerts..."}
+                className="w-full rounded-xl border border-border/80 bg-surface-2/60 ps-8 pe-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/30 transition"
+              />
+            </div>
+          </div>
+
+          {/* Notifications List Container */}
+          <div className="overflow-hidden rounded-3xl border border-border/80 bg-card shadow-sm">
+            {isLoading ? (
+              <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-3">
+                <RefreshCw className="size-6 animate-spin text-primary" />
+                <span className="text-xs font-medium">
+                  {isAr ? "جاري فحص مؤشرات النظام والتنبيهات..." : "Checking system alerts..."}
+                </span>
+              </div>
+            ) : filteredAlerts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <div className="grid size-14 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 mb-3 shadow-inner">
+                  <CheckCircle2 className="size-7" />
+                </div>
+                <h3 className="text-base font-bold text-foreground">
+                  {isAr ? "لا توجد تنبيهات في هذا القسم" : "All clear in this section"}
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground max-w-sm">
+                  {isAr
+                    ? "كافة مؤشرات المخزون والذمم والنسخ الاحتياطي ضمن الحدود المستقرة."
+                    : "All indicators are operating within normal limits."}
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60">
+                {filteredAlerts.map((alert) => {
+                  const isDanger = alert.severity === "danger";
+                  const isWarn = alert.severity === "warn";
+                  const isBackup = alert.kind === "backup_due";
+
+                  return (
                     <div
-                      className={`grid size-10 shrink-0 place-items-center rounded-2xl shadow-xs transition-transform duration-200 group-hover:scale-105 ${
+                      key={alert.id}
+                      className={`group flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 transition-all duration-150 ${
                         isBackup
-                          ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30"
-                          : isDanger
-                            ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
-                            : isWarn
-                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                              : "bg-primary/10 text-primary border border-primary/20"
+                          ? "bg-amber-500/5 hover:bg-amber-500/10 border-s-4 border-s-amber-500"
+                          : "hover:bg-surface-2/50"
                       }`}
                     >
-                      {isBackup ? (
-                        <HardDriveDownload className="size-5 animate-pulse" />
-                      ) : alert.kind === "out" ? (
-                        <PackageX className="size-5" />
-                      ) : alert.kind === "low" ? (
-                        <AlertTriangle className="size-5" />
-                      ) : alert.kind === "debt_c" ? (
-                        <Users className="size-5" />
-                      ) : (
-                        <Truck className="size-5" />
-                      )}
-                    </div>
-
-                    {/* Alert Text Details */}
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold text-foreground truncate">
-                          {alert.title}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[9px] sm:text-[10px] font-bold ${
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        {/* Severity Icon */}
+                        <div
+                          className={`grid size-10 shrink-0 place-items-center rounded-2xl shadow-xs transition-transform duration-200 group-hover:scale-105 ${
                             isBackup
-                              ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30"
                               : isDanger
-                                ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20"
                                 : isWarn
-                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                                  : "bg-primary/15 text-primary"
+                                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                                  : "bg-primary/10 text-primary border border-primary/20"
                           }`}
                         >
-                          {isBackup
-                            ? isAr
-                              ? "نسخة محلية مجدولة"
-                              : "Scheduled Local Download"
-                            : alert.kind === "out"
-                              ? isAr
-                                ? "نفاد مخزون"
-                                : "Out of stock"
-                              : alert.kind === "low"
+                          {isBackup ? (
+                            <HardDriveDownload className="size-5 animate-pulse" />
+                          ) : alert.kind === "out" ? (
+                            <PackageX className="size-5" />
+                          ) : alert.kind === "low" ? (
+                            <AlertTriangle className="size-5" />
+                          ) : alert.kind === "debt_c" ? (
+                            <Users className="size-5" />
+                          ) : (
+                            <Truck className="size-5" />
+                          )}
+                        </div>
+
+                        {/* Alert Text Details */}
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs sm:text-sm font-bold text-foreground truncate">
+                              {alert.title}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[9px] sm:text-[10px] font-bold ${
+                                isBackup
+                                  ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                                  : isDanger
+                                    ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                    : isWarn
+                                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                                      : "bg-primary/15 text-primary"
+                              }`}
+                            >
+                              {isBackup
                                 ? isAr
-                                  ? "حد أمان"
-                                  : "Low stock"
-                                : alert.kind === "debt_c"
+                                  ? "نسخة محلية مجدولة"
+                                  : "Scheduled Local Download"
+                                : alert.kind === "out"
                                   ? isAr
-                                    ? "ذمم عملاء"
-                                    : "Customer Debt"
-                                  : isAr
-                                    ? "ذمم موردين"
-                                    : "Supplier Payable"}
-                        </span>
+                                    ? "نفاد مخزون"
+                                    : "Out of stock"
+                                  : alert.kind === "low"
+                                    ? isAr
+                                      ? "حد أمان"
+                                      : "Low stock"
+                                    : alert.kind === "debt_c"
+                                      ? isAr
+                                        ? "ذمم عملاء"
+                                        : "Customer Debt"
+                                      : isAr
+                                        ? "ذمم موردين"
+                                        : "Supplier Payable"}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground leading-relaxed">
+                            {alert.sub}
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-xs text-muted-foreground leading-relaxed">{alert.sub}</p>
-                    </div>
-                  </div>
 
-                  {/* Right side: Amount Meta & Action Button */}
-                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
-                    {alert.meta && (
-                      <span className="font-mono font-bold text-xs sm:text-sm text-foreground bg-surface-2 px-2.5 py-1 rounded-xl border border-border/70">
-                        {alert.meta}
-                      </span>
-                    )}
-
-                    {isBackup ? (
-                      <button
-                        onClick={handleInstantDownload}
-                        disabled={isDownloadingBackup}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 text-xs font-bold transition-all shadow-md active:scale-95 disabled:opacity-50"
-                      >
-                        {isDownloadingBackup ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <Download className="size-3.5" />
+                      {/* Right side: Amount Meta & Action Button */}
+                      <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40 shrink-0">
+                        {alert.meta && (
+                          <span className="font-mono font-bold text-xs sm:text-sm text-foreground bg-surface-2 px-2.5 py-1 rounded-xl border border-border/70">
+                            {alert.meta}
+                          </span>
                         )}
-                        <span>
-                          {isDownloadingBackup
-                            ? isAr
-                              ? "جاري التجميع..."
-                              : "Downloading..."
-                            : isAr
-                              ? "تحميل للـ Downloads الآن"
-                              : "Download to Device"}
-                        </span>
-                      </button>
-                    ) : (
-                      <Link
-                        to={alert.actionUrl}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all active:scale-95 shadow-xs"
-                      >
-                        <span>{alert.actionLabel}</span>
-                        <ArrowUpRight className="size-3.5" />
-                      </Link>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+
+                        {isBackup ? (
+                          <button
+                            onClick={handleInstantDownload}
+                            disabled={isDownloadingBackup}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 text-xs font-bold transition-all shadow-md active:scale-95 disabled:opacity-50"
+                          >
+                            {isDownloadingBackup ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <Download className="size-3.5" />
+                            )}
+                            <span>
+                              {isDownloadingBackup
+                                ? isAr
+                                  ? "جاري التجميع..."
+                                  : "Downloading..."
+                                : isAr
+                                  ? "تحميل للـ Downloads الآن"
+                                  : "Download to Device"}
+                            </span>
+                          </button>
+                        ) : (
+                          <Link
+                            to={alert.actionUrl}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 text-xs font-semibold text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-all active:scale-95 shadow-xs"
+                          >
+                            <span>{alert.actionLabel}</span>
+                            <ArrowUpRight className="size-3.5" />
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }

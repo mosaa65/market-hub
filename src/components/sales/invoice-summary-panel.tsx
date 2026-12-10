@@ -77,6 +77,8 @@ export interface InvoiceSummaryPanelProps {
   remaining: number;
   change: number;
   remainingError: string | null;
+  /** تذكير موعد سداد المتبقي — يظهر تحت المبلغ المدفوع مباشرة. */
+  dueReminderSlot?: React.ReactNode;
   lineCount: number;
   totalQuantity?: number;
   onNewCustomer?: () => void;
@@ -125,6 +127,7 @@ export function InvoiceSummaryPanel({
   remaining,
   change,
   remainingError,
+  dueReminderSlot,
   lineCount,
   totalQuantity,
   onNewCustomer,
@@ -343,6 +346,7 @@ export function InvoiceSummaryPanel({
               {remainingError}
             </p>
           )}
+          {dueReminderSlot}
         </div>
 
         <div className="border-t border-border/60 px-3 py-1.5">

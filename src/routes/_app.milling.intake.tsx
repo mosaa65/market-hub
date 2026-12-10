@@ -115,6 +115,9 @@ import {
 } from "@/components/commerce/pos-labeled-field";
 import { cn } from "@/lib/utils";
 import { fuzzyMatch } from "@/lib/fuzzy-search";
+import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
+import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
+import type { DueReminderDraft } from "@/lib/payment-reminders/schedule";
 
 export const Route = createFileRoute("/_app/milling/intake")({
   validateSearch: (search: Record<string, unknown>): { docId?: string; editId?: string } => ({
@@ -161,6 +164,8 @@ function MillingIntakePage() {
   const [documentDate, setDocumentDate] = useState(todayKey);
   const [notes, setNotes] = useState("");
   const [showAdditionalFields, setShowAdditionalFields] = useState(false);
+  /** تذكير موعد سداد متبقي الأجور — يُحفظ بعد إصدار فاتورة الأجور فقط. */
+  const [dueReminder, setDueReminder] = useState<DueReminderDraft | null>(null);
 
   // حالة التعديل وسجل المراجعات
   const [editReason, setEditReason] = useState("");
@@ -808,6 +813,22 @@ function MillingIntakePage() {
         // رصيد العميل بعد الفاتورة (يشمل الآجل الجديد وما سُوّي من رصيده الدائن).
         customerBalanceAfter: selectedCustomer ? payment.projectedBalance : undefined,
       });
+
+      // تذكير استحقاق متبقي الأجور: يُربط بفاتورة الأجور ومرجعه سند الاستلام.
+      const reminderDraft = dueReminder;
+      setDueReminder(null);
+      if (reminderDraft) {
+        void persistDueReminderAfterSave({
+          draft: reminderDraft,
+          salesInvoiceId: created?.invoice_id,
+          remaining: Number(res.data?.remaining ?? remainingDue),
+          sourceKind: "milling",
+          sourceDocumentId: created?.document_id ?? null,
+          sourceDocumentNumber: created?.document_number ?? null,
+          isRtl: true,
+          queryClient: qc,
+        });
+      }
 
       // تحميل التفاصيل فوراً لتجهيز الفاتورة الفاخرة للطباعة والمشاركة
       if (created?.document_id) {
@@ -1925,6 +1946,22 @@ function MillingIntakePage() {
                       </div>
                     </div>
                   </div>
+
+                  {!isEditMode ? (
+                    <DueReminderControl
+                      value={dueReminder}
+                      onChange={setDueReminder}
+                      remaining={remainingDue}
+                      eligible={
+                        Boolean(selectedCustomer) &&
+                        !selectedCustomer?.is_system &&
+                        payment.isPayable
+                      }
+                      customerName={selectedCustomer?.name}
+                      documentLabel="أجور الطحن"
+                      disabled={submit.isPending}
+                    />
+                  ) : null}
 
                   {/* ملاحظات وتاريخ وخصم إضافي (قابل للطي لتوفير المساحة) */}
                   <div>

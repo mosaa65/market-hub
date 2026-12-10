@@ -31,6 +31,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { DueReminderControl } from "@/components/payment-reminders/due-reminder-control";
+import { persistDueReminderAfterSave } from "@/lib/payment-reminders/persist";
+import type { DueReminderDraft } from "@/lib/payment-reminders/schedule";
 import {
   ShoppingBag,
   Wrench,
@@ -910,6 +913,7 @@ export function SalesInvoiceComposer({
   const partyId = customerId;
   const selectedCustomer = customers.find((c) => c.id === partyId) || null;
   const isCashParty = Boolean(selectedCustomer?.is_system);
+  const [dueReminder, setDueReminder] = useState<DueReminderDraft | null>(null);
 
   // مزامنة حقل المبلغ المدفوع تلقائياً مع إجمالي الفاتورة في السداد النقدي / الفوري
   const prevSalesTotalRef = useRef(total);
@@ -1190,6 +1194,22 @@ export function SalesInvoiceComposer({
         doc,
       });
       setSuccessModalOpen(true);
+
+      // تذكير الاستحقاق يُربط بالفاتورة بعد صدورها فقط، وبالمتبقي الفعلي من الخادم
+      // (قد يكون الرصيد الدائن للعميل قد غطّى جزءاً منه).
+      const reminderDraft = dueReminder;
+      setDueReminder(null);
+      if (reminderDraft) {
+        void persistDueReminderAfterSave({
+          draft: reminderDraft,
+          salesInvoiceId: result.invoiceId,
+          remaining: actualRemaining,
+          sourceKind: "sales_invoice",
+          sourceDocumentNumber: result.invoiceNumber ?? null,
+          isRtl,
+          queryClient,
+        });
+      }
 
       // Reset the form but keep the warehouse and the mode, so a counter that
       // serves several customers in a row does not re-select them each time.
@@ -1718,6 +1738,19 @@ export function SalesInvoiceComposer({
                             : "The remainder will be recorded as customer debt."
                         : (payment.blockingReason ?? null)
                       : null
+                  }
+                  dueReminderSlot={
+                    isEditMode ? null : (
+                      <DueReminderControl
+                        value={dueReminder}
+                        onChange={setDueReminder}
+                        remaining={remaining}
+                        eligible={Boolean(selectedCustomer) && !isCashParty && payment.isPayable}
+                        customerName={selectedCustomer?.name}
+                        isRtl={isRtl}
+                        disabled={submitting}
+                      />
+                    )
                   }
                   lineCount={lines.length}
                   totalQuantity={cart.reduce((sum, l) => sum + (Number(l.quantity) || 0), 0)}

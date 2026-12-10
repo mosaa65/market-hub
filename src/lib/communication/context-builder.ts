@@ -12,6 +12,7 @@ import { todayKey } from "@/lib/time/business-date";
 import type {
   CommunicationEventType,
   CustomerContext,
+  DueReminderContext,
   ExpenseContext,
   InvoiceContext,
   MessageLanguage,
@@ -33,6 +34,7 @@ export interface BuildContextOptions {
   milling?: Partial<MillingCommunicationContext> | null;
   millingDocumentNumber?: string | null;
   millingStatus?: string | null;
+  dueReminder?: DueReminderContext | null;
   company?: Partial<CompanyProfile> | null;
   language?: MessageLanguage;
   style?: MessageStyle;
@@ -194,6 +196,7 @@ export function buildUnifiedContext(options: BuildContextOptions): UnifiedCommun
     milling: millingCtx,
     millingDocumentNumber: options.millingDocumentNumber,
     millingStatus: options.millingStatus,
+    dueReminder: options.dueReminder ?? null,
     language: options.language,
     style: options.style,
     moduleKey: options.moduleKey,

@@ -1093,3 +1093,69 @@ describe("Communication Engine — Audit Fixes & Milling Granular Settings", () 
     assert.ok(!text.includes("الرصيد الإجمالي على حسابكم"));
   });
 });
+
+describe("Communication Engine — Payment due reminders", () => {
+  const base = {
+    event: "payment_due_reminder" as const,
+    company: { name: "متجر النور", arabicName: "متجر النور", contacts: ["771111111"] },
+    customer: { id: "c1", name: "سالم", phone: "771234567", balance: 5000 },
+    invoice: {
+      id: "i1",
+      invoiceNumber: "INV-120",
+      date: "2026-12-01",
+      total: 8000,
+      paid: 3000,
+      remaining: 5000,
+      lines: [{ name: "دقيق أبيض", quantity: 2, unit: "كيس", total: 8000 }],
+    },
+  };
+
+  it("renders an upcoming promise with amount, due date and items", () => {
+    const ctx = buildUnifiedContext({
+      ...base,
+      dueReminder: {
+        dueDate: "2026-12-20",
+        amountDue: 2000,
+        promisedAmount: 2000,
+        mode: "partial",
+        daysUntilDue: 5,
+      },
+    });
+    const rendered = renderMessage(ctx, { settings: DEFAULT_COMMUNICATION_SETTINGS });
+    assert.ok(rendered.text.includes("تذكير بموعد سداد قريب"));
+    assert.ok(rendered.text.includes("INV-120"));
+    assert.ok(rendered.text.includes("المبلغ المستحق في الموعد"));
+    assert.ok(rendered.text.includes("إجمالي المتبقي على الفاتورة"));
+    assert.ok(rendered.text.includes("بعد 5 أيام"));
+    assert.ok(rendered.text.includes("دقيق أبيض"));
+    assert.ok(rendered.canSendWhatsApp);
+  });
+
+  it("uses overdue wording and hides amounts when prices are disabled", () => {
+    const ctx = buildUnifiedContext({
+      ...base,
+      dueReminder: {
+        dueDate: "2026-12-05",
+        amountDue: 5000,
+        promisedAmount: 5000,
+        mode: "full",
+        daysUntilDue: -3,
+        sourceKind: "milling",
+      },
+    });
+    const settings = {
+      ...DEFAULT_COMMUNICATION_SETTINGS,
+      fields: { ...DEFAULT_COMMUNICATION_SETTINGS.fields, showPrices: false },
+    };
+    const rendered = renderMessage(ctx, { settings });
+    assert.ok(rendered.text.includes("فات أوانه"));
+    assert.ok(rendered.text.includes("أجور الطحن"));
+    assert.ok(!rendered.text.includes("المبلغ المستحق في الموعد"));
+    assert.equal(
+      renderMessage(ctx, {
+        settings: { ...settings, events: { ...settings.events, payment_due_reminder: false } },
+      }).canSendWhatsApp,
+      false,
+    );
+  });
+});
