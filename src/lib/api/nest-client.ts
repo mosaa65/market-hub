@@ -51,14 +51,57 @@ import type {
   HrReportsFilters,
 } from "@/lib/hr/types";
 
-export const API_BASE_URL =
-  (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
-  (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL) ||
-  (typeof window !== "undefined"
-    ? // داخل المتصفح يجب استدعاء خادم الباكند على المضيف مباشرة.
-      // /api غير مسار مؤكد في كل عمليات النشر، لذا استخدم المنفذ المنشور 3001.
-      "http://localhost:3001/api"
-    : "http://localhost:3001/api");
+const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)$/i;
+
+/**
+ * عنوان خادم NestJS كما يراه المتصفح.
+ *
+ * الافتراضي هو `/api` على نفس النطاق: على Vercel تُوجَّه `/api/*` لخدمة الباك
+ * إند عبر rewrites، وفي Docker/التطوير يمررها خادم الواجهة (`src/server.ts`)
+ * إلى الباك إند الداخلي. هكذا يعمل إنشاء الحسابات وبقية الخدمات من أي جهاز
+ * (سطح المكتب، الجوال على الشبكة، أو النطاق المنشور) دون الاعتماد على منفذ
+ * مكشوف أو على `localhost` الذي يشير على الجوال إلى الجوال نفسه.
+ *
+ * `VITE_BACKEND_API_URL` يبقى متاحاً لتجاوز ذلك، لكن إن كان يشير إلى
+ * localhost والصفحة مفتوحة من مضيف آخر (جوال أو نطاق عام) نتجاهله ونعود إلى
+ * نفس النطاق، لأن ذلك العنوان لا يمكن أن يصل من ذلك الجهاز.
+ */
+function resolveApiBaseUrl(): string {
+  const configured = (
+    (typeof import.meta !== "undefined" && import.meta.env?.VITE_BACKEND_API_URL) ||
+    (typeof process !== "undefined" && process.env?.VITE_BACKEND_API_URL) ||
+    ""
+  )
+    .toString()
+    .trim();
+
+  if (typeof window === "undefined") {
+    // الاستدعاءات من الخادم نفسه (نادرة) تحتاج عنواناً مطلقاً.
+    if (/^https?:\/\//i.test(configured)) return configured;
+    const internal =
+      (typeof process !== "undefined" && process.env?.BACKEND_INTERNAL_URL) ||
+      "http://127.0.0.1:3001";
+    return `${internal.replace(/\/$/, "")}/api`;
+  }
+
+  if (!configured) return "/api";
+  if (!/^https?:\/\//i.test(configured)) return configured;
+
+  try {
+    const target = new URL(configured);
+    if (LOOPBACK_HOST.test(target.hostname) && !LOOPBACK_HOST.test(window.location.hostname)) {
+      return "/api";
+    }
+  } catch {
+    return "/api";
+  }
+  return configured;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+const SERVICE_UNAVAILABLE_MESSAGE =
+  "خدمة الخادم غير متاحة حالياً. تأكد من تشغيل خدمة الباك إند (NestJS) ثم أعد المحاولة.";
 
 export interface ApiResponse<T> {
   ok: boolean;
@@ -98,21 +141,52 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   }
 
   const url = `${API_BASE_URL.replace(/\/$/, "")}/${endpoint.replace(/^\//, "")}`;
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+    });
+  } catch (cause) {
+    // انقطاع الشبكة أو خادم لا يستجيب: رسالة واضحة بدل "Failed to fetch".
+    throw new ApiError("SERVICE_UNREACHABLE", SERVICE_UNAVAILABLE_MESSAGE, 0, {
+      url,
+      cause: cause instanceof Error ? cause.message : String(cause),
+    });
+  }
 
-  const body = await response.json().catch(() => ({}));
+  const contentType = response.headers.get("content-type") ?? "";
+  const isJson = contentType.includes("application/json");
+  const body = isJson ? await response.json().catch(() => ({})) : {};
 
   if (!response.ok) {
     const errorInfo = body?.error || {};
+    // ردّ غير JSON يعني أن الطلب لم يصل للباك إند (صفحة الواجهة، بوابة، أو
+    // وكيل لا يجد الخدمة) — لا تعرض للمستخدم "Not Found" مبهمة.
+    if (!isJson || response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new ApiError(
+        errorInfo.code || "SERVICE_UNAVAILABLE",
+        errorInfo.message || SERVICE_UNAVAILABLE_MESSAGE,
+        response.status,
+        errorInfo.details,
+      );
+    }
     throw new ApiError(
       errorInfo.code || `HTTP_${response.status}`,
       errorInfo.message || response.statusText || "فشل الاتصال بالخادم",
       response.status,
       errorInfo.details,
     );
+  }
+
+  if (!isJson) {
+    // ردّ ناجح بلا JSON: جسم فارغ (204 / void) مقبول، أما صفحة HTML فتعني أن
+    // الطلب ذهب للواجهة بدل الباك إند.
+    const text = await response.text().catch(() => "");
+    if (/^\s*</.test(text)) {
+      throw new ApiError("SERVICE_UNAVAILABLE", SERVICE_UNAVAILABLE_MESSAGE, response.status);
+    }
+    return {} as T;
   }
 
   return body as T;

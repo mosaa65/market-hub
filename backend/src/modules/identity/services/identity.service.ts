@@ -59,7 +59,7 @@ export class IdentityService {
     const role = input.role;
     if (!STORE_ROLES.includes(role)) throw new ValidationError("الدور المحدد غير مسموح.");
 
-    await this.assertMayCreateUser(session.userId);
+    await this.assertMayCreateUser(session.userId, role);
 
     const isManualPassword = Boolean(input.password);
     const password = input.password || this.generatePassword();
@@ -97,7 +97,10 @@ export class IdentityService {
     };
   }
 
-  private async assertMayCreateUser(userId: string): Promise<void> {
+  private async assertMayCreateUser(
+    userId: string,
+    role: (typeof STORE_ROLES)[number],
+  ): Promise<void> {
     await this.txRunner.withTransaction(async (tx) => {
       const [isOwner, isActive, isSuperadmin, userCount, maxUsers] = await Promise.all([
         this.identityRepo.hasRole(tx, userId, "owner"),
@@ -110,7 +113,8 @@ export class IdentityService {
       if ((!isOwner || !isActive) && !isSuperadmin) {
         throw new AuthorizationError("لا تملك صلاحية إضافة مستخدمين إلى هذا المتجر.");
       }
-      if (userCount === 0) {
+      // متجر بلا أي مستخدم: مدير المنصة يستطيع إنشاء المالك الأول فقط.
+      if (userCount === 0 && !(isSuperadmin && role === "owner")) {
         throw new AuthorizationError("يجب تعيين مالك المتجر قبل إنشاء حسابات الموظفين.");
       }
       if (maxUsers !== null && userCount >= maxUsers) {
@@ -122,12 +126,20 @@ export class IdentityService {
   }
 
   private getSupabaseAdminConfig(): SupabaseAdminConfig {
-    const url = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
+    const url = (
+      process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()
+    )?.replace(/\/$/, "");
     const secretKey =
       process.env.SUPABASE_SECRET_KEY?.trim() || process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
     if (!url || !secretKey) {
-      this.logger.error("User provisioning requires SUPABASE_URL and a server-only secret key.");
-      throw new ServiceUnavailableException("خدمة إنشاء الحسابات غير مهيأة في الخادم.");
+      this.logger.error(
+        `User provisioning is not configured: ${!url ? "SUPABASE_URL " : ""}${
+          !secretKey ? "SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY)" : ""
+        } missing on the backend.`,
+      );
+      throw new ServiceUnavailableException(
+        "خدمة إنشاء الحسابات غير مهيأة في الخادم: أضف SUPABASE_URL ومفتاح SUPABASE_SECRET_KEY لخدمة الباك إند ثم أعد تشغيلها.",
+      );
     }
     return { url, secretKey };
   }
@@ -149,6 +161,21 @@ export class IdentityService {
       });
     } catch {
       throw new ServiceUnavailableException("تعذر الاتصال بخدمة المصادقة.");
+    }
+    if (response.status >= 500) {
+      this.logger.error(`Supabase Auth /user check failed with status ${response.status}.`);
+      throw new ServiceUnavailableException(
+        "خدمة المصادقة لا تستجيب حالياً. أعد المحاولة بعد قليل.",
+      );
+    }
+    if (
+      response.status === 401 &&
+      /invalid api key|no api key/i.test(await response.clone().text())
+    ) {
+      this.logger.error("Supabase rejected the backend secret key while verifying the session.");
+      throw new ServiceUnavailableException(
+        "مفتاح الخادم السري لـ Supabase غير صحيح. حدّث SUPABASE_SECRET_KEY في إعدادات الباك إند.",
+      );
     }
     if (!response.ok) throw new UnauthorizedException("جلسة الدخول غير صالحة أو منتهية.");
     const user = (await response.json().catch(() => null)) as { id?: string } | null;
@@ -188,9 +215,33 @@ export class IdentityService {
     if (!response.ok || !id) {
       const details = `${body.message ?? ""} ${body.msg ?? ""} ${body.code ?? ""}`.toLowerCase();
       if (/already|registered|exists|duplicate|email_exists/.test(details)) {
-        throw new ConflictError("هذا البريد الإلكتروني مسجّل مسبقًا.");
+        throw new ConflictError("هذا البريد الإلكتروني أو رقم الهاتف مسجّل مسبقًا لحساب آخر.");
       }
-      this.logger.error(`Supabase Auth user creation failed with status ${response.status}.`);
+      if (/weak_password|password should|password is too|pwned/.test(details)) {
+        throw new ValidationError(
+          "كلمة المرور لا تحقق شروط الأمان في خدمة المصادقة. استخدم كلمة أطول تجمع حروفاً وأرقاماً ورموزاً، أو اختر التوليد التلقائي.",
+        );
+      }
+      if (/email_address_invalid|invalid.*email|email.*invalid|validation_failed/.test(details)) {
+        throw new ValidationError(
+          "البريد الإلكتروني غير مقبول لدى خدمة المصادقة. جرّب بريداً آخر.",
+        );
+      }
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        /bad_jwt|invalid api key|not_admin/.test(details)
+      ) {
+        this.logger.error(
+          `Supabase Auth admin rejected the backend key (status ${response.status}, ${body.code ?? body.msg ?? body.message ?? "no code"}).`,
+        );
+        throw new ServiceUnavailableException(
+          "خدمة المصادقة رفضت مفتاح الخادم. تأكد أن SUPABASE_SECRET_KEY في الباك إند هو المفتاح السري (secret / service_role) لنفس المشروع.",
+        );
+      }
+      this.logger.error(
+        `Supabase Auth user creation failed with status ${response.status}: ${body.code ?? ""} ${body.msg ?? body.message ?? ""}`.trim(),
+      );
       throw new ServiceUnavailableException("تعذر إنشاء حساب المستخدم. تحقق من إعدادات المصادقة.");
     }
     return { id, email: input.email };

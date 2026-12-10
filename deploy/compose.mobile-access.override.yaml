@@ -3,3 +3,9 @@ services:
     ports: !override
       - "127.0.0.1:3001:3000"
       - "${MOBILE_HOST_IP:?Start mobile access through scripts/start-local-mobile-access.ps1}:3001:3000"
+
+  # في وضع الجوال يأخذ التطبيق المنفذ 3001 على المضيف، فلا ننشر الباك إند عليه
+  # (كان ذلك يمنع تشغيل إحدى الحاويتين). الواجهة تصل للباك إند داخلياً عبر
+  # وكيل /api (BACKEND_INTERNAL_URL=http://backend:3001)، والجوال لا يحتاج منفذاً له.
+  backend:
+    ports: !reset []

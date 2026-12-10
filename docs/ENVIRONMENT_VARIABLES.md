@@ -65,7 +65,8 @@ SUPABASE_DB_SSL_REJECT_UNAUTHORIZED=false
 # SUPABASE_DB_URL=postgresql://postgres.lnpyovtnedqrmxtrojjs:Py4ZiOafmQgG6ieO@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
 # VITE_SUPABASE_TARGET=cloud
 # SUPABASE_TARGET=cloud
-# VITE_BACKEND_API_URL=http://localhost:3001/api
+# (اختياري) اتركه فارغاً: Vite يمرر /api تلقائياً إلى http://127.0.0.1:3001
+# BACKEND_INTERNAL_URL=http://127.0.0.1:3001
 
 
 # ==============================================================================
@@ -81,6 +82,7 @@ SUPABASE_DB_SSL_REJECT_UNAUTHORIZED=false
 # SUPABASE_PUBLISHABLE_KEY=sb_publishable_PkaXLkc2Tc5Ox8powS4Z53_R_tIF1ei
 # SUPABASE_SECRET_KEY=sb_secret_LD_XYVnGRLrEffEq8XmMzf_XTeTg-4j
 # SERVER_DATABASE_URL=postgresql://postgres:bbb1750d085fc3323699002b7a61d4a3@supabase-db:5432/postgres
-# VITE_BACKEND_API_URL=http://localhost:3001/api
+# VITE_BACKEND_API_URL=/api            # المتصفح يستدعي نفس النطاق، والواجهة تمرر /api للباك إند
+# BACKEND_INTERNAL_URL=http://backend:3001   # عنوان الباك إند داخل شبكة Compose
 # BACKEND_PORT=3001
 # ==============================================================================

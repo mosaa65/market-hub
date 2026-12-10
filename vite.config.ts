@@ -36,8 +36,16 @@ export default defineConfig(({ mode }) => {
     vite: {
       server: {
         host: "0.0.0.0",
-        port: 3001,
+        // 3000 للواجهة و3001 للباك إند — نفس منافذ npm run dev وDocker.
+        port: 3000,
         strictPort: true,
+        // في التطوير تذهب /api مباشرة إلى NestJS المحلي.
+        proxy: {
+          "/api": {
+            target: process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:3001",
+            changeOrigin: true,
+          },
+        },
       },
     },
     plugins: [
