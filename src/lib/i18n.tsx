@@ -2141,6 +2141,7 @@ const ar: Dict = {
   "hr.payroll.deductions": "الاستقطاعات",
   "hr.payroll.employer": "مساهمات المنشأة",
   "hr.payroll.net": "الصافي",
+  "hr.payroll.status": "الحالة",
   "hr.payroll.status_draft": "مسودة",
   "hr.payroll.status_calculated": "محسوبة",
   "hr.payroll.status_reviewed": "مراجعة",
