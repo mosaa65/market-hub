@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   AlertCircle,
   Building2,
@@ -26,10 +26,21 @@ export const Route = createFileRoute("/_app/hr")({
   head: () => ({ meta: [{ title: "الموارد البشرية — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="hr">
-      <HrDashboard />
+      <HrRouteContent />
     </ModuleGuard>
   ),
 });
+
+/**
+ * مسار /hr هو أب لكل صفحات الموارد البشرية (employees, payroll, ...).
+ * عندما يكون المستخدم في المسار الأصل نعرض اللوحة، وإلا نمرّر التحكم للصفحة الابنة
+ * عبر <Outlet/> — بدونه يبقى مكوّن اللوحة معروضًا مهما تنقّل المستخدم.
+ */
+function HrRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/hr") return <Outlet />;
+  return <HrDashboard />;
+}
 
 function Kpi({
   icon,

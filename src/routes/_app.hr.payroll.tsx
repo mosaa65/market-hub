@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { Calculator, Lock, Plus, Unlock, Wallet } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
@@ -29,10 +29,17 @@ export const Route = createFileRoute("/_app/hr/payroll")({
   head: () => ({ meta: [{ title: "الرواتب — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="hr">
-      <PayrollPage />
+      <PayrollRouteContent />
     </ModuleGuard>
   ),
 });
+
+/** مسار أب لكل صفحات الرواتب الفرعية (runs, payslips, ledger, components, adjustments). */
+function PayrollRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/hr/payroll") return <Outlet />;
+  return <PayrollPage />;
+}
 
 const RUN_TONE = {
   DRAFT: "neutral",

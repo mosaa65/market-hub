@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { CalendarDays, Clock, Save, Upload } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
@@ -20,10 +20,17 @@ export const Route = createFileRoute("/_app/hr/attendance")({
   head: () => ({ meta: [{ title: "الحضور والانصراف — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="hr">
-      <AttendancePage />
+      <AttendanceRouteContent />
     </ModuleGuard>
   ),
 });
+
+/** مسار أب لصفحة الاستيراد /hr/attendance/import. */
+function AttendanceRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/hr/attendance") return <Outlet />;
+  return <AttendancePage />;
+}
 
 const STATUS_TONE = {
   PRESENT: "success",

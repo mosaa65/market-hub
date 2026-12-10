@@ -343,14 +343,15 @@ export function BackupStatusDashboard() {
                         </TableCell>
                         <TableCell className="text-center">
                           <Button
-                            asChild
-                            variant="link"
-                            onClick={() => {
-                              const url = `${API_BASE_URL.replace(/\/$/, "")}/reports/backup-file/${log.id}`;
-                              window.open(url, "_blank");
-                            }}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0"
+                            disabled={!canManage || log.status !== "success"}
+                            title={isAr ? "تنزيل النسخة" : "Download backup"}
+                            onClick={() => void downloadPackage(log.file_name)}
                           >
-                            <Download className="h-4 w-4 text-muted-foreground" />
+                            <Download className="h-4 w-4" />
                           </Button>
                         </TableCell>
                       </TableRow>

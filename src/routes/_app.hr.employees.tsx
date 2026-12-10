@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { Plus, Users } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
@@ -18,10 +18,17 @@ export const Route = createFileRoute("/_app/hr/employees")({
   head: () => ({ meta: [{ title: "الموظفون — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="hr">
-      <EmployeesPage />
+      <EmployeesRouteContent />
     </ModuleGuard>
   ),
 });
+
+/** مسار أب لملف الموظف /hr/employees/$employeeId — بدون Outlet يبقى السجل معروضًا. */
+function EmployeesRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/hr/employees") return <Outlet />;
+  return <EmployeesPage />;
+}
 
 const STATUS_TONE: Record<EmploymentStatus, NonNullable<StatusBadgeProps["tone"]>> = {
   DRAFT: "neutral",

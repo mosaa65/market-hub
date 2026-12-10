@@ -121,7 +121,7 @@ services:
       BACKUP_TIMEZONE: ${BACKUP_TIMEZONE:-Asia/Aden}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-all}
     volumes:
-      - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups:ro
+      - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups
     expose:
       - "3001"
     networks:

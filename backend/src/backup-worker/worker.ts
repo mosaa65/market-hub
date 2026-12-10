@@ -949,7 +949,9 @@ export class BackupWorker {
       const files = await readdir(this.config.workDir, { withFileTypes: true });
       const packages = await Promise.all(
         files
-          .filter((entry) => entry.isFile() && /^VortexERP - Backup - .*\.vortexbak$/.test(entry.name))
+          .filter(
+            (entry) => entry.isFile() && /^VortexERP - Backup - .*\.vortexbak$/.test(entry.name),
+          )
           .map(async (entry) => ({
             name: entry.name,
             modified: (await stat(path.join(this.config.workDir, entry.name))).mtimeMs,
