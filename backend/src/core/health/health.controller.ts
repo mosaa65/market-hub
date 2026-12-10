@@ -21,6 +21,14 @@ export class HealthController {
         latencyMs: dbStatus.latencyMs,
         ...(dbStatus.error ? { error: dbStatus.error } : {}),
       },
+      // جاهزية خدمة إنشاء الحسابات (بدون كشف أي قيمة سرية).
+      accounts: {
+        configured: Boolean(
+          (process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()) &&
+          (process.env.SUPABASE_SECRET_KEY?.trim() ||
+            process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+        ),
+      },
     };
   }
 }

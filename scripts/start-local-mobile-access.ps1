@@ -49,10 +49,10 @@ try {
     & docker compose --project-name supabase --env-file $StackEnv -f $StackCompose -f $StackLocalOverride -f $StackMobileOverride up -d api-gw
     if ($LASTEXITCODE -ne 0) { throw "Could not expose the local Supabase gateway for mobile access." }
 
-    Write-Host "Building and starting the local app on port 3001..."
+    Write-Host "Building and starting the local app (port 3001) and the account/API backend..."
     Push-Location $RepoRoot
     try {
-        & docker compose --env-file $AppEnv -f $AppCompose -f $AppLocalOverride -f $AppMobileOverride up -d --build app
+        & docker compose --env-file $AppEnv -f $AppCompose -f $AppLocalOverride -f $AppMobileOverride up -d --build backend app
         if ($LASTEXITCODE -ne 0) { throw "Could not start the local app in mobile access mode." }
     }
     finally {

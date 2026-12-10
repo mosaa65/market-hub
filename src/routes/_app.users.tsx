@@ -501,13 +501,15 @@ function UsersPage() {
     } catch (err: any) {
       const rawMessage = String(err?.cause?.message ?? err?.message ?? "");
       const isTransport =
+        err?.code === "SERVICE_UNREACHABLE" ||
+        err?.code === "SERVICE_UNAVAILABLE" ||
         err?.name === "TypeError" ||
         /failed to fetch|networkerror|name resolution|ECONNREFUSED|timed out/i.test(rawMessage);
       toast.error(
-        isTransport
+        isTransport && !(err?.status === 503 && err?.message)
           ? isAr
-            ? "تعذر الاتصال بخادم إدارة الحسابات. تأكد من تشغيل خدمة NestJS وإعداد VITE_BACKEND_API_URL بشكل صحيح."
-            : "Cannot reach the account service. Ensure the NestJS backend is running and VITE_BACKEND_API_URL is configured."
+            ? "تعذر الوصول إلى خدمة إنشاء الحسابات على الخادم. تأكد من تشغيل خدمة الباك إند ثم أعد المحاولة."
+            : "The account service on the server is unreachable. Make sure the backend service is running, then retry."
           : (err?.message ?? (isAr ? "تعذر إنشاء المستخدم" : "Failed to create user")),
       );
     } finally {

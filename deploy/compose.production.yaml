@@ -7,7 +7,8 @@ services:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in deploy/.env.local-production}
         VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET to docker or cloud}
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:?Set VITE_SUPABASE_PUBLISHABLE_KEY in deploy/.env.local-production}
-        VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-http://localhost:3001/api}
+        # المتصفح يستدعي الباك إند على نفس النطاق؛ خادم الواجهة يمرر /api داخلياً.
+        VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-/api}
     restart: unless-stopped
     env_file:
       - .env.local-production
@@ -15,7 +16,9 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-http://localhost:3001/api}
+      VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-/api}
+      # وكيل /api داخل شبكة Compose الخاصة — لا يعتمد على منفذ مكشوف للمضيف.
+      BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:3001}
       VITE_SUPABASE_TARGET: ${VITE_SUPABASE_TARGET:?Set VITE_SUPABASE_TARGET to docker or cloud}
       SUPABASE_TARGET: ${SUPABASE_TARGET:?Set SUPABASE_TARGET to docker or cloud}
       SUPABASE_URL: ${SUPABASE_URL:?Set SUPABASE_URL in deploy/.env.local-production}
@@ -24,6 +27,9 @@ services:
       # اتصال pool الباك اند المباشر (PostgreSQL). الإغفال يجعل pool.ts يستخدم
       # 127.0.0.1:5432 الافتراضي داخل الحاوية → ECONNREFUSED على كل عملية.
       SERVER_DATABASE_URL: ${SERVER_DATABASE_URL:?Set SERVER_DATABASE_URL (postgresql://…@supabase-db:5432/postgres) in deploy/.env.local-production}
+    depends_on:
+      backend:
+        condition: service_started
     expose:
       - "3000"
     networks:
