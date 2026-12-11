@@ -439,16 +439,17 @@ function MillingIntakePage() {
     ];
   }, [customers.data, isEditMode, editContextQuery.data]);
 
-  const paymentCustomers = useMemo(() => {
+  // While editing, the intake's original debt is still inside the customer's
+  // balance; the payment rules subtract it (and allow edits that do not raise
+  // the debt even when the customer is already above the credit limit).
+  const editBaseline = useMemo(() => {
     const doc = editContextQuery.data?.document;
-    const oldNetDebit = Number(editContextQuery.data?.invoiceNetLedgerDebit ?? 0);
-    if (!isEditMode || !doc?.customer_id || Math.abs(oldNetDebit) <= 0.0001) {
-      return effectiveCustomers;
-    }
-    return effectiveCustomers.map((c) =>
-      c.id === doc.customer_id ? { ...c, balance: Number(c.balance ?? 0) - oldNetDebit } : c,
-    );
-  }, [effectiveCustomers, isEditMode, editContextQuery.data]);
+    if (!isEditMode || !doc?.customer_id) return null;
+    return {
+      customerId: doc.customer_id as string,
+      ledgerDebit: Number(editContextQuery.data?.invoiceNetLedgerDebit ?? 0),
+    };
+  }, [isEditMode, editContextQuery.data]);
 
   const selectedCustomer = useMemo(
     () => effectiveCustomers.find((c) => c.id === customerId),
@@ -638,7 +639,8 @@ function MillingIntakePage() {
   const payment = usePaymentPanel({
     total: grandTotal,
     state: { method: paymentMethod, paidRaw: paid, customerId },
-    customers: isEditMode ? paymentCustomers : effectiveCustomers,
+    customers: effectiveCustomers,
+    editBaseline,
   });
   const isCredit = payment.isCredit;
   // المدفوع الفعلي = النقد المحصَّل + ما يُسوّى تلقائياً من الرصيد الدائن للعميل.

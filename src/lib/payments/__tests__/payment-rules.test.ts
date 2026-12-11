@@ -248,4 +248,60 @@ function resolve(input: {
   }
 }
 
+/* ── 14. Editing a credit invoice of a customer already at the credit limit ── */
+{
+  // Balance 1000 already includes the invoice being edited (600 on credit).
+  const atLimit: PaymentCustomer = { id: "c9", name: "موسى", balance: 1000, credit_limit: 1000 };
+  const baseline = { customerId: "c9", ledgerDebit: 600 };
+  const edit = (total: number, customerId = "c9") =>
+    resolvePayment({
+      total,
+      method: "credit",
+      paidRaw: "0",
+      customerId,
+      customers: [atLimit, realCustomer],
+      editBaseline: baseline,
+    });
+
+  // Reducing the credit invoice: 400 + 500 = 900 — allowed.
+  const reduced = edit(500);
+  assert.equal(reduced.projectedBalance, 900);
+  assert.equal(reduced.payable, true, "reducing a credit edit must be allowed");
+
+  // Same amount: back to 1000 — allowed (the old version is not counted twice).
+  assert.equal(edit(600).payable, true, "an unchanged credit edit must be allowed");
+
+  // Raising it above the limit: 400 + 700 = 1100 — blocked.
+  const raised = edit(700);
+  assert.equal(raised.blockingReason, "credit_limit");
+
+  // Customer already OVER the limit (other invoices raised it to 1300):
+  // lowering this invoice still lowers the debt, so it must be allowed…
+  const over: PaymentCustomer = { ...atLimit, balance: 1300 };
+  const lowerWhileOver = resolvePayment({
+    total: 400,
+    method: "credit",
+    paidRaw: "0",
+    customerId: "c9",
+    customers: [over],
+    editBaseline: baseline,
+  });
+  assert.equal(lowerWhileOver.projectedBalance, 1100);
+  assert.equal(lowerWhileOver.payable, true, "an edit that lowers debt is allowed over the limit");
+  // …while raising it is blocked.
+  const raiseWhileOver = resolvePayment({
+    total: 650,
+    method: "credit",
+    paidRaw: "0",
+    customerId: "c9",
+    customers: [over],
+    editBaseline: baseline,
+  });
+  assert.equal(raiseWhileOver.blockingReason, "credit_limit");
+
+  // Moving the invoice to ANOTHER customer: the normal limit applies to them.
+  const moved = edit(700, "c1"); // 400 + 700 > 1000
+  assert.equal(moved.blockingReason, "credit_limit");
+}
+
 console.log("payment-rules: all assertions passed");

@@ -75,6 +75,8 @@ interface SavedPurchaseInvoice {
   number: string;
   total: number;
   doc: InvoiceDoc;
+  /** Supplier as the server left them after the save — the message reads this balance. */
+  supplier?: { id: string; name: string; phone: string | null; balance: number } | null;
 }
 
 export interface PurchaseInvoiceComposerProps {
@@ -139,6 +141,40 @@ export function PurchaseInvoiceComposer({
     useState<PreselectedInvoiceInfo | null>(null);
   const [lastInvoice, setLastInvoice] = useState<SavedPurchaseInvoice | null>(null);
   const [quoteRequest, setQuoteRequest] = useState<PrintRequest | null>(null);
+
+  /**
+   * Re-reads a supplier's balance after a save so the WhatsApp / SMS message
+   * and the supplier list show what the server just posted, not the balance
+   * loaded with the screen (stale after a create, and after an edit).
+   */
+  async function refreshSupplierAfterSave(
+    id: string | null | undefined,
+    { forMessage = true }: { forMessage?: boolean } = {},
+  ) {
+    if (!id) return;
+    const { data, error } = await supabase
+      .from("suppliers")
+      .select("id, name, phone, balance, is_system")
+      .eq("id", id)
+      .maybeSingle();
+    if (error || !data) return;
+    const fresh = data as SummarySupplier;
+    setSuppliers((rows) => rows.map((row) => (row.id === fresh.id ? { ...row, ...fresh } : row)));
+    if (!forMessage) return;
+    setLastInvoice((current) =>
+      current && current.supplier?.id === fresh.id
+        ? {
+            ...current,
+            supplier: {
+              id: fresh.id,
+              name: fresh.name,
+              phone: fresh.phone ?? null,
+              balance: Number(fresh.balance ?? 0),
+            },
+          }
+        : current,
+    );
+  }
 
   // Loading & Edit state
   const [loading, setLoading] = useState(true);
@@ -1172,7 +1208,16 @@ export function PurchaseInvoiceComposer({
         number: invoiceNumber,
         total,
         doc,
+        supplier: selectedSupplier
+          ? {
+              id: selectedSupplier.id,
+              name: selectedSupplier.name,
+              phone: selectedSupplier.phone || null,
+              balance: Number(selectedSupplier.balance ?? 0),
+            }
+          : null,
       });
+      void refreshSupplierAfterSave(selectedSupplier?.id);
 
       playSuccessChime();
       toast.success(
@@ -1308,7 +1353,22 @@ export function PurchaseInvoiceComposer({
         number: updated.invoiceNumber,
         total: updated.total,
         doc,
+        supplier: selectedSupplier
+          ? {
+              id: selectedSupplier.id,
+              name: selectedSupplier.name,
+              phone: selectedSupplier.phone || null,
+              balance: Number(selectedSupplier.balance ?? 0),
+            }
+          : null,
       });
+      void refreshSupplierAfterSave(selectedSupplier?.id);
+      if (
+        editContext.invoice.supplier_id &&
+        editContext.invoice.supplier_id !== selectedSupplier?.id
+      ) {
+        void refreshSupplierAfterSave(editContext.invoice.supplier_id, { forMessage: false });
+      }
 
       setEditConfirmOpen(false);
       setEditReason("");
@@ -1872,14 +1932,15 @@ export function PurchaseInvoiceComposer({
           amount={lastInvoice?.total}
           referenceNumber={lastInvoice?.number}
           customer={
-            selectedSupplier
+            lastInvoice?.supplier ??
+            (selectedSupplier
               ? {
                   id: selectedSupplier.id,
                   name: selectedSupplier.name,
                   phone: selectedSupplier.phone || null,
                   balance: selectedSupplier.balance || 0,
                 }
-              : undefined
+              : undefined)
           }
           invoice={
             lastInvoice

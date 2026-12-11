@@ -286,6 +286,12 @@ export function SalesInvoiceComposer({
     paid: number;
     paymentMethod: string;
     doc: InvoiceDoc;
+    /**
+     * The customer as the server left them AFTER this operation. The WhatsApp /
+     * SMS message reads its balance from here — the row loaded with the screen
+     * still holds the balance from before the save (or before the edit).
+     */
+    customer?: { id: string; name: string; phone?: string | null; balance: number } | null;
   } | null>(null);
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [luxuryPreviewOpen, setLuxuryPreviewOpen] = useState(false);
@@ -323,6 +329,40 @@ export function SalesInvoiceComposer({
     } finally {
       setLoading(false);
     }
+  }
+
+  /**
+   * Re-reads the customer's balance after a save so the success message
+   * (WhatsApp / SMS) and the customer list show the balance the server just
+   * posted, not the one loaded with the screen. Also patches the cached row.
+   */
+  async function refreshCustomerAfterSave(
+    id: string | null | undefined,
+    { forMessage = true }: { forMessage?: boolean } = {},
+  ) {
+    if (!id) return;
+    const { data, error } = await supabase
+      .from("customers")
+      .select("id,name,phone,balance,credit_limit,is_system")
+      .eq("id", id)
+      .maybeSingle();
+    if (error || !data) return;
+    const fresh = data as Customer;
+    setCustomers((rows) => rows.map((row) => (row.id === fresh.id ? { ...row, ...fresh } : row)));
+    if (!forMessage) return;
+    setLastInvoice((current) =>
+      current && current.customer?.id === fresh.id
+        ? {
+            ...current,
+            customer: {
+              id: fresh.id,
+              name: fresh.name,
+              phone: fresh.phone,
+              balance: Number(fresh.balance ?? 0),
+            },
+          }
+        : current,
+    );
   }
 
   const loadProducts = useCallback(
@@ -937,10 +977,25 @@ export function SalesInvoiceComposer({
   }, [total, paymentMethod, isEditMode, editHydrated, paid]);
 
   // P1-4: the payment arithmetic is the shared panel's, not this screen's.
+  // While editing, the original version's debt is still inside the customer's
+  // balance — the panel subtracts it so the credit limit (and any held credit)
+  // is evaluated exactly like the server does after reversing the old version.
+  const editBaseline = useMemo(
+    () =>
+      isEditMode && editContext
+        ? {
+            customerId: editContext.invoice.customer_id,
+            ledgerDebit: Number(editContext.invoiceNetLedgerDebit ?? 0),
+          }
+        : null,
+    [isEditMode, editContext],
+  );
+
   const payment = usePaymentPanel({
     total,
     state: { method: paymentMethod, paidRaw: paid, customerId: partyId },
     customers,
+    editBaseline,
   });
   const effectivePaid = payment.paid;
   const cashPaid = Math.max(0, payment.paid - payment.advanceApplied);
@@ -1192,8 +1247,17 @@ export function SalesInvoiceComposer({
         paid: actualPaid,
         paymentMethod: paymentSplits.length > 1 ? "split" : paymentMethod,
         doc,
+        customer: selectedCustomer
+          ? {
+              id: selectedCustomer.id,
+              name: selectedCustomer.name,
+              phone: selectedCustomer.phone,
+              balance: Number(selectedCustomer.balance ?? 0),
+            }
+          : null,
       });
       setSuccessModalOpen(true);
+      void refreshCustomerAfterSave(selectedCustomer?.id);
 
       // تذكير الاستحقاق يُربط بالفاتورة بعد صدورها فقط، وبالمتبقي الفعلي من الخادم
       // (قد يكون الرصيد الدائن للعميل قد غطّى جزءاً منه).
@@ -1360,10 +1424,28 @@ export function SalesInvoiceComposer({
         paid: updated.paid,
         paymentMethod: effectiveSplits ? "split" : paymentMethod,
         doc,
+        customer: selectedCustomer
+          ? {
+              id: selectedCustomer.id,
+              name: selectedCustomer.name,
+              phone: selectedCustomer.phone,
+              balance: Number(selectedCustomer.balance ?? 0),
+            }
+          : null,
       });
       setEditConfirmOpen(false);
       setEditReason("");
       setSuccessModalOpen(true);
+      // The edit reversed the old ledger rows and posted new ones: re-read the
+      // balance so the message reflects the edited invoice, not the old one.
+      void refreshCustomerAfterSave(selectedCustomer?.id);
+      // The customer may have been changed in the edit: refresh the old one too.
+      if (
+        editContext?.invoice?.customer_id &&
+        editContext.invoice.customer_id !== selectedCustomer?.id
+      ) {
+        void refreshCustomerAfterSave(editContext.invoice.customer_id, { forMessage: false });
+      }
 
       toast.success(
         isRtl
@@ -1875,14 +1957,15 @@ export function SalesInvoiceComposer({
           amount={lastInvoice?.total}
           referenceNumber={lastInvoice?.number}
           customer={
-            selectedCustomer
+            lastInvoice?.customer ??
+            (selectedCustomer
               ? {
                   id: selectedCustomer.id,
                   name: selectedCustomer.name,
                   phone: selectedCustomer.phone,
                   balance: Number(selectedCustomer.balance ?? 0),
                 }
-              : null
+              : null)
           }
           invoice={
             lastInvoice
