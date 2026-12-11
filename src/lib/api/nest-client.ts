@@ -1079,9 +1079,10 @@ export const nestApi = {
       cashboxId?: string | null;
       bankAccountId?: string | null;
       paymentDate?: string | null;
+      reference?: string | null;
       notes?: string | null;
     }) =>
-      request<{ ok: boolean; paymentId: string; voucherNumber?: string }>(
+      request<{ ok: boolean; paymentId: string; voucherNumber?: string; newBalance?: number }>(
         "treasury/customer-refunds",
         {
           method: "POST",

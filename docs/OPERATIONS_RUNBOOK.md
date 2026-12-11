@@ -482,3 +482,9 @@ docker compose --env-file deploy/.env.local-production `
 ```
 
 نتيجة الإصلاح: حالة الحاوية `running`، restart count لا يتكرر، وheartbeat يتجدّد داخل `/var/lib/vortex-backups`.
+
+---
+
+## ملاحظات حول أذونات حالة النسخ الاحتياطي
+
+تعتمد واجهة حالة النسخ والتنزيل على `public.has_role(user_id, owner/manager)` من قاعدة البيانات، مع السماح بـ`is_platform_superadmin`. لا تعتمد على وجود role claim في JWT وحده؛ أدوار المتجر مخزنة في `public.user_roles`.

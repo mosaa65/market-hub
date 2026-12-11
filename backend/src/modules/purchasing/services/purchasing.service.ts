@@ -18,6 +18,12 @@ import {
   CreatePurchaseReturnDto,
   UpdatePurchaseDto,
 } from "../dto/purchasing.dto";
+import {
+  assertReturnDateNotBeforeInvoice,
+  computeReturnSettlement,
+  isInvoiceFullyReturned,
+  resolveRefundAccountCode,
+} from "../../../core/database/return-settlement";
 
 @Injectable()
 export class PurchasingService {
@@ -518,7 +524,13 @@ export class PurchasingService {
   async createPurchaseReturn(
     session: ServerSession,
     input: CreatePurchaseReturnDto,
-  ): Promise<{ returnId: string; returnNumber: string; total: number }> {
+  ): Promise<{
+    returnId: string;
+    returnNumber: string;
+    total: number;
+    partySettled: number;
+    cashRefund: number;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertPurchasingRole(session, tx);
 
@@ -530,10 +542,15 @@ export class PurchasingService {
         status: string;
         subtotal: string;
         discount: string;
+        total: string;
+        paid: string;
         tax_recoverable: boolean;
+        invoice_date: string;
       }>(
         `SELECT supplier_id::text, warehouse_id::text, status::text,
-                subtotal::text, discount::text, coalesce(tax_recoverable, true) AS tax_recoverable
+                subtotal::text, discount::text, total::text, coalesce(paid, 0)::text AS paid,
+                coalesce(tax_recoverable, true) AS tax_recoverable,
+                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date
            FROM public.purchase_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
       );
@@ -550,47 +567,38 @@ export class PurchasingService {
       if (new Set(input.items.map((item) => item.invoiceItemId)).size !== input.items.length) {
         throw new ValidationError("Each original invoice line may appear only once in a return");
       }
+      assertReturnDateNotBeforeInvoice(input.returnDate, invoice.invoice_date);
+      const toSupplierCredit = input.refundMethod === "credit";
       const discountFactor =
         Number(invoice.subtotal) > 0
           ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
           : 1;
 
-      let subtotal = 0;
-      let tax = 0;
-      for (const item of input.items) {
-        subtotal = round2(subtotal + item.quantity * (item.unitPrice ?? 0) * discountFactor);
-        tax = round2(tax + (item.taxAmount ?? 0));
-      }
-      const total = round2(subtotal + tax);
-      if (total <= 0) throw new ValidationError("Purchase return total must be greater than zero");
-      const returnNumber = await this.purchasingRepo.nextPurchaseReturnNumber(tx);
-      const returnId = await this.purchasingRepo.insertPurchaseReturn(tx, {
-        returnNumber,
-        invoiceId: input.invoiceId ?? null,
-        supplierId: input.supplierId,
-        warehouseId: input.warehouseId,
-        refundMethod: input.refundMethod,
-        subtotal,
-        tax,
-        total,
-        note: input.note ?? null,
-        createdBy: session.userId,
-        returnDate: input.returnDate ?? null,
-      });
-
-      const postingByAccount = new Map<string, { amount: number; tracked: boolean }>();
+      // 1) التحقق وتسعير الأسطر من فاتورة الشراء الأصلية — لا يُعتمد سعر أو ضريبة من الواجهة.
+      type PricedLine = {
+        item: (typeof input.items)[number];
+        baseQuantity: number;
+        lineSubtotal: number;
+        lineTax: number;
+        itemClass: string | null;
+      };
+      const priced: PricedLine[] = [];
       for (const item of input.items) {
         if (!item.invoiceItemId)
           throw new ValidationError("Every purchase return line must reference an invoice line");
         const { rows: origins } = await tx.query<{
           quantity: string;
           factor: string;
-          product_id: string;
-          uom_id: string | null;
+          base_unit_cost: string;
+          entered_unit_cost: string | null;
+          tax: string;
           item_class: string | null;
         }>(
           `SELECT pii.quantity::text, coalesce(pii.uom_conversion_factor, 1)::text AS factor,
-                  pii.product_id::text, pii.uom_id::text, p.item_class::text
+                  coalesce(pii.base_unit_cost, pii.unit_cost)::text AS base_unit_cost,
+                  pii.entered_unit_cost::text AS entered_unit_cost,
+                  coalesce(pii.tax, 0)::text AS tax,
+                  p.item_class::text
              FROM public.purchase_invoice_items pii
              JOIN public.products p ON p.id = pii.product_id
             WHERE pii.id = $1::uuid AND pii.invoice_id = $2::uuid
@@ -603,6 +611,7 @@ export class PurchasingService {
           throw new BusinessRuleError(
             "Purchase return line does not match the original invoice item and unit",
           );
+        const originQty = Number(origin.quantity);
         const baseQuantity = Number((item.quantity * Number(origin.factor)).toFixed(3));
         const { rows: returnedRows } = await tx.query<{ quantity: string }>(
           `SELECT coalesce(sum(pri.quantity), 0)::text AS quantity
@@ -612,16 +621,69 @@ export class PurchasingService {
               AND (pri.invoice_item_id = $3::uuid OR pri.invoice_item_id IS NULL)`,
           [input.invoiceId, item.productId, item.invoiceItemId],
         );
-        if (
-          Number(returnedRows[0]?.quantity ?? 0) + baseQuantity >
-          Number(origin.quantity) + 0.000001
-        ) {
+        if (Number(returnedRows[0]?.quantity ?? 0) + baseQuantity > originQty + 0.000001) {
           throw new BusinessRuleError(
             "Purchase return exceeds the remaining quantity on the invoice line",
           );
         }
-        const lineSubtotal = round2(item.quantity * (item.unitPrice ?? 0) * discountFactor);
-        const itemClass = origin.item_class;
+        const grossLine =
+          origin.entered_unit_cost != null
+            ? item.quantity * Number(origin.entered_unit_cost)
+            : baseQuantity * Number(origin.base_unit_cost);
+        priced.push({
+          item,
+          baseQuantity,
+          lineSubtotal: round2(grossLine * discountFactor),
+          lineTax: originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0,
+          itemClass: origin.item_class,
+        });
+      }
+
+      const subtotal = round2(priced.reduce((s, l) => s + l.lineSubtotal, 0));
+      const tax = round2(priced.reduce((s, l) => s + l.lineTax, 0));
+      const total = round2(subtotal + tax);
+      if (total <= 0) throw new ValidationError("Purchase return total must be greater than zero");
+
+      // 2) التسوية: ذمة المورد أولاً، ثم الزائد يُسترد نقداً أو يبقى رصيداً لنا لديه.
+      const settlement = computeReturnSettlement({
+        returnTotal: total,
+        invoiceTotal: Number(invoice.total),
+        invoicePaid: Number(invoice.paid),
+        toPartyCredit: toSupplierCredit,
+      });
+      const cashAccount =
+        settlement.cashRefund > 0
+          ? await resolveRefundAccountCode(tx, {
+              refundMethod: input.refundMethod,
+              cashboxId: input.cashboxId ?? null,
+              bankAccountId: input.bankAccountId ?? null,
+            })
+          : null;
+
+      const returnNumber = await this.purchasingRepo.nextPurchaseReturnNumber(tx);
+      // party_settled_amount يحدد ما يكتبه مشغّل دفتر المورد (لا كامل الإجمالي).
+      const returnId = await this.purchasingRepo.insertPurchaseReturn(tx, {
+        returnNumber,
+        invoiceId: input.invoiceId ?? null,
+        supplierId: input.supplierId,
+        warehouseId: input.warehouseId,
+        refundMethod: settlement.cashRefund > 0 ? input.refundMethod : "credit",
+        subtotal,
+        tax,
+        total,
+        note: input.note ?? null,
+        createdBy: session.userId,
+        returnDate: input.returnDate ?? null,
+        partySettledAmount: settlement.partySettled,
+        cashRefundAmount: settlement.cashRefund,
+        cashboxId: settlement.cashRefund > 0 ? (input.cashboxId ?? null) : null,
+        bankAccountId: settlement.cashRefund > 0 ? (input.bankAccountId ?? null) : null,
+        paymentReference: input.paymentReference ?? null,
+      });
+
+      const postingByAccount = new Map<string, { amount: number; tracked: boolean }>();
+      for (const line of priced) {
+        const { item, baseQuantity, lineSubtotal, itemClass } = line;
         const stockEffect = await this.stockEngine.itemStockEffect(tx, item.productId, "out");
         const inventoryCode =
           itemClass === "RAW_MATERIAL"
@@ -639,15 +701,18 @@ export class PurchasingService {
           amount: round2((prior?.amount ?? 0) + lineSubtotal),
           tracked: stockEffect === "STOCK_ISSUE",
         });
+        // تكلفة الوحدة الخارجة = قيمة السطر الأصلية بعد الخصم ÷ الكمية الأساسية،
+        // لتتطابق حركة المخزون مع قيد عكس المخزون.
+        const unitCost = baseQuantity > 0 ? lineSubtotal / baseQuantity : 0;
 
         await this.purchasingRepo.insertPurchaseReturnItem(tx, {
           returnId,
           invoiceItemId: item.invoiceItemId ?? null,
           productId: item.productId,
           quantity: baseQuantity,
-          unitPrice: (item.unitPrice ?? 0) / Number(origin.factor),
-          tax: item.taxAmount ?? 0,
-          total: round2(lineSubtotal + (item.taxAmount ?? 0)),
+          unitPrice: unitCost,
+          tax: line.lineTax,
+          total: round2(lineSubtotal + line.lineTax),
           uomId: item.uomId ?? null,
         });
 
@@ -658,7 +723,7 @@ export class PurchasingService {
             ownerType: "COMPANY",
             ownerId: null,
             signedQty: -baseQuantity,
-            unitCost: (item.unitPrice ?? 0) / Number(origin.factor),
+            unitCost,
             movementKind: "ISSUE",
             sourceType: "purchase_return",
             sourceId: returnId,
@@ -699,18 +764,20 @@ export class PurchasingService {
           }
         }
       }
-      const { rows: paymentAccounts } = await tx.query<{ code: string | null }>(
-        "SELECT public.payment_method_ledger_account($1) AS code",
-        [input.refundMethod],
-      );
-      const cashAccount = paymentAccounts[0]?.code ?? null;
-      journalLines.push({
-        account_code: cashAccount ?? "2111",
-        debit: total,
-        memo: cashAccount
-          ? `استرداد من المورد ${returnNumber}`
-          : `تسوية ذمم المورد ${returnNumber}`,
-      });
+      if (settlement.partySettled > 0)
+        journalLines.push({
+          account_code: "2111",
+          debit: settlement.partySettled,
+          memo: toSupplierCredit
+            ? `رصيد لدى المورد من مرتجع ${returnNumber}`
+            : `تسوية ذمم المورد ${returnNumber}`,
+        });
+      if (settlement.cashRefund > 0)
+        journalLines.push({
+          account_code: cashAccount!,
+          debit: settlement.cashRefund,
+          memo: `استرداد من المورد ${returnNumber}`,
+        });
       await this.accountingService.createJournalEntryInner(tx, session, {
         memo: `مرتجع مشتريات ${returnNumber}`,
         entryDate: input.returnDate ?? null,
@@ -719,10 +786,27 @@ export class PurchasingService {
         isSystem: true,
         lines: journalLines,
       });
+
+      // 3) فاتورة الشراء: المتبقي ينخفض بالجزء المسوّى عليها، كي لا يسدد سند الصرف
+      //    التالي قيمة بضاعة أُعيدت للمورد. الحالة `returned` فقط عند إرجاع كل الكميات.
+      const fullyReturned = await isInvoiceFullyReturned(tx, "purchase", input.invoiceId);
+      await tx.query(
+        `UPDATE public.purchase_invoices
+            SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
+                status = CASE WHEN $3::boolean THEN 'returned'::public.invoice_status
+                              ELSE status END,
+                payment_status = public.derive_payment_status(round(coalesce(paid, 0) + $2::numeric, 2), total),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [input.invoiceId, settlement.invoiceReduction, fullyReturned],
+      );
+
       return {
         returnId,
         returnNumber,
         total,
+        partySettled: settlement.partySettled,
+        cashRefund: settlement.cashRefund,
       };
     });
   }

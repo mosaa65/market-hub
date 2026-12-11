@@ -1,8 +1,8 @@
 /**
- * Transport (NestJS) — استرداد رصيد دائن لعميل عبر خادم NestJS المستقل.
+ * Transport (NestJS) — سند صرف عميل من رصيده الدائن.
  *
- * العكس المحاسبي للسداد: مدين ذمة العميل 2121 / دائن الصندوق أو البنك.
- * يُنفّذ عبر سند صرف موجّه للعميل في وحدة الخزينة بنفس العقد السابق.
+ * العكس المحاسبي لسند القبض: مدين ذمم العملاء 1211 / دائن الصندوق أو البنك،
+ * ويُسجَّل في دفتر العميل كحركة مدينة ترجع رصيده الدائن نحو الصفر.
  */
 import { nestApi } from "@/lib/api/nest-client";
 
@@ -14,6 +14,7 @@ export interface RefundCustomerCreditInput {
   cashboxId?: string | null;
   bankAccountId?: string | null;
   paymentDate?: string | null;
+  reference?: string | null;
   notes?: string | null;
 }
 

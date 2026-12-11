@@ -14,6 +14,12 @@ import type { JournalLineInput } from "../../accounting/infrastructure/accountin
 import { CacheService } from "../../../core/cache/cache.service";
 import { SalesRepository, round2 } from "../infrastructure/sales.repository";
 import {
+  assertReturnDateNotBeforeInvoice,
+  computeReturnSettlement,
+  isInvoiceFullyReturned,
+  resolveRefundAccountCode,
+} from "../../../core/database/return-settlement";
+import {
   CreateSaleDto,
   UpdateSaleDto,
   CreateSalesReturnDto,
@@ -417,7 +423,13 @@ export class SalesService {
   async createSalesReturn(
     session: ServerSession,
     input: CreateSalesReturnDto,
-  ): Promise<{ returnId: string; returnNumber: string; total: number }> {
+  ): Promise<{
+    returnId: string;
+    returnNumber: string;
+    total: number;
+    partySettled: number;
+    cashRefund: number;
+  }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertSalesRole(session, tx);
 
@@ -431,9 +443,11 @@ export class SalesService {
         discount: string;
         total: string;
         paid: string;
+        invoice_date: string;
       }>(
         `SELECT customer_id::text, warehouse_id::text, status::text,
-                subtotal::text, discount::text, total::text, paid::text
+                subtotal::text, discount::text, total::text, paid::text,
+                (created_at AT TIME ZONE 'Asia/Riyadh')::date::text AS invoice_date
            FROM public.sales_invoices WHERE id = $1::uuid FOR UPDATE`,
         [input.invoiceId],
       );
@@ -451,49 +465,43 @@ export class SalesService {
       if (new Set(input.items.map((item) => item.invoiceItemId)).size !== input.items.length) {
         throw new ValidationError("Each original invoice line may appear only once in a return");
       }
+      assertReturnDateNotBeforeInvoice(input.returnDate, invoice.invoice_date);
+      const toCustomerCredit = input.refundMethod === "credit";
+      const customerId = input.customerId ?? invoice.customer_id;
+      if (toCustomerCredit && !customerId) {
+        throw new BusinessRuleError("لا يمكن إضافة رصيد دائن لفاتورة بدون عميل محدد");
+      }
       const discountFactor =
         Number(invoice.subtotal) > 0
           ? 1 - Math.min(1, Number(invoice.discount) / Number(invoice.subtotal))
           : 1;
 
-      let subtotal = 0;
-      let tax = 0;
-      for (const item of input.items) {
-        subtotal = round2(subtotal + item.quantity * (item.unitPrice ?? 0) * discountFactor);
-        tax = round2(tax + (item.taxAmount ?? 0));
-      }
-      const total = round2(subtotal + tax);
-      if (total <= 0) throw new ValidationError("Sales return total must be greater than zero");
-      const returnNumber = await this.salesRepo.nextSalesReturnNumber(tx);
-      const returnId = await this.salesRepo.insertSalesReturn(tx, {
-        returnNumber,
-        invoiceId: input.invoiceId,
-        customerId: input.customerId ?? invoice.customer_id,
-        warehouseId: input.warehouseId,
-        refundMethod: input.refundMethod,
-        subtotal,
-        tax,
-        total,
-        note: input.note ?? null,
-        createdBy: session.userId,
-        returnDate: input.returnDate ?? null,
-      });
-
-      const revenueByAccount = new Map<string, number>();
+      // 1) التحقق من الأسطر وتسعيرها من الفاتورة الأصلية — لا يُعتمد سعر أو ضريبة من الواجهة.
+      type PricedLine = {
+        item: (typeof input.items)[number];
+        baseQuantity: number;
+        baseUnitPrice: number;
+        lineSubtotal: number;
+        lineTax: number;
+        revenueCode: string;
+      };
+      const priced: PricedLine[] = [];
       for (const item of input.items) {
         if (!item.invoiceItemId)
           throw new ValidationError("Every sales return line must reference an invoice line");
         const { rows: origins } = await tx.query<{
           quantity: string;
           factor: string;
-          increment: string;
           unit_price: string;
+          entered_unit_price: string | null;
+          tax: string;
           product_id: string;
           item_class: string | null;
         }>(
           `SELECT sii.quantity::text, coalesce(sii.uom_conversion_factor, 1)::text AS factor,
-                  coalesce(sii.uom_quantity_increment, 0.001)::text AS increment,
                   coalesce(sii.base_unit_price, sii.unit_price)::text AS unit_price,
+                  sii.entered_unit_price::text AS entered_unit_price,
+                  coalesce(sii.tax, 0)::text AS tax,
                   sii.product_id::text, p.item_class::text
              FROM public.sales_invoice_items sii
              JOIN public.products p ON p.id = sii.product_id
@@ -507,6 +515,7 @@ export class SalesService {
           throw new BusinessRuleError(
             "Sales return line does not match the original invoice item and unit",
           );
+        const originQty = Number(origin.quantity);
         const baseQuantity = Number((item.quantity * Number(origin.factor)).toFixed(3));
         const { rows: returnedRows } = await tx.query<{ quantity: string }>(
           `SELECT coalesce(sum(ri.quantity), 0)::text AS quantity
@@ -516,24 +525,81 @@ export class SalesService {
               AND (ri.invoice_item_id = $3::uuid OR ri.invoice_item_id IS NULL)`,
           [input.invoiceId, item.productId, item.invoiceItemId],
         );
-        if (
-          Number(returnedRows[0]?.quantity ?? 0) + baseQuantity >
-          Number(origin.quantity) + 0.000001
-        ) {
+        if (Number(returnedRows[0]?.quantity ?? 0) + baseQuantity > originQty + 0.000001) {
           throw new BusinessRuleError(
             "Sales return exceeds the remaining quantity on the invoice line",
           );
         }
-        const lineSubtotal = round2(item.quantity * (item.unitPrice ?? 0) * discountFactor);
+        const grossLine =
+          origin.entered_unit_price != null
+            ? item.quantity * Number(origin.entered_unit_price)
+            : baseQuantity * Number(origin.unit_price);
+        const lineSubtotal = round2(grossLine * discountFactor);
+        const lineTax = originQty > 0 ? round2((Number(origin.tax) * baseQuantity) / originQty) : 0;
         const revenueCode =
           origin.item_class === "SERVICE"
             ? "4311"
             : origin.item_class === "BY_PRODUCT"
               ? "4211"
               : "4111";
-        revenueByAccount.set(
+        priced.push({
+          item,
+          baseQuantity,
+          baseUnitPrice: Number(origin.unit_price),
+          lineSubtotal,
+          lineTax,
           revenueCode,
-          round2((revenueByAccount.get(revenueCode) ?? 0) + lineSubtotal),
+        });
+      }
+
+      const subtotal = round2(priced.reduce((s, l) => s + l.lineSubtotal, 0));
+      const tax = round2(priced.reduce((s, l) => s + l.lineTax, 0));
+      const total = round2(subtotal + tax);
+      if (total <= 0) throw new ValidationError("Sales return total must be greater than zero");
+
+      // 2) التسوية: ذمة العميل أولاً ثم الزائد نقداً أو رصيداً دائناً.
+      const settlement = computeReturnSettlement({
+        returnTotal: total,
+        invoiceTotal: Number(invoice.total),
+        invoicePaid: Number(invoice.paid),
+        toPartyCredit: toCustomerCredit,
+      });
+      const cashRefundAccount =
+        settlement.cashRefund > 0
+          ? await resolveRefundAccountCode(tx, {
+              refundMethod: input.refundMethod,
+              cashboxId: input.cashboxId ?? null,
+              bankAccountId: input.bankAccountId ?? null,
+            })
+          : null;
+
+      const returnNumber = await this.salesRepo.nextSalesReturnNumber(tx);
+      const returnId = await this.salesRepo.insertSalesReturn(tx, {
+        returnNumber,
+        invoiceId: input.invoiceId,
+        customerId,
+        warehouseId: input.warehouseId,
+        // لا صرف نقدي ⇒ التسوية على الحساب، بغض النظر عما اختارته الواجهة.
+        refundMethod: settlement.cashRefund > 0 ? input.refundMethod : "credit",
+        subtotal,
+        tax,
+        total,
+        note: input.note ?? null,
+        createdBy: session.userId,
+        returnDate: input.returnDate ?? null,
+        partySettledAmount: settlement.partySettled,
+        cashRefundAmount: settlement.cashRefund,
+        cashboxId: settlement.cashRefund > 0 ? (input.cashboxId ?? null) : null,
+        bankAccountId: settlement.cashRefund > 0 ? (input.bankAccountId ?? null) : null,
+        paymentReference: input.paymentReference ?? null,
+      });
+
+      const revenueByAccount = new Map<string, number>();
+      for (const line of priced) {
+        const { item, baseQuantity } = line;
+        revenueByAccount.set(
+          line.revenueCode,
+          round2((revenueByAccount.get(line.revenueCode) ?? 0) + line.lineSubtotal),
         );
 
         await this.salesRepo.insertSalesReturnItem(tx, {
@@ -541,9 +607,9 @@ export class SalesService {
           invoiceItemId: item.invoiceItemId ?? null,
           productId: item.productId,
           quantity: baseQuantity,
-          unitPrice: Number(origin.unit_price),
-          tax: item.taxAmount ?? 0,
-          total: round2(lineSubtotal + (item.taxAmount ?? 0)),
+          unitPrice: line.baseUnitPrice,
+          tax: line.lineTax,
+          total: round2(line.lineSubtotal + line.lineTax),
           uomId: item.uomId ?? null,
         });
 
@@ -586,41 +652,22 @@ export class SalesService {
           debit: tax,
           memo: `عكس ضريبة مبيعات ${returnNumber}`,
         });
-      const creditApplied = round2(
-        Math.min(total, Math.max(0, Number(invoice.total) - Number(invoice.paid))),
-      );
-      const cashRefund = round2(total - creditApplied);
-      const cashRefundAccount =
-        input.refundMethod === "credit"
-          ? null
-          : await this.salesRepo.paymentMethodLedgerAccount(tx, input.refundMethod);
-      if (input.refundMethod !== "credit" && cashRefund > 0 && !cashRefundAccount) {
-        throw new BusinessRuleError("No ledger account is configured for this refund method");
-      }
-      if (input.refundMethod === "credit") {
+      if (settlement.partySettled > 0)
         journalLines.push({
           account_code: "1211",
-          credit: total,
+          credit: settlement.partySettled,
           partner_type: "customer",
-          partner_id: invoice.customer_id,
-          memo: `رصيد دائن مرتجع ${returnNumber}`,
+          partner_id: customerId,
+          memo: toCustomerCredit
+            ? `رصيد دائن مرتجع ${returnNumber}`
+            : `تسوية ذمم مرتجع ${returnNumber}`,
         });
-      } else {
-        if (creditApplied > 0)
-          journalLines.push({
-            account_code: "1211",
-            credit: creditApplied,
-            partner_type: "customer",
-            partner_id: invoice.customer_id,
-            memo: `تسوية ذمم مرتجع ${returnNumber}`,
-          });
-        if (cashRefund > 0)
-          journalLines.push({
-            account_code: cashRefundAccount!,
-            credit: cashRefund,
-            memo: `استرداد مرتجع ${returnNumber}`,
-          });
-      }
+      if (settlement.cashRefund > 0)
+        journalLines.push({
+          account_code: cashRefundAccount!,
+          credit: settlement.cashRefund,
+          memo: `استرداد مرتجع ${returnNumber}`,
+        });
 
       const { rows: costRows } = await tx.query<{ item_class: string; cost: string }>(
         `SELECT p.item_class::text, coalesce(sum(sm.total_cost), 0)::text AS cost
@@ -663,26 +710,30 @@ export class SalesService {
         lines: journalLines,
       });
 
-      const customerId = input.customerId ?? invoice.customer_id;
-      if (customerId && (creditApplied > 0 || input.refundMethod === "credit")) {
-        const customerCredit = input.refundMethod === "credit" ? total : creditApplied;
-        await tx.query(
-          `UPDATE public.sales_invoices
-              SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
-                  status = CASE WHEN round(total - (coalesce(paid, 0) + $2::numeric), 2) <= 0.005
-                                THEN 'returned'::public.invoice_status ELSE 'confirmed'::public.invoice_status END,
-                  payment_status = public.derive_payment_status(round(coalesce(paid, 0) + $2::numeric, 2), total),
-                  updated_at = now()
-            WHERE id = $1::uuid`,
-          [input.invoiceId, creditApplied],
-        );
+      // 3) الفاتورة: المتبقي ينخفض بالجزء المسوّى عليها فقط، والحالة `returned`
+      //    فقط عند إرجاع كل الكميات (لا عند تغطية المتبقي).
+      const fullyReturned = await isInvoiceFullyReturned(tx, "sales", input.invoiceId);
+      await tx.query(
+        `UPDATE public.sales_invoices
+            SET paid = round(coalesce(paid, 0) + $2::numeric, 2),
+                status = CASE WHEN $3::boolean THEN 'returned'::public.invoice_status
+                              ELSE status END,
+                payment_status = public.derive_payment_status(round(coalesce(paid, 0) + $2::numeric, 2), total),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [input.invoiceId, settlement.invoiceReduction, fullyReturned],
+      );
+
+      if (customerId && settlement.partySettled > 0) {
         await this.salesRepo.insertCustomerLedgerEntry(tx, {
           customerId,
           entryType: "PAYMENT",
-          amount: customerCredit,
+          amount: settlement.partySettled,
           referenceId: returnId,
           referenceType: "sales_return",
-          notes: `رصيد دائن من مرتجع مبيعات ${returnNumber}`,
+          notes: toCustomerCredit
+            ? `رصيد دائن من مرتجع مبيعات ${returnNumber}`
+            : `تخفيض ذمة بمرتجع مبيعات ${returnNumber}`,
           createdAt: input.returnDate ?? null,
         });
         await this.salesRepo.recalculateCustomerBalance(tx, customerId);
@@ -692,6 +743,8 @@ export class SalesService {
         returnId,
         returnNumber,
         total,
+        partySettled: settlement.partySettled,
+        cashRefund: settlement.cashRefund,
       };
     });
   }

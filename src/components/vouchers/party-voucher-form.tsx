@@ -1,0 +1,361 @@
+/**
+ * PartyVoucherForm — جسم موحّد لسندات الأطراف الثلاثة:
+ *   • سند قبض عميل       (customer_receipt)
+ *   • سند صرف عميل       (customer_payment) — صرف من الرصيد الدائن
+ *   • سند صرف مورد       (supplier_payment)
+ *
+ * يوحّد الشكل والترتيب والتنقل فقط؛ الترحيل المحاسبي يبقى عند كل شاشة.
+ *
+ * الترتيب (وهو نفسه ترتيب Enter):
+ *   المبلغ ← طريقة الدفع ومصدرها ← (المرجع إن لزم) ← تاريخ السند ← الملاحظات ← الاعتماد
+ * المبلغ في صف مستقل، وطريقة الدفع ومصدرها في صف كامل مستقل.
+ */
+import * as React from "react";
+import { HandCoins, Receipt } from "lucide-react";
+import { AmountInput } from "@/components/ui/amount-input";
+import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { VoucherFormActions } from "@/components/vouchers/voucher-display";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
+import { requiresPaymentReference } from "@/lib/payments/payment-methods";
+import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { money } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export type PartyVoucherKind = "customer_receipt" | "customer_payment" | "supplier_payment";
+
+type VoucherPaymentContext = "customer_collection" | "purchases";
+
+const CONTEXT_BY_KIND: Record<PartyVoucherKind, VoucherPaymentContext> = {
+  customer_receipt: "customer_collection",
+  customer_payment: "customer_collection",
+  supplier_payment: "purchases",
+};
+
+const EMPTY_SETTLEMENT: PaymentSettlementSelection = { method: "cash", paymentMethodId: "cash" };
+
+/** يمسح كل ما يخص الطريقة السابقة عند تغيير الطريقة. */
+function clearedFor(
+  current: PaymentSettlementSelection,
+  method: { id: string; legacyValue: string; defaultAccount?: { id: string } | null },
+): PaymentSettlementSelection {
+  return {
+    ...current,
+    method: method.legacyValue,
+    paymentMethodId: method.id,
+    cashboxId: null,
+    cashboxName: null,
+    bankAccountId: null,
+    bankAccountName: null,
+    chartAccountId: method.defaultAccount?.id ?? null,
+    reference: "",
+    paymentReference: null,
+    chequeNumber: null,
+    chequeBank: null,
+    chequeDueDate: null,
+    chequeDrawer: null,
+    cheque: null,
+  };
+}
+
+/**
+ * حالة طريقة الدفع لسند واحد: التسوية هي المصدر الوحيد للحقيقة حتى لا
+ * تنفصل الطريقة الظاهرة عن الطريقة المرسلة للخزينة.
+ */
+export function useVoucherSettlement(kind: PartyVoucherKind) {
+  const context = CONTEXT_BY_KIND[kind];
+  const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit: false });
+  const [settlement, setSettlement] = React.useState<PaymentSettlementSelection>(EMPTY_SETTLEMENT);
+
+  const methodId = settlement.paymentMethodId || settlement.method || "cash";
+  const resolvedMethod =
+    methods.find((m) => m.id === methodId) ??
+    methods.find((m) => m.legacyValue === methodId) ??
+    methods[0];
+  const needsReference = resolvedMethod?.requiresReference ?? requiresPaymentReference(methodId);
+
+  // اختيار أول طريقة متاحة عندما لا تطابق الطريقة الحالية قائمة السياق.
+  React.useEffect(() => {
+    if (methods.length === 0) return;
+    const active =
+      methods.find(
+        (m) => m.id === settlement.paymentMethodId || m.legacyValue === settlement.method,
+      ) ?? methods[0];
+    if (settlement.paymentMethodId === active.id && settlement.method === active.legacyValue)
+      return;
+    setSettlement((current) =>
+      current.paymentMethodId === active.id ? current : clearedFor(current, active),
+    );
+  }, [methods, settlement.method, settlement.paymentMethodId]);
+
+  React.useEffect(() => {
+    if (needsReference) return;
+    setSettlement((current) => (current.reference ? { ...current, reference: "" } : current));
+  }, [needsReference]);
+
+  const reset = React.useCallback(() => {
+    setSettlement(methods[0] ? clearedFor(EMPTY_SETTLEMENT, methods[0]) : EMPTY_SETTLEMENT);
+  }, [methods]);
+
+  return {
+    context,
+    methods,
+    isLoading,
+    settlement,
+    setSettlement,
+    methodId: resolvedMethod?.id ?? methodId,
+    legacyMethod: resolvedMethod?.legacyValue ?? methodId,
+    methodName: resolvedMethod?.nameAr ?? null,
+    needsReference,
+    reference: (settlement.reference ?? "").trim(),
+    reset,
+  };
+}
+
+export type VoucherSettlementState = ReturnType<typeof useVoucherSettlement>;
+
+export interface PartyVoucherFormProps {
+  kind: PartyVoucherKind;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  onCancel: () => void;
+  /** الطرف (منتقي أو بطاقة) وأي محتوى فوق المبلغ (اختيار فاتورة...). */
+  header?: React.ReactNode;
+
+  amount: string;
+  onAmountChange: (value: string) => void;
+  maxAmount?: number;
+  /** زر تعبئة سريعة بجوار عنوان المبلغ (سداد كامل المستحق...). */
+  quickFill?: { label: string; amount: number } | null;
+  /** رسالة تحت المبلغ (خطأ تجاوز، متبقي الفاتورة...). */
+  amountHint?: React.ReactNode;
+  /** الرصيد بعد السند. */
+  balancePreview?: { label: string; value: number; tone: "due" | "credit" | "settled" } | null;
+
+  payment: VoucherSettlementState;
+
+  date: string;
+  onDateChange: (value: string) => void;
+  notes: string;
+  onNotesChange: (value: string) => void;
+
+  submitLabel: string;
+  isSubmitting?: boolean;
+  disabled?: boolean;
+  /** يركّز المبلغ عند الفتح (افتراضي true). */
+  autoFocusAmount?: boolean;
+}
+
+const COPY: Record<
+  PartyVoucherKind,
+  { amount: string; method: string; notes: string; tone: "in" | "out" }
+> = {
+  customer_receipt: {
+    amount: "المبلغ المحصل",
+    method: "طريقة الدفع ومصدر التحصيل",
+    notes: "تفاصيل إضافية عن سند القبض...",
+    tone: "in",
+  },
+  customer_payment: {
+    amount: "المبلغ المصروف للعميل",
+    method: "طريقة ومصدر الصرف",
+    notes: "مثال: رد رصيد دائن للعميل...",
+    tone: "out",
+  },
+  supplier_payment: {
+    amount: "المبلغ المصروف",
+    method: "طريقة ومصدر الصرف",
+    notes: "مثال: سداد دفعة من حساب المورد...",
+    tone: "out",
+  },
+};
+
+export function PartyVoucherForm({
+  kind,
+  onSubmit,
+  onCancel,
+  header,
+  amount,
+  onAmountChange,
+  maxAmount,
+  quickFill,
+  amountHint,
+  balancePreview,
+  payment,
+  date,
+  onDateChange,
+  notes,
+  onNotesChange,
+  submitLabel,
+  isSubmitting = false,
+  disabled = false,
+  autoFocusAmount = true,
+}: PartyVoucherFormProps) {
+  const scopeRef = useFormNavigationScope<HTMLFormElement>();
+  const amountRef = React.useRef<HTMLInputElement | null>(null);
+  const copy = COPY[kind];
+  const amountValue = toNumberOrNull(amount);
+
+  React.useEffect(() => {
+    if (!autoFocusAmount) return;
+    // بعد حركة فتح النافذة حتى لا يسرق التركيز منتقي الطرف أو زر الإغلاق.
+    const id = window.setTimeout(() => amountRef.current?.focus(), 120);
+    return () => window.clearTimeout(id);
+  }, [autoFocusAmount]);
+
+  const { settlement, setSettlement, methods, isLoading, context, methodId } = payment;
+
+  return (
+    <form
+      ref={scopeRef}
+      data-form-nav-scope
+      onSubmit={onSubmit}
+      className="space-y-3 py-2"
+      noValidate
+    >
+      {header}
+
+      {/* ── صف المبلغ ─────────────────────────────────────────────── */}
+      <section className="space-y-1.5 rounded-2xl border border-border/70 bg-card p-2.5">
+        <div className="flex min-h-5 items-center justify-between gap-2">
+          <label className="truncate text-xs font-bold text-foreground">{copy.amount}</label>
+          {quickFill && quickFill.amount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onAmountChange(String(quickFill.amount));
+                amountRef.current?.focus();
+              }}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition cursor-pointer",
+                copy.tone === "in"
+                  ? "bg-primary/10 text-primary hover:bg-primary/15"
+                  : "bg-rose-500/10 text-rose-700 hover:bg-rose-500/15 dark:text-rose-300",
+              )}
+            >
+              {quickFill.label}
+              <span className="font-mono tabular-nums [unicode-bidi:isolate]">
+                {money(quickFill.amount)}
+              </span>
+            </button>
+          )}
+        </div>
+        <AmountInput
+          ref={amountRef}
+          data-form-nav
+          min={0.01}
+          max={maxAmount}
+          value={amountValue}
+          onValueChange={(v) => onAmountChange(v == null ? "" : String(v))}
+          placeholder="0"
+          aria-label={copy.amount}
+          wordsClassName="text-[10px]"
+          containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
+        />
+        {amountHint}
+        {balancePreview && (amountValue ?? 0) > 0 && (
+          <div
+            className={cn(
+              "flex items-center justify-between rounded-lg px-2 py-1 text-[11px] font-semibold",
+              balancePreview.tone === "credit" &&
+                "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+              balancePreview.tone === "due" && "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+              balancePreview.tone === "settled" && "bg-muted text-muted-foreground",
+            )}
+          >
+            <span>{balancePreview.label}</span>
+            <span className="font-mono font-bold tabular-nums [unicode-bidi:isolate]">
+              {money(Math.abs(balancePreview.value))}
+            </span>
+          </div>
+        )}
+      </section>
+
+      {/* ── صف طريقة الدفع ومصدرها ─────────────────────────────────── */}
+      <section className="space-y-1.5">
+        <label className="block text-xs font-bold text-foreground">{copy.method}</label>
+        <PaymentMethodSelect
+          context={context}
+          methods={methods}
+          loading={isLoading}
+          value={methodId}
+          onChange={(selected) => setSettlement((current) => clearedFor(current, selected))}
+          settlement={settlement}
+          onSettlementChange={(next) =>
+            setSettlement(
+              methodId !== next.paymentMethodId
+                ? {
+                    ...next,
+                    reference: "",
+                    paymentReference: null,
+                    chequeNumber: null,
+                    chequeBank: null,
+                    chequeDueDate: null,
+                    chequeDrawer: null,
+                  }
+                : next,
+            )
+          }
+          includeCredit={false}
+          disabled={isSubmitting}
+          className="w-full min-w-0"
+          triggerClassName="h-10"
+        />
+      </section>
+
+      {/* ── التاريخ والملاحظات ─────────────────────────────────────── */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-1.5">
+          <label className="block text-xs font-bold text-foreground">تاريخ السند</label>
+          <PosDatePicker
+            value={date}
+            onChange={onDateChange}
+            lang="ar"
+            label="تاريخ السند"
+            compactMobile={false}
+            navField
+            className="w-full"
+          />
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <label className="block text-xs font-bold text-foreground">ملاحظات (اختياري)</label>
+          <input
+            type="text"
+            data-form-nav
+            value={notes}
+            onChange={(e) => onNotesChange(e.target.value)}
+            placeholder={copy.notes}
+            className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
+          />
+        </div>
+      </section>
+
+      <VoucherFormActions
+        onCancel={onCancel}
+        cancelLabel="إلغاء"
+        submitLabel={submitLabel}
+        submittingLabel="جارٍ الحفظ والترحيل..."
+        isSubmitting={isSubmitting}
+        disabled={disabled}
+        tone={copy.tone}
+        submitIcon={
+          copy.tone === "in" ? (
+            <Receipt className="size-4 shrink-0" aria-hidden />
+          ) : (
+            <HandCoins className="size-4 shrink-0" aria-hidden />
+          )
+        }
+      />
+    </form>
+  );
+}
+
+/** النص الفارغ أو غير الرقمي يصبح null بدل NaN. */
+export function toNumberOrNull(value: string | number | null | undefined): number | null {
+  if (value == null) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed.replace(/,/g, ""));
+  return Number.isFinite(parsed) ? parsed : null;
+}
