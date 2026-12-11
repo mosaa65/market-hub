@@ -11,6 +11,7 @@ import {
   ShoppingCart,
   Plus,
   Eye,
+  RotateCcw,
   X,
   Loader2,
   Trash2,
@@ -254,6 +255,13 @@ function PurchasesPage() {
       inv.status !== "returned",
     [canEditInvoices],
   );
+
+  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=)
+  const canReturnInvoiceRow = (inv: { status?: string | null }) =>
+    isModuleEnabled("returns") && !["draft", "cancelled", "returned"].includes(inv.status ?? "");
+  const openReturnForInvoice = (inv: { id: string }) => {
+    void navigate({ to: "/purchase-returns/new", search: { invoiceId: inv.id } });
+  };
 
   const openEditInvoice = useCallback(
     (inv: Invoice) => {
@@ -886,6 +894,16 @@ function PurchasesPage() {
         width: "w-[180px]",
         cell: (inv) => (
           <div className="inline-flex items-center gap-1 pe-2" onClick={(e) => e.stopPropagation()}>
+            {canReturnInvoiceRow(inv) && (
+              <button
+                type="button"
+                onClick={() => openReturnForInvoice(inv)}
+                className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition"
+                title={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
             {canEditInvoiceRow(inv) && (
               <button
                 type="button"
@@ -1589,6 +1607,16 @@ function PurchasesPage() {
                               >
                                 <Printer className="h-4 w-4" />
                               </button>
+                              {canReturnInvoiceRow(inv) && (
+                                <button
+                                  type="button"
+                                  onClick={() => openReturnForInvoice(inv)}
+                                  className="rounded-lg p-1.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition"
+                                  title={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
+                                >
+                                  <RotateCcw className="h-4 w-4" />
+                                </button>
+                              )}
                               {canEditInvoiceRow(inv) && (
                                 <button
                                   type="button"

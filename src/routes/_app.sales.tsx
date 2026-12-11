@@ -12,6 +12,7 @@ import {
   Receipt,
   FileText,
   Eye,
+  RotateCcw,
   MessageSquare,
   X,
   FileDown,
@@ -250,6 +251,13 @@ export function SalesPage() {
       inv.status !== "returned",
     [canEditInvoices],
   );
+
+  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=)
+  const canReturnInvoiceRow = (inv: { status?: string | null }) =>
+    isModuleEnabled("returns") && !["draft", "cancelled", "returned"].includes(inv.status ?? "");
+  const openReturnForInvoice = (inv: { id: string }) => {
+    void navigate({ to: "/sales-returns/new", search: { invoiceId: inv.id } });
+  };
 
   const openEditInvoice = useCallback(
     (inv: Invoice) => {
@@ -1088,6 +1096,20 @@ export function SalesPage() {
                   }}
                 />
               )}
+              {canReturnInvoiceRow(inv) && (
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  tooltip
+                  ariaLabel={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
+                  icon={<RotateCcw />}
+                  round
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openReturnForInvoice(inv);
+                  }}
+                />
+              )}
               <IconButton
                 size="sm"
                 variant="ghost"
@@ -1876,6 +1898,17 @@ export function SalesPage() {
                       >
                         <Printer className="h-3.5 w-3.5" />
                         <span className="hidden md:inline">{isRtl ? "طباعة" : "Print"}</span>
+                      </button>
+                    )}
+                    {canReturnInvoiceRow(inv) && (
+                      <button
+                        type="button"
+                        onClick={() => openReturnForInvoice(inv)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/5 px-2.5 text-xs font-medium text-amber-700 transition hover:bg-amber-500/15 dark:text-amber-300"
+                        title={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span className="hidden md:inline">{isRtl ? "مرتجع" : "Return"}</span>
                       </button>
                     )}
                     <button
