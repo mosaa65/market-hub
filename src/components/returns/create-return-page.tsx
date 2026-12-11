@@ -35,7 +35,6 @@ import { useModules } from "@/lib/modules";
 import { money, getCompanyCurrencySymbol } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { AmountInput } from "@/components/commerce/amount-input";
@@ -63,6 +62,7 @@ import {
   fetchReturnParties,
   fetchReturnSourceInvoices,
   fetchReturnWarehouses,
+  previewReturnSettlement,
   todayIso,
   type ReturnItemOption,
   type ReturnKind,
@@ -254,10 +254,25 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
   const selectedParty = partyOptions.find((party) => party.id === partyId);
   const selectedWarehouse = warehouseOptions.find((warehouse) => warehouse.id === warehouseId);
   const selectedInvoice = (invoicesQuery.data ?? []).find((invoice) => invoice.id === invoiceId);
+  const settlementPreview = useMemo(
+    () =>
+      previewReturnSettlement({
+        returnTotal: totals.total,
+        invoiceTotal: Number(selectedInvoice?.total ?? 0),
+        invoicePaid: Number(selectedInvoice?.paid ?? 0),
+        toPartyCredit: refundMethod === "credit",
+      }),
+    [totals.total, selectedInvoice, refundMethod],
+  );
 
   /* ── الحفظ ──────────────────────────────────────────────────────── */
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const routing = {
+        cashboxId: settlement.cashboxId || null,
+        bankAccountId: settlement.bankAccountId || null,
+        paymentReference: settlement.reference || null,
+      };
       const result = isSales
         ? await createSalesReturnFn({
             data: {
@@ -272,9 +287,9 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
                 productId: line.product_id,
                 quantity: line.quantity,
                 uomId: line.uom_id,
-                unitPrice: line.unit_price,
-                taxAmount: line.quantity * line.tax_per_unit,
               })),
+              // التوجيه يُحفظ داخل معاملة الترحيل نفسها في الخادم.
+              ...routing,
             },
           })
         : await createPurchaseReturnFn({
@@ -290,9 +305,9 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
                 productId: line.product_id,
                 quantity: line.quantity,
                 uomId: line.uom_id,
-                unitPrice: line.unit_price,
-                taxAmount: line.quantity * line.tax_per_unit,
               })),
+              // التوجيه يُحفظ داخل معاملة الترحيل نفسها في الخادم.
+              ...routing,
             },
           });
       return result;
@@ -300,39 +315,15 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
     onSuccess: async (result) => {
       const returnId = (result as { returnId?: string })?.returnId;
 
-      // توجيه الخزينة يُحدَّث بعد إنشاء المرتجع. فشله يُعلن صريحاً بدل ابتلاعه.
-      if (returnId) {
-        const { error: routingError } = await (supabase as any)
-          .from(isSales ? "sales_returns" : "purchase_returns")
-          .update({
-            cashbox_id: settlement.cashboxId || null,
-            bank_account_id: settlement.bankAccountId || null,
-            payment_method_id: settlement.paymentMethodId || refundMethod || null,
-            payment_reference: settlement.reference || null,
-          })
-          .eq("id", returnId);
-        if (routingError) {
-          toast.warning(
-            isAr
-              ? `سُجّل المرتجع، لكن تعذّر توجيه الخزينة: ${routingError.message}`
-              : `Return recorded, but settlement routing failed: ${routingError.message}`,
-          );
-        }
-      }
-
-      // رقم المستند لرابط المعاينة — يُقرأ بعد الترحيل لأن الرقم يولّده الخادم.
-      let number = "";
-      if (returnId) {
-        const { data } = await (supabase as any)
-          .from(isSales ? "sales_returns" : "purchase_returns")
-          .select("return_number")
-          .eq("id", returnId)
-          .maybeSingle();
-        number = data?.return_number ?? "";
-      }
+      const posted = result as {
+        returnNumber?: string;
+        total?: number;
+        cashRefund?: number;
+      };
+      const number = posted?.returnNumber ?? "";
 
       setSaved((current) => [
-        { id: returnId ?? "", number: number || "—", total: totals.total },
+        { id: returnId ?? "", number: number || "—", total: posted?.total ?? totals.total },
         ...current,
       ]);
 
@@ -874,7 +865,7 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
                 onChange={setRefundMethod}
                 settlement={settlement}
                 onSettlementChange={setSettlement}
-                includeCredit={isSales}
+                includeCredit
               />
             </div>
           </MillingPanel>
@@ -906,6 +897,24 @@ export function CreateReturnPage({ kind }: { kind: ReturnKind }) {
                   settlement.paymentMethodId || settlement.method || refundMethod,
                   isAr ? "ar" : "en",
                 ),
+              },
+              {
+                label: isAr
+                  ? isSales
+                    ? "يُخصم من حساب العميل"
+                    : "يُخصم من حساب المورد"
+                  : "Settled on account",
+                value: `${fmtNum(settlementPreview.partySettled)} ${currency}`,
+              },
+              {
+                label: isAr
+                  ? isSales
+                    ? "يُصرف من الصندوق/البنك"
+                    : "يُقبض إلى الصندوق/البنك"
+                  : isSales
+                    ? "Paid out in cash/bank"
+                    : "Received in cash/bank",
+                value: `${fmtNum(settlementPreview.cashRefund)} ${currency}`,
               },
               {
                 label: isAr ? "الصافي قبل الضريبة" : "Net before tax",

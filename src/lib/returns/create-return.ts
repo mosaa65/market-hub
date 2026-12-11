@@ -30,9 +30,30 @@ export interface ReturnSourceInvoice {
   invoice_number: string;
   warehouse_id?: string | null;
   total: number;
+  /** المسدد على الفاتورة (سندات + دفعة أولى + مرتجعات سابقة مسوّاة عليها). */
+  paid?: number | null;
   subtotal: number;
   discount: number;
   created_at: string;
+}
+
+/**
+ * معاينة التسوية — نفس قاعدة الخادم (backend/src/core/database/return-settlement.ts):
+ * ذمة الطرف على الفاتورة أولاً، والزائد فقط يمر بالصندوق/البنك، أو يبقى رصيداً
+ * للطرف عند اختيار «آجل». الخادم هو المرجع؛ هذه للعرض فقط.
+ */
+export function previewReturnSettlement(args: {
+  returnTotal: number;
+  invoiceTotal: number;
+  invoicePaid: number;
+  toPartyCredit: boolean;
+}): { partySettled: number; cashRefund: number } {
+  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const total = r2(args.returnTotal);
+  const open = Math.max(0, r2(args.invoiceTotal - args.invoicePaid));
+  const onInvoice = r2(Math.min(total, open));
+  if (args.toPartyCredit) return { partySettled: total, cashRefund: 0 };
+  return { partySettled: onInvoice, cashRefund: r2(total - onInvoice) };
 }
 
 /** بند جاهز للاختيار — من فاتورة أصلية أو من كتالوج الأصناف مباشرة. */
@@ -109,11 +130,11 @@ export async function fetchReturnSourceInvoices(
     kind === "sales"
       ? db
           .from("sales_invoices")
-          .select("id,invoice_number,warehouse_id,total,subtotal,discount,created_at,status")
+          .select("id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status")
           .eq("customer_id", partyId)
       : db
           .from("purchase_invoices")
-          .select("id,invoice_number,warehouse_id,total,subtotal,discount,created_at,status")
+          .select("id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status")
           .eq("supplier_id", partyId);
   const { data, error } = await query
     .neq("status", "draft")
