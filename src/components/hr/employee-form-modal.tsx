@@ -4,6 +4,7 @@ import { Modal } from "@/components/ui/modal";
 import { FormGrid, FormSection, FormActions } from "@/components/ui/form-layout";
 import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
+import { AmountInput } from "@/components/ui/amount-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -11,6 +12,8 @@ import { useI18n } from "@/lib/i18n";
 import { useHrDepartments } from "@/hooks/use-hr";
 import { useHrPositions } from "@/hooks/use-hr";
 import { useHrEmployeeMutations } from "@/hooks/use-hr-employees";
+import { useHrContractMutation, useHrContracts } from "@/hooks/use-hr-employees";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import type { EmploymentStatus, HrEmployee } from "@/lib/hr/types";
 
 export interface EmployeeFormModalProps {
@@ -36,6 +39,7 @@ interface FormState {
   position_id: string;
   hire_date: string;
   termination_date: string;
+  monthly_salary: number | null;
   status: EmploymentStatus;
   bank_name: string;
   bank_account: string;
@@ -65,6 +69,7 @@ function emptyForm(): FormState {
     position_id: "",
     hire_date: today(),
     termination_date: "",
+    monthly_salary: null,
     status: "ACTIVE",
     bank_name: "",
     bank_account: "",
@@ -80,6 +85,11 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
   const { data: departments = [] } = useHrDepartments();
   const { data: positions = [] } = useHrPositions();
   const save = useHrEmployeeMutations();
+  const saveContract = useHrContractMutation();
+  const { currencyCode } = useCompanyCurrency();
+  // عقد نشط موجود (وضع التعديل) — لتحديث راتبه بدل إنشاء عقد ثانٍ.
+  const { data: contractsData } = useHrContracts(open && employee?.id ? employee.id : undefined);
+  const activeContract = (contractsData?.contracts ?? []).find((c) => c.status === "ACTIVE");
 
   useEffect(() => {
     if (!open) return;
@@ -110,8 +120,17 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
       iban: employee.iban ?? "",
       salary_secret: employee.salary_secret ?? false,
       notes: employee.notes ?? "",
+      monthly_salary: null,
     });
   }, [open, employee]);
+
+  // عند تحميل العقد النشط، اعرض راتبه كقيمة مبدئية لحقل الراتب الشهري.
+  useEffect(() => {
+    if (!open || !employee?.id) return;
+    if (activeContract && form.monthly_salary === null) {
+      setForm((prev) => ({ ...prev, monthly_salary: activeContract.basic_salary ?? null }));
+    }
+  }, [open, employee?.id, activeContract, form.monthly_salary]);
 
   const positionsForDept = form.department_id
     ? positions.filter((p) => !p.department_id || p.department_id === form.department_id)
@@ -123,7 +142,7 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
       return;
     }
     try {
-      await save.mutateAsync({
+      const saved = await save.mutateAsync({
         id: form.id,
         full_name_ar: form.full_name_ar.trim(),
         full_name_en: form.full_name_en.trim() || null,
@@ -147,6 +166,23 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
         salary_secret: form.salary_secret,
         notes: form.notes.trim() || null,
       });
+
+      // الراتب الشهري يُحفظ في العقد (مصدر الحقيقة للمحاسبة).
+      const employeeId = saved?.id ?? form.id;
+      const salary = form.monthly_salary ?? 0;
+      if (employeeId && salary > 0) {
+        await saveContract.mutateAsync({
+          id: activeContract?.id,
+          employee_id: employeeId,
+          contract_type: activeContract?.contract_type ?? "PERMANENT",
+          status: "ACTIVE",
+          start_date: activeContract?.start_date ?? form.hire_date,
+          end_date: activeContract?.end_date ?? null,
+          pay_frequency: "MONTHLY",
+          basic_salary: salary,
+          currency: activeContract?.currency ?? currencyCode,
+        });
+      }
       onClose();
     } catch {
       /* الرسالة تظهر من onError في الـ hook */
@@ -170,7 +206,10 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
             </Button>
           }
           submit={
-            <Button onClick={() => void submit()} loading={save.isPending}>
+            <Button
+              onClick={() => void submit()}
+              loading={save.isPending || saveContract.isPending}
+            >
               {t("common.save")}
             </Button>
           }
@@ -314,6 +353,12 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
                 value={form.termination_date}
                 onChange={(e) => set("termination_date", e.target.value)}
                 dir="ltr"
+              />
+            </FormField>
+            <FormField label={t("hr.employees.monthly_salary")}>
+              <AmountInput
+                value={form.monthly_salary}
+                onValueChange={(v) => set("monthly_salary", v)}
               />
             </FormField>
           </FormGrid>
