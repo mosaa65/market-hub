@@ -92,4 +92,19 @@ export class ReportsRepository {
     );
     return rows;
   }
+
+  async getBackupStatus() {
+    const pool = this.pgService.getPool();
+    const { rows } = await pool.query(
+      `SELECT id, actor_name, action_type, storage_type, status,
+              file_name, file_size_bytes, metadata, error_message, created_at
+         FROM public.backup_logs
+        WHERE action_type = 'auto_scheduled'
+           OR action_type = 'pre_restore_safety'
+        ORDER BY created_at DESC
+        LIMIT 50`,
+    );
+
+    return rows;
+  }
 }

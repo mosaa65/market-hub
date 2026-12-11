@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, UseGuards } from "@nestjs/common";
+import { Controller, Get, Post, Body, Param, Res, UseGuards } from "@nestjs/common";
+import type { FastifyReply } from "fastify";
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from "@nestjs/swagger";
 import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard";
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
@@ -30,5 +31,27 @@ export class ReportsController {
   ) {
     const statement = await this.reportsService.getSupplierStatement(session, dto);
     return { ok: true, statement };
+  }
+
+  @Get("backup-status")
+  @ApiOperation({ summary: "حالة العامل والسجل الفعلي للنسخ الاحتياطي" })
+  async getBackupStatus(@CurrentUser() session: ServerSession) {
+    const status = await this.reportsService.getBackupStatus(session);
+    return { ok: true, status };
+  }
+
+  @Get("backup-download/:fileName")
+  @ApiOperation({ summary: "تنزيل حزمة نسخ محفوظة من حاوية العامل" })
+  async downloadBackup(
+    @CurrentUser() session: ServerSession,
+    @Param("fileName") fileName: string,
+    @Res() reply: FastifyReply,
+  ) {
+    const bytes = await this.reportsService.getBackupPackage(session, fileName);
+    reply
+      .header("Content-Type", "application/octet-stream")
+      .header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`)
+      .header("Content-Length", String(bytes.length))
+      .send(bytes);
   }
 }

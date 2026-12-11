@@ -121,4 +121,101 @@ export class HrReportsService {
       return { rows: await this.repo.reconciliation(tx, q.limit ?? 100) };
     });
   }
+
+  /* ============ تقارير إضافية: R-05 / R-10 / R-11 / R-15 / R-17 / R-19…R-22 ============ */
+
+  async payrollCostTrend(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.payrollCostTrend(tx, q.months ?? 12) };
+    });
+  }
+
+  async latenessDetail(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.from || !q.to) throw new ValidationError("حدّد نطاق التواريخ");
+      return {
+        rows: await this.repo.latenessDetail(tx, {
+          from: q.from,
+          to: q.to,
+          departmentId: q.department_id,
+          limit: q.limit ?? 2000,
+        }),
+      };
+    });
+  }
+
+  async overtimeReport(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.from || !q.to) throw new ValidationError("حدّد نطاق التواريخ");
+      return {
+        rows: await this.repo.overtimeReport(tx, {
+          from: q.from,
+          to: q.to,
+          departmentId: q.department_id,
+          limit: q.limit ?? 2000,
+        }),
+      };
+    });
+  }
+
+  async advanceRegister(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.advanceRegister(tx, q.limit ?? 1000) };
+    });
+  }
+
+  async turnover(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.turnoverReport(tx, q.year ?? new Date().getFullYear()) };
+    });
+  }
+
+  async employeeCostStatement(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      if (!q.employee_id) throw new ValidationError("حدّد الموظف لبيان تكلفته");
+      return await this.repo.employeeCostStatement(tx, {
+        employeeId: q.employee_id,
+        year: q.year ?? new Date().getFullYear(),
+      });
+    });
+  }
+
+  async expiringContracts(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.expiringContracts(tx, q.window_days ?? 60) };
+    });
+  }
+
+  async expiringDocuments(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.expiringDocuments(tx, q.window_days ?? 60) };
+    });
+  }
+
+  async assetCustody(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return {
+        rows: await this.repo.assetCustodyReport(tx, {
+          status: q.status,
+          limit: q.limit ?? 2000,
+        }),
+      };
+    });
+  }
+
+  async expenseOverlap(session: ServerSession, q: ReportsQueryDto) {
+    return this.txRunner.withTransaction({ userId: session.userId }, async (tx) => {
+      await this.hrAuth.assert(tx, session, "hr.reports.view");
+      return { rows: await this.repo.expensePayrollOverlap(tx, q.limit ?? 500) };
+    });
+  }
 }

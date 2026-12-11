@@ -70,6 +70,14 @@ services:
       SERVER_DATABASE_URL: ${SERVER_DATABASE_URL}
       SUPABASE_URL: ${SUPABASE_URL}
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
+      BACKUP_WORK_DIR: /var/lib/vortex-backups
+      BACKUP_DESTINATION: ${BACKUP_DESTINATION:-filesystem}
+      BACKUP_FREQUENCY: ${BACKUP_FREQUENCY:-daily}
+      BACKUP_EXECUTION_TIME: ${BACKUP_EXECUTION_TIME:-00:00}
+      BACKUP_TIMEZONE: ${BACKUP_TIMEZONE:-Asia/Aden}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-all}
+    volumes:
+      - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups:ro
     expose:
       - "3001"
     ports:
@@ -107,30 +115,18 @@ services:
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:?Set the server-only Supabase secret key}
       BACKUP_ENCRYPTION_KEY_BASE64: ${BACKUP_ENCRYPTION_KEY_BASE64:-}
       BACKUP_WORK_DIR: /var/lib/vortex-backups
-      BACKUP_DESTINATION: ${BACKUP_DESTINATION:-both}
-      BACKUP_STORAGE_BUCKET: ${BACKUP_STORAGE_BUCKET:-tenant-backups}
-      BACKUP_STORAGE_PREFIX: ${BACKUP_STORAGE_PREFIX:-system/}
+      BACKUP_DESTINATION: ${BACKUP_DESTINATION:-filesystem}
       BACKUP_FREQUENCY: ${BACKUP_FREQUENCY:-daily}
       BACKUP_EXECUTION_TIME: ${BACKUP_EXECUTION_TIME:-00:00}
       BACKUP_TIMEZONE: ${BACKUP_TIMEZONE:-Asia/Aden}
-      BACKUP_WEEKLY_DAY: ${BACKUP_WEEKLY_DAY:-0}
       BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-all}
-      BACKUP_RUN_ONCE: ${BACKUP_RUN_ONCE:-false}
-      RESTORE_ADMIN_DATABASE_URL: ${RESTORE_ADMIN_DATABASE_URL:-}
-      RESTORE_STAGING_DB_NAME: ${RESTORE_STAGING_DB_NAME:-vortex_restore_staging}
-      RESTORE_STAGING_STORAGE_BUCKET: ${RESTORE_STAGING_STORAGE_BUCKET:-}
-      RESTORE_ALLOW_PRODUCTION: ${RESTORE_ALLOW_PRODUCTION:-false}
     volumes:
       - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups
+    expose:
+      - "3001"
     networks:
+      - app_private
       - supabase_backend
-    read_only: true
-    tmpfs:
-      - /tmp
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
     healthcheck:
       test:
         - CMD

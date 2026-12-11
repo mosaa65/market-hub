@@ -12,7 +12,7 @@
 3. [بيئة الإنتاج المحلية الكاملة على Docker (Local Production)](#3-بيئة-الإنتاج-المحلية-الكاملة-على-docker-local-production)
 4. [إدارة وتحديث بناء الصور (Docker Build)](#4-إدارة-وتحديث-بناء-الصور-docker-build)
 5. [الترحيلات وقواعد البيانات (Migrations)](#5-الترحيلات-وقواعد-البيانات-migrations)
-6. [النسخ الاحتياطي (Backup)](#6-النسخ-الاحتياطي-backup)
+6. [النسخ الاحتياطي والتشغيل الآلي](#6-النسخ-الاحتياطي-والتشغيل-الآلي)
 7. [إعادة بناء قاعدة البيانات نظيفة من الصفر (Clean Rebuild)](#7-إعادة-بناء-قاعدة-البيانات-نظيفة-من-الصفر-clean-rebuild)
 8. [الربط مع سحابة Supabase Cloud](#8-الربط-مع-سحابة-supabase-cloud)
 9. [حل المشاكل الشائعة (Troubleshooting)](#9-حل-المشاكل-الشائعة-troubleshooting)
@@ -164,19 +164,200 @@ docker exec vortex-erp-premium-db psql -U postgres -d postgres -c `
 
 ---
 
-## 6. النسخ الاحتياطي (Backup)
+## 6. النسخ الاحتياطي والتشغيل الآلي
 
-يُنشئ نسخة احتياطية مشفرة وصحيحة تشمل قاعدة البيانات (Dump) وملفات Supabase Storage وملفات التكوين.
+### 6.1 مصطلحات النسخ المتاحة
+
+يوجد مساران منفصلان ولا يجوز خلطهما:
+
+1. **عامل النسخ الخادمي `backup-worker`** — النسخة المعتمدة للنظام، تعمل حاوية مستقلة وتأخذ dump كامل لـPostgreSQL 17 ولقطة Supabase Storage وتكتب حزمًا مشفرة وmanifest وملفات سجل.
+2. **أداة تشغيل يدوي `npm run db:backup`** — أداة لبيئة Docker المحلية أو مشغل المشروع، لا تعتبر جدولة المستخدم ولا تستبدل عامل النسخ الخادمي.
+
+### 6.2 إعدادات عامل النسخ
+
+انسخ إعدادات المثال وغيّر القيم في ملف البيئة الخاص غير المتعقب:
+
+```powershell
+Copy-Item deploy/app.local-production.env.example deploy/.env.local-production
+Copy-Item deploy/.env.backup.example deploy/.env.backup.local
+```
+
+لا تنقل ملفات البيئة إلى Git. أدخل القيم الفعلية في `deploy/.env.local-production` أو دمج إعداد backup فيه، ولا تضف أسرارًا في ملفات المثال.
+
+الإعدادات الأساسية:
+
+```dotenv
+BACKUP_DATABASE_URL=postgresql://backup_user:password@supabase-db:5432/postgres
+BACKUP_ENCRYPTION_KEY_BASE64=32-byte-base64-key
+BACKUP_HOST_PATH=./backups
+BACKUP_DESTINATION=filesystem
+BACKUP_FREQUENCY=daily
+BACKUP_EXECUTION_TIME=00:00
+BACKUP_TIMEZONE=Asia/Aden
+BACKUP_WEEKLY_DAY=0
+BACKUP_RETENTION_COUNT=all
+BACKUP_RUN_ONCE=false
+```
+
+معاني الوجهات:
+
+- `filesystem`: يكتب العامل الحزم في مجلد المضيف المرتبط بـ `/var/lib/vortex-backups`.
+- `storage`: يرفع العامل الحزمة إلى bucket `tenant-backups` في Supabase Storage.
+- `both`: يتطلب نجاح المجلد وStorage معًا قبل تسجيل النسخة كنَجاح.
+
+المجلد الافتراضي المحلي هو `deploy/backups`. الحاوية تنشئ التسلسل والـheartbeat والسجل والنسخ داخل هذا المسار. لا تحذف مجلدات البيانات أو volumes أو الحزم يدويًا أثناء تشغيل العامل.
+
+### 6.3 بناء الصور المعتمدة
+
+اتبع سياسة الكاش ولا تستخدم `--no-cache` ولا تشغّل `docker system prune` أو `docker builder prune -a`.
+
+بناء صورة العامل فقط:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  build --pull=false backup-worker
+```
+
+بناء صورة الباكند التي تعرض حالة النسخ وتنزيل الحزم:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  build --pull=false backend
+```
+
+بناء صورة الواجهة نفسها:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  build --pull=false app
+```
+
+بناء كل الصور اللازمة للنسخة المحلية:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  build --pull=false app backend backup-worker
+```
+
+إذا كان فقط العميل يريد تشغيل المشروع دون إعادة التطوير، استخدم الصور المبنية ثم ابدأ الخدمات بدون `build`:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  --profile backup up -d
+```
+
+### 6.4 تشغيل العامل وإعادة تشغيله والتحقق منه
+
+تشغيل العامل أول مرة أو بعد تحديث الصورة:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  --profile backup up -d --force-recreate backup-worker
+```
+
+إعادة تشغيل العامل دون حذف الحزم:
+
+```powershell
+docker restart vortex-erp-backup-worker
+```
+
+حالة الحاوية:
+
+```powershell
+docker ps -a --filter name=vortex-erp-backup-worker
+docker inspect vortex-erp-backup-worker --format '{{.State.Status}}|restart={{.RestartCount}}|exit={{.State.ExitCode}}'
+```
+
+نتيجة سليمة: الحالة `running`، عدد restart صفرًا بعد الإصلاح، وexit code صفر.
+
+سجل العامل:
+
+```powershell
+docker logs --tail 100 vortex-erp-backup-worker
+```
+
+فحص heartbeat داخليًا:
+
+```powershell
+docker exec vortex-erp-backup-worker sh -lc 'cat /var/lib/vortex-backups/.backup-worker-health.json'
+```
+
+فحص الحزم على المضيف:
+
+```powershell
+Get-ChildItem deploy/backups -Filter 'VortexERP - Backup - *.vortexbak' |
+  Sort-Object LastWriteTime -Descending |
+  Select-Object Name,Length,LastWriteTime
+```
+
+لا تعد الحاوية عاملة لأن اسمها موجود فقط؛ العامل سليم فقط إذا كان healthcheck/heartbeat يتجدّد بانتظام ولا يظهر في السجل خطأ config أو bind mount.
+
+### 6.5 تشغيل نسخة واحدة واختبارها
+
+نسخة واحدة إلى `filesystem` للاختبار:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  --profile backup run --rm `
+  -e BACKUP_DESTINATION=filesystem `
+  -e BACKUP_RUN_ONCE=true `
+  backup-worker
+```
+
+بعد نجاحه، تحقق من:
+
+- ظهور حزمة بصيغة `VortexERP - Backup - YYYY-MM-DD - HH-MM-SS-AM-or-PM-UTC - 000000.vortexbak`.
+- ظهور ملف `*.manifest.json` بجانب الحزمة.
+- تطابق SHA-256 بين manifest والحزمة على المضيف.
+- وجود سجل `success` في جدول `public.backup_logs` للمصدر `backup-worker`.
+
+لا تشغّل النسخة الواحدة دوريًا؛ هي اختبار تشغيل فقط. الجدولة الفعلية تدار داخل العامل.
+
+### 6.6 تنزيل نسخة من المتصفح
+
+واجهة الإعدادات تعرض سجلات النسخ الناجحة وزر تنزيل لكل حزمة. التنزيل يمر عبر الباكند عبر endpoint محمي ويعود الملف من مجلد حاوية العامل للمتصفح.
+
+الشروط:
+
+- المستخدم `owner` أو `manager` أو `platform_admin`.
+- backend محدث ويقرأ `/var/lib/vortex-backups` بوضع read-only.
+- الحزمة موجودة في مجلد المضيف.
+
+حتى لا تتمكن واجهة المتصفح من قراءة مسارات جهاز أو حاوية خادم مباشرة، لا يستخدم التنزيل رابطًا مفتوحًا إلى Docker؛ الباكند يقرأ ويصدر الملف بعد المصادقة.
+
+### 6.7 استعادة staging فقط
+
+الاستعادة الحية لا تُنفّذ من واجهة التطبيق حاليًا، ولا يُسمح لها بمسح إنتاج الافتراض الافتراضي.
+
+اختبار حزمة staging:
+
+```powershell
+npm --prefix backend run test:backup-worker
+```
+
+ثم استخدم أداة الاستعادة staging داخل عامل النسخ بعد تجهيز اسم قاعدة staging واتصال حساب الأدمن المنفصل. استبعاد schemas Supabase النظامية والـglobals هو اختبار مخطط/بيانات التطبيق فقط؛ الاستعادة الكاملة للبنية التحتية تحتاج مراجعة صلاحيات `supabase_admin` مستقلة ولا تُنفذ بمفتاح المستخدم العادي.
+
+### 6.8 النسخ اليدوي القديم
 
 ```powershell
 npm run db:backup
 ```
-> تُحفظ النسخ افتراضياً في المسار: `%USERPROFILE%\MarketHubBackups\<تاريخ-ووقت>\`
 
-لتحديد مسار مخصص (مثلاً على قرص خارجي):
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/backup-local-production.ps1 -DestinationRoot "D:\Backups"
-```
+هذا يبقى أداة تشغيليّة للـlocal Docker ونسخ Dump/Storage/بيئة المضيف. لا يمثل النسخ التلقائي داخل العامل ولا يستخدم اسم النسخة الجديد أو واجهة التنزيل.
 
 ---
 
@@ -265,3 +446,39 @@ Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
 
 ---
 *آخر تحديث: نوفمبر 2026 — الدليل الشامل المعتمد لمشروع Market Hub*
+
+#### تحذير مشكلة تكرار تشغيل وإطفاء العامل
+
+إذا ظهر السجل التالي:
+
+```text
+EPERM: operation not permitted, chmod '/var/lib/vortex-backups'
+```
+
+فالسبب هو صورة قديمة أو نسق تشغيل قديم يحاول تغيير صلاحيات bind mount في Docker Desktop على Windows. لا تحذف الحزم ولا تمسح volumes. راجع المصدر أولًا؛ في الإصدار الصحيح العامل ينشئ المجلد ولا ينفذ `chmod` على mount نفسه.
+
+الإصلاح المعتمد:
+
+```powershell
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  build --pull=false backup-worker
+
+docker compose --env-file deploy/.env.local-production `
+  -f deploy/compose.production.yaml `
+  -f deploy/compose.local-production.override.yaml `
+  --profile backup up -d --force-recreate backup-worker
+```
+
+يجب أن يكون mount العامل قابلًا للكتابة، وmount الباكند للقراءة فقط:
+
+```yaml
+# backup-worker
+- ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups
+
+# backend
+- ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups:ro
+```
+
+نتيجة الإصلاح: حالة الحاوية `running`، restart count لا يتكرر، وheartbeat يتجدّد داخل `/var/lib/vortex-backups`.

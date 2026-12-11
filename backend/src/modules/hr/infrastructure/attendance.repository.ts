@@ -23,6 +23,18 @@ export interface ShiftRow {
   notes: string | null;
 }
 
+export interface ShiftAssignmentRow {
+  id: string;
+  employee_id: string;
+  employee_code: string | null;
+  employee_name: string;
+  shift_id: string;
+  shift_name: string;
+  effective_from: string;
+  effective_to: string | null;
+  notes: string | null;
+}
+
 export interface HolidayRow {
   id: string;
   holiday_date: string;
@@ -193,6 +205,103 @@ export class AttendanceRepository {
     if (rowCount === 0) throw new NotFoundError("shift", id);
   }
 
+  /* ------------------------ إسناد الورديات ------------------------ */
+
+  async listShiftAssignments(
+    tx: PoolClient,
+    filters: { employeeId?: string; shiftId?: string; activeOn?: string },
+  ): Promise<ShiftAssignmentRow[]> {
+    const { rows } = await tx.query(
+      `SELECT a.id, a.employee_id, e.employee_code, e.full_name_ar AS employee_name,
+              a.shift_id, s.name_ar AS shift_name,
+              a.effective_from::text AS effective_from, a.effective_to::text AS effective_to,
+              a.notes
+         FROM public.hr_shift_assignments a
+         JOIN public.hr_employees e ON e.id = a.employee_id
+         JOIN public.hr_shift_templates s ON s.id = a.shift_id
+        WHERE ($1::uuid IS NULL OR a.employee_id = $1::uuid)
+          AND ($2::uuid IS NULL OR a.shift_id = $2::uuid)
+          AND ($3::date IS NULL
+               OR (a.effective_from <= $3::date
+                   AND (a.effective_to IS NULL OR a.effective_to >= $3::date)))
+        ORDER BY a.effective_from DESC, e.full_name_ar
+        LIMIT 1000`,
+      [filters.employeeId ?? null, filters.shiftId ?? null, filters.activeOn ?? null],
+    );
+    return rows as ShiftAssignmentRow[];
+  }
+
+  /** يمنع تراكب فترتين لنفس الموظف (نفس منطق BR-R6 للعقود). */
+  async shiftAssignmentOverlaps(
+    tx: PoolClient,
+    input: { employeeId: string; effectiveFrom: string; effectiveTo: string | null },
+  ): Promise<boolean> {
+    const { rows } = await tx.query<{ overlaps: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM public.hr_shift_assignments
+          WHERE employee_id = $1::uuid
+            AND effective_from <= COALESCE($3::date, 'infinity'::date)
+            AND COALESCE(effective_to, 'infinity'::date) >= $2::date
+       ) AS overlaps`,
+      [input.employeeId, input.effectiveFrom, input.effectiveTo],
+    );
+    return rows[0]?.overlaps === true;
+  }
+
+  async insertShiftAssignment(
+    tx: PoolClient,
+    userId: string,
+    input: {
+      employee_id: string;
+      shift_id: string;
+      effective_from: string;
+      effective_to: string | null;
+      notes: string | null;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.hr_shift_assignments
+         (employee_id, shift_id, effective_from, effective_to, notes, created_by)
+       VALUES ($1::uuid, $2::uuid, $3::date, $4::date, $5, $6::uuid)
+       RETURNING id`,
+      [
+        input.employee_id,
+        input.shift_id,
+        input.effective_from,
+        input.effective_to,
+        input.notes,
+        userId,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async deleteShiftAssignment(tx: PoolClient, id: string): Promise<void> {
+    const { rowCount } = await tx.query(
+      "DELETE FROM public.hr_shift_assignments WHERE id = $1::uuid",
+      [id],
+    );
+    if (rowCount === 0) throw new NotFoundError("shift_assignment", id);
+  }
+
+  /** آخر وردية سارية لموظف في تاريخ معيّن — يستخدمها محرك الرواتب عند لزومها. */
+  async shiftForEmployeeOn(
+    tx: PoolClient,
+    employeeId: string,
+    onDate: string,
+  ): Promise<string | null> {
+    const { rows } = await tx.query<{ shift_id: string }>(
+      `SELECT shift_id FROM public.hr_shift_assignments
+        WHERE employee_id = $1::uuid
+          AND effective_from <= $2::date
+          AND (effective_to IS NULL OR effective_to >= $2::date)
+        ORDER BY effective_from DESC
+        LIMIT 1`,
+      [employeeId, onDate],
+    );
+    return rows[0]?.shift_id ?? null;
+  }
+
   /* ---------------------------- العطلات ---------------------------- */
 
   async listHolidays(tx: PoolClient, year?: number): Promise<HolidayRow[]> {
@@ -344,15 +453,16 @@ export class AttendanceRepository {
     tx: PoolClient,
     userId: string,
     rows: AttendanceRowInput[],
+    source: "MANUAL" | "IMPORT" = "MANUAL",
   ): Promise<number> {
     let affected = 0;
     for (const row of rows) {
       const { rowCount } = await tx.query(
         `INSERT INTO public.hr_attendance_days
            (employee_id, work_date, shift_id, status, check_in, check_out,
-            worked_minutes, late_minutes, early_minutes, overtime_minutes, notes, created_by)
+            worked_minutes, late_minutes, early_minutes, overtime_minutes, notes, created_by, source)
          VALUES ($1::uuid, $2::date, $3::uuid, $4::public.hr_attendance_status,
-                 $5::time, $6::time, $7, $8, $9, $10, $11, $12::uuid)
+                 $5::time, $6::time, $7, $8, $9, $10, $11, $12::uuid, $13::public.hr_attendance_source)
          ON CONFLICT (employee_id, work_date) DO UPDATE SET
            shift_id = EXCLUDED.shift_id,
            status = EXCLUDED.status,
@@ -363,6 +473,7 @@ export class AttendanceRepository {
            early_minutes = EXCLUDED.early_minutes,
            overtime_minutes = EXCLUDED.overtime_minutes,
            notes = EXCLUDED.notes,
+           source = EXCLUDED.source,
            updated_at = now()`,
         [
           row.employee_id,
@@ -377,11 +488,21 @@ export class AttendanceRepository {
           row.overtime_minutes,
           row.notes ?? null,
           userId,
+          source,
         ],
       );
       affected += rowCount ?? 0;
     }
     return affected;
+  }
+
+  /** يبحث عن موظف برمز الموظف (لاستيراد الحضور). */
+  async employeeIdByCode(tx: PoolClient, code: string): Promise<string | null> {
+    const { rows } = await tx.query<{ id: string }>(
+      "SELECT id FROM public.hr_employees WHERE employee_code = $1 LIMIT 1",
+      [code],
+    );
+    return rows[0]?.id ?? null;
   }
 
   async deleteAttendanceDay(tx: PoolClient, employeeId: string, workDate: string): Promise<void> {

@@ -179,8 +179,13 @@ async function mainRestore(): Promise<void> {
     throw new Error("Package SHA-256 does not match its manifest; refusing restore");
   }
 
-  const keyText = args.key ? args.key : requiredEnv("BACKUP_ENCRYPTION_KEY_BASE64");
-  const key = Buffer.from(keyText, "base64");
+  const keyText = args.key ? args.key : process.env.BACKUP_ENCRYPTION_KEY_BASE64?.trim();
+  const key = keyText
+    ? Buffer.from(keyText, "base64")
+    : createHash("sha256")
+        .update(`vortex-backup:${requiredEnv("SUPABASE_SECRET_KEY")}`)
+        .digest();
+
   if (key.length !== 32) throw new Error("Restore key must decode to exactly 32 bytes");
 
   const stagingAdminUrl = requiredEnv("RESTORE_ADMIN_DATABASE_URL");
@@ -229,26 +234,28 @@ async function mainRestore(): Promise<void> {
     );
     const stagingUrl = stagingAdminUrl.replace(/\/[^/]+$/, `/${encodeURIComponent(stagingDbName)}`);
     const stagingEnv = postgresEnv(stagingUrl);
-    await runCommand(
-      "pg_restore",
-      ["--no-owner", "--no-privileges", "--dbname", stagingDbName, dbDump],
-      stagingEnv,
-    );
+    const stagingExcludes = [
+      "realtime",
+      "vault",
+      "auth",
+      "storage",
+      "supabase_migrations",
+      "extensions",
+      "graphql",
+      "graphql_public",
+      "pgsodium",
+      "_analytics",
+      "net",
+    ];
+    const pgRestoreArgs = ["--no-owner", "--no-privileges", "--dbname", stagingDbName];
+    for (const schema of stagingExcludes) pgRestoreArgs.push("--exclude-schema", schema);
+    pgRestoreArgs.push(dbDump);
+    await runCommand("pg_restore", pgRestoreArgs, stagingEnv);
 
+    // Globals and platform roles are not restored into staging; they are
+    // infrastructure configuration and require a separate superuser review.
     const globalsPath = path.join(extractDir, "globals.sql");
-    await runCommand(
-      "psql",
-      [
-        "--no-password",
-        "--set",
-        "ON_ERROR_STOP=1",
-        "--dbname",
-        stagingDbName,
-        "--file",
-        globalsPath,
-      ],
-      stagingEnv,
-    );
+    void globalsPath;
 
     let storageUploaded = 0;
     const stagingStorageBucket =

@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { CalendarDays, Clock, Save } from "lucide-react";
+import { CalendarDays, Clock, Save, Upload } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -20,10 +20,17 @@ export const Route = createFileRoute("/_app/hr/attendance")({
   head: () => ({ meta: [{ title: "الحضور والانصراف — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="hr">
-      <AttendancePage />
+      <AttendanceRouteContent />
     </ModuleGuard>
   ),
 });
+
+/** مسار أب لصفحة الاستيراد /hr/attendance/import. */
+function AttendanceRouteContent() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  if (pathname !== "/hr/attendance") return <Outlet />;
+  return <AttendancePage />;
+}
 
 const STATUS_TONE = {
   PRESENT: "success",
@@ -142,11 +149,19 @@ function AttendancePage() {
         title={t("hr.attendance.title")}
         subtitle={t("hr.attendance.subtitle")}
         actions={
-          <Button onClick={saveAll} disabled={dirtyRows.length === 0} loading={save.isPending}>
-            <Save className="size-4" />
-            {t("hr.attendance.save_all")}
-            {dirtyRows.length > 0 ? ` (${dirtyRows.length})` : ""}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button asChild variant="outline">
+              <Link to="/hr/attendance/import">
+                <Upload className="size-4" />
+                {t("hr.attendance.import")}
+              </Link>
+            </Button>
+            <Button onClick={saveAll} disabled={dirtyRows.length === 0} loading={save.isPending}>
+              <Save className="size-4" />
+              {t("hr.attendance.save_all")}
+              {dirtyRows.length > 0 ? ` (${dirtyRows.length})` : ""}
+            </Button>
+          </div>
         }
       />
 

@@ -3,7 +3,6 @@ import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
   appendFile,
-  chmod,
   mkdir,
   readFile,
   readdir,
@@ -249,11 +248,16 @@ export function getMostRecentDueSlot(
 }
 
 export function buildBackupFileName(createdAt: Date, sequence: number): string {
-  const stamp = createdAt
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\.\d{3}Z$/, "Z");
-  return `VortexERP_Backup_${stamp}_${String(sequence).padStart(6, "0")}.vortexbak`;
+  const year = createdAt.getUTCFullYear();
+  const month = String(createdAt.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(createdAt.getUTCDate()).padStart(2, "0");
+  let hour = createdAt.getUTCHours();
+  const minute = String(createdAt.getUTCMinutes()).padStart(2, "0");
+  const second = String(createdAt.getUTCSeconds()).padStart(2, "0");
+  const period = hour >= 12 ? "PM" : "AM";
+  hour = hour % 12 || 12;
+  const time = `${String(hour).padStart(2, "0")}-${minute}-${second}-${period}-UTC`;
+  return `VortexERP - Backup - ${year}-${month}-${day} - ${time} - ${String(sequence).padStart(6, "0")}.vortexbak`;
 }
 
 function safeObjectPath(root: string, bucket: string, objectName: string): string {
@@ -372,7 +376,6 @@ export class BackupWorker {
 
   async start(): Promise<void> {
     await mkdir(this.config.workDir, { recursive: true, mode: 0o700 });
-    await chmod(this.config.workDir, 0o700);
     this.statePath = path.join(this.config.workDir, ".backup-worker-state.json");
     this.healthPath = path.join(this.config.workDir, ".backup-worker-health.json");
     try {
@@ -946,7 +949,9 @@ export class BackupWorker {
       const files = await readdir(this.config.workDir, { withFileTypes: true });
       const packages = await Promise.all(
         files
-          .filter((entry) => entry.isFile() && /^VortexERP_Backup_.*\.vortexbak$/.test(entry.name))
+          .filter(
+            (entry) => entry.isFile() && /^VortexERP - Backup - .*\.vortexbak$/.test(entry.name),
+          )
           .map(async (entry) => ({
             name: entry.name,
             modified: (await stat(path.join(this.config.workDir, entry.name))).mtimeMs,

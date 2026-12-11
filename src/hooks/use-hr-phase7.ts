@@ -172,6 +172,21 @@ export function useHrDocumentTypes() {
   });
 }
 
+export function useHrDocumentTypeMutations() {
+  const qc = useQueryClient();
+  const invalidate = () => void qc.invalidateQueries({ queryKey: p7Keys.docTypes() });
+  const save = useMutation({
+    mutationFn: (dto: Parameters<typeof nestApi.hr.saveDocumentType>[0]) =>
+      nestApi.hr.saveDocumentType(dto),
+    onSuccess: () => {
+      invalidate();
+      toast.success("تم حفظ نوع المستند");
+    },
+    onError: (e) => toast.error(err(e)),
+  });
+  return { save };
+}
+
 export function useHrDocuments(
   filters: {
     employee_id?: string;

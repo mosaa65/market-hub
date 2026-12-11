@@ -18,6 +18,7 @@ export const payrollKeys = {
   runs: (filters: { status?: string; period_id?: string }) =>
     [...hrKeys.all, "payroll-runs", filters] as const,
   run: (id: string) => [...hrKeys.all, "payroll-run", id] as const,
+  payslips: (runId: string) => [...hrKeys.all, "payroll-payslips", runId] as const,
   line: (lineId: string) => [...hrKeys.all, "payroll-line", lineId] as const,
   journal: (runId: string) => [...hrKeys.all, "payroll-journal", runId] as const,
   ledgerMappings: () => [...hrKeys.all, "ledger-mappings"] as const,
@@ -86,6 +87,15 @@ export function useHrPayrollRun(id: string | undefined) {
     queryFn: () => nestApi.hr.getPayrollRun(id!),
     enabled: Boolean(id),
     staleTime: 10_000,
+  });
+}
+
+export function useHrPayrollPayslips(runId: string | undefined) {
+  return useQuery({
+    queryKey: payrollKeys.payslips(runId ?? ""),
+    queryFn: () => nestApi.hr.getPayrollPayslips(runId!),
+    enabled: Boolean(runId),
+    staleTime: 30_000,
   });
 }
 
