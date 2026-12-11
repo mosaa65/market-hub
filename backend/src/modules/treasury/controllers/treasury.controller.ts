@@ -4,6 +4,13 @@ import { SupabaseAuthGuard } from "../../../core/auth/guards/supabase-auth.guard
 import { CurrentUser } from "../../../core/auth/decorators/current-user.decorator";
 import { ServerSession } from "../../../core/auth/session-context";
 import { TreasuryService } from "../services/treasury.service";
+import { VoucherEditingService } from "../services/voucher-editing.service";
+import {
+  VoucherEditContextDto,
+  EditCustomerPaymentDto,
+  EditSupplierPaymentDto,
+  EditPostedTreasuryVoucherDto,
+} from "../dto/voucher-editing.dto";
 import {
   RecordCustomerPaymentDto,
   RecordSupplierPaymentDto,
@@ -31,7 +38,73 @@ import {
 @UseGuards(SupabaseAuthGuard)
 @Controller("treasury")
 export class TreasuryController {
-  constructor(private readonly treasuryService: TreasuryService) {}
+  constructor(
+    private readonly treasuryService: TreasuryService,
+    private readonly voucherEditingService: VoucherEditingService,
+  ) {}
+
+  /* ───── تعديل السندات المعتمدة (عكس القيد وإعادة الترحيل) ───── */
+
+  @Post("voucher-edits/context")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "سياق تعديل سند: رقم المراجعة والموانع واللقطة الحالية" })
+  async getVoucherEditContext(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: VoucherEditContextDto,
+  ) {
+    const context = await this.voucherEditingService.getEditContext(
+      session,
+      dto as Required<VoucherEditContextDto>,
+    );
+    return { ok: true, context };
+  }
+
+  @Post("voucher-edits/revisions")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "سجل مراجعات سند قبض/صرف" })
+  async listVoucherRevisions(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: VoucherEditContextDto,
+  ) {
+    const revisions = await this.voucherEditingService.listRevisions(
+      session,
+      dto as Required<VoucherEditContextDto>,
+    );
+    return { ok: true, revisions };
+  }
+
+  @Post("customer-payments/edit")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل سند قبض عميل معتمد (عكس القيد وإعادة الترحيل)" })
+  async editCustomerPayment(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: EditCustomerPaymentDto,
+  ) {
+    const result = await this.voucherEditingService.editCustomerPayment(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("supplier-payments/edit")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل سند صرف مورد معتمد (عكس القيد وإعادة الترحيل)" })
+  async editSupplierPayment(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: EditSupplierPaymentDto,
+  ) {
+    const result = await this.voucherEditingService.editSupplierPayment(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("vouchers/edit-posted")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تعديل سند قبض/صرف عام مرحّل (عكس القيد وإعادة الترحيل)" })
+  async editPostedTreasuryVoucher(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: EditPostedTreasuryVoucherDto,
+  ) {
+    const result = await this.voucherEditingService.editPostedTreasuryVoucher(session, dto);
+    return { ok: true, ...result };
+  }
 
   @Post("customer-payments")
   @HttpCode(HttpStatus.CREATED)

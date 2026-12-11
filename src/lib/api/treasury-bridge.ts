@@ -5,7 +5,13 @@
  * بعد اكتمال مرحلة Decommissioning، أصبح خادم NestJS Fastify المستقل هو
  * مسار التنفيذ الوحيد والرسمي — لم يعد هناك أي احتياطي داخلي (Fallback).
  */
-import { nestApi } from "@/lib/api/nest-client";
+import {
+  nestApi,
+  type VoucherDocumentType,
+  type EditCustomerPaymentInput,
+  type EditSupplierPaymentInput,
+  type EditPostedTreasuryVoucherInput,
+} from "@/lib/api/nest-client";
 
 export async function executeCustomerPayment(data: {
   customerId: string;
@@ -44,4 +50,31 @@ export async function executeSupplierPayment(data: {
   newBalance?: number;
 }> {
   return nestApi.treasury.recordSupplierPayment(data);
+}
+
+/* ───── تعديل السندات المعتمدة (عكس القيد وإعادة الترحيل) ───── */
+
+export async function fetchVoucherEditContext(
+  documentType: VoucherDocumentType,
+  documentId: string,
+) {
+  const res = await nestApi.treasury.getVoucherEditContext({ documentType, documentId });
+  return res.context;
+}
+
+export async function fetchVoucherRevisions(documentType: VoucherDocumentType, documentId: string) {
+  const res = await nestApi.treasury.listVoucherRevisions({ documentType, documentId });
+  return res.revisions ?? [];
+}
+
+export async function executeEditCustomerPayment(data: EditCustomerPaymentInput) {
+  return nestApi.treasury.editCustomerPayment(data);
+}
+
+export async function executeEditSupplierPayment(data: EditSupplierPaymentInput) {
+  return nestApi.treasury.editSupplierPayment(data);
+}
+
+export async function executeEditPostedTreasuryVoucher(data: EditPostedTreasuryVoucherInput) {
+  return nestApi.treasury.editPostedTreasuryVoucher(data);
 }
