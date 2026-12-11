@@ -1079,6 +1079,13 @@ export class MillingService {
         reversedJournalEntryId = rev.reversalId;
       }
 
+      // رصيد العميل قبل عكس الفاتورة: مرجع قاعدة «التعديل لا يزيد المديونية» لحد الائتمان.
+      let balanceBeforeEdit: number | null = null;
+      if (doc.customer_id) {
+        await this.salesRepo.customerBalanceLock(tx, doc.customer_id);
+        balanceBeforeEdit = await this.salesRepo.getCustomerBalance(tx, doc.customer_id);
+      }
+
       // ٢. عكس أثر دفتر العميل وحذف بنود الفاتورة وتقسيمات الدفع (وحذف سطور الأمانة فقط في التعديل الكامل)
       await this.salesRepo.reverseSalesCustomerLedger(
         tx,
@@ -1104,15 +1111,18 @@ export class MillingService {
 
       if (remainingBeforeCredit > 0) {
         await this.salesRepo.customerBalanceLock(tx, input.customerId);
-        const { allowed, currentBalance, creditLimit } =
+        const { allowed, currentBalance, creditLimit, projectedBalance } =
           await this.salesRepo.customerCreditLimitAllows(
             tx,
             input.customerId,
             remainingBeforeCredit,
+            {
+              balanceBeforeEdit: input.customerId === doc.customer_id ? balanceBeforeEdit : null,
+            },
           );
         if (!allowed) {
           throw new BusinessRuleError(
-            `تجاوز حد الائتمان للعميل: الرصيد الحالي (${currentBalance}) + المتبقي (${remainingBeforeCredit}) يتجاوز الحد (${creditLimit})`,
+            `تجاوز حد الائتمان للعميل: الرصيد بعد التعديل (${projectedBalance}) يتجاوز الحد (${creditLimit})`,
           );
         }
         if (currentBalance < 0) {

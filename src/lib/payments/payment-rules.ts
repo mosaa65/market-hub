@@ -59,6 +59,8 @@ export interface PaymentResolution {
   exceedsCreditLimit: boolean;
   projectedBalance: number;
   creditLimit: number | null;
+  /** Customer balance before the edit (edits of the same customer only). */
+  balanceBeforeEdit: number | null;
   /** Remaining > 0 on a customer that may carry it. */
   booksAsDebt: boolean;
   /** Answer already rounded to the fils/piaster the ledger stores. */
@@ -80,6 +82,22 @@ export function projectCustomerBalance(
   return roundMoney(currentBalance + advanceApplied + remainingDebt);
 }
 
+/**
+ * What an invoice being EDITED already put on its customer's ledger.
+ *
+ * The balance loaded from `customers` still contains the old version of the
+ * invoice. Without this baseline an edit would count that debt twice (old
+ * version + new version), and a customer sitting at their credit limit could
+ * not even REDUCE what they owe. The server reverses the old ledger rows
+ * before it checks the limit; this mirrors that on screen.
+ */
+export interface PaymentEditBaseline {
+  /** Customer the original invoice was booked to (null for walk-in). */
+  customerId: string | null;
+  /** Net debit (debit − credit) the original invoice left on that customer. */
+  ledgerDebit: number;
+}
+
 export interface ResolvePaymentInput {
   total: number;
   /** Catalogue id (e.g. "kuraimi_bank") or a residual ENUM value. */
@@ -88,6 +106,37 @@ export interface ResolvePaymentInput {
   paidRaw: string;
   customerId: string | null | undefined;
   customers?: PaymentCustomer[];
+  /** Set only while editing a posted invoice. */
+  editBaseline?: PaymentEditBaseline | null;
+}
+
+/**
+ * Credit-limit rule shared by sale creation and invoice edits.
+ *
+ *   • No limit (null / ≤ 0)            → always allowed.
+ *   • Projected balance within limit   → allowed.
+ *   • Edit that does not RAISE what the customer owes compared with before the
+ *     edit (same customer, projected ≤ balance before the edit) → allowed even
+ *     when the customer is already over the limit: reducing or keeping a debt
+ *     can never be what the limit is protecting against.
+ *   • Anything else                    → blocked.
+ */
+export function creditLimitAllows({
+  projectedBalance,
+  creditLimit,
+  balanceBeforeEdit,
+}: {
+  projectedBalance: number;
+  creditLimit: number | null;
+  /** The customer's balance before the edit, when editing an invoice of THIS customer. */
+  balanceBeforeEdit?: number | null;
+}): boolean {
+  if (creditLimit === null || creditLimit <= 0) return true;
+  if (projectedBalance <= creditLimit + 0.005) return true;
+  if (balanceBeforeEdit !== null && balanceBeforeEdit !== undefined) {
+    return projectedBalance <= roundMoney(balanceBeforeEdit) + 0.005;
+  }
+  return false;
 }
 
 export function resolvePaidAmount(
@@ -112,12 +161,28 @@ export function resolvePayment({
   paidRaw,
   customerId,
   customers,
+  editBaseline,
 }: ResolvePaymentInput): PaymentResolution {
   const definition = getPaymentMethodDefinition(method);
   const isCredit = Boolean(definition?.isCreditTerm) || method === "credit";
   const isCash = definition?.ledgerKind === "CASH" || method === "cash";
   const totalN = Math.max(0, roundMoney(total));
-  const customer = customers?.find((c) => c.id === customerId);
+  const listedCustomer = customers?.find((c) => c.id === customerId);
+  // While editing, remove what the ORIGINAL invoice put on this customer so the
+  // balance is the one the server sees after reversing the old version.
+  const editsOwnCustomer = Boolean(
+    editBaseline && listedCustomer && editBaseline.customerId === listedCustomer.id,
+  );
+  const balanceBeforeEdit = editsOwnCustomer ? roundMoney(Number(listedCustomer?.balance ?? 0)) : null;
+  const customer: PaymentCustomer | undefined =
+    listedCustomer && editsOwnCustomer
+      ? {
+          ...listedCustomer,
+          balance: roundMoney(
+            Number(listedCustomer.balance ?? 0) - Number(editBaseline?.ledgerDebit ?? 0),
+          ),
+        }
+      : listedCustomer;
 
   const isPaidEmpty = paidRaw.trim() === "";
   const typed = isPaidEmpty ? NaN : Number(paidRaw);
@@ -153,8 +218,7 @@ export function resolvePayment({
   const exceedsCreditLimit =
     remaining > 0 &&
     !debtOnSystemCustomer &&
-    creditLimit !== null &&
-    projectedBalance > creditLimit;
+    !creditLimitAllows({ projectedBalance, creditLimit, balanceBeforeEdit });
 
   // 3. One reason at a time, in the order the operator can act on it.
   const blockingReason: PaymentBlockingReason | null = isOverpaid
@@ -188,6 +252,7 @@ export function resolvePayment({
     exceedsCreditLimit,
     projectedBalance,
     creditLimit,
+    balanceBeforeEdit,
     booksAsDebt: remaining > 0 && Boolean(customer) && !isSystemCustomer,
     payable: blockingReason === null,
     blockingReason,
