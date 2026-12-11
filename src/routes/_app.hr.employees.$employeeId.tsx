@@ -35,6 +35,7 @@ import { formatSystemNumber } from "@/lib/format-preferences";
 import type { ContractStatus, ContractType, HrContract, HrEmployeeComponent } from "@/lib/hr/types";
 import { EmployeeFormModal } from "@/components/hr/employee-form-modal";
 import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/hr/employees/$employeeId")({
   head: () => ({ meta: [{ title: "ملف الموظف — Vortex ERP" }] }),
@@ -51,7 +52,7 @@ const STATUS_TONE = {
   ON_LEAVE: "warning",
   SUSPENDED: "warning",
   TERMINATED: "danger",
-} as const;
+} as const satisfies Record<string, "neutral" | "success" | "warning" | "danger">;
 
 function Row({ label, value }: { label: string; value: string | null | undefined }) {
   return (
@@ -126,6 +127,32 @@ function EmployeeDetailPage() {
           </div>
         }
       />
+
+      {/* بطاقة هوية الموظف — نفس لغة بطاقات العملاء والموردين */}
+      <div className="card-mullak rounded-2xl border border-border/80 p-4">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+          <PartyAvatar name={employee.full_name_ar} className="size-14 shrink-0 text-lg" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-lg font-bold text-foreground">{employee.full_name_ar}</h3>
+              <StatusBadge tone={STATUS_TONE[employee.status]}>
+                {t(`hr.employees.status_${employee.status.toLowerCase()}`)}
+              </StatusBadge>
+              {!data.canViewSalary ? (
+                <StatusBadge tone="info">{t("hr.employees.no_salary_access")}</StatusBadge>
+              ) : null}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span className="font-mono" dir="ltr">
+                {employee.employee_code ?? "—"}
+              </span>
+              {employee.department_name ? <span>{employee.department_name}</span> : null}
+              {employee.position_name ? <span>{employee.position_name}</span> : null}
+              {employee.branch_name ? <span>{employee.branch_name}</span> : null}
+            </div>
+          </div>
+        </div>
+      </div>
 
       <SegmentedTabs
         value={tab}
