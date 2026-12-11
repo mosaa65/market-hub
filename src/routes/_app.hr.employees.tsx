@@ -1,6 +1,8 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Plus, Users } from "lucide-react";
+import { Plus, Users, Banknote } from "lucide-react";
+import { IconButton } from "@/components/ui/icon-button";
+import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -49,6 +51,7 @@ function EmployeesPage() {
   const [status, setStatus] = useState<EmploymentStatus | "">("");
   const [departmentId, setDepartmentId] = useState("");
   const [open, setOpen] = useState(false);
+  const [advanceFor, setAdvanceFor] = useState<HrEmployee | null>(null);
 
   const filters = useMemo(
     () => ({
@@ -108,6 +111,23 @@ function EmployeesPage() {
       align: "center",
       cell: (row) => (
         <StatusBadge tone={STATUS_TONE[row.status]}>{statusLabel(t, row.status)}</StatusBadge>
+      ),
+    },
+    {
+      key: "actions",
+      header: t("common.actions"),
+      align: "end",
+      cell: (row) => (
+        <div className="flex items-center justify-end gap-1">
+          <IconButton
+            ariaLabel={t("hr.advance.title")}
+            icon={<Banknote className="size-4" />}
+            onClick={(e) => {
+              e.stopPropagation();
+              setAdvanceFor(row);
+            }}
+          />
+        </div>
       ),
     },
   ];
@@ -182,6 +202,14 @@ function EmployeesPage() {
       />
 
       <EmployeeFormModal open={open} onClose={() => setOpen(false)} />
+
+      <EmployeeAdvanceModal
+        open={Boolean(advanceFor)}
+        onClose={() => setAdvanceFor(null)}
+        employeeId={advanceFor?.id ?? null}
+        employeeName={advanceFor?.full_name_ar ?? ""}
+        employeeCode={advanceFor?.employee_code ?? null}
+      />
     </div>
   );
 }
