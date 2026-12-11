@@ -40,6 +40,14 @@ function resolveRequestOrigin(req: FastifyRequest): string {
   return `${proto}://${host}`.replace(/\/$/, "");
 }
 
+function extractDirectDriveToken(req: FastifyRequest): string | undefined {
+  const raw = req.headers["x-gdrive-access-token"];
+  if (typeof raw === "string" && raw.trim().length > 10) {
+    return raw.trim();
+  }
+  return undefined;
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -59,7 +67,11 @@ export class GoogleDriveBackupController {
   @UseGuards(SupabaseAuthGuard)
   @ApiOperation({ summary: "حالة ربط Google Drive والجدولة وسجل النسخ" })
   async getStatus(@CurrentUser() session: ServerSession, @Req() req: FastifyRequest) {
-    const status = await this.driveBackupService.getStatus(session, resolveRequestOrigin(req));
+    const status = await this.driveBackupService.getStatus(
+      session,
+      resolveRequestOrigin(req),
+      extractDirectDriveToken(req),
+    );
     return { ok: true, status };
   }
 
@@ -69,6 +81,24 @@ export class GoogleDriveBackupController {
   @ApiOperation({ summary: "حفظ معرّفات تطبيق Google OAuth (للمالك فقط)" })
   async saveOAuthConfig(@CurrentUser() session: ServerSession, @Body() dto: SaveOAuthAppConfigDto) {
     const result = await this.driveBackupService.saveOAuthAppConfig(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Post("direct/connect")
+  @ApiBearerAuth()
+  @UseGuards(SupabaseAuthGuard)
+  @ApiOperation({ summary: "ربط حساب Google Drive مباشرة عبر رمز الجلسة من المتصفح" })
+  async connectDirect(
+    @CurrentUser() session: ServerSession,
+    @Req() req: FastifyRequest,
+    @Body() body: { folderName?: string } = {},
+  ) {
+    const directToken = extractDirectDriveToken(req);
+    const result = await this.driveBackupService.connectDirectToken(
+      session,
+      directToken,
+      body?.folderName,
+    );
     return { ok: true, ...result };
   }
 
@@ -180,16 +210,19 @@ export class GoogleDriveBackupController {
   @ApiBearerAuth()
   @UseGuards(SupabaseAuthGuard)
   @ApiOperation({ summary: "إنشاء نسخة احتياطية كاملة ورفعها الآن إلى Google Drive" })
-  async runNow(@CurrentUser() session: ServerSession) {
-    return this.driveBackupService.runBackupNow(session);
+  async runNow(@CurrentUser() session: ServerSession, @Req() req: FastifyRequest) {
+    return this.driveBackupService.runBackupNow(session, extractDirectDriveToken(req));
   }
 
   @Get("files")
   @ApiBearerAuth()
   @UseGuards(SupabaseAuthGuard)
   @ApiOperation({ summary: "سرد ملفات النسخ الاحتياطي المحفوظة في Google Drive" })
-  async listFiles(@CurrentUser() session: ServerSession) {
-    const result = await this.driveBackupService.listDriveFiles(session);
+  async listFiles(@CurrentUser() session: ServerSession, @Req() req: FastifyRequest) {
+    const result = await this.driveBackupService.listDriveFiles(
+      session,
+      extractDirectDriveToken(req),
+    );
     return { ok: true, ...result };
   }
 
@@ -200,9 +233,14 @@ export class GoogleDriveBackupController {
   async downloadFile(
     @CurrentUser() session: ServerSession,
     @Param("fileId") fileId: string,
+    @Req() req: FastifyRequest,
     @Res() reply: FastifyReply,
   ) {
-    const { fileName, content } = await this.driveBackupService.downloadDriveFile(session, fileId);
+    const { fileName, content } = await this.driveBackupService.downloadDriveFile(
+      session,
+      fileId,
+      extractDirectDriveToken(req),
+    );
     const bytes = Buffer.from(content, "utf8");
     reply
       .header("Content-Type", "application/json; charset=utf-8")
@@ -215,8 +253,16 @@ export class GoogleDriveBackupController {
   @ApiBearerAuth()
   @UseGuards(SupabaseAuthGuard)
   @ApiOperation({ summary: "حذف نسخة احتياطية من Google Drive" })
-  async deleteFile(@CurrentUser() session: ServerSession, @Param("fileId") fileId: string) {
-    const result = await this.driveBackupService.deleteDriveFile(session, fileId);
+  async deleteFile(
+    @CurrentUser() session: ServerSession,
+    @Param("fileId") fileId: string,
+    @Req() req: FastifyRequest,
+  ) {
+    const result = await this.driveBackupService.deleteDriveFile(
+      session,
+      fileId,
+      extractDirectDriveToken(req),
+    );
     return { ok: true, ...result };
   }
 
@@ -228,11 +274,13 @@ export class GoogleDriveBackupController {
     @CurrentUser() session: ServerSession,
     @Param("fileId") fileId: string,
     @Body() dto: InspectDriveBackupDto,
+    @Req() req: FastifyRequest,
   ) {
     const inspection = await this.driveBackupService.inspectDriveFile(
       session,
       fileId,
       dto?.passphrase,
+      extractDirectDriveToken(req),
     );
     return { ok: true, inspection };
   }
@@ -245,10 +293,12 @@ export class GoogleDriveBackupController {
     @CurrentUser() session: ServerSession,
     @Param("fileId") fileId: string,
     @Body() dto: RestoreDriveBackupDto,
+    @Req() req: FastifyRequest,
   ) {
     return this.driveBackupService.restoreFromDriveFile(session, fileId, {
       passphrase: dto.passphrase,
       createSafetyBackup: dto.createSafetyBackup,
+      directAccessToken: extractDirectDriveToken(req),
     });
   }
 }

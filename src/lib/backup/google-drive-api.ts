@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { API_BASE_URL } from "@/lib/api/nest-client";
+import { getDirectDriveAccessToken } from "./google-drive-direct";
 import type { TableCategorySummary } from "./types";
 
 export type DriveScheduleFrequency = "twice_daily" | "daily" | "weekly";
@@ -20,6 +21,8 @@ export interface GoogleDriveBackupLog {
 
 export interface GoogleDriveBackupStatus {
   oauthConfigured: boolean;
+  oauthClientId?: string | null;
+  hasClientSecret?: boolean;
   oauthSource: "env" | "database" | "none";
   oauthClientIdMasked: string | null;
   redirectUri: string;
@@ -101,6 +104,10 @@ async function requestDriveApi<T>(path: string, init: RequestInit = {}): Promise
   const base = API_BASE_URL.replace(/\/$/, "");
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${token}`);
+  const directDriveToken = getDirectDriveAccessToken();
+  if (directDriveToken && !headers.has("X-GDrive-Access-Token")) {
+    headers.set("X-GDrive-Access-Token", directDriveToken);
+  }
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -126,12 +133,34 @@ export async function fetchGoogleDriveBackupStatus(): Promise<GoogleDriveBackupS
 
 export async function saveGoogleDriveOAuthAppConfig(input: {
   clientId: string;
-  clientSecret: string;
+  clientSecret?: string;
   redirectUriOverride?: string;
 }): Promise<{ saved: boolean; oauthClientIdMasked: string | null }> {
   return requestDriveApi("/oauth/config", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+export async function connectDirectGoogleDrive(input: {
+  accessToken: string;
+  folderName?: string;
+}): Promise<{
+  connected: boolean;
+  account: {
+    email: string;
+    name: string;
+    avatarUrl?: string | null;
+    folderId: string;
+    folderName: string;
+  };
+}> {
+  return requestDriveApi("/direct/connect", {
+    method: "POST",
+    headers: {
+      "X-GDrive-Access-Token": input.accessToken,
+    },
+    body: JSON.stringify({ folderName: input.folderName }),
   });
 }
 
@@ -188,10 +217,15 @@ export async function listGoogleDriveBackups(): Promise<GoogleDriveFileItem[]> {
 export async function downloadGoogleDriveBackup(fileId: string, fileName: string): Promise<void> {
   const token = await getAccessToken();
   const base = API_BASE_URL.replace(/\/$/, "");
+  const directDriveToken = getDirectDriveAccessToken();
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (directDriveToken) {
+    headers["X-GDrive-Access-Token"] = directDriveToken;
+  }
   const response = await fetch(
     `${base}/backups/google-drive/files/${encodeURIComponent(fileId)}/download`,
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers,
     },
   );
   if (!response.ok) {

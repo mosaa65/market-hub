@@ -20,13 +20,21 @@ import {
   Unlink,
 } from "lucide-react";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
+import {
+  clearDirectDriveAccessToken,
+  getDirectDriveAccessToken,
+  requestDirectGoogleDriveToken,
+  setDirectDriveAccessToken,
+} from "@/lib/backup/google-drive-direct";
 import {
   type DriveRetentionPolicy,
   type DriveScheduleFrequency,
   type GoogleDriveBackupStatus,
   type GoogleDriveFileItem,
+  connectDirectGoogleDrive,
   deleteGoogleDriveBackup,
   disconnectGoogleDrive,
   downloadGoogleDriveBackup,
@@ -185,8 +193,23 @@ export function GoogleDriveBackupSection() {
       setWeeklyDay(s.schedule.weeklyDay ?? 0);
       setRetentionCount(s.schedule.retentionCount || "all");
       setFolderName(s.schedule.folderName || "Vortex ERP Backups");
-      if (!s.oauthConfigured) {
-        setShowOAuthSetup(true);
+      // Capture provider_token in memory if returning from Supabase Google OAuth
+      const { data: sessionData } = await supabase.auth.getSession();
+      const providerToken = sessionData.session?.provider_token;
+      if (providerToken && !getDirectDriveAccessToken()) {
+        setDirectDriveAccessToken(providerToken);
+        if (!s.connected) {
+          await connectDirectGoogleDrive({
+            accessToken: providerToken,
+            folderName: s.schedule.folderName || "Vortex ERP Backups",
+          }).catch(() => undefined);
+          const refreshed = await fetchGoogleDriveBackupStatus();
+          setStatus(refreshed);
+          if (refreshed.connected) {
+            void loadFiles();
+          }
+          return;
+        }
       }
       if (s.connected) {
         void loadFiles();
@@ -236,11 +259,9 @@ export function GoogleDriveBackupSection() {
   }, [isAr, loadStatus]);
 
   const handleSaveOAuthAppConfig = async () => {
-    if (!oauthClientId.trim() || !oauthClientSecret.trim()) {
+    if (!oauthClientId.trim()) {
       toast.error(
-        isAr
-          ? "يرجى إدخال Client ID و Client Secret أولاً"
-          : "Please provide both Client ID and Client Secret",
+        isAr ? "يرجى إدخال Google OAuth Client ID أولاً" : "Please provide Google OAuth Client ID",
       );
       return;
     }
@@ -248,7 +269,7 @@ export function GoogleDriveBackupSection() {
     try {
       await saveGoogleDriveOAuthAppConfig({
         clientId: oauthClientId.trim(),
-        clientSecret: oauthClientSecret.trim(),
+        ...(oauthClientSecret.trim() ? { clientSecret: oauthClientSecret.trim() } : {}),
       });
       toast.success(
         isAr ? "تم حفظ إعدادات تطبيق Google OAuth بنجاح" : "Google OAuth app settings saved",
@@ -263,26 +284,78 @@ export function GoogleDriveBackupSection() {
     }
   };
 
+  const envDirectClientId = (
+    import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID as string | undefined
+  )?.trim();
+  const effectiveClientId = envDirectClientId || status?.oauthClientId || "";
+
   const handleConnectDrive = async () => {
     setConnecting(true);
     try {
-      const { authUrl } = await startGoogleDriveOAuth(window.location.origin);
-      const popup = window.open(
-        authUrl,
-        "vortex-gdrive-oauth",
-        "width=560,height=680,menubar=no,toolbar=no,status=no",
-      );
-      if (!popup) {
-        // Fallback when browser blocks popups: redirect in current window
-        window.location.assign(authUrl);
+      // 1) Full server-side OAuth (includes refresh_token for scheduled background backups)
+      if (status?.oauthConfigured) {
+        const { authUrl } = await startGoogleDriveOAuth(window.location.origin);
+        const popup = window.open(
+          authUrl,
+          "vortex-gdrive-oauth",
+          "width=560,height=680,menubar=no,toolbar=no,status=no",
+        );
+        if (!popup) {
+          window.location.assign(authUrl);
+          return;
+        }
+        const timer = setInterval(() => {
+          if (popup.closed) {
+            clearInterval(timer);
+            setConnecting(false);
+          }
+        }, 600);
         return;
       }
-      const timer = setInterval(() => {
-        if (popup.closed) {
-          clearInterval(timer);
-          setConnecting(false);
+
+      // 2) Direct one-click browser Google Identity Services popup (only Client ID needed)
+      if (effectiveClientId) {
+        const { accessToken, profile } = await requestDirectGoogleDriveToken(effectiveClientId);
+        await connectDirectGoogleDrive({
+          accessToken,
+          folderName: folderName.trim() || "Vortex ERP Backups",
+        });
+        toast.success(
+          isAr
+            ? `تم ربط حساب Google Drive بنجاح (${profile.email})`
+            : `Connected Google Drive (${profile.email})`,
+        );
+        setConnecting(false);
+        await loadStatus();
+        return;
+      }
+
+      // 3) Fallback: attempt Supabase Google OAuth with Drive scope if configured on auth server
+      try {
+        const redirectTo = `${window.location.origin}/settings?section=backup`;
+        const { data: linkData, error: linkError } = await supabase.auth.linkIdentity({
+          provider: "google",
+          options: {
+            scopes: "https://www.googleapis.com/auth/drive.file",
+            redirectTo,
+          },
+        });
+        if (!linkError && linkData?.url) {
+          window.location.assign(linkData.url);
+          return;
         }
-      }, 600);
+      } catch {
+        // Ignore when Google provider / manual linking is disabled in Supabase
+      }
+
+      // If no OAuth client is configured anywhere yet, open quick setup drawer once on user click
+      setShowOAuthSetup(true);
+      setConnecting(false);
+      toast.info(
+        isAr
+          ? "أدخل Google OAuth Client ID مرة واحدة للربط المباشر (السر اختياري)"
+          : "Enter Google OAuth Client ID once for direct connection (Secret is optional)",
+      );
     } catch (err) {
       setConnecting(false);
       toast.error(
@@ -305,6 +378,7 @@ export function GoogleDriveBackupSection() {
 
     setDisconnecting(true);
     try {
+      clearDirectDriveAccessToken();
       await disconnectGoogleDrive();
       toast.success(isAr ? "تم فصل حساب Google Drive" : "Google Drive disconnected");
       await loadStatus();
@@ -520,7 +594,11 @@ export function GoogleDriveBackupSection() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs">Google OAuth Client Secret</Label>
+                    <Label className="text-xs">
+                      {isAr
+                        ? "Google OAuth Client Secret (اختياري للربط المباشر)"
+                        : "Google OAuth Client Secret (optional for direct connect)"}
+                    </Label>
                     <Input
                       type="password"
                       value={oauthClientSecret}
@@ -582,7 +660,7 @@ export function GoogleDriveBackupSection() {
                 <Button
                   type="button"
                   onClick={() => void handleConnectDrive()}
-                  disabled={!canManage || connecting || !status?.oauthConfigured}
+                  disabled={!canManage || connecting}
                   className="rounded-2xl gap-2.5 bg-white text-slate-900 hover:bg-slate-100 border border-slate-300 shadow-sm font-semibold text-xs px-4"
                 >
                   {connecting ? (

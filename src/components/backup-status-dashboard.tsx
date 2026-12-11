@@ -145,6 +145,8 @@ export function BackupStatusDashboard() {
 
   return (
     <div className="lg:col-span-2 space-y-6">
+      <GoogleDriveBackupSection />
+
       <Card className="rounded-3xl border-border/80 shadow-sm">
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center justify-between gap-3 text-base">
@@ -384,7 +386,6 @@ export function BackupStatusDashboard() {
         </CardContent>
       </Card>
 
-      <GoogleDriveBackupSection />
     </div>
   );
 }

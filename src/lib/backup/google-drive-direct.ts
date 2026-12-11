@@ -1,0 +1,147 @@
+export interface DirectGoogleDriveProfile {
+  email: string;
+  name: string;
+  avatarUrl?: string | null;
+}
+
+const GOOGLE_GSI_SRC = "https://accounts.google.com/gsi/client";
+const GOOGLE_DRIVE_SCOPES = [
+  "https://www.googleapis.com/auth/drive.file",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/userinfo.profile",
+].join(" ");
+
+// Strictly in-memory token cache — never persisted to localStorage or sessionStorage.
+let inMemoryDirectAccessToken: string | null = null;
+
+export function getDirectDriveAccessToken(): string | null {
+  return inMemoryDirectAccessToken;
+}
+
+export function setDirectDriveAccessToken(token: string | null): void {
+  inMemoryDirectAccessToken = token;
+}
+
+export function clearDirectDriveAccessToken(): void {
+  inMemoryDirectAccessToken = null;
+}
+
+interface GoogleTokenResponse {
+  access_token?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GoogleAccountsNamespace {
+  oauth2?: {
+    initTokenClient: (config: {
+      client_id: string;
+      scope: string;
+      prompt?: string;
+      callback: (resp: GoogleTokenResponse) => void;
+      error_callback?: (err: { type?: string; message?: string }) => void;
+    }) => {
+      requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+    };
+  };
+}
+
+function getGoogleAccounts(): GoogleAccountsNamespace | undefined {
+  return (window as unknown as { google?: { accounts?: GoogleAccountsNamespace } }).google?.accounts;
+}
+
+async function ensureGoogleIdentityScript(): Promise<void> {
+  if (typeof window === "undefined") {
+    throw new Error("Google Sign-In is only available in the browser.");
+  }
+  if (getGoogleAccounts()?.oauth2?.initTokenClient) {
+    return;
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${GOOGLE_GSI_SRC}"]`,
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener(
+        "error",
+        () => reject(new Error("تعذر تحميل مكتبة تسجيل الدخول من Google.")),
+        { once: true },
+      );
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = GOOGLE_GSI_SRC;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("تعذر تحميل مكتبة تسجيل الدخول من Google."));
+    document.head.appendChild(script);
+  });
+}
+
+export async function fetchGoogleUserProfile(
+  accessToken: string,
+): Promise<DirectGoogleDriveProfile> {
+  const res = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    throw new Error("تعذر قراءة بيانات حساب Google.");
+  }
+  const data = (await res.json()) as {
+    email?: string;
+    name?: string;
+    picture?: string;
+  };
+  if (!data.email) {
+    throw new Error("لم يتم استرجاع البريد الإلكتروني من حساب Google.");
+  }
+  return {
+    email: data.email,
+    name: data.name || data.email,
+    avatarUrl: data.picture ?? null,
+  };
+}
+
+export async function requestDirectGoogleDriveToken(clientId: string): Promise<{
+  accessToken: string;
+  profile: DirectGoogleDriveProfile;
+}> {
+  await ensureGoogleIdentityScript();
+  const oauth2 = getGoogleAccounts()?.oauth2;
+  if (!oauth2?.initTokenClient) {
+    throw new Error("خدمة Google Identity غير جاهزة في المتصفح.");
+  }
+
+  const accessToken = await new Promise<string>((resolve, reject) => {
+    const client = oauth2.initTokenClient({
+      client_id: clientId,
+      scope: GOOGLE_DRIVE_SCOPES,
+      prompt: "consent",
+      callback: (resp) => {
+        if (resp.error || !resp.access_token) {
+          reject(
+            new Error(
+              resp.error_description ||
+                resp.error ||
+                "تم إلغاء التفويض أو تعذر الحصول على رمز Google Drive.",
+            ),
+          );
+          return;
+        }
+        resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        reject(new Error(err?.message || "تعذر فتح نافذة تسجيل الدخول من Google."));
+      },
+    });
+    client.requestAccessToken({ prompt: "select_account consent" });
+  });
+
+  setDirectDriveAccessToken(accessToken);
+  const profile = await fetchGoogleUserProfile(accessToken);
+  return { accessToken, profile };
+}

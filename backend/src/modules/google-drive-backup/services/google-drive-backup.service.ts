@@ -56,7 +56,7 @@ interface DriveConfigRow {
 
 interface OAuthCredentials {
   clientId: string;
-  clientSecret: string;
+  clientSecret: string | null;
   redirectUriOverride?: string | null;
   source: "env" | "database";
 }
@@ -123,6 +123,11 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
         "SELECT to_regclass('public.google_drive_backup_configs') IS NOT NULL AS exists",
       );
       if (rows[0]?.exists) {
+        await client
+          .query(
+            "ALTER TABLE public.google_drive_oauth_app_settings ALTER COLUMN client_secret_encrypted DROP NOT NULL",
+          )
+          .catch(() => undefined);
         this.schemaVerified = true;
         return;
       }
@@ -139,7 +144,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
         CREATE TABLE IF NOT EXISTS public.google_drive_oauth_app_settings (
           id smallint PRIMARY KEY DEFAULT 1,
           client_id text NOT NULL,
-          client_secret_encrypted text NOT NULL,
+          client_secret_encrypted text,
           redirect_uri_override text,
           updated_by uuid REFERENCES auth.users(id) ON DELETE SET NULL,
           created_at timestamp with time zone NOT NULL DEFAULT now(),
@@ -238,11 +243,13 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async resolveOAuthCredentials(): Promise<OAuthCredentials | null> {
-    const envClientId = process.env.GOOGLE_DRIVE_CLIENT_ID?.trim();
-    const envClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim();
+    const envClientId =
+      process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() ||
+      process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
+    const envClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() || null;
     const envRedirect = process.env.GOOGLE_DRIVE_REDIRECT_URI?.trim();
 
-    if (envClientId && envClientSecret) {
+    if (envClientId) {
       return {
         clientId: envClientId,
         clientSecret: envClientSecret,
@@ -255,7 +262,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     try {
       const { rows } = await client.query<{
         client_id: string;
-        client_secret_encrypted: string;
+        client_secret_encrypted: string | null;
         redirect_uri_override: string | null;
       }>(
         `SELECT client_id, client_secret_encrypted, redirect_uri_override
@@ -263,12 +270,14 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
           WHERE id = 1`,
       );
       const row = rows[0];
-      if (!row?.client_id || !row?.client_secret_encrypted) {
+      if (!row?.client_id) {
         return null;
       }
       return {
         clientId: row.client_id,
-        clientSecret: decryptSecretText(row.client_secret_encrypted),
+        clientSecret: row.client_secret_encrypted
+          ? decryptSecretText(row.client_secret_encrypted)
+          : null,
         redirectUriOverride: row.redirect_uri_override,
         source: "database",
       };
@@ -307,7 +316,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     return rows[0] ?? null;
   }
 
-  async getStatus(session: ServerSession, requestOrigin: string) {
+  async getStatus(session: ServerSession, requestOrigin: string, directAccessToken?: string) {
     await this.ensureSchemaReady();
     const { userId, isOwnerOrAdmin } = await this.assertAuthorizedUser(session);
     const creds = await this.resolveOAuthCredentials();
@@ -337,7 +346,9 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
           LIMIT 30`,
       );
 
-      const connected = Boolean(config?.refresh_token_encrypted && config?.google_email);
+      const connected = Boolean(
+        (config?.refresh_token_encrypted || directAccessToken) && config?.google_email,
+      );
       const schedule = {
         enabled: Boolean(config?.enabled && connected),
         frequency: (config?.frequency ?? "daily") as DriveScheduleFrequency,
@@ -358,7 +369,9 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
       };
 
       return {
-        oauthConfigured: Boolean(creds),
+        oauthConfigured: Boolean(creds?.clientId && creds?.clientSecret),
+        oauthClientId: creds?.clientId ?? null,
+        hasClientSecret: Boolean(creds?.clientSecret),
         oauthSource: creds?.source ?? "none",
         oauthClientIdMasked: this.maskClientId(creds?.clientId),
         redirectUri,
@@ -388,7 +401,8 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
   async saveOAuthAppConfig(session: ServerSession, dto: SaveOAuthAppConfigDto) {
     await this.ensureSchemaReady();
     const { userId } = await this.assertAuthorizedUser(session, { ownerOrAdminOnly: true });
-    const encryptedSecret = encryptSecretText(dto.clientSecret);
+    const secretTrimmed = dto.clientSecret?.trim() || "";
+    const encryptedSecret = secretTrimmed ? encryptSecretText(secretTrimmed) : null;
     const redirectOverride = dto.redirectUriOverride?.trim() || null;
 
     const client = await this.pg.connect();
@@ -418,9 +432,9 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     await this.ensureSchemaReady();
     const { userId } = await this.assertAuthorizedUser(session);
     const creds = await this.resolveOAuthCredentials();
-    if (!creds) {
+    if (!creds || !creds.clientSecret) {
       throw new ValidationError(
-        "لم يتم إعداد معرّف تطبيق Google OAuth بعد. أضف GOOGLE_DRIVE_CLIENT_ID وGOOGLE_DRIVE_CLIENT_SECRET في الخادم أو من إعدادات الربط.",
+        "لم يتم إعداد السر الخاص بتطبيق Google OAuth بعد. أضف GOOGLE_DRIVE_CLIENT_SECRET أو استخدم الربط المباشر عبر المتصفح.",
       );
     }
 
@@ -488,11 +502,11 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     }
 
     const creds = await this.resolveOAuthCredentials();
-    if (!creds) {
+    if (!creds || !creds.clientSecret) {
       return {
         ok: false,
         origin: statePayload.origin || params.fallbackOrigin,
-        errorMessage: "إعدادات Google OAuth غير متوفرة على الخادم.",
+        errorMessage: "إعدادات Google OAuth غير مكتملة على الخادم.",
       };
     }
 
@@ -589,6 +603,103 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
       );
 
       return { ok: true, origin, email: profile.email };
+    } finally {
+      client.release();
+    }
+  }
+
+  async connectDirectToken(
+    session: ServerSession,
+    directAccessToken: string | undefined,
+    preferredFolderName?: string,
+  ) {
+    await this.ensureSchemaReady();
+    const { userId } = await this.assertAuthorizedUser(session);
+    if (!directAccessToken) {
+      throw new ValidationError("رمز وصول Google Drive غير متوفر.");
+    }
+
+    const profile = await this.driveApi.getUserProfile(directAccessToken);
+    const client = await this.pg.connect();
+    try {
+      const existing = await this.getUserConfigRow(client, userId);
+      const folderName =
+        preferredFolderName?.trim() || existing?.drive_folder_name || "Vortex ERP Backups";
+      const folder = await this.driveApi.ensureBackupFolder(
+        directAccessToken,
+        folderName,
+        existing?.drive_folder_id,
+      );
+
+      const { rows: userRows } = await client.query<{ email: string | null }>(
+        `SELECT email FROM auth.users WHERE id = $1::uuid`,
+        [userId],
+      );
+
+      const freq = existing?.frequency || "daily";
+      const execTime = existing?.execution_time || "00:00";
+      const tz = validateTimeZone(existing?.timezone || "Asia/Aden");
+      const weeklyDay = Number(existing?.weekly_day ?? 0);
+      const nextRunAt = evaluateDriveSchedule(new Date(), {
+        frequency: freq,
+        executionTime: execTime,
+        timezone: tz,
+        weeklyDay,
+      }).nextRunAt.toISOString();
+
+      await client.query(
+        `INSERT INTO public.google_drive_backup_configs (
+           user_id, user_email, google_account_id, google_email, google_name, google_avatar_url,
+           drive_folder_id, drive_folder_name,
+           enabled, frequency, execution_time, timezone, weekly_day, retention_count,
+           next_run_at, connected_at, last_error, updated_at
+         ) VALUES (
+           $1::uuid, $2, $3, $4, $5, $6,
+           $7, $8,
+           $9, $10, $11, $12, $13, $14,
+           $15::timestamptz, now(), NULL, now()
+         )
+         ON CONFLICT (user_id) DO UPDATE SET
+           user_email = COALESCE(EXCLUDED.user_email, public.google_drive_backup_configs.user_email),
+           google_account_id = EXCLUDED.google_account_id,
+           google_email = EXCLUDED.google_email,
+           google_name = EXCLUDED.google_name,
+           google_avatar_url = EXCLUDED.google_avatar_url,
+           drive_folder_id = EXCLUDED.drive_folder_id,
+           drive_folder_name = EXCLUDED.drive_folder_name,
+           next_run_at = EXCLUDED.next_run_at,
+           connected_at = now(),
+           last_error = NULL,
+           updated_at = now()`,
+        [
+          userId,
+          userRows[0]?.email ?? null,
+          profile.id,
+          profile.email,
+          profile.name,
+          profile.picture ?? null,
+          folder.id,
+          folder.name,
+          existing?.enabled ?? false,
+          freq,
+          execTime,
+          tz,
+          weeklyDay,
+          existing?.retention_count ?? "all",
+          nextRunAt,
+        ],
+      );
+
+      return {
+        connected: true,
+        account: {
+          email: profile.email,
+          name: profile.name,
+          avatarUrl: profile.picture ?? null,
+          folderId: folder.id,
+          folderName: folder.name,
+        },
+      };
     } finally {
       client.release();
     }
@@ -709,55 +820,83 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
   private async getFreshAccessTokenForConfig(
     config: DriveConfigRow,
+    directAccessToken?: string,
   ): Promise<{ accessToken: string; folderId: string }> {
-    if (!config.refresh_token_encrypted) {
-      throw new ValidationError("حساب Google Drive غير مربوط. يرجى ربط الحساب أولاً.");
-    }
-    const creds = await this.resolveOAuthCredentials();
-    if (!creds) {
-      throw new ValidationError("إعدادات تطبيق Google OAuth مفقودة على الخادم.");
-    }
-    const refreshToken = decryptSecretText(config.refresh_token_encrypted);
-    const refreshed = await this.driveApi.refreshAccessToken({
-      refreshToken,
-      clientId: creds.clientId,
-      clientSecret: creds.clientSecret,
-    });
+    if (config.refresh_token_encrypted) {
+      const creds = await this.resolveOAuthCredentials();
+      if (creds && creds.clientSecret) {
+        const refreshToken = decryptSecretText(config.refresh_token_encrypted);
+        const refreshed = await this.driveApi.refreshAccessToken({
+          refreshToken,
+          clientId: creds.clientId,
+          clientSecret: creds.clientSecret,
+        });
 
-    const folder = await this.driveApi.ensureBackupFolder(
-      refreshed.accessToken,
-      config.drive_folder_name || "Vortex ERP Backups",
-      config.drive_folder_id,
-    );
-
-    if (folder.id !== config.drive_folder_id) {
-      const client = await this.pg.connect();
-      try {
-        await client.query(
-          `UPDATE public.google_drive_backup_configs SET drive_folder_id = $2, updated_at = now() WHERE id = $1`,
-          [config.id, folder.id],
+        const folder = await this.driveApi.ensureBackupFolder(
+          refreshed.accessToken,
+          config.drive_folder_name || "Vortex ERP Backups",
+          config.drive_folder_id,
         );
-      } finally {
-        client.release();
+
+        if (folder.id !== config.drive_folder_id) {
+          const client = await this.pg.connect();
+          try {
+            await client.query(
+              `UPDATE public.google_drive_backup_configs SET drive_folder_id = $2, updated_at = now() WHERE id = $1`,
+              [config.id, folder.id],
+            );
+          } finally {
+            client.release();
+          }
+        }
+
+        return { accessToken: refreshed.accessToken, folderId: folder.id };
       }
     }
 
-    return { accessToken: refreshed.accessToken, folderId: folder.id };
+    if (directAccessToken) {
+      const folder = await this.driveApi.ensureBackupFolder(
+        directAccessToken,
+        config.drive_folder_name || "Vortex ERP Backups",
+        config.drive_folder_id,
+      );
+      if (folder.id !== config.drive_folder_id) {
+        const client = await this.pg.connect();
+        try {
+          await client.query(
+            `UPDATE public.google_drive_backup_configs SET drive_folder_id = $2, updated_at = now() WHERE id = $1`,
+            [config.id, folder.id],
+          );
+        } finally {
+          client.release();
+        }
+      }
+      return { accessToken: directAccessToken, folderId: folder.id };
+    }
+
+    throw new ValidationError("حساب Google Drive غير مربوط. يرجى ربط الحساب أولاً.");
   }
 
-  async runBackupNow(session: ServerSession) {
+
+
+  async runBackupNow(session: ServerSession, directAccessToken?: string) {
     await this.ensureSchemaReady();
     const { userId, email } = await this.assertAuthorizedUser(session);
     const client = await this.pg.connect();
     try {
-      const config = await this.getUserConfigRow(client, userId);
-      if (!config || !config.refresh_token_encrypted) {
+      let config = await this.getUserConfigRow(client, userId);
+      if ((!config || !config.refresh_token_encrypted) && directAccessToken) {
+        await this.connectDirectToken(session, directAccessToken, config?.drive_folder_name);
+        config = await this.getUserConfigRow(client, userId);
+      }
+      if (!config || (!config.refresh_token_encrypted && !directAccessToken)) {
         throw new ValidationError("يرجى ربط حساب Google Drive أولاً قبل إنشاء نسخة احتياطية.");
       }
       return await this.executeBackupForConfig(config, {
         trigger: "manual",
         actorId: userId,
         actorName: config.google_email || email || "المالك (Owner)",
+        directAccessToken,
       });
     } finally {
       client.release();
@@ -771,6 +910,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
       actorId?: string;
       actorName: string;
       slotId?: string;
+      directAccessToken?: string;
     },
   ) {
     if (this.activeUserBackups.has(config.user_id)) {
@@ -792,7 +932,10 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
         [config.id],
       );
 
-      const { accessToken, folderId } = await this.getFreshAccessTokenForConfig(config);
+      const { accessToken, folderId } = await this.getFreshAccessTokenForConfig(
+        config,
+        opts.directAccessToken,
+      );
       const snapshot = await this.snapshotService.exportAllPublicTables();
       const backupId = `gdrive_bak_${Date.now()}_${randomBytes(3).toString("hex")}`;
 
@@ -935,16 +1078,22 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async listDriveFiles(session: ServerSession): Promise<{ files: GoogleDriveFileItem[] }> {
+  async listDriveFiles(
+    session: ServerSession,
+    directAccessToken?: string,
+  ): Promise<{ files: GoogleDriveFileItem[] }> {
     await this.ensureSchemaReady();
     const { userId } = await this.assertAuthorizedUser(session);
     const client = await this.pg.connect();
     try {
       const config = await this.getUserConfigRow(client, userId);
-      if (!config || !config.refresh_token_encrypted) {
+      if (!config || (!config.refresh_token_encrypted && !directAccessToken)) {
         return { files: [] };
       }
-      const { accessToken, folderId } = await this.getFreshAccessTokenForConfig(config);
+      const { accessToken, folderId } = await this.getFreshAccessTokenForConfig(
+        config,
+        directAccessToken,
+      );
       const files = await this.driveApi.listBackupFiles(accessToken, folderId);
       return { files };
     } finally {
@@ -955,16 +1104,17 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
   async downloadDriveFile(
     session: ServerSession,
     fileId: string,
+    directAccessToken?: string,
   ): Promise<{ fileName: string; content: string }> {
     await this.ensureSchemaReady();
     const { userId } = await this.assertAuthorizedUser(session);
     const client = await this.pg.connect();
     try {
       const config = await this.getUserConfigRow(client, userId);
-      if (!config || !config.refresh_token_encrypted) {
+      if (!config || (!config.refresh_token_encrypted && !directAccessToken)) {
         throw new ValidationError("حساب Google Drive غير مربوط.");
       }
-      const { accessToken } = await this.getFreshAccessTokenForConfig(config);
+      const { accessToken } = await this.getFreshAccessTokenForConfig(config, directAccessToken);
       const meta = await this.driveApi.getFileMetadata(accessToken, fileId);
       const content = await this.driveApi.downloadFileText(accessToken, fileId);
       return { fileName: meta.name, content };
@@ -973,16 +1123,20 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async deleteDriveFile(session: ServerSession, fileId: string): Promise<{ deleted: true }> {
+  async deleteDriveFile(
+    session: ServerSession,
+    fileId: string,
+    directAccessToken?: string,
+  ): Promise<{ deleted: true }> {
     await this.ensureSchemaReady();
     const { userId } = await this.assertAuthorizedUser(session);
     const client = await this.pg.connect();
     try {
       const config = await this.getUserConfigRow(client, userId);
-      if (!config || !config.refresh_token_encrypted) {
+      if (!config || (!config.refresh_token_encrypted && !directAccessToken)) {
         throw new ValidationError("حساب Google Drive غير مربوط.");
       }
-      const { accessToken } = await this.getFreshAccessTokenForConfig(config);
+      const { accessToken } = await this.getFreshAccessTokenForConfig(config, directAccessToken);
       await this.driveApi.getFileMetadata(accessToken, fileId);
       await this.driveApi.deleteFile(accessToken, fileId);
       return { deleted: true };
@@ -995,16 +1149,17 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     session: ServerSession,
     fileId: string,
     passphrase?: string,
+    directAccessToken?: string,
   ): Promise<DriveBackupInspectionResult> {
     await this.ensureSchemaReady();
     const { userId } = await this.assertAuthorizedUser(session);
     const client = await this.pg.connect();
     try {
       const config = await this.getUserConfigRow(client, userId);
-      if (!config || !config.refresh_token_encrypted) {
+      if (!config || (!config.refresh_token_encrypted && !directAccessToken)) {
         throw new ValidationError("حساب Google Drive غير مربوط.");
       }
-      const { accessToken } = await this.getFreshAccessTokenForConfig(config);
+      const { accessToken } = await this.getFreshAccessTokenForConfig(config, directAccessToken);
       const meta = await this.driveApi.getFileMetadata(accessToken, fileId);
       const rawContent = await this.driveApi.downloadFileText(accessToken, fileId);
       const decrypted = decryptBackupPackage(rawContent, passphrase);
@@ -1031,7 +1186,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
   async restoreFromDriveFile(
     session: ServerSession,
     fileId: string,
-    options: { passphrase?: string; createSafetyBackup?: boolean },
+    options: { passphrase?: string; createSafetyBackup?: boolean; directAccessToken?: string },
   ) {
     await this.ensureSchemaReady();
     const { userId, email } = await this.assertAuthorizedUser(session);
@@ -1042,11 +1197,14 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
     try {
       const config = await this.getUserConfigRow(client, userId);
-      if (!config || !config.refresh_token_encrypted) {
+      if (!config || (!config.refresh_token_encrypted && !options.directAccessToken)) {
         throw new ValidationError("حساب Google Drive غير مربوط.");
       }
 
-      const { accessToken, folderId } = await this.getFreshAccessTokenForConfig(config);
+      const { accessToken, folderId } = await this.getFreshAccessTokenForConfig(
+        config,
+        options.directAccessToken,
+      );
       const meta = await this.driveApi.getFileMetadata(accessToken, fileId);
       targetFileName = meta.name;
 
