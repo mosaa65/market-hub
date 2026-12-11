@@ -77,11 +77,14 @@ export class TreasuryService {
         if (inv.customer_id !== args.customerId) {
           throw new BusinessRuleError("الفاتورة المحددة لا تنتمي لهذا العميل");
         }
-        if (["cancelled", "returned", "reversed"].includes(inv.status)) {
+        if (inv.status === "draft") {
+          throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} مسودة غير مؤكدة`);
+        }
+        if (["cancelled", "returned"].includes(inv.status)) {
           throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} ملغاة أو مرتجعة`);
         }
       }
-      if (valid && inv) {
+      if (valid && inv && inv.status === "confirmed") {
         const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
         if (invRem <= 0 && args.strictInvoice) {
           throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} مسددة بالكامل بالفعل`);
@@ -154,7 +157,10 @@ export class TreasuryService {
       if (inv.supplier_id !== args.supplierId) {
         throw new BusinessRuleError("فاتورة المشتريات المحددة لا تخص هذا المورد");
       }
-      if (["cancelled", "returned", "reversed"].includes(inv.status)) {
+      if (inv.status === "draft") {
+        throw new BusinessRuleError(`فاتورة المشتريات رقم ${inv.invoice_number} مسودة غير مؤكدة`);
+      }
+      if (["cancelled", "returned"].includes(inv.status)) {
         throw new BusinessRuleError(`فاتورة المشتريات رقم ${inv.invoice_number} ملغاة أو مرتجعة`);
       }
       const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));

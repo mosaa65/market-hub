@@ -188,7 +188,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
           google_avatar_url text,
           refresh_token_encrypted text,
           drive_folder_id text,
-          drive_folder_name text NOT NULL DEFAULT 'Vortex ERP Backups',
+          drive_folder_name text NOT NULL DEFAULT 'vortex',
           enabled boolean NOT NULL DEFAULT false,
           frequency text NOT NULL DEFAULT 'daily',
           execution_time text NOT NULL DEFAULT '00:00',
@@ -399,7 +399,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
         timezone: config?.timezone ?? "Asia/Aden",
         weeklyDay: Number(config?.weekly_day ?? 0),
         retentionCount: (config?.retention_count ?? "all") as "all" | "30" | "15" | "7",
-        folderName: config?.drive_folder_name ?? "Vortex ERP Backups",
+        folderName: config?.drive_folder_name ?? "vortex",
         lastBackupAt: config?.last_backup_at ?? null,
         lastBackupStatus: config?.last_backup_status ?? null,
         lastBackupFileName: config?.last_backup_file_name ?? null,
@@ -578,7 +578,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
         );
       }
 
-      const folderName = existing?.drive_folder_name || "Vortex ERP Backups";
+      const folderName = existing?.drive_folder_name || "vortex";
       const folder = await this.driveApi.ensureBackupFolder(
         tokens.accessToken,
         folderName,
@@ -668,7 +668,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     try {
       const existing = await this.getUserConfigRow(client, userId);
       const folderName =
-        preferredFolderName?.trim() || existing?.drive_folder_name || "Vortex ERP Backups";
+        preferredFolderName?.trim() || existing?.drive_folder_name || "vortex";
       const folder = await this.driveApi.ensureBackupFolder(
         directAccessToken,
         folderName,
@@ -792,7 +792,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     const { userId, email } = await this.assertAuthorizedUser(session);
 
     const tz = validateTimeZone(dto.timezone || "Asia/Aden");
-    const folderName = dto.folderName.trim() || "Vortex ERP Backups";
+    const folderName = dto.folderName.trim() || "vortex";
     const { nextRunAt } = evaluateDriveSchedule(new Date(), {
       frequency: dto.frequency,
       executionTime: dto.executionTime,
@@ -878,7 +878,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
         const folder = await this.driveApi.ensureBackupFolder(
           refreshed.accessToken,
-          config.drive_folder_name || "Vortex ERP Backups",
+          config.drive_folder_name || "vortex",
           config.drive_folder_id,
         );
 
@@ -901,7 +901,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     if (directAccessToken) {
       const folder = await this.driveApi.ensureBackupFolder(
         directAccessToken,
-        config.drive_folder_name || "Vortex ERP Backups",
+        config.drive_folder_name || "vortex",
         config.drive_folder_id,
       );
       if (folder.id !== config.drive_folder_id) {

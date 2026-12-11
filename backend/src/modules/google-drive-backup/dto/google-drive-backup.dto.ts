@@ -27,7 +27,7 @@ export const updateDriveScheduleSchema = z.object({
   timezone: z.string().trim().min(2).max(64).default("Asia/Aden"),
   weeklyDay: z.number().int().min(0).max(6).default(0),
   retentionCount: z.enum(["all", "30", "15", "7"]).default("all"),
-  folderName: z.string().trim().min(1).max(120).default("Vortex ERP Backups"),
+  folderName: z.string().trim().min(1).max(120).default("vortex"),
 });
 export class UpdateDriveScheduleDto extends createZodDto(updateDriveScheduleSchema) {}
 

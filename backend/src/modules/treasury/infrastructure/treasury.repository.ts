@@ -5,6 +5,7 @@ import {
   assertNotCreditTender,
 } from "../../../core/database/payment-method-resolver";
 import { resolveBusinessTimestamp } from "../../../core/database/business-time";
+import { BusinessRuleError } from "../../../core/errors/domain-error";
 
 export interface ChequeLockRow {
   id: string;
@@ -231,9 +232,9 @@ export class TreasuryRepository {
   ): Promise<void> {
     await tx.query(
       `INSERT INTO public.supplier_ledger
-         (supplier_id, entry_type, reference_type, reference_id, note, created_by, created_at, debit)
+         (supplier_id, entry_type, reference_type, reference_id, note, created_by, created_at, occurred_at, debit)
        VALUES ($1::uuid, 'payment', 'supplier_payment', $2::uuid, $3, $4::uuid,
-               coalesce($5::timestamptz, now()), $6::numeric)`,
+               coalesce($5::timestamptz, now()), coalesce($5::timestamptz, now()), $6::numeric)`,
       [
         p.supplierId,
         p.referenceId,
@@ -288,7 +289,7 @@ export class TreasuryRepository {
          FROM public.purchase_invoices
         WHERE supplier_id = $1::uuid
           AND total > paid
-          AND status NOT IN ('cancelled', 'returned')
+          AND status = 'confirmed'::public.invoice_status
           AND ($2::uuid IS NULL OR id <> $2::uuid)
         ORDER BY created_at ASC, id ASC
         FOR UPDATE`,
@@ -428,7 +429,7 @@ export class TreasuryRepository {
          FROM public.sales_invoices
         WHERE customer_id = $1::uuid
           AND total > paid
-          AND status NOT IN ('cancelled', 'returned')
+          AND status = 'confirmed'::public.invoice_status
           AND ($2::uuid IS NULL OR id <> $2::uuid)
         ORDER BY created_at ASC, id ASC
         FOR UPDATE`,
@@ -626,7 +627,7 @@ export class TreasuryRepository {
         [a.invoice_id, a.amount],
       );
       if (!rows[0] || Number(rows[0].paid) < -0.005) {
-        throw new Error(
+        throw new BusinessRuleError(
           `تعذر عكس تخصيص السند على الفاتورة ${a.invoice_number ?? a.invoice_id}: المسدد أقل من مبلغ التخصيص`,
         );
       }
@@ -649,7 +650,7 @@ export class TreasuryRepository {
         [a.invoice_id, a.amount],
       );
       if (!rows[0] || Number(rows[0].paid) < -0.005) {
-        throw new Error(
+        throw new BusinessRuleError(
           `تعذر عكس تخصيص السند على فاتورة المشتريات ${a.invoice_number ?? a.invoice_id}: المسدد أقل من مبلغ التخصيص`,
         );
       }

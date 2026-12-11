@@ -4,6 +4,12 @@ export interface DirectGoogleDriveProfile {
   avatarUrl?: string | null;
 }
 
+// Public OAuth Client ID of the Vortex Google Cloud app (not a secret).
+// Lets every user connect their own Google Drive with one click; can be overridden
+// with VITE_GOOGLE_DRIVE_CLIENT_ID or the Client ID saved in backup settings.
+export const DEFAULT_GOOGLE_DRIVE_CLIENT_ID =
+  "567419048577-84s0piakphk1mlh10u28s8id1mc53pho.apps.googleusercontent.com";
+
 const GOOGLE_CLIENT_ID_PATTERN = /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i;
 
 export function normalizeGoogleOAuthClientId(raw?: string | null): string {

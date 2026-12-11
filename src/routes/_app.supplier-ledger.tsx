@@ -4,16 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
-import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
 import { supplierStatementFn } from "@/functions/reports/accounting-reads";
 import { money } from "@/lib/format";
 import { formatFormalDate } from "@/lib/format-preferences";
-import { todayKey } from "@/lib/time/business-date";
 import { VortexDateBadge } from "@/components/vortex-ui";
+import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { AmountInput } from "@/components/ui/amount-input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -25,14 +23,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -43,19 +33,11 @@ import {
   BookOpen,
   Plus,
   Loader2,
-  CheckCircle2,
-  AlertTriangle,
   Receipt,
   User,
-  CreditCard,
-  Building,
   RefreshCw,
 } from "lucide-react";
-import { useCashboxes } from "@/hooks/use-cashboxes";
-import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method";
-import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
-import { defaultAccountName, toLegacyPaymentValue } from "@/lib/payments/payment-methods";
+import { defaultAccountName } from "@/lib/payments/payment-methods";
 import { toast } from "@/components/ui/sonner";
 
 export const Route = createFileRoute("/_app/supplier-ledger")({
@@ -124,15 +106,7 @@ function SupplierLedgerPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  // Treasury hooks & Dynamic Settlement State
-  const { activeCashboxes, defaultCashbox } = useCashboxes();
-  const { banks, wallets, defaultBank, defaultWallet } = useCompanyBankAccounts();
-  const [selectedCashboxId, setSelectedCashboxId] = useState<string>("");
-  const [selectedBankAccountId, setSelectedBankAccountId] = useState<string>("");
-  const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
-    method: "cash",
-    paymentMethodId: "cash",
-  });
+  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
 
   // Read URL query params on initial mount
   useEffect(() => {
@@ -147,15 +121,6 @@ function SupplierLedgerPage() {
       }
     }
   }, []);
-
-  // Payment Dialog State
-  const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payMethod, setPayMethod] = useState("CASH");
-  const [payAccount, setPayAccount] = useState("1101");
-  const [payDate, setPayDate] = useState(todayKey);
-  const [payNotes, setPayNotes] = useState("");
-  const [submittingPayment, setSubmittingPayment] = useState(false);
 
   // 1. Fetch Suppliers
   const fetchSuppliers = useCallback(async () => {
@@ -270,78 +235,29 @@ function SupplierLedgerPage() {
   const totalDebits = useMemo(() => movements.reduce((acc, m) => acc + m.debit, 0), [movements]);
   const totalCredits = useMemo(() => movements.reduce((acc, m) => acc + m.credit, 0), [movements]);
 
-  // 4. Submit Payment
-  const handleRecordPayment = async () => {
-    const amt = parseFloat(payAmount);
-    if (!selectedSupplierId || isNaN(amt) || amt <= 0) {
-      setActionMessage({
-        type: "error",
-        text: "يرجى اختيار المورد وتحديد مبلغ سداد صحيح أكبر من الصفر",
-      });
-      return;
-    }
+  const dialogSupplier = useMemo(
+    () =>
+      selectedSupplier
+        ? {
+            id: selectedSupplier.id,
+            name: selectedSupplier.name,
+            phone: selectedSupplier.phone,
+            balance: Number(selectedSupplier.balance) || 0,
+          }
+        : null,
+    [selectedSupplier],
+  );
 
-    setSubmittingPayment(true);
-    setActionMessage(null);
-    try {
-      const resolvedMethod = toLegacyPaymentValue(settlement.method || payMethod).toUpperCase();
-      const isCash = resolvedMethod === "CASH";
-      const isWallet = resolvedMethod === "MOBILE_MONEY";
-      const resolvedCashbox = isCash
-        ? settlement.cashboxId || selectedCashboxId || defaultCashbox?.id || null
-        : null;
-      const resolvedBank = !isCash
-        ? settlement.bankAccountId ||
-          selectedBankAccountId ||
-          (isWallet ? defaultWallet?.id : defaultBank?.id) ||
-          null
-        : null;
-      const selectedVesselCode = isCash
-        ? activeCashboxes.find((c) => c.id === resolvedCashbox)?.account?.code
-        : (isWallet ? wallets : banks).find((b) => b.id === resolvedBank)?.account?.code;
-      const isUuid = (v?: string | null) =>
-        !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
-      const resolvedAccount =
-        selectedVesselCode ||
-        (!isUuid(payAccount) ? payAccount : null) ||
-        (isWallet ? "1131" : isCash ? "1101" : "1111");
-
-      const data = await recordSupplierPaymentFn({
-        data: {
-          supplierId: selectedSupplierId,
-          amount: amt,
-          paymentMethod: resolvedMethod,
-          accountCode: resolvedAccount,
-          paymentDate: payDate || todayKey(),
-          notes: payNotes || null,
-          cashboxId: resolvedCashbox,
-          bankAccountId: resolvedBank,
-        },
-      });
-
-      const voucherNo = data?.voucherNumber || "";
-      setActionMessage({
-        type: "success",
-        text: `تم تسجيل وترحيل سند الصرف بنجاح (رقم السند: ${voucherNo})، وقيد المحاسبة Dr 2111 / Cr ${resolvedAccount}.`,
-      });
-
-      setPaymentDialogOpen(false);
-      setPayAmount("");
-      setPayNotes("");
-      // Refresh
-      fetchSuppliers();
-      fetchRecentVouchers();
-      fetchStatement(selectedSupplierId);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setActionMessage({
-        type: "error",
-        text: `فشل ترحيل سند الصرف: ${msg}`,
-      });
-    } finally {
-      setSubmittingPayment(false);
-    }
-  };
+  const dialogSuppliers = useMemo(
+    () =>
+      suppliers.map((sup) => ({
+        id: sup.id,
+        name: sup.name,
+        phone: sup.phone,
+        balance: Number(sup.balance) || 0,
+      })),
+    [suppliers],
+  );
 
   const getEntryBadge = (type: string) => {
     switch (type) {
@@ -396,7 +312,7 @@ function SupplierLedgerPage() {
             <Button
               size="sm"
               onClick={() => setPaymentDialogOpen(true)}
-              disabled={!selectedSupplierId}
+              disabled={suppliers.length === 0}
               className="bg-emerald-600 hover:bg-emerald-700"
             >
               <Plus className="h-4 w-4 ml-1.5" />
@@ -668,136 +584,18 @@ function SupplierLedgerPage() {
         </CardContent>
       </Card>
 
-      {/* Record Payment Dialog */}
-      <Dialog open={paymentDialogOpen} onOpenChange={setPaymentDialogOpen}>
-        <DialogContent className="sm:max-w-[500px]" dir={isRtl ? "rtl" : "ltr"}>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CreditCard className="h-5 w-5 text-emerald-600" />
-              تسجيل سند صرف مورد جديد
-            </DialogTitle>
-            <DialogDescription>
-              ترحيل قيد محاسبي مزدوج (Dr 2111 ذمم الموردين / Cr 1101 الصندوق أو 1111 البنك أو 1131
-              المحفظة)، وتحديث رصيد المورد ودفتره ذرياً.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs">المورد المستفيد *</Label>
-              <Select value={selectedSupplierId} onValueChange={setSelectedSupplierId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="اختر المورد..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {suppliers.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>
-                      {s.name} (الرصيد: {money(s.balance)})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">المبلغ المسدد *</Label>
-                {/* المبلغ المُوحّد: فاصلة آلاف + تفقيط تحت الرقم. */}
-                <AmountInput
-                  min={0.01}
-                  placeholder="0.00"
-                  aria-label="المبلغ المسدد"
-                  value={toNumberOrNull(payAmount)}
-                  onValueChange={(v) => setPayAmount(v == null ? "" : String(v))}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">تاريخ السند *</Label>
-                <Input type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold">
-                طريقة الصرف وتحديد الوعاء المالي (خزينة / بنك / محفظة)
-              </Label>
-              <DynamicPaymentSelector
-                context="purchases"
-                value={settlement.paymentMethodId || settlement.method || "cash"}
-                onChange={(m) => {
-                  setSettlement((prev) => ({ ...prev, method: m }));
-                  setPayMethod(toLegacyPaymentValue(m).toUpperCase());
-                }}
-                settlement={settlement}
-                onSettlementChange={(next) => {
-                  setSettlement(next);
-                  const legacyUpper = toLegacyPaymentValue(next.method).toUpperCase();
-                  setPayMethod(legacyUpper);
-                  setSelectedCashboxId(next.cashboxId || "");
-                  setSelectedBankAccountId(next.bankAccountId || "");
-                  const nextVesselCode =
-                    legacyUpper === "CASH"
-                      ? activeCashboxes.find((c) => c.id === next.cashboxId)?.account?.code
-                      : (legacyUpper === "MOBILE_MONEY" ? wallets : banks).find(
-                          (b) => b.id === next.bankAccountId,
-                        )?.account?.code;
-                  setPayAccount(
-                    nextVesselCode ||
-                      (legacyUpper === "MOBILE_MONEY"
-                        ? "1131"
-                        : legacyUpper === "CASH"
-                          ? "1101"
-                          : "1111"),
-                  );
-                }}
-                includeCredit={false}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-xs">بيان / ملاحظات السند</Label>
-              <Input
-                placeholder="سداد دفعة تحت الحساب / فاتورة توريد رقم..."
-                value={payNotes}
-                onChange={(e) => setPayNotes(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setPaymentDialogOpen(false)}>
-              إلغاء
-            </Button>
-            <Button
-              onClick={handleRecordPayment}
-              disabled={submittingPayment}
-              className="bg-emerald-600 hover:bg-emerald-700"
-            >
-              {submittingPayment ? (
-                <>
-                  <Loader2 className="h-4 w-4 ml-2 animate-spin" />
-                  جاري الترحيل والحفظ...
-                </>
-              ) : (
-                "اعتماد وترحيل سند الصرف"
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* ── سند صرف مورد: النموذج الموحّد نفسه المستخدم في صفحة سندات الصرف ── */}
+      <SupplierPaymentVoucherDialog
+        open={paymentDialogOpen}
+        onOpenChange={setPaymentDialogOpen}
+        supplier={dialogSupplier}
+        suppliers={dialogSuppliers}
+        onSuccess={() => {
+          void fetchSuppliers();
+          void fetchRecentVouchers();
+          if (selectedSupplierId) void fetchStatement(selectedSupplierId);
+        }}
+      />
     </div>
   );
-}
-
-/**
- * حالة النموذج تحتفظ بالمبلغ كسلسلة، بينما `AmountInput` يعمل بقيمة
- * `number | null`. النص الفارغ أو غير الرقمي يصبح null بدل NaN.
- */
-function toNumberOrNull(value: string | number | null | undefined): number | null {
-  if (value == null) return null;
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parsed = Number(trimmed.replace(/,/g, ""));
-  return Number.isFinite(parsed) ? parsed : null;
 }

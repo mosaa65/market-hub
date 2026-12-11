@@ -273,8 +273,8 @@ export class CustodyDocumentRepository {
       );
     }
 
-    if (invoice && ["draft", "cancelled", "reversed"].includes(invoice.status)) {
-      financialBlockers.push("فاتورة الأجور المرتبطة ملغاة أو مسودة أو معكوسة");
+    if (invoice && ["draft", "cancelled", "returned"].includes(invoice.status)) {
+      financialBlockers.push("فاتورة الأجور المرتبطة ملغاة أو مسودة أو مرتجعة");
     }
 
     const docDate = (invoice?.sale_date || doc.received_at || "").slice(0, 10);

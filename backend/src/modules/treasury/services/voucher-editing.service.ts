@@ -250,13 +250,18 @@ export class VoucherEditingService {
       blockers.push("تخصيصات السند على الفواتير أكبر من مبلغه (بيانات غير متسقة)");
     }
     if (allocations.length > 0) {
-      const { rows: badInv } = await tx.query<{ invoice_number: string }>(
-        `SELECT invoice_number FROM public.sales_invoices
-          WHERE id = ANY($1::uuid[]) AND status IN ('cancelled', 'returned', 'reversed')`,
+      const { rows: badInv } = await tx.query<{ invoice_number: string; status: string }>(
+        `SELECT invoice_number, status::text FROM public.sales_invoices
+          WHERE id = ANY($1::uuid[])
+            AND status IN ('draft'::public.invoice_status, 'cancelled'::public.invoice_status, 'returned'::public.invoice_status)`,
         [allocations.map((a) => a.invoice_id)],
       );
       for (const b of badInv) {
-        blockers.push(`الفاتورة ${b.invoice_number} المسددة بهذا السند ملغاة أو مرتجعة`);
+        blockers.push(
+          b.status === "draft"
+            ? `الفاتورة ${b.invoice_number} المسددة بهذا السند مسودة غير مؤكدة`
+            : `الفاتورة ${b.invoice_number} المسددة بهذا السند ملغاة أو مرتجعة`,
+        );
       }
     }
     const cheque = await this.treasuryRepo.findChequeByPayment(tx, row.id);
@@ -458,7 +463,10 @@ export class VoucherEditingService {
         if (!cust[0]) throw new NotFoundError("العميل", next.customerId);
       }
 
-      const activeEntry = (await this.findActiveCustomerPaymentEntry(tx, row.id))!;
+      const activeEntry = await this.findActiveCustomerPaymentEntry(tx, row.id);
+      if (!activeEntry) {
+        throw new BusinessRuleError("لا يوجد قيد مرحّل مستقل لهذا السند (سند مجزأ أو معكوس)");
+      }
       await this.treasuryRepo.lockAllocatedInvoices(tx, "customer", row.id);
 
       // 1) عكس القيد الأصلي بتاريخه الأصلي
@@ -674,13 +682,18 @@ export class VoucherEditingService {
       blockers.push("تخصيصات السند على الفواتير أكبر من مبلغه (بيانات غير متسقة)");
     }
     if (allocations.length > 0) {
-      const { rows: badInv } = await tx.query<{ invoice_number: string }>(
-        `SELECT invoice_number FROM public.purchase_invoices
-          WHERE id = ANY($1::uuid[]) AND status IN ('cancelled', 'returned', 'reversed')`,
+      const { rows: badInv } = await tx.query<{ invoice_number: string; status: string }>(
+        `SELECT invoice_number, status::text FROM public.purchase_invoices
+          WHERE id = ANY($1::uuid[])
+            AND status IN ('draft'::public.invoice_status, 'cancelled'::public.invoice_status, 'returned'::public.invoice_status)`,
         [allocations.map((a) => a.invoice_id)],
       );
       for (const b of badInv) {
-        blockers.push(`فاتورة المشتريات ${b.invoice_number} المسددة بهذا السند ملغاة أو مرتجعة`);
+        blockers.push(
+          b.status === "draft"
+            ? `فاتورة المشتريات ${b.invoice_number} المسددة بهذا السند مسودة غير مؤكدة`
+            : `فاتورة المشتريات ${b.invoice_number} المسددة بهذا السند ملغاة أو مرتجعة`,
+        );
       }
     }
     const period = await this.closedPeriodBlocker(tx, row.payment_date);
@@ -832,11 +845,14 @@ export class VoucherEditingService {
       await this.accountingService.assertPeriodOpen(tx, row.payment_date);
       await this.accountingService.assertPeriodOpen(tx, next.paymentDate);
 
-      const activeEntry = (await this.accountingService.findActiveEntryBySource(
+      const activeEntry = await this.accountingService.findActiveEntryBySource(
         tx,
         "supplier_payment",
         row.id,
-      ))!;
+      );
+      if (!activeEntry) {
+        throw new BusinessRuleError("لا يوجد قيد مرحّل نشط لهذا السند");
+      }
       await this.treasuryRepo.lockAllocatedInvoices(tx, "supplier", row.id);
 
       const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
