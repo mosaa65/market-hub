@@ -1138,6 +1138,37 @@ export const nestApi = {
         },
       ),
 
+    /* ───── تعديل السندات المعتمدة (عكس القيد وإعادة الترحيل) ───── */
+    getVoucherEditContext: (dto: { documentType: VoucherDocumentType; documentId: string }) =>
+      request<{ ok: true; context: VoucherEditContext }>("treasury/voucher-edits/context", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    listVoucherRevisions: (dto: { documentType: VoucherDocumentType; documentId: string }) =>
+      request<{ ok: true; revisions: VoucherRevision[] }>("treasury/voucher-edits/revisions", {
+        method: "POST",
+        body: JSON.stringify(dto),
+      }),
+
+    editCustomerPayment: (dto: EditCustomerPaymentInput) =>
+      request<{ ok: true } & VoucherEditResult & { paymentId: string; receiptNumber: string }>(
+        "treasury/customer-payments/edit",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
+    editSupplierPayment: (dto: EditSupplierPaymentInput) =>
+      request<{ ok: true } & VoucherEditResult & { paymentId: string; voucherNumber: string }>(
+        "treasury/supplier-payments/edit",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
+    editPostedTreasuryVoucher: (dto: EditPostedTreasuryVoucherInput) =>
+      request<{ ok: true } & VoucherEditResult & { voucherId: string; voucherNumber: string }>(
+        "treasury/vouchers/edit-posted",
+        { method: "POST", body: JSON.stringify(dto) },
+      ),
+
     reverseTreasuryVoucher: (dto: { voucherId: string; reason: string }) =>
       request<{ ok: true; voucherId: string; reversalJournalEntryId?: string }>(
         "treasury/vouchers/reverse",
@@ -2409,3 +2440,89 @@ export const nestApi = {
     },
   },
 };
+
+/* ───── أنواع تعديل السندات ───── */
+export type VoucherDocumentType = "customer_payment" | "supplier_payment" | "treasury_voucher";
+
+export interface VoucherEditContext {
+  documentType: VoucherDocumentType;
+  documentId: string;
+  documentNumber: string;
+  revision: number;
+  canEdit: boolean;
+  canEditFinancial: boolean;
+  financialBlockers: string[];
+  snapshot: Record<string, any>;
+}
+
+export interface VoucherRevision {
+  id: string;
+  revision_number: number;
+  edit_kind: "descriptive" | "financial";
+  edit_reason: string;
+  edited_at: string;
+  edited_by: string | null;
+  edited_by_name: string | null;
+  before_snapshot: Record<string, any>;
+  after_snapshot: Record<string, any>;
+  reversed_journal_entry_id: string | null;
+  new_journal_entry_id: string | null;
+}
+
+export interface VoucherEditResult {
+  revision: number;
+  editKind: "descriptive" | "financial";
+  newJournalEntryId: string | null;
+}
+
+export interface EditCustomerPaymentInput {
+  paymentId: string;
+  expectedRevision?: number | null;
+  editReason: string;
+  customerId?: string;
+  invoiceId?: string | null;
+  amount?: number;
+  paymentDate?: string;
+  method?: string;
+  paymentMethodId?: string | null;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentReference?: string | null;
+  note?: string | null;
+  chequeNumber?: string | null;
+  chequeBank?: string | null;
+  chequeDueDate?: string | null;
+  chequeDrawer?: string | null;
+}
+
+export interface EditSupplierPaymentInput {
+  paymentId: string;
+  expectedRevision?: number | null;
+  editReason: string;
+  supplierId?: string;
+  invoiceId?: string | null;
+  amount?: number;
+  paymentDate?: string;
+  paymentMethod?: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  notes?: string | null;
+}
+
+export interface EditPostedTreasuryVoucherInput {
+  voucherId: string;
+  expectedRevision?: number | null;
+  editReason: string;
+  voucherDate?: string;
+  cashboxId?: string | null;
+  bankAccountId?: string | null;
+  paymentMethod?: string | null;
+  paymentReference?: string | null;
+  counterAccountId?: string;
+  counterAccountCode?: string | null;
+  partyName?: string;
+  amount?: number;
+  description?: string;
+  attachmentUrl?: string | null;
+  notes?: string | null;
+}

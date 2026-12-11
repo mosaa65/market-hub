@@ -25,6 +25,7 @@ import {
   User,
   Users,
   Wallet,
+  PencilLine,
 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,6 +41,8 @@ import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
+import { useAuth } from "@/lib/auth";
+import { VoucherEditDialog } from "@/components/treasury/voucher-edit-dialog";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
@@ -96,6 +99,7 @@ interface CustomerPaymentRecord {
   payment_date: string;
   note: string | null;
   payment_reference: string | null;
+  receipt_number?: string | null;
   transaction_type?: "receipt" | "advance" | "refund" | null;
   customer_payment_allocations?: Array<{
     amount: number;
@@ -184,6 +188,10 @@ function CustomerReceiptsPage() {
   // Print Preview Modal state
   const [printDoc, setPrintDoc] = useState<any>(null);
   const [printOpen, setPrintOpen] = useState(false);
+  const { hasRole } = useAuth();
+  // نفس صلاحية تعديل الفواتير (المحاسب فما فوق)
+  const canEditVouchers = hasRole("accountant");
+  const [editVoucherId, setEditVoucherId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyVoucherNumber = useCallback(
@@ -366,6 +374,9 @@ function CustomerReceiptsPage() {
 
   // Format voucher number: uses payment_reference if present, or formatted prefix fallback
   const getVoucherDisplayNumber = useCallback((p: CustomerPaymentRecord) => {
+    if (p.receipt_number && p.receipt_number.trim().length > 0) {
+      return p.receipt_number;
+    }
     if (p.payment_reference && p.payment_reference.trim().length > 0) {
       return p.payment_reference;
     }
@@ -886,6 +897,17 @@ function CustomerReceiptsPage() {
               round
               onClick={() => handlePrintVoucher(p)}
             />
+            {canEditVouchers && p.transaction_type !== "refund" && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isAr ? "تعديل السند" : "Edit voucher"}
+                icon={<PencilLine />}
+                round
+                onClick={() => setEditVoucherId(p.id)}
+              />
+            )}
             {p.customers?.phone && (
               <IconButton
                 size="sm"
@@ -911,6 +933,7 @@ function CustomerReceiptsPage() {
     handleOpenDetails,
     handlePrintVoucher,
     handleShareWhatsApp,
+    canEditVouchers,
   ]);
 
   return (
@@ -1191,6 +1214,17 @@ function CustomerReceiptsPage() {
                     round
                     onClick={() => handlePrintVoucher(p)}
                   />
+                  {canEditVouchers && p.transaction_type !== "refund" && (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "تعديل السند" : "Edit voucher"}
+                      icon={<PencilLine />}
+                      round
+                      onClick={() => setEditVoucherId(p.id)}
+                    />
+                  )}
                   {phone && (
                     <IconButton
                       size="sm"
@@ -1280,6 +1314,17 @@ function CustomerReceiptsPage() {
                     round
                     onClick={() => handlePrintVoucher(p)}
                   />
+                  {canEditVouchers && p.transaction_type !== "refund" && (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "تعديل السند" : "Edit voucher"}
+                      icon={<PencilLine />}
+                      round
+                      onClick={() => setEditVoucherId(p.id)}
+                    />
+                  )}
                   {phone ? (
                     <IconButton
                       size="sm"
@@ -1444,6 +1489,15 @@ function CustomerReceiptsPage() {
         transaction={selectedTx}
       />
 
+      <VoucherEditDialog
+        open={!!editVoucherId}
+        onOpenChange={(o) => !o && setEditVoucherId(null)}
+        documentType="customer_payment"
+        documentId={editVoucherId}
+        onSaved={() => {
+          void fetchPayments();
+        }}
+      />
       {/* ─── LUXURY PRINT PREVIEW MODAL ─── */}
       {printDoc && (
         <LuxuryPrintPreviewModal
