@@ -1,7 +1,18 @@
 import { supabase } from "@/integrations/supabase/client";
 import { API_BASE_URL } from "@/lib/api/nest-client";
 import { getDirectDriveAccessToken } from "./google-drive-direct";
-import type { TableCategorySummary } from "./types";
+
+export interface TableCategorySummary {
+  core: number;
+  productsAndStock: number;
+  salesAndPurchases: number;
+  financeAndLedgers: number;
+  millingModule: number;
+  expenseModule: number;
+  systemAndAudit: number;
+  totalRecords: number;
+  totalTables: number;
+}
 
 export type DriveScheduleFrequency = "twice_daily" | "daily" | "weekly";
 export type DriveRetentionPolicy = "all" | "30" | "15" | "7";
@@ -203,7 +214,9 @@ export async function downloadLocalSnapshotBackup(): Promise<string> {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body?.error?.message || body?.message || "تعذر إنشاء النسخة الاحتياطية المحلية");
+    throw new Error(
+      body?.error?.message || body?.message || "تعذر إنشاء النسخة الاحتياطية المحلية",
+    );
   }
   const disposition = response.headers.get("content-disposition") || "";
   const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);

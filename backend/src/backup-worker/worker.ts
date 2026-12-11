@@ -1,23 +1,30 @@
-import { randomBytes, randomUUID, createCipheriv, createHash } from "node:crypto";
+import { randomBytes, randomUUID, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import {
   appendFile,
   mkdir,
+  open,
   readFile,
   readdir,
   rename,
   rm,
   stat,
+  statfs,
   writeFile,
 } from "node:fs/promises";
+import { hostname } from "node:os";
 import * as path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Client } from "pg";
 
 const PACKAGE_MAGIC = Buffer.from("VTXDBAK1");
-const SCHEDULE_POLL_MS = 30_000;
+/** How often the worker wakes up: heartbeat, settings refresh, job queue, schedule. */
+const SCHEDULE_POLL_MS = 10_000;
+const WORKER_VERSION = process.env.BACKUP_WORKER_VERSION?.trim() || "3.2.0";
+const BACKUP_FILE_PATTERN =
+  /^VortexERP - Backup - [0-9]{4}-[0-9]{2}-[0-9]{2} - [A-Za-z0-9 -]+\.vortexbak$/;
 const RETRY_DELAY_MS = 5 * 60_000;
 const ADVISORY_LOCK_NAMESPACE = 1_187_204;
 const ADVISORY_LOCK_ID = 1;
@@ -30,6 +37,8 @@ export interface BackupWorkerConfig {
   supabaseUrl: string;
   supabaseSecretKey: string;
   encryptionKey: Buffer;
+  /** `explicit` = BACKUP_ENCRYPTION_KEY_BASE64, `derived` = hashed from the Supabase secret. */
+  encryptionKeySource: "explicit" | "derived";
   workDir: string;
   destination: BackupDestination;
   storageBucket: string;
@@ -41,7 +50,7 @@ export interface BackupWorkerConfig {
   retentionCount: number | "all";
 }
 
-interface ScheduledSlot {
+export interface ScheduledSlot {
   id: string;
   instant: Date;
 }
@@ -140,6 +149,7 @@ export function readWorkerConfig(env: NodeJS.ProcessEnv = process.env): BackupWo
     supabaseUrl: required(env, "SUPABASE_URL").replace(/\/$/, ""),
     supabaseSecretKey,
     encryptionKey,
+    encryptionKeySource: explicitKey ? "explicit" : "derived",
     workDir: path.resolve(required(env, "BACKUP_WORK_DIR")),
     destination,
     storageBucket: env.BACKUP_STORAGE_BUCKET || "tenant-backups",
@@ -359,8 +369,196 @@ async function encryptFile(sourcePath: string, outputPath: string, key: Buffer):
   }
 }
 
+export function getNextDueSlot(
+  now: Date,
+  options: Pick<BackupWorkerConfig, "frequency" | "executionTime" | "timezone" | "weeklyDay">,
+): ScheduledSlot | null {
+  const [baseHour, minute] = options.executionTime.split(":").map(Number);
+  let best: ScheduledSlot | null = null;
+  for (let offset = 0; offset <= 8; offset += 1) {
+    const calendarDay = zonedParts(
+      new Date(now.getTime() + offset * 24 * 60 * 60 * 1000),
+      options.timezone,
+    );
+    if (options.frequency === "weekly" && calendarDay.weekday !== options.weeklyDay) continue;
+    const hours =
+      options.frequency === "twice_daily" ? [baseHour, (baseHour + 12) % 24] : [baseHour];
+    for (const hour of hours) {
+      const instant = zonedDateTimeToUtc(
+        calendarDay.year,
+        calendarDay.month,
+        calendarDay.day,
+        hour,
+        minute,
+        options.timezone,
+      );
+      if (instant > now && (!best || instant < best.instant)) {
+        best = { id: instant.toISOString(), instant };
+      }
+    }
+  }
+  return best;
+}
+
+/** Row of `public.backup_settings` as read by the worker. */
+export interface DatabaseBackupSettings {
+  schedule_enabled?: unknown;
+  frequency?: unknown;
+  execution_time?: unknown;
+  timezone?: unknown;
+  weekly_day?: unknown;
+  retention_count?: unknown;
+  destination?: unknown;
+}
+
+export interface EffectiveSettings {
+  config: BackupWorkerConfig;
+  scheduleEnabled: boolean;
+  source: "database" | "environment";
+}
+
+function isValidTimezone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: value }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Overlays the UI-managed settings row on top of the environment config.
+ * Every field is validated on its own: an invalid value keeps the environment
+ * default instead of stopping the worker, so a bad row can never disable backups.
+ */
+export function mergeDatabaseSettings(
+  base: BackupWorkerConfig,
+  row: DatabaseBackupSettings | null | undefined,
+): EffectiveSettings {
+  if (!row) return { config: { ...base }, scheduleEnabled: true, source: "environment" };
+  const config: BackupWorkerConfig = { ...base };
+
+  if (row.frequency === "twice_daily" || row.frequency === "daily" || row.frequency === "weekly") {
+    config.frequency = row.frequency;
+  }
+  if (
+    typeof row.execution_time === "string" &&
+    /^([01]\d|2[0-3]):[0-5]\d$/.test(row.execution_time)
+  ) {
+    config.executionTime = row.execution_time;
+  }
+  if (typeof row.timezone === "string" && row.timezone && isValidTimezone(row.timezone)) {
+    config.timezone = row.timezone;
+  }
+  const weekday = Number(row.weekly_day);
+  if (
+    row.weekly_day !== null &&
+    row.weekly_day !== undefined &&
+    Number.isInteger(weekday) &&
+    weekday >= 0 &&
+    weekday <= 6
+  ) {
+    config.weeklyDay = weekday;
+  }
+  if (row.retention_count === null) {
+    config.retentionCount = "all";
+  } else {
+    const keep = Number(row.retention_count);
+    if (Number.isInteger(keep) && keep >= 1) config.retentionCount = keep;
+  }
+  if (
+    row.destination === "filesystem" ||
+    row.destination === "storage" ||
+    row.destination === "both"
+  ) {
+    config.destination = row.destination;
+  }
+  return {
+    config,
+    scheduleEnabled: row.schedule_enabled !== false,
+    source: "database",
+  };
+}
+
+export function isBackupFileName(value: string): boolean {
+  return BACKUP_FILE_PATTERN.test(value);
+}
+
+async function decryptFileTo(packagePath: string, key: Buffer, outputPath: string): Promise<void> {
+  const file = await open(packagePath, "r");
+  const handle = Buffer.alloc(36);
+  let read = 0;
+  try {
+    read = (await file.read(handle, 0, 36, 0)).bytesRead;
+  } finally {
+    await file.close();
+  }
+  if (read < 36) throw new Error("Backup package is too short");
+  if (!handle.subarray(0, 8).equals(PACKAGE_MAGIC))
+    throw new Error("Backup package magic is invalid");
+  const decipher = createDecipheriv("aes-256-gcm", key, handle.subarray(8, 20));
+  decipher.setAuthTag(handle.subarray(20, 36));
+  await pipeline(
+    createReadStream(packagePath, { start: 36 }),
+    decipher,
+    createWriteStream(outputPath, { flags: "wx" }),
+  );
+}
+
+export type BackupPhase =
+  | "idle"
+  | "preparing"
+  | "dumping_database"
+  | "dumping_globals"
+  | "snapshot_storage"
+  | "packaging"
+  | "encrypting"
+  | "saving_filesystem"
+  | "uploading_storage"
+  | "retention"
+  | "verifying"
+  | "deleting";
+
+interface BackupJobRow {
+  id: string;
+  kind: "backup" | "verify" | "delete";
+  target_file: string | null;
+  requested_by: string | null;
+  requested_by_name: string | null;
+  note: string | null;
+}
+
+interface RunContext {
+  trigger: "schedule" | "manual";
+  actionType: "auto_scheduled" | "manual_server";
+  actorId?: string | null;
+  actorName?: string | null;
+  jobId?: string | null;
+  note?: string | null;
+}
+
+interface BackupOutcome {
+  ok: boolean;
+  logId?: string | null;
+  fileName?: string;
+  sizeBytes?: number;
+  sha256?: string;
+  error?: string;
+}
+
+interface WorkerState {
+  lastSuccessfulSlot?: string;
+  lastSuccessAt?: string;
+  lastFailureAt?: string;
+  lastError?: string;
+}
+
 export class BackupWorker {
-  private readonly config: BackupWorkerConfig;
+  private readonly baseConfig: BackupWorkerConfig;
+  /** Environment config with the UI-managed `backup_settings` row applied on top. */
+  private config: BackupWorkerConfig;
+  private scheduleEnabled = true;
+  private settingsSource: "database" | "environment" = "environment";
   private readonly log = (message: string) => console.log(`[backup-worker] ${message}`);
   private running: Promise<void> | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -368,10 +566,18 @@ export class BackupWorker {
   private retryAfter = 0;
   private statePath = "";
   private healthPath = "";
-  private lastSuccessfulSlot = "";
+  private state: WorkerState = {};
+  private readonly startedAt = new Date();
+  private control: Client | null = null;
+  private controlWarned = false;
+  private phase: BackupPhase = "idle";
+  private phaseStartedAt: Date | null = null;
+  private currentJobId: string | null = null;
+  private pgDumpVersion: string | null = null;
 
   constructor(config: BackupWorkerConfig) {
-    this.config = config;
+    this.baseConfig = config;
+    this.config = { ...config };
   }
 
   async start(): Promise<void> {
@@ -379,13 +585,21 @@ export class BackupWorker {
     this.statePath = path.join(this.config.workDir, ".backup-worker-state.json");
     this.healthPath = path.join(this.config.workDir, ".backup-worker-health.json");
     try {
-      const state = JSON.parse(await readFile(this.statePath, "utf8")) as {
-        lastSuccessfulSlot?: string;
-      };
-      this.lastSuccessfulSlot = state.lastSuccessfulSlot || "";
+      this.state = JSON.parse(await readFile(this.statePath, "utf8")) as WorkerState;
     } catch {
-      this.lastSuccessfulSlot = "";
+      this.state = {};
     }
+    this.pgDumpVersion = await runCommand("pg_dump", ["--version"], process.env)
+      .then((value) => value.trim())
+      .catch(() => null);
+
+    // A job left "running" means the previous container stopped mid-way.
+    await this.controlQuery(
+      `UPDATE public.backup_jobs
+          SET status = 'failed', finished_at = now(), phase = NULL,
+              error_message = COALESCE(error_message, 'توقف عامل النسخ أثناء التنفيذ؛ أعد الطلب.')
+        WHERE status = 'running'`,
+    );
 
     await this.writeHealth();
     this.timer = setInterval(() => void this.tick(), SCHEDULE_POLL_MS);
@@ -396,32 +610,242 @@ export class BackupWorker {
     this.stopping = true;
     if (this.timer) clearInterval(this.timer);
     if (this.running) await this.running;
+    await this.publishStatus().catch(() => undefined);
+    await this.control?.end().catch(() => undefined);
+    this.control = null;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Control-plane connection (settings, jobs, live status)              */
+  /* ------------------------------------------------------------------ */
+
+  private controlChain: Promise<unknown> = Promise.resolve();
+
+  /**
+   * One shared control connection; calls are serialized so the heartbeat,
+   * the job queue and the phase updates never overlap on the same client.
+   */
+  private controlQuery<T extends Record<string, unknown> = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ): Promise<T[] | null> {
+    const run = () => this.runControlQuery<T>(sql, params);
+    const next = this.controlChain.then(run, run);
+    this.controlChain = next.catch(() => undefined);
+    return next;
+  }
+
+  private async runControlQuery<T extends Record<string, unknown>>(
+    sql: string,
+    params: unknown[],
+  ): Promise<T[] | null> {
+    try {
+      if (!this.control) {
+        const client = new Client({
+          connectionString: this.baseConfig.databaseUrl,
+          application_name: "vortex-backup-worker-control",
+        });
+        client.on("error", () => {
+          this.control = null;
+        });
+        await client.connect();
+        this.control = client;
+      }
+      const result = await this.control.query<T>(sql, params);
+      this.controlWarned = false;
+      return result.rows;
+    } catch (error) {
+      if (!this.controlWarned) {
+        this.log(
+          `control plane unavailable (apply migration 20261215000001_backup_control_plane.sql): ${sanitizeError(error)}`,
+        );
+        this.controlWarned = true;
+      }
+      const stale = this.control;
+      this.control = null;
+      await stale?.end().catch(() => undefined);
+      return null;
+    }
+  }
+
+  private async refreshSettings(): Promise<void> {
+    const rows = await this.controlQuery<DatabaseBackupSettings & Record<string, unknown>>(
+      `SELECT schedule_enabled, frequency, execution_time, timezone, weekly_day, retention_count, destination
+         FROM public.backup_settings WHERE id = 1`,
+    );
+    // Database unreachable → keep the last known effective settings.
+    if (rows === null) return;
+    const effective = mergeDatabaseSettings(this.baseConfig, rows[0] ?? null);
+    this.config = effective.config;
+    this.scheduleEnabled = effective.scheduleEnabled;
+    this.settingsSource = effective.source;
+  }
+
+  private async packageInventory(): Promise<{ count: number; bytes: number }> {
+    let count = 0;
+    let bytes = 0;
+    try {
+      for (const entry of await readdir(this.config.workDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !isBackupFileName(entry.name)) continue;
+        count += 1;
+        bytes += (await stat(path.join(this.config.workDir, entry.name))).size;
+      }
+    } catch {
+      /* directory not readable yet */
+    }
+    return { count, bytes };
+  }
+
+  private async publishStatus(): Promise<void> {
+    const inventory = await this.packageInventory();
+    let diskFree: number | null = null;
+    let diskTotal: number | null = null;
+    try {
+      const fsStats = await statfs(this.config.workDir);
+      diskFree = Number(fsStats.bavail) * Number(fsStats.bsize);
+      diskTotal = Number(fsStats.blocks) * Number(fsStats.bsize);
+    } catch {
+      /* statfs unsupported */
+    }
+    const next = this.scheduleEnabled ? getNextDueSlot(new Date(), this.config) : null;
+    const effective = {
+      schedule_enabled: this.scheduleEnabled,
+      frequency: this.config.frequency,
+      execution_time: this.config.executionTime,
+      timezone: this.config.timezone,
+      weekly_day: this.config.weeklyDay,
+      retention_count: this.config.retentionCount === "all" ? null : this.config.retentionCount,
+      destination: this.config.destination,
+      storage_bucket: this.config.storageBucket,
+      storage_prefix: this.config.storagePrefix,
+      work_dir: this.config.workDir,
+      host_path: process.env.BACKUP_HOST_PATH?.trim() || null,
+    };
+    await this.controlQuery(
+      `INSERT INTO public.backup_worker_status AS s (
+         id, worker_version, hostname, started_at, checked_at, running, current_job_id, phase,
+         phase_started_at, settings_source, effective_config, next_run_at, last_success_at,
+         last_failure_at, last_error, package_count, package_bytes, disk_free_bytes,
+         disk_total_bytes, pg_dump_version, encryption_key_source, capabilities)
+       VALUES (1, $1, $2, $3, now(), $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, $14, $15,
+               $16, $17, $18, $19, $20::jsonb)
+       ON CONFLICT (id) DO UPDATE SET
+         worker_version = EXCLUDED.worker_version, hostname = EXCLUDED.hostname,
+         started_at = EXCLUDED.started_at, checked_at = now(), running = EXCLUDED.running,
+         current_job_id = EXCLUDED.current_job_id, phase = EXCLUDED.phase,
+         phase_started_at = EXCLUDED.phase_started_at, settings_source = EXCLUDED.settings_source,
+         effective_config = EXCLUDED.effective_config, next_run_at = EXCLUDED.next_run_at,
+         last_success_at = EXCLUDED.last_success_at, last_failure_at = EXCLUDED.last_failure_at,
+         last_error = EXCLUDED.last_error, package_count = EXCLUDED.package_count,
+         package_bytes = EXCLUDED.package_bytes, disk_free_bytes = EXCLUDED.disk_free_bytes,
+         disk_total_bytes = EXCLUDED.disk_total_bytes, pg_dump_version = EXCLUDED.pg_dump_version,
+         encryption_key_source = EXCLUDED.encryption_key_source,
+         capabilities = EXCLUDED.capabilities`,
+      [
+        WORKER_VERSION,
+        hostname(),
+        this.startedAt.toISOString(),
+        Boolean(this.running),
+        this.currentJobId,
+        this.phase,
+        this.phaseStartedAt?.toISOString() ?? null,
+        this.settingsSource,
+        JSON.stringify(effective),
+        next?.instant.toISOString() ?? null,
+        this.state.lastSuccessAt ?? null,
+        this.state.lastFailureAt ?? null,
+        this.state.lastError ?? null,
+        inventory.count,
+        inventory.bytes,
+        diskFree,
+        diskTotal,
+        this.pgDumpVersion,
+        this.config.encryptionKeySource,
+        JSON.stringify({ manual: true, verify: true, delete: true, live_phase: true }),
+      ],
+    );
+  }
+
+  private setPhase(phase: BackupPhase): void {
+    this.phase = phase;
+    this.phaseStartedAt = phase === "idle" ? null : new Date();
+    void this.publishStatus().catch(() => undefined);
+    if (this.currentJobId) {
+      void this.controlQuery(`UPDATE public.backup_jobs SET phase = $2 WHERE id = $1`, [
+        this.currentJobId,
+        phase === "idle" ? null : phase,
+      ]);
+    }
+  }
+
+  private async saveState(): Promise<void> {
+    await writeFile(this.statePath, JSON.stringify(this.state));
   }
 
   private async writeHealth(): Promise<void> {
     await writeFile(
       this.healthPath,
-      JSON.stringify({ checked_at: new Date().toISOString(), running: Boolean(this.running) }),
+      JSON.stringify({
+        checked_at: new Date().toISOString(),
+        running: Boolean(this.running),
+        phase: this.phase,
+      }),
     );
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Main loop                                                           */
+  /* ------------------------------------------------------------------ */
+
   private async tick(): Promise<void> {
     if (this.stopping) return;
-    await this.writeHealth();
-    if (this.running) return;
+    await this.writeHealth().catch(() => undefined);
+    if (this.running) {
+      await this.publishStatus().catch(() => undefined);
+      return;
+    }
+
+    await this.refreshSettings();
+
+    const job = await this.claimJob();
+    if (job) {
+      this.running = this.processJob(job)
+        .catch((error) => this.log(`job ${job.id} crashed: ${sanitizeError(error)}`))
+        .finally(() => {
+          this.running = null;
+          this.currentJobId = null;
+          this.setPhase("idle");
+          void this.writeHealth();
+        });
+      await this.running;
+      return;
+    }
+
+    await this.publishStatus().catch(() => undefined);
+    if (!this.scheduleEnabled) return;
+
     const slot = getMostRecentDueSlot(new Date(), this.config);
-    if (!slot || slot.id <= this.lastSuccessfulSlot) return;
+    if (!slot || slot.id <= (this.state.lastSuccessfulSlot || "")) return;
+    // A backup (manual or scheduled) that finished after this slot already covers it.
+    if (
+      this.state.lastSuccessAt &&
+      Date.parse(this.state.lastSuccessAt) >= slot.instant.getTime()
+    ) {
+      this.state.lastSuccessfulSlot = slot.id;
+      await this.saveState().catch(() => undefined);
+      return;
+    }
     if (Date.now() < this.retryAfter) return;
 
-    this.running = this.runBackup(slot)
-      .then(async (success) => {
-        if (success) {
-          this.lastSuccessfulSlot = slot.id;
+    this.running = this.runBackup(slot, { trigger: "schedule", actionType: "auto_scheduled" })
+      .then(async (outcome) => {
+        if (outcome.ok) {
+          this.state.lastSuccessfulSlot = slot.id;
           this.retryAfter = 0;
-          await writeFile(this.statePath, JSON.stringify({ lastSuccessfulSlot: slot.id }));
         } else {
           this.retryAfter = Date.now() + RETRY_DELAY_MS;
         }
+        await this.saveState();
       })
       .catch((error) => {
         this.retryAfter = Date.now() + RETRY_DELAY_MS;
@@ -429,36 +853,143 @@ export class BackupWorker {
       })
       .finally(() => {
         this.running = null;
+        this.setPhase("idle");
         void this.writeHealth();
       });
     await this.running;
   }
 
+  /** Used by BACKUP_RUN_ONCE=true (one-shot container / CLI). */
   async runNow(): Promise<boolean> {
     if (this.running) return false;
-    const slot = getMostRecentDueSlot(new Date(), this.config);
-    if (!slot) return false;
-
+    await this.refreshSettings();
+    const instant = new Date();
     let success = false;
-    this.running = this.runBackup(slot)
-      .then(async (result) => {
-        success = result;
-        if (result) {
-          this.lastSuccessfulSlot = slot.id;
-          this.retryAfter = 0;
-          await writeFile(this.statePath, JSON.stringify({ lastSuccessfulSlot: slot.id }));
-        } else {
-          this.retryAfter = Date.now() + RETRY_DELAY_MS;
-        }
+    this.running = this.runBackup(
+      { id: `manual:${instant.toISOString()}`, instant },
+      { trigger: "manual", actionType: "manual_server", actorName: "backup-run-once" },
+    )
+      .then(async (outcome) => {
+        success = outcome.ok;
+        await this.saveState();
       })
       .finally(() => {
         this.running = null;
+        this.setPhase("idle");
         void this.writeHealth();
       });
-
     await this.running;
     return success;
   }
+
+  /* ------------------------------------------------------------------ */
+  /* Job queue                                                           */
+  /* ------------------------------------------------------------------ */
+
+  private async claimJob(): Promise<BackupJobRow | null> {
+    const rows = await this.controlQuery<BackupJobRow & Record<string, unknown>>(
+      `UPDATE public.backup_jobs
+          SET status = 'running', started_at = now(), phase = 'preparing'
+        WHERE id = (
+          SELECT id FROM public.backup_jobs
+           WHERE status = 'queued'
+           ORDER BY requested_at
+           LIMIT 1
+           FOR UPDATE SKIP LOCKED)
+        RETURNING id, kind, target_file, requested_by, requested_by_name, note`,
+    );
+    return rows?.[0] ?? null;
+  }
+
+  private async finishJob(
+    jobId: string,
+    status: "succeeded" | "failed",
+    result: Record<string, unknown> | null,
+    error: string | null,
+    backupLogId: string | null = null,
+  ): Promise<void> {
+    await this.controlQuery(
+      `UPDATE public.backup_jobs
+          SET status = $2, finished_at = now(), phase = NULL, result = $3::jsonb,
+              error_message = $4, backup_log_id = COALESCE($5, backup_log_id)
+        WHERE id = $1`,
+      [jobId, status, result ? JSON.stringify(result) : null, error, backupLogId],
+    );
+  }
+
+  private async processJob(job: BackupJobRow): Promise<void> {
+    this.currentJobId = job.id;
+    this.log(`processing ${job.kind} job ${job.id}`);
+    try {
+      if (job.kind === "backup") {
+        const instant = new Date();
+        const outcome = await this.runBackup(
+          { id: `manual:${job.id}`, instant },
+          {
+            trigger: "manual",
+            actionType: "manual_server",
+            actorId: job.requested_by,
+            actorName: job.requested_by_name,
+            jobId: job.id,
+            note: job.note,
+          },
+        );
+        await this.saveState().catch(() => undefined);
+        await this.finishJob(
+          job.id,
+          outcome.ok ? "succeeded" : "failed",
+          outcome.ok
+            ? { file_name: outcome.fileName, size_bytes: outcome.sizeBytes, sha256: outcome.sha256 }
+            : null,
+          outcome.ok ? null : outcome.error || "فشلت النسخة",
+          outcome.logId ?? null,
+        );
+        return;
+      }
+
+      if (!job.target_file || !isBackupFileName(job.target_file)) {
+        throw new Error("اسم ملف النسخة غير صالح");
+      }
+
+      if (job.kind === "verify") {
+        this.setPhase("verifying");
+        const result = await this.verifyPackage(job.target_file);
+        await this.controlQuery(
+          `UPDATE public.backup_logs
+              SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                    'last_verified_at', now(), 'last_verify_ok', $2::boolean,
+                    'last_verify_tables', $3::int)
+            WHERE file_name = $1
+              AND storage_type <> 'google_drive'`,
+          [job.target_file, result.ok, result.table_data_entries ?? null],
+        );
+        await this.finishJob(
+          job.id,
+          result.ok ? "succeeded" : "failed",
+          result,
+          result.ok ? null : String(result.error || "فشل فحص السلامة"),
+        );
+        return;
+      }
+
+      this.setPhase("deleting");
+      const removed = await this.deletePackage(job.target_file);
+      await this.controlQuery(
+        `UPDATE public.backup_logs
+            SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                  'deleted_at', now(), 'deleted_reason', 'manual', 'deleted_by', $2::text)
+          WHERE file_name = $1`,
+        [job.target_file, job.requested_by_name || "owner"],
+      );
+      await this.finishJob(job.id, "succeeded", removed, null);
+    } catch (error) {
+      await this.finishJob(job.id, "failed", null, sanitizeError(error));
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Backup run                                                          */
+  /* ------------------------------------------------------------------ */
 
   private async appendDurableLog(record: BackupLogState): Promise<void> {
     const filePath = path.join(this.config.workDir, "backup-worker.jsonl");
@@ -468,6 +999,7 @@ export class BackupWorker {
   private async writeDatabaseLog(
     client: Client,
     record: BackupLogState,
+    context: RunContext,
     existingId?: string,
   ): Promise<string | null> {
     try {
@@ -479,6 +1011,10 @@ export class BackupWorker {
         storage_object_count: record.storageObjectCount,
         storage_bytes: record.storageBytes,
         completed_at: record.completedAt,
+        trigger: context.trigger,
+        job_id: context.jobId ?? null,
+        note: context.note ?? null,
+        worker_version: WORKER_VERSION,
       };
       if (existingId) {
         await client.query(
@@ -497,10 +1033,13 @@ export class BackupWorker {
       }
       const result = await client.query<{ id: string }>(
         `INSERT INTO public.backup_logs
-          (tenant_id, actor_name, action_type, storage_type, status, file_name, file_size_bytes, metadata, error_message, created_at)
-         VALUES ('system', 'backup-worker', 'auto_scheduled', $1, $2, $3, $4, $5::jsonb, $6, $7)
+          (tenant_id, actor_id, actor_name, action_type, storage_type, status, file_name, file_size_bytes, metadata, error_message, created_at)
+         VALUES ('system', $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
          RETURNING id`,
         [
+          context.actorId ?? null,
+          context.actorName || "backup-worker",
+          context.actionType,
           this.logStorageType(record.destination),
           record.status,
           record.fileName,
@@ -521,12 +1060,13 @@ export class BackupWorker {
     return destination === "filesystem" ? "local" : destination === "storage" ? "cloud" : "both";
   }
 
-  private async runBackup(slot: ScheduledSlot): Promise<boolean> {
+  private async runBackup(slot: ScheduledSlot, context: RunContext): Promise<BackupOutcome> {
     const client = new Client({
       connectionString: this.config.databaseUrl,
       application_name: "vortex-backup-worker",
     });
     let locked = false;
+    this.setPhase("preparing");
     try {
       await client.connect();
       const lock = await client.query<{ locked: boolean }>(
@@ -536,12 +1076,15 @@ export class BackupWorker {
       locked = Boolean(lock.rows[0]?.locked);
       if (!locked) {
         this.log("another worker holds the backup advisory lock; skipping this slot");
-        return false;
+        return { ok: false, error: "عامل آخر ينفّذ نسخة الآن؛ أعد المحاولة بعد انتهائه." };
       }
-      return await this.runLockedBackup(slot, client);
+      return await this.runLockedBackup(slot, client, context);
     } catch (error) {
-      this.log(`backup setup failed: ${sanitizeError(error)}`);
-      return false;
+      const message = sanitizeError(error);
+      this.log(`backup setup failed: ${message}`);
+      this.state.lastFailureAt = new Date().toISOString();
+      this.state.lastError = message;
+      return { ok: false, error: message };
     } finally {
       if (locked) {
         await client
@@ -552,7 +1095,11 @@ export class BackupWorker {
     }
   }
 
-  private async runLockedBackup(slot: ScheduledSlot, client: Client): Promise<boolean> {
+  private async runLockedBackup(
+    slot: ScheduledSlot,
+    client: Client,
+    context: RunContext,
+  ): Promise<BackupOutcome> {
     const startedAt = new Date();
     const backupId = randomUUID();
     const sequence = await this.nextSequence();
@@ -578,7 +1125,7 @@ export class BackupWorker {
     try {
       await mkdir(stageDir, { recursive: true, mode: 0o700 });
       await this.appendDurableLog(record);
-      dbLogId = await this.writeDatabaseLog(client, record);
+      dbLogId = await this.writeDatabaseLog(client, record, context);
 
       const dbDumpPath = path.join(stageDir, "database.dump");
       const globalsPath = path.join(stageDir, "globals.sql");
@@ -587,8 +1134,10 @@ export class BackupWorker {
       const pgVersion = (await runCommand("pg_dump", ["--version"], databaseEnv)).trim();
       if (!pgVersion.includes("17."))
         throw new Error(`PostgreSQL 17 client required, found: ${pgVersion}`);
+      this.pgDumpVersion = pgVersion;
 
       const storageInventoryBeforeDump = await this.storageInventory();
+      this.setPhase("dumping_database");
       await runCommand(
         "pg_dump",
         ["--no-password", "--format=custom", "--file", dbDumpPath],
@@ -597,12 +1146,17 @@ export class BackupWorker {
       const archiveList = await runCommand("pg_restore", ["--list", dbDumpPath], databaseEnv);
       const dumpEntries = archiveList.split(/\r?\n/).filter((line) => /^\s*\d+;/.test(line)).length;
       if (dumpEntries === 0) throw new Error("pg_restore found no entries in the database archive");
+      const tableDataEntries = archiveList
+        .split(/\r?\n/)
+        .filter((line) => / TABLE DATA /.test(line)).length;
+      this.setPhase("dumping_globals");
       await runCommand(
         "pg_dumpall",
         ["--no-password", "--globals-only", "--no-role-passwords", "--file", globalsPath],
         databaseEnv,
       );
 
+      this.setPhase("snapshot_storage");
       const storageResult = await this.snapshotStorage(
         stageDir,
         storageArchivePath,
@@ -611,17 +1165,20 @@ export class BackupWorker {
       record.storageObjectCount = storageResult.objectCount;
       record.storageBytes = storageResult.bytes;
 
+      this.setPhase("packaging");
       const sourceManifest = {
         backup_id: backupId,
         sequence,
         created_at: startedAt.toISOString(),
         schedule_slot: slot.id,
+        trigger: context.trigger,
         timezone: this.config.timezone,
         scope: "complete_database_and_storage_objects",
         database: {
           format: "postgresql-custom",
           pg_dump_version: pgVersion,
           archive_entries: dumpEntries,
+          table_data_entries: tableDataEntries,
           includes_globals_sql: true,
           no_role_passwords: true,
           sha256: await sha256File(dbDumpPath),
@@ -658,6 +1215,7 @@ export class BackupWorker {
         throw new Error("Snapshot archive verification did not find database.dump");
       }
 
+      this.setPhase("encrypting");
       const encryptedPath = path.join(stageDir, fileName);
       await encryptFile(archivePath, encryptedPath, this.config.encryptionKey);
       record.sizeBytes = (await stat(encryptedPath)).size;
@@ -671,6 +1229,7 @@ export class BackupWorker {
         encryption: {
           algorithm: "AES-256-GCM",
           key_env: "BACKUP_ENCRYPTION_KEY_BASE64",
+          key_source: this.config.encryptionKeySource,
           version: 1,
         },
         destinations: this.config.destination,
@@ -678,14 +1237,8 @@ export class BackupWorker {
       const sidecarPath = path.join(stageDir, manifestName);
       await writeFile(sidecarPath, JSON.stringify(manifest, null, 2), { flag: "wx" });
 
-      if (this.config.destination === "filesystem" || this.config.destination === "both") {
-        await rename(encryptedPath, finalPath);
-        await rename(sidecarPath, finalManifestPath);
-        committedLocal = true;
-        destinations.filesystem = { ok: true, location: finalPath };
-      }
-
       if (this.config.destination === "storage" || this.config.destination === "both") {
+        this.setPhase("uploading_storage");
         try {
           await this.assertDestinationBucket();
           const remotePackage = `${this.config.storagePrefix}${fileName}`;
@@ -708,13 +1261,29 @@ export class BackupWorker {
         }
       }
 
+      if (this.config.destination === "filesystem" || this.config.destination === "both") {
+        this.setPhase("saving_filesystem");
+        await rename(encryptedPath, finalPath);
+        await rename(sidecarPath, finalManifestPath);
+        committedLocal = true;
+        destinations.filesystem = { ok: true, location: finalPath };
+      }
+
       record.status = "success";
-      await this.applyRetention();
+      this.setPhase("retention");
+      await this.applyRetention(client, fileName);
       record.completedAt = new Date().toISOString();
       await this.appendDurableLog(record);
-      await this.writeDatabaseLog(client, record, dbLogId || undefined);
+      await this.writeDatabaseLog(client, record, context, dbLogId || undefined);
+      this.state.lastSuccessAt = record.completedAt;
       this.log(`backup ${backupId} completed (${record.sizeBytes} bytes)`);
-      return true;
+      return {
+        ok: true,
+        logId: dbLogId,
+        fileName,
+        sizeBytes: record.sizeBytes,
+        sha256: record.sha256,
+      };
     } catch (error) {
       record.status = "failed";
       record.error = sanitizeError(error);
@@ -725,12 +1294,203 @@ export class BackupWorker {
       await this.appendDurableLog(record).catch((logError) =>
         this.log(`durable failure log failed: ${sanitizeError(logError)}`),
       );
-      await this.writeDatabaseLog(client, record, dbLogId || undefined);
+      await this.writeDatabaseLog(client, record, context, dbLogId || undefined);
+      this.state.lastFailureAt = record.completedAt;
+      this.state.lastError = record.error;
       this.log(`backup ${backupId} failed: ${record.error}`);
-      return false;
+      return { ok: false, logId: dbLogId, fileName, error: record.error };
     } finally {
       await rm(stageDir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Verify / delete                                                     */
+  /* ------------------------------------------------------------------ */
+
+  private storageObjectUrl(objectKey: string): string {
+    return `${this.config.supabaseUrl}/storage/v1/object/${encodeURIComponent(this.config.storageBucket)}/${encodeObjectPath(objectKey)}`;
+  }
+
+  private async downloadStorageObject(objectKey: string, destination: string): Promise<boolean> {
+    try {
+      const response = await this.storageRequest(this.storageObjectUrl(objectKey));
+      await pipeline(
+        Readable.fromWeb(response.body as never),
+        createWriteStream(destination, { flags: "wx" }),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Re-checks a stored package end to end without touching any database:
+   * SHA-256 of every copy against its manifest, AES-GCM authentication (wrong
+   * key or tampering fails here), archive contents, and the pg_dump table of
+   * contents.
+   */
+  async verifyPackage(fileName: string): Promise<Record<string, unknown>> {
+    const workDir = path.join(this.config.workDir, ".verify", randomUUID());
+    await mkdir(workDir, { recursive: true, mode: 0o700 });
+    const locations: Record<string, { found: boolean; sha256_ok?: boolean; size_bytes?: number }> =
+      {};
+    try {
+      let manifest: Record<string, any> | null = null;
+      let packagePath: string | null = null;
+
+      const localPackage = path.join(this.config.workDir, fileName);
+      const localExists = await stat(localPackage).then(
+        (info) => info.isFile(),
+        () => false,
+      );
+      if (localExists) {
+        packagePath = localPackage;
+        manifest = await readFile(`${localPackage}.manifest.json`, "utf8")
+          .then((text) => JSON.parse(text))
+          .catch(() => null);
+        locations.filesystem = { found: true };
+      } else {
+        locations.filesystem = { found: false };
+      }
+
+      const remoteKey = `${this.config.storagePrefix}${fileName}`;
+      const remoteCopy = path.join(workDir, "remote.vortexbak");
+      const remoteFound = await this.downloadStorageObject(remoteKey, remoteCopy);
+      locations.storage = { found: remoteFound };
+      if (remoteFound) {
+        if (!manifest) {
+          const remoteManifest = path.join(workDir, "remote.manifest.json");
+          if (await this.downloadStorageObject(`${remoteKey}.manifest.json`, remoteManifest)) {
+            manifest = JSON.parse(await readFile(remoteManifest, "utf8"));
+          }
+        }
+        packagePath = packagePath ?? remoteCopy;
+      }
+
+      if (!packagePath) {
+        return {
+          ok: false,
+          error: "لم يُعثر على ملف النسخة في الجهاز ولا في التخزين السحابي",
+          locations,
+        };
+      }
+      if (!manifest?.package_sha256) {
+        return {
+          ok: false,
+          error: "ملف البيان (manifest) مفقود؛ لا يمكن التحقق من البصمة",
+          locations,
+        };
+      }
+
+      for (const [name, filePath] of [
+        ["filesystem", localExists ? localPackage : null],
+        ["storage", remoteFound ? remoteCopy : null],
+      ] as const) {
+        if (!filePath) continue;
+        const digest = await sha256File(filePath);
+        locations[name] = {
+          found: true,
+          sha256_ok: digest === manifest.package_sha256,
+          size_bytes: (await stat(filePath)).size,
+        };
+      }
+      const hashMismatch = Object.values(locations).some(
+        (location) => location.found && location.sha256_ok === false,
+      );
+      if (hashMismatch) {
+        return {
+          ok: false,
+          error: "بصمة SHA-256 لا تطابق البيان — الملف تالف أو معدّل",
+          locations,
+        };
+      }
+
+      const archivePath = path.join(workDir, "snapshot.tar.gz");
+      try {
+        await decryptFileTo(packagePath, this.config.encryptionKey, archivePath);
+      } catch {
+        return {
+          ok: false,
+          error: "تعذر فك التشفير — مفتاح التشفير الحالي لا يطابق مفتاح هذه النسخة أو الملف معدّل",
+          locations,
+        };
+      }
+      const entries = (await runCommand("tar", ["-tzf", archivePath], process.env))
+        .split(/\r?\n/)
+        .filter(Boolean);
+      if (!entries.includes("database.dump")) {
+        return {
+          ok: false,
+          error: "الأرشيف لا يحتوي database.dump",
+          locations,
+          archive_entries: entries,
+        };
+      }
+      const extractDir = path.join(workDir, "extracted");
+      await mkdir(extractDir, { recursive: true, mode: 0o700 });
+      await runCommand(
+        "tar",
+        ["-xzf", archivePath, "-C", extractDir, "database.dump"],
+        process.env,
+      );
+      const dumpPath = path.join(extractDir, "database.dump");
+      const dumpHash = await sha256File(dumpPath);
+      const innerHashOk = manifest.database?.sha256 ? dumpHash === manifest.database.sha256 : null;
+      const listing = await runCommand("pg_restore", ["--list", dumpPath], process.env);
+      const lines = listing.split(/\r?\n/);
+      const dumpEntries = lines.filter((line) => /^\s*\d+;/.test(line)).length;
+      const tableDataEntries = lines.filter((line) => / TABLE DATA /.test(line)).length;
+      const ok = dumpEntries > 0 && innerHashOk !== false;
+      return {
+        ok,
+        error: ok ? undefined : "محتوى قاعدة البيانات داخل الحزمة لا يطابق البيان",
+        locations,
+        decrypt_ok: true,
+        archive_entries: entries,
+        dump_entries: dumpEntries,
+        table_data_entries: tableDataEntries,
+        database_sha256_ok: innerHashOk,
+        storage_object_count: manifest.storage?.object_count ?? null,
+        created_at: manifest.created_at ?? null,
+        checked_at: new Date().toISOString(),
+      };
+    } finally {
+      await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  private async deletePackage(fileName: string): Promise<Record<string, unknown>> {
+    const localPackage = path.join(this.config.workDir, fileName);
+    if (path.dirname(localPackage) !== path.resolve(this.config.workDir)) {
+      throw new Error("مسار ملف النسخة غير مسموح");
+    }
+    const localExisted = await stat(localPackage).then(
+      () => true,
+      () => false,
+    );
+    await rm(localPackage, { force: true });
+    await rm(`${localPackage}.manifest.json`, { force: true });
+
+    let storageDeleted = false;
+    try {
+      const prefix = this.config.storagePrefix;
+      await this.storageRequest(
+        `${this.config.supabaseUrl}/storage/v1/object/${encodeURIComponent(this.config.storageBucket)}`,
+        {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            prefixes: [`${prefix}${fileName}`, `${prefix}${fileName}.manifest.json`],
+          }),
+        },
+      );
+      storageDeleted = true;
+    } catch (error) {
+      if (this.config.destination !== "filesystem") throw error;
+    }
+    return { filesystem_deleted: localExisted, storage_request_sent: storageDeleted };
   }
 
   private async nextSequence(): Promise<number> {
@@ -941,17 +1701,16 @@ export class BackupWorker {
     }
   }
 
-  private async applyRetention(): Promise<void> {
+  private async applyRetention(client: Client, newestFile: string): Promise<void> {
     if (this.config.retentionCount === "all") return;
     const keep = this.config.retentionCount;
+    const removed = new Set<string>();
 
     if (this.config.destination === "filesystem" || this.config.destination === "both") {
       const files = await readdir(this.config.workDir, { withFileTypes: true });
       const packages = await Promise.all(
         files
-          .filter(
-            (entry) => entry.isFile() && /^VortexERP - Backup - .*\.vortexbak$/.test(entry.name),
-          )
+          .filter((entry) => entry.isFile() && isBackupFileName(entry.name))
           .map(async (entry) => ({
             name: entry.name,
             modified: (await stat(path.join(this.config.workDir, entry.name))).mtimeMs,
@@ -959,8 +1718,10 @@ export class BackupWorker {
       );
       packages.sort((left, right) => right.modified - left.modified);
       for (const old of packages.slice(keep)) {
+        if (old.name === newestFile) continue;
         await rm(path.join(this.config.workDir, old.name), { force: true });
         await rm(path.join(this.config.workDir, `${old.name}.manifest.json`), { force: true });
+        removed.add(old.name);
       }
     }
 
@@ -980,23 +1741,48 @@ export class BackupWorker {
         },
       );
       const entries = (await response.json()) as Array<{ name: string; created_at?: string }>;
-      const backups = entries.filter((entry) =>
-        /^VortexERP_Backup_.*\.vortexbak$/.test(entry.name),
+      // Object names are the package file names (the old pattern never matched,
+      // so cloud retention silently kept everything).
+      const backups = entries.filter((entry) => isBackupFileName(entry.name));
+      const sequence = (name: string) => Number(name.match(/ - (\d{6})\.vortexbak$/)?.[1] ?? 0);
+      backups.sort(
+        (left, right) =>
+          (right.created_at || "").localeCompare(left.created_at || "") ||
+          sequence(right.name) - sequence(left.name),
       );
-      backups.sort((left, right) => (right.created_at || "").localeCompare(left.created_at || ""));
-      const expired = backups
+      const expiredNames = backups
         .slice(keep)
-        .flatMap((entry) => [`${prefix}${entry.name}`, `${prefix}${entry.name}.manifest.json`]);
-      if (expired.length) {
+        .map((entry) => entry.name)
+        .filter((name) => name !== newestFile);
+      if (expiredNames.length) {
         await this.storageRequest(
           `${this.config.supabaseUrl}/storage/v1/object/${encodeURIComponent(this.config.storageBucket)}`,
           {
             method: "DELETE",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ prefixes: expired }),
+            body: JSON.stringify({
+              prefixes: expiredNames.flatMap((name) => [
+                `${prefix}${name}`,
+                `${prefix}${name}.manifest.json`,
+              ]),
+            }),
           },
         );
+        expiredNames.forEach((name) => removed.add(name));
       }
+    }
+
+    if (removed.size) {
+      await client
+        .query(
+          `UPDATE public.backup_logs
+              SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
+                    'deleted_at', now(), 'deleted_reason', 'retention')
+            WHERE file_name = ANY($1::text[])
+              AND storage_type <> 'google_drive'`,
+          [Array.from(removed)],
+        )
+        .catch((error) => this.log(`retention log update failed: ${sanitizeError(error)}`));
     }
   }
 }

@@ -40,6 +40,7 @@ export function SettingsPanel({
   icon,
   title,
   meta,
+  description,
   children,
   tone = "primary",
   className,
@@ -48,6 +49,8 @@ export function SettingsPanel({
   icon: ReactNode;
   title: string;
   meta?: ReactNode;
+  /** Optional one-line explanation under the title. */
+  description?: string;
   children: ReactNode;
   tone?: SettingsTone;
   className?: string;
@@ -69,9 +72,16 @@ export function SettingsPanel({
         >
           {icon}
         </span>
-        <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
-          {title}
-        </h3>
+        {description ? (
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-[13px] font-semibold text-foreground">{title}</h3>
+            <p className="text-[10.5px] leading-4 text-muted-foreground">{description}</p>
+          </div>
+        ) : (
+          <h3 className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
+            {title}
+          </h3>
+        )}
         {meta}
       </header>
       <div className={cn("p-2.5", bodyClassName)}>{children}</div>

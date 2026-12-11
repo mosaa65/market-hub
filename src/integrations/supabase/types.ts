@@ -452,6 +452,222 @@ export type Database = {
           },
         ];
       };
+      backup_jobs: {
+        Row: {
+          id: string;
+          kind: string;
+          status: string;
+          target_file: string | null;
+          note: string | null;
+          requested_by: string | null;
+          requested_by_name: string | null;
+          requested_at: string;
+          started_at: string | null;
+          finished_at: string | null;
+          phase: string | null;
+          backup_log_id: string | null;
+          result: Json | null;
+          error_message: string | null;
+        };
+        Insert: {
+          id?: string;
+          kind?: string;
+          status?: string;
+          target_file?: string | null;
+          note?: string | null;
+          requested_by?: string | null;
+          requested_by_name?: string | null;
+          requested_at?: string;
+          started_at?: string | null;
+          finished_at?: string | null;
+          phase?: string | null;
+          backup_log_id?: string | null;
+          result?: Json | null;
+          error_message?: string | null;
+        };
+        Update: {
+          id?: string;
+          kind?: string;
+          status?: string;
+          target_file?: string | null;
+          note?: string | null;
+          requested_by?: string | null;
+          requested_by_name?: string | null;
+          requested_at?: string;
+          started_at?: string | null;
+          finished_at?: string | null;
+          phase?: string | null;
+          backup_log_id?: string | null;
+          result?: Json | null;
+          error_message?: string | null;
+        };
+        Relationships: [];
+      };
+      backup_logs: {
+        Row: {
+          id: string;
+          tenant_id: string;
+          actor_id: string | null;
+          actor_name: string;
+          action_type: string;
+          storage_type: string;
+          status: string;
+          file_name: string;
+          file_size_bytes: number;
+          metadata: Json | null;
+          error_message: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          tenant_id?: string;
+          actor_id?: string | null;
+          actor_name?: string;
+          action_type?: string;
+          storage_type?: string;
+          status?: string;
+          file_name?: string;
+          file_size_bytes?: number;
+          metadata?: Json | null;
+          error_message?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          tenant_id?: string;
+          actor_id?: string | null;
+          actor_name?: string;
+          action_type?: string;
+          storage_type?: string;
+          status?: string;
+          file_name?: string;
+          file_size_bytes?: number;
+          metadata?: Json | null;
+          error_message?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      backup_settings: {
+        Row: {
+          id: number;
+          schedule_enabled: boolean;
+          frequency: string;
+          execution_time: string;
+          timezone: string;
+          weekly_day: number;
+          retention_count: number | null;
+          destination: string;
+          alerts_enabled: boolean;
+          stale_after_hours: number;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          schedule_enabled?: boolean;
+          frequency?: string;
+          execution_time?: string;
+          timezone?: string;
+          weekly_day?: number;
+          retention_count?: number | null;
+          destination?: string;
+          alerts_enabled?: boolean;
+          stale_after_hours?: number;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          schedule_enabled?: boolean;
+          frequency?: string;
+          execution_time?: string;
+          timezone?: string;
+          weekly_day?: number;
+          retention_count?: number | null;
+          destination?: string;
+          alerts_enabled?: boolean;
+          stale_after_hours?: number;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      backup_worker_status: {
+        Row: {
+          id: number;
+          worker_version: string | null;
+          hostname: string | null;
+          started_at: string | null;
+          checked_at: string;
+          running: boolean;
+          current_job_id: string | null;
+          phase: string | null;
+          phase_started_at: string | null;
+          settings_source: string | null;
+          effective_config: Json;
+          next_run_at: string | null;
+          last_success_at: string | null;
+          last_failure_at: string | null;
+          last_error: string | null;
+          package_count: number | null;
+          package_bytes: number | null;
+          disk_free_bytes: number | null;
+          disk_total_bytes: number | null;
+          pg_dump_version: string | null;
+          encryption_key_source: string | null;
+          capabilities: Json;
+        };
+        Insert: {
+          id?: number;
+          worker_version?: string | null;
+          hostname?: string | null;
+          started_at?: string | null;
+          checked_at?: string;
+          running?: boolean;
+          current_job_id?: string | null;
+          phase?: string | null;
+          phase_started_at?: string | null;
+          settings_source?: string | null;
+          effective_config?: Json;
+          next_run_at?: string | null;
+          last_success_at?: string | null;
+          last_failure_at?: string | null;
+          last_error?: string | null;
+          package_count?: number | null;
+          package_bytes?: number | null;
+          disk_free_bytes?: number | null;
+          disk_total_bytes?: number | null;
+          pg_dump_version?: string | null;
+          encryption_key_source?: string | null;
+          capabilities?: Json;
+        };
+        Update: {
+          id?: number;
+          worker_version?: string | null;
+          hostname?: string | null;
+          started_at?: string | null;
+          checked_at?: string;
+          running?: boolean;
+          current_job_id?: string | null;
+          phase?: string | null;
+          phase_started_at?: string | null;
+          settings_source?: string | null;
+          effective_config?: Json;
+          next_run_at?: string | null;
+          last_success_at?: string | null;
+          last_failure_at?: string | null;
+          last_error?: string | null;
+          package_count?: number | null;
+          package_bytes?: number | null;
+          disk_free_bytes?: number | null;
+          disk_total_bytes?: number | null;
+          pg_dump_version?: string | null;
+          encryption_key_source?: string | null;
+          capabilities?: Json;
+        };
+        Relationships: [];
+      };
       payment_due_reminders: {
         Row: {
           amount: number;
@@ -1726,6 +1942,20 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      request_backup_job: {
+        Args: {
+          p_kind: string;
+          p_target_file?: string | null;
+          p_note?: string | null;
+        };
+        Returns: Database["public"]["Tables"]["backup_jobs"]["Row"];
+      };
+      cancel_backup_job: {
+        Args: {
+          p_job_id: string;
+        };
+        Returns: Database["public"]["Tables"]["backup_jobs"]["Row"];
+      };
       activate_fixed_asset: {
         Args: {
           p_asset_id: string;
