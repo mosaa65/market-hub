@@ -25,6 +25,9 @@ export interface ReturnWarehouseOption {
   is_default?: boolean | null;
 }
 
+/** حالة سداد الفاتورة الأصلية كما تراها شاشة المرتجع. */
+export type ReturnInvoicePaymentState = "unpaid" | "partial" | "paid";
+
 export interface ReturnSourceInvoice {
   id: string;
   invoice_number: string;
@@ -35,6 +38,20 @@ export interface ReturnSourceInvoice {
   subtotal: number;
   discount: number;
   created_at: string;
+  status?: string | null;
+  /** العميل أو المورد صاحب الفاتورة — يُحدَّث منه طرف المرتجع تلقائياً. */
+  party_id: string | null;
+  party_name: string | null;
+  party_phone?: string | null;
+  payment_state: ReturnInvoicePaymentState;
+}
+
+export function invoicePaymentState(total: number, paid: number): ReturnInvoicePaymentState {
+  const t = Number(total) || 0;
+  const p = Number(paid) || 0;
+  if (p <= 0.004) return "unpaid";
+  if (p + 0.004 >= t) return "paid";
+  return "partial";
 }
 
 /**
@@ -114,35 +131,125 @@ export async function fetchReturnWarehouses(): Promise<ReturnWarehouseOption[]> 
 }
 
 /**
- * فواتير الطرف المؤهلة للإرجاع.
+ * الفواتير المؤهلة للإرجاع — «الفاتورة أولاً».
  *
- * نستبعد المسودات والملغاة لأن دالة الترحيل ترفضها، وظهورها في القائمة
- * كان أحد أسباب رسائل الرفض غير المفهومة.
+ * تعمل بدون طرف (كل الفواتير المؤكدة الأحدث أولاً)، والطرف فلتر اختياري.
+ * البحث يتم في الخادم برقم الفاتورة أو اسم/هاتف الطرف بدل تحميل حد ثابت.
+ * نستبعد المسودات والملغاة والمرتجعة بالكامل لأن الخادم يرفضها.
  */
 export async function fetchReturnSourceInvoices(
   kind: ReturnKind,
-  partyId: string,
+  opts: { partyId?: string | null; search?: string | null; limit?: number } = {},
 ): Promise<ReturnSourceInvoice[]> {
-  // The typed client can't narrow a union table name with a dynamic filter, so
-  // each branch is written out; `db` is the untyped builder, as elsewhere.
+  const isSales = kind === "sales";
+  const table = isSales ? "sales_invoices" : "purchase_invoices";
+  const partyTable = PARTY_TABLE[kind];
+  const partyColumn = isSales ? "customer_id" : "supplier_id";
+  const limit = opts.limit ?? 50;
+  const term = (opts.search ?? "").trim().replace(/[%,()*]/g, " ").trim();
+
+  // The typed client can't narrow a union table name, so the untyped builder is used.
   const db = supabase as any;
-  const query =
-    kind === "sales"
-      ? db
-          .from("sales_invoices")
-          .select("id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status")
-          .eq("customer_id", partyId)
-      : db
-          .from("purchase_invoices")
-          .select("id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status")
-          .eq("supplier_id", partyId);
-  const { data, error } = await query
+
+  // البحث باسم/هاتف الطرف يُحوَّل إلى قائمة معرّفات ثم يُدمج مع البحث بالرقم.
+  let partyIdsForSearch: string[] = [];
+  if (term) {
+    const { data: parties, error: partyError } = await db
+      .from(partyTable)
+      .select("id")
+      .or(`name.ilike.%${term}%,phone.ilike.%${term}%`)
+      .limit(50);
+    if (partyError) throw partyError;
+    partyIdsForSearch = ((parties ?? []) as { id: string }[]).map((p) => p.id);
+  }
+
+  let query = db
+    .from(table)
+    .select(
+      `id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status,${partyColumn},party:${partyTable}(id,name,phone)`,
+    )
     .neq("status", "draft")
     .neq("status", "cancelled")
-    .order("created_at", { ascending: false })
-    .limit(200);
+    .neq("status", "returned");
+  if (opts.partyId) query = query.eq(partyColumn, opts.partyId);
+  if (term) {
+    const filters = [`invoice_number.ilike.%${term}%`];
+    if (partyIdsForSearch.length) filters.push(`${partyColumn}.in.(${partyIdsForSearch.join(",")})`);
+    query = query.or(filters.join(","));
+  }
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
   if (error) throw error;
-  return (data ?? []) as ReturnSourceInvoice[];
+
+  return ((data ?? []) as any[]).map((row) => {
+    const total = Number(row.total ?? 0);
+    const paid = Number(row.paid ?? 0);
+    return {
+      id: row.id,
+      invoice_number: row.invoice_number,
+      warehouse_id: row.warehouse_id ?? null,
+      total,
+      paid,
+      subtotal: Number(row.subtotal ?? 0),
+      discount: Number(row.discount ?? 0),
+      created_at: row.created_at,
+      status: row.status ?? null,
+      party_id: row[partyColumn] ?? row.party?.id ?? null,
+      party_name: row.party?.name ?? null,
+      party_phone: row.party?.phone ?? null,
+      payment_state: invoicePaymentState(total, paid),
+    } satisfies ReturnSourceInvoice;
+  });
+}
+
+/** فاتورة واحدة بنفس شكل القائمة — لروابط `?invoiceId=` ولما يخرج عن أول 50. */
+export async function fetchReturnSourceInvoice(
+  kind: ReturnKind,
+  invoiceId: string,
+): Promise<ReturnSourceInvoice | null> {
+  const isSales = kind === "sales";
+  const partyTable = PARTY_TABLE[kind];
+  const partyColumn = isSales ? "customer_id" : "supplier_id";
+  const { data, error } = await (supabase as any)
+    .from(isSales ? "sales_invoices" : "purchase_invoices")
+    .select(
+      `id,invoice_number,warehouse_id,total,paid,subtotal,discount,created_at,status,${partyColumn},party:${partyTable}(id,name,phone)`,
+    )
+    .eq("id", invoiceId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  const row = data as any;
+  const total = Number(row.total ?? 0);
+  const paid = Number(row.paid ?? 0);
+  return {
+    id: row.id,
+    invoice_number: row.invoice_number,
+    warehouse_id: row.warehouse_id ?? null,
+    total,
+    paid,
+    subtotal: Number(row.subtotal ?? 0),
+    discount: Number(row.discount ?? 0),
+    created_at: row.created_at,
+    status: row.status ?? null,
+    party_id: row[partyColumn] ?? row.party?.id ?? null,
+    party_name: row.party?.name ?? null,
+    party_phone: row.party?.phone ?? null,
+    payment_state: invoicePaymentState(total, paid),
+  };
+}
+
+/** مجموع المرتجعات السابقة على الفاتورة — للعرض في بطاقة الفاتورة. */
+export async function fetchInvoiceReturnsTotal(kind: ReturnKind, invoiceId: string): Promise<number> {
+  const { data, error } = await (supabase as any)
+    .from(kind === "sales" ? "sales_returns" : "purchase_returns")
+    .select("total")
+    .eq("invoice_id", invoiceId);
+  if (error) throw error;
+  const sum = ((data ?? []) as { total: number | string | null }[]).reduce(
+    (acc, row) => acc + (Number(row.total) || 0),
+    0,
+  );
+  return Math.round(sum * 100) / 100;
 }
 
 function moneyPerUnit(value: unknown, quantity: unknown): number {
