@@ -442,6 +442,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     const state = signOAuthState({
       userId,
       origin,
+      redirectUri,
       nonce: randomBytes(12).toString("hex"),
       exp: Date.now() + 10 * 60 * 1000,
     });
@@ -511,7 +512,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
     }
 
     const origin = statePayload.origin || params.fallbackOrigin;
-    const redirectUri = this.computeRedirectUri(origin, creds);
+    const redirectUri = statePayload.redirectUri || this.computeRedirectUri(origin, creds);
 
     const tokens = await this.driveApi.exchangeCodeForTokens({
       code: params.code,
@@ -878,6 +879,57 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
   }
 
 
+
+  async createLocalBackupPackage(session: ServerSession): Promise<{
+    fileName: string;
+    content: string;
+  }> {
+    await this.ensureSchemaReady();
+    const { userId, email } = await this.assertAuthorizedUser(session);
+    const snapshot = await this.snapshotService.exportAllPublicTables();
+    const backupId = `local_bak_${Date.now()}_${randomBytes(3).toString("hex")}`;
+    const pkg = encryptBackupPackage({
+      metadata: {
+        backup_id: backupId,
+        tenant_id: "default",
+        schema_version: BACKUP_SCHEMA_VERSION,
+        engine_version: BACKUP_ENGINE_VERSION,
+        key_version: SERVER_KEY_VERSION,
+        created_at: snapshot.exportedAt,
+        created_by: userId,
+        created_by_email: email,
+        backup_type: "manual_local",
+        storage_type: "local",
+        file_size_bytes: 0,
+        auth_tag: "",
+        checksum_sha256: "",
+        status: "success",
+        tables_summary: snapshot.tablesSummary,
+        server_dynamic: true,
+      },
+      tables: snapshot.tables,
+    });
+    const client = await this.pg.connect();
+    try {
+      await this.insertBackupLog(client, {
+        actorId: userId,
+        actorName: email || "المالك (Owner)",
+        actionType: "manual_local",
+        storageType: "local",
+        status: "success",
+        fileName: pkg.fileName,
+        fileSizeBytes: pkg.sizeBytes,
+        metadata: {
+          backup_id: backupId,
+          table_count: snapshot.tableCount,
+          total_rows: snapshot.totalRows,
+        },
+      });
+    } finally {
+      client.release();
+    }
+    return { fileName: pkg.fileName, content: pkg.fileContent };
+  }
 
   async runBackupNow(session: ServerSession, directAccessToken?: string) {
     await this.ensureSchemaReady();

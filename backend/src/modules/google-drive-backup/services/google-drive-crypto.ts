@@ -53,6 +53,7 @@ export interface VortexBackupDecryptedPayload {
 export interface OAuthStatePayload {
   userId: string;
   origin: string;
+  redirectUri?: string;
   nonce: string;
   exp: number;
 }

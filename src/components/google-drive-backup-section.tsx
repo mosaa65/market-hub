@@ -33,6 +33,7 @@ import {
   type GoogleDriveFileItem,
   connectDirectGoogleDrive,
   deleteGoogleDriveBackup,
+  downloadLocalSnapshotBackup,
   disconnectGoogleDrive,
   downloadGoogleDriveBackup,
   fetchGoogleDriveBackupStatus,
@@ -146,6 +147,8 @@ export function GoogleDriveBackupSection() {
   const [disconnecting, setDisconnecting] = useState(false);
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [runningNow, setRunningNow] = useState(false);
+  const [downloadingLocal, setDownloadingLocal] = useState(false);
+  const [providerUnavailableNotice, setProviderUnavailableNotice] = useState(false);
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
   // Restore dialog
@@ -313,29 +316,51 @@ export function GoogleDriveBackupSection() {
         return;
       }
 
-      // 3) Fallback: attempt Supabase Google OAuth account chooser with Drive scope
-      const redirectTo = `${window.location.origin}/settings?section=backup`;
-      try {
-        const { data: linkData, error: linkError } = await supabase.auth.linkIdentity({
-          provider: "google",
-          options: {
-            scopes: "https://www.googleapis.com/auth/drive.file",
-            redirectTo,
-            queryParams: {
-              access_type: "offline",
-              prompt: "select_account consent",
-            },
-          },
-        });
-        if (!linkError && linkData?.url) {
-          window.location.assign(linkData.url);
-          return;
+      // 3) Check if Google provider is actually enabled in Supabase Auth before redirecting
+      const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
+      const supabaseKey =
+        (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
+        (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+        "";
+      let supabaseGoogleEnabled = false;
+      if (supabaseUrl && supabaseKey) {
+        try {
+          const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+            headers: { apikey: supabaseKey },
+          });
+          if (settingsRes.ok) {
+            const settingsJson = (await settingsRes.json()) as {
+              external?: { google?: boolean };
+            };
+            supabaseGoogleEnabled = Boolean(settingsJson?.external?.google);
+          }
+        } catch {
+          supabaseGoogleEnabled = false;
         }
-      } catch {
-        // Fall through to signInWithOAuth
       }
 
-      try {
+      if (supabaseGoogleEnabled) {
+        const redirectTo = `${window.location.origin}/settings?section=backup`;
+        try {
+          const { data: linkData, error: linkError } = await supabase.auth.linkIdentity({
+            provider: "google",
+            options: {
+              scopes: "https://www.googleapis.com/auth/drive.file",
+              redirectTo,
+              queryParams: {
+                access_type: "offline",
+                prompt: "select_account consent",
+              },
+            },
+          });
+          if (!linkError && linkData?.url) {
+            window.location.assign(linkData.url);
+            return;
+          }
+        } catch {
+          // Fall through to signInWithOAuth
+        }
+
         const { data: oauthData, error: oauthError } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
@@ -351,15 +376,14 @@ export function GoogleDriveBackupSection() {
           window.location.assign(oauthData.url);
           return;
         }
-      } catch {
-        // Ignore
       }
 
+      setProviderUnavailableNotice(true);
       setConnecting(false);
       toast.error(
         isAr
-          ? "تعذر فتح نافذة اختيار حساب Google — يرجى تفعيل مزوّد Google على الخادم."
-          : "Could not open Google account chooser. Please enable Google sign-in on the server.",
+          ? "مزوّد Google غير مفعّل في Supabase أو متغيرات الخادم بعد — يرجى تفعيل Google Provider في Supabase أو إضافة GOOGLE_DRIVE_CLIENT_ID في الخادم."
+          : "Google provider is not enabled in Supabase or server environment yet.",
       );
     } catch (err) {
       setConnecting(false);
@@ -460,6 +484,28 @@ export function GoogleDriveBackupSection() {
     }
   };
 
+  const handleDownloadLocalBackup = async () => {
+    setDownloadingLocal(true);
+    try {
+      const fileName = await downloadLocalSnapshotBackup();
+      toast.success(
+        isAr
+          ? `تم إنشاء وتنزيل النسخة الاحتياطية: ${fileName}`
+          : `Downloaded backup: ${fileName}`,
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? "تعذر إنشاء النسخة الاحتياطية"
+            : "Failed to create backup",
+      );
+    } finally {
+      setDownloadingLocal(false);
+    }
+  };
+
   const handleDeleteFile = async (file: GoogleDriveFileItem) => {
     const confirmed = await confirmAction(
       isAr
@@ -530,6 +576,14 @@ export function GoogleDriveBackupSection() {
             </div>
           )}
 
+          {providerUnavailableNotice && !status?.connected && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+              {isAr
+                ? "لم يفتح اختيار حساب Google لأن مزوّد Google غير مفعّل في لوحة Supabase (Authentication → Providers → Google) ولم يُضَف GOOGLE_DRIVE_CLIENT_ID في متغيرات بيئة الخادم. يمكنك حالياً تنزيل النسخة الاحتياطية مباشرةً على جهازك عبر زر «تنزيل نسخة الآن»."
+                : "Google account selection could not open because Google provider is disabled in Supabase Auth and GOOGLE_DRIVE_CLIENT_ID is not set in server environment variables. You can download a backup directly via Download Backup Now."}
+            </div>
+          )}
+
           {/* Section 1: One-Time Account Connection Hero */}
           <div className="p-4 rounded-2xl border border-primary/20 bg-primary/5 flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1.5">
@@ -558,19 +612,35 @@ export function GoogleDriveBackupSection() {
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {!status?.connected ? (
-                <Button
-                  type="button"
-                  onClick={() => void handleConnectDrive()}
-                  disabled={!canManage || connecting}
-                  className="rounded-2xl gap-2.5 bg-white text-slate-900 hover:bg-slate-100 border border-slate-300 shadow-sm font-semibold text-xs px-4"
-                >
-                  {connecting ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <GoogleLogoIcon className="h-4 w-4" />
-                  )}
-                  <span>{isAr ? "ربط حساب Google Drive" : "Sign in with Google Drive"}</span>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => void handleConnectDrive()}
+                    disabled={!canManage || connecting}
+                    className="rounded-2xl gap-2.5 bg-white text-slate-900 hover:bg-slate-100 border border-slate-300 shadow-sm font-semibold text-xs px-4"
+                  >
+                    {connecting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <GoogleLogoIcon className="h-4 w-4" />
+                    )}
+                    <span>{isAr ? "ربط حساب Google Drive" : "Sign in with Google Drive"}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleDownloadLocalBackup()}
+                    disabled={!canManage || downloadingLocal}
+                    className="rounded-2xl gap-1.5 text-xs"
+                  >
+                    {downloadingLocal ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isAr ? "تنزيل نسخة الآن" : "Download Backup Now"}</span>
+                  </Button>
+                </div>
               ) : (
                 <>
                   <Button
