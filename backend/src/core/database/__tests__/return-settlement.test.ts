@@ -1,47 +1,60 @@
-import { describe, expect, it } from "vitest";
-import {
-  assertReturnDateNotBeforeInvoice,
-  computeReturnSettlement,
-} from "../return-settlement";
+/**
+ * اختبارات تسوية المرتجعات (docs/returns/RETURNS_LOGIC_AUDIT.md — القسم 6).
+ * التشغيل: npx tsx backend/src/core/database/__tests__/return-settlement.test.ts
+ */
+import { deepStrictEqual, throws, doesNotThrow } from "node:assert";
+import { assertReturnDateNotBeforeInvoice, computeReturnSettlement } from "../return-settlement";
 
-describe("computeReturnSettlement", () => {
-  it("credit invoice, nothing paid: the whole return reduces the debt, no cash", () => {
-    expect(
-      computeReturnSettlement({ returnTotal: 300, invoiceTotal: 1000, invoicePaid: 0, toPartyCredit: false }),
-    ).toEqual({ invoiceReduction: 300, partySettled: 300, cashRefund: 0 });
-  });
+let failures = 0;
+function check(label: string, fn: () => void) {
+  try {
+    fn();
+    console.log(`✓ ${label}`);
+  } catch (error) {
+    failures++;
+    console.error(`✗ ${label}\n  ${(error as Error).message}`);
+  }
+}
 
-  it("fully paid invoice: the return is refunded in cash", () => {
-    expect(
-      computeReturnSettlement({ returnTotal: 300, invoiceTotal: 1000, invoicePaid: 1000, toPartyCredit: false }),
-    ).toEqual({ invoiceReduction: 0, partySettled: 0, cashRefund: 300 });
-  });
+check("T1 آجل غير مسدد: كل المرتجع يخفض الذمة ولا صرف نقدي", () =>
+  deepStrictEqual(
+    computeReturnSettlement({ returnTotal: 300, invoiceTotal: 1000, invoicePaid: 0, toPartyCredit: false }),
+    { invoiceReduction: 300, partySettled: 300, cashRefund: 0 },
+  ));
 
-  it("partially paid: debt first, then the excess in cash", () => {
-    expect(
-      computeReturnSettlement({ returnTotal: 800, invoiceTotal: 1000, invoicePaid: 400, toPartyCredit: false }),
-    ).toEqual({ invoiceReduction: 600, partySettled: 600, cashRefund: 200 });
-  });
+check("T2 مسدد بالكامل: المرتجع يُرد نقداً", () =>
+  deepStrictEqual(
+    computeReturnSettlement({ returnTotal: 300, invoiceTotal: 1000, invoicePaid: 1000, toPartyCredit: false }),
+    { invoiceReduction: 0, partySettled: 0, cashRefund: 300 },
+  ));
 
-  it("party credit: nothing goes through the cashbox", () => {
-    expect(
-      computeReturnSettlement({ returnTotal: 800, invoiceTotal: 1000, invoicePaid: 400, toPartyCredit: true }),
-    ).toEqual({ invoiceReduction: 600, partySettled: 800, cashRefund: 0 });
-  });
+check("T3 مسدد جزئياً: الذمة أولاً ثم الزائد نقداً", () =>
+  deepStrictEqual(
+    computeReturnSettlement({ returnTotal: 800, invoiceTotal: 1000, invoicePaid: 400, toPartyCredit: false }),
+    { invoiceReduction: 600, partySettled: 600, cashRefund: 200 },
+  ));
 
-  it("overpaid invoice never yields a negative open amount", () => {
-    expect(
-      computeReturnSettlement({ returnTotal: 100, invoiceTotal: 1000, invoicePaid: 1200, toPartyCredit: false }),
-    ).toEqual({ invoiceReduction: 0, partySettled: 0, cashRefund: 100 });
-  });
+check("رصيد دائن للطرف: لا شيء يمر بالصندوق", () =>
+  deepStrictEqual(
+    computeReturnSettlement({ returnTotal: 800, invoiceTotal: 1000, invoicePaid: 400, toPartyCredit: true }),
+    { invoiceReduction: 600, partySettled: 800, cashRefund: 0 },
+  ));
+
+check("فاتورة مدفوعة بأكثر من إجماليها لا تعطي متبقياً سالباً", () =>
+  deepStrictEqual(
+    computeReturnSettlement({ returnTotal: 100, invoiceTotal: 1000, invoicePaid: 1200, toPartyCredit: false }),
+    { invoiceReduction: 0, partySettled: 0, cashRefund: 100 },
+  ));
+
+check("مرتجع قبل تاريخ الفاتورة مرفوض", () =>
+  throws(() => assertReturnDateNotBeforeInvoice("2026-01-01", "2026-01-05")));
+
+check("نفس اليوم أو بعده مقبول", () => {
+  doesNotThrow(() => assertReturnDateNotBeforeInvoice("2026-01-05", "2026-01-05"));
+  doesNotThrow(() => assertReturnDateNotBeforeInvoice(null, "2026-01-05"));
 });
 
-describe("assertReturnDateNotBeforeInvoice", () => {
-  it("rejects a return dated before its invoice", () => {
-    expect(() => assertReturnDateNotBeforeInvoice("2026-01-01", "2026-01-05")).toThrow();
-  });
-  it("accepts same day and later", () => {
-    expect(() => assertReturnDateNotBeforeInvoice("2026-01-05", "2026-01-05")).not.toThrow();
-    expect(() => assertReturnDateNotBeforeInvoice(null, "2026-01-05")).not.toThrow();
-  });
-});
+if (failures > 0) {
+  console.error(`\n${failures} test(s) failed`);
+  process.exit(1);
+}
