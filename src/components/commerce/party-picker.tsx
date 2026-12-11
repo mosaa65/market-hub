@@ -1,6 +1,6 @@
 import { normalizeForSearch } from "@/design/fuzzy";
 import { useMemo, useState, useRef, useEffect } from "react";
-import { Check, ChevronDown, ShoppingBag, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
+import { Check, ChevronDown, Sparkles, Truck, UserRound, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -115,17 +115,21 @@ function regularItemValue(option: PartyOption): string {
   return `${option.name} ${option.phone ?? ""} ${option.balance ?? ""}`.trim();
 }
 
-/** Icon tile of the system cash party — one look in the trigger and in the list. */
-function SystemPartyIcon({ className }: { className?: string }) {
+/**
+ * Avatar of the system cash party: the same coloured circle with the name's
+ * first letter used in the field, so the list and the field look identical.
+ */
+function SystemPartyIcon({ name, className }: { name: string; className?: string }) {
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center rounded-xl bg-primary/15 text-primary",
+        "grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br font-extrabold text-white shadow-xs ring-1 ring-black/5",
+        nameColorClass(name),
         className,
       )}
       aria-hidden="true"
     >
-      <ShoppingBag className="size-4" />
+      {nameInitial(name)}
     </span>
   );
 }
@@ -356,8 +360,8 @@ export function PartyPicker({
         >
           {/* الجانب الأيمن: الأفاتار + اسم العميل/المورد موزون في المنتصف تماماً دون أي تشويش */}
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            {isPinnedSelected ? (
-              <SystemPartyIcon className="size-7 rounded-lg [&_svg]:size-3.5" />
+            {selected?.is_system ? (
+              <SystemPartyIcon name={selected.name} className="size-7 text-[11px]" />
             ) : (
               <span
                 className={cn(
@@ -465,7 +469,7 @@ export function PartyPicker({
                             : "border-transparent hover:border-primary/20 hover:bg-primary/[0.06] data-[selected=true]:bg-primary/[0.08]"
                         }`}
                       >
-                        <SystemPartyIcon className="size-8" />
+                        <SystemPartyIcon name={option.name} className="size-8 text-xs" />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-xs font-bold text-foreground">
                             {option.name}

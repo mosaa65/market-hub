@@ -1,4 +1,4 @@
-import { ledgerKindLabel } from "@/lib/payments/payment-methods";
+import { ledgerKindLabel, paymentUiText } from "@/lib/payments/payment-methods";
 /**
  * شاشة «قيد الصندوق والبنوك والمحافظ» — /opening-balances/treasury
  *
@@ -102,7 +102,7 @@ export function TreasuryEntry(props: TreasuryEntryProps) {
       props.onAddLine({
         section: "CASH",
         side: "DEBIT",
-        description: `نقدية بالصندوق: ${cashbox?.name_ar ?? "الصندوق الرئيسي"} (حـ/ 1101)`,
+        description: `نقدية بالصندوق: ${cashbox?.name_ar ?? paymentUiText("defaultTill", "ar")} (حـ/ 1101)`,
         amount: value,
         ledger_account_code: "1101",
         cashbox_id: cashboxId,

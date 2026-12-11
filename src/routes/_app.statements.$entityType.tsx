@@ -47,7 +47,10 @@ import { exportStatementToCsv, statementFilename } from "@/lib/statements/export
 import { Ltr } from "@/components/ltr-value";
 import { fmtAmount, fmtOrDash } from "@/lib/statements/format";
 import { directionLabel } from "@/lib/statements/format";
-import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payments/payment-methods";
+import {
+  paymentMethodLabel as paymentMethodLabelFromCatalog,
+  paymentUiText,
+} from "@/lib/payments/payment-methods";
 import { kindLabel } from "@/lib/statements/engine";
 import {
   DEFAULT_COMPANY_INFO,
@@ -316,10 +319,10 @@ export function StatementPage() {
             id: treasuryEntityId("cashbox", mainCashbox?.id ?? "none"),
             name: mainCashbox
               ? ar
-                ? `الصندوق الرئيسي — ${mainCashbox.name_ar}`
+                ? `${paymentUiText("defaultTill", "ar")} — ${mainCashbox.name_ar}`
                 : `Main cashbox — ${mainCashbox.name_en || mainCashbox.name_ar}`
               : ar
-                ? "الصندوق الرئيسي (غير مسجل)"
+                ? `${paymentUiText("defaultTill", "ar")} (غير مسجل)`
                 : "Main cashbox (not configured)",
           },
           {
