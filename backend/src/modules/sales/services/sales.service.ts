@@ -1019,8 +1019,7 @@ export class SalesService {
             input.customerId,
             remainingBeforeCredit,
             {
-              balanceBeforeEdit:
-                input.customerId === header.customer_id ? balanceBeforeEdit : null,
+              balanceBeforeEdit: input.customerId === header.customer_id ? balanceBeforeEdit : null,
             },
           );
         if (!allowed) {

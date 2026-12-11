@@ -263,8 +263,12 @@ export class AttendanceService {
       await this.hrAuth.assert(tx, session, "hr.attendance.record");
 
       const valid: AttendanceInput[] = [];
-      const errors: Array<{ row: number; employee_code: string; work_date: string; reason: string }> =
-        [];
+      const errors: Array<{
+        row: number;
+        employee_code: string;
+        work_date: string;
+        reason: string;
+      }> = [];
       const seen = new Set<string>();
       const codeCache = new Map<string, string | null>();
 

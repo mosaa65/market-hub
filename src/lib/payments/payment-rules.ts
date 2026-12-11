@@ -173,7 +173,9 @@ export function resolvePayment({
   const editsOwnCustomer = Boolean(
     editBaseline && listedCustomer && editBaseline.customerId === listedCustomer.id,
   );
-  const balanceBeforeEdit = editsOwnCustomer ? roundMoney(Number(listedCustomer?.balance ?? 0)) : null;
+  const balanceBeforeEdit = editsOwnCustomer
+    ? roundMoney(Number(listedCustomer?.balance ?? 0))
+    : null;
   const customer: PaymentCustomer | undefined =
     listedCustomer && editsOwnCustomer
       ? {

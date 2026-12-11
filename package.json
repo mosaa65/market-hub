@@ -31,6 +31,8 @@
     "mobile:local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local-mobile-access.ps1",
     "mobile:local:off": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/stop-local-mobile-access.ps1",
     "format": "prettier --write .",
+    "test": "vitest run",
+    "test:scripts": "node scripts/run-tsx-tests.mjs",
     "test:statements": "npx tsx src/lib/statements/__tests__/engine.test.ts",
     "test:print-engine": "npx tsx src/lib/templates/__tests__/print-engine.test.ts",
     "test:reports-export": "npx tsx src/lib/reports/__tests__/reports-export.test.ts",
@@ -141,7 +143,8 @@
     "tsx": "^4.23.15",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
-    "vite": "^8.0.16"
+    "vite": "^8.0.16",
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "glob": "^14.0.2",

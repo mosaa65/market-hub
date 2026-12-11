@@ -1,0 +1,32 @@
+import { defineConfig } from "vitest/config";
+import { fileURLToPath } from "node:url";
+
+/**
+ * إعداد اختبارات الوحدة التي تستخدم واجهة vitest (`describe/it/expect`).
+ *
+ * الأغلبية الساحقة من اختبارات المشروع سكربتات `tsx` مستقلة تُشغَّل عبر
+ * `npm run test:scripts`. هذا الملف يغطي فقط الملفات التي تستورد `vitest`
+ * صراحةً، فلا يتعارض مع نمط المشروع ولا مع `vite.config.ts` الخاص بالبناء.
+ */
+export default defineConfig({
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+  test: {
+    environment: "node",
+    globals: true,
+    /**
+     * ملفات vitest فقط. بقية اختبارات المشروع سكربتات `tsx` مستقلة
+     * (`npm run test:scripts`) — تضمينها هنا يفشل بـ "No test suite found".
+     */
+    include: [
+      "src/domains/realtime/*.test.ts",
+      "src/domains/*/realtime/*.test.ts",
+      "src/lib/treasury/__tests__/*.test.ts",
+      "src/lib/payment-reminders/__tests__/*.test.ts",
+    ],
+    exclude: ["node_modules", "dist", "backend/**"],
+  },
+});

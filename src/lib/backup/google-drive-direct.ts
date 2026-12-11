@@ -47,7 +47,8 @@ interface GoogleAccountsNamespace {
 }
 
 function getGoogleAccounts(): GoogleAccountsNamespace | undefined {
-  return (window as unknown as { google?: { accounts?: GoogleAccountsNamespace } }).google?.accounts;
+  return (window as unknown as { google?: { accounts?: GoogleAccountsNamespace } }).google
+    ?.accounts;
 }
 
 async function ensureGoogleIdentityScript(): Promise<void> {
@@ -59,9 +60,7 @@ async function ensureGoogleIdentityScript(): Promise<void> {
   }
 
   await new Promise<void>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${GOOGLE_GSI_SRC}"]`,
-    );
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GOOGLE_GSI_SRC}"]`);
     if (existing) {
       existing.addEventListener("load", () => resolve(), { once: true });
       existing.addEventListener(

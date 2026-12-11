@@ -3,7 +3,12 @@ import { z } from "zod";
 
 export const saveOAuthAppConfigSchema = z.object({
   clientId: z.string().trim().min(10, "معرّف عميل Google OAuth غير صالح"),
-  clientSecret: z.string().trim().min(6, "السر الخاص بعميل Google OAuth غير صالح").optional().or(z.literal("")),
+  clientSecret: z
+    .string()
+    .trim()
+    .min(6, "السر الخاص بعميل Google OAuth غير صالح")
+    .optional()
+    .or(z.literal("")),
   redirectUriOverride: z
     .string()
     .trim()

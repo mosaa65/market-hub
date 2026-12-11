@@ -35,7 +35,11 @@ export function computeReturnSettlement(args: {
   if (args.toPartyCredit) {
     return { invoiceReduction, partySettled: total, cashRefund: 0 };
   }
-  return { invoiceReduction, partySettled: invoiceReduction, cashRefund: r2(total - invoiceReduction) };
+  return {
+    invoiceReduction,
+    partySettled: invoiceReduction,
+    cashRefund: r2(total - invoiceReduction),
+  };
 }
 
 /**
@@ -63,7 +67,8 @@ export async function resolveRefundAccountCode(
         WHERE b.id = $1::uuid AND a.is_active AND a.is_postable LIMIT 1`,
       [opts.bankAccountId],
     );
-    if (!rows[0]) throw new BusinessRuleError("الحساب البنكي المختار غير موجود أو غير مربوط بحساب فعّال");
+    if (!rows[0])
+      throw new BusinessRuleError("الحساب البنكي المختار غير موجود أو غير مربوط بحساب فعّال");
     return rows[0].code;
   }
   const { rows } = await tx.query<{ code: string | null }>(

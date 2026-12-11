@@ -385,7 +385,6 @@ export function BackupStatusDashboard() {
           ) : null}
         </CardContent>
       </Card>
-
     </div>
   );
 }

@@ -331,7 +331,9 @@ export class CustodyDocumentRepository {
     ]);
 
     if (Number(downstreamCustodyRes.rows[0]?.cnt ?? 0) > 0 && doc.status === "RECEIVED") {
-      custodyLockedReasons.push("توجد حركات طحن أو تسليم لاحقة مرتبطة بمستند الاستلام — بيانات الحبوب مقفلة");
+      custodyLockedReasons.push(
+        "توجد حركات طحن أو تسليم لاحقة مرتبطة بمستند الاستلام — بيانات الحبوب مقفلة",
+      );
     }
     if (Number(returnsRes.rows[0]?.cnt ?? 0) > 0) {
       financialBlockers.push("توجد مرتجعات مبيعات مسجلة على فاتورة أجور الطحن");

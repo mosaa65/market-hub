@@ -484,10 +484,7 @@ export class HrReportsRepository {
     filters: { from: string; to: string; departmentId?: string; limit: number },
   ) {
     const values: unknown[] = [filters.from, filters.to];
-    const where: string[] = [
-      "o.work_date BETWEEN $1::date AND $2::date",
-      "o.status = 'APPROVED'",
-    ];
+    const where: string[] = ["o.work_date BETWEEN $1::date AND $2::date", "o.status = 'APPROVED'"];
     if (filters.departmentId) {
       values.push(filters.departmentId);
       where.push(`e.department_id = $${values.length}::uuid`);
@@ -568,9 +565,10 @@ export class HrReportsRepository {
       hires: num(r.hires),
       exits: num(r.exits),
       headcount_end: num(r.headcount_end),
-      turnover_pct: num(r.headcount_end) > 0
-        ? Math.round((num(r.exits) / num(r.headcount_end)) * 10000) / 100
-        : 0,
+      turnover_pct:
+        num(r.headcount_end) > 0
+          ? Math.round((num(r.exits) / num(r.headcount_end)) * 10000) / 100
+          : 0,
     }));
   }
 
@@ -634,7 +632,11 @@ export class HrReportsRepository {
         ORDER BY c.end_date, e.full_name_ar`,
       [windowDays],
     );
-    return rows.map((r) => ({ ...r, basic_salary: num(r.basic_salary), days_to_expiry: num(r.days_to_expiry) }));
+    return rows.map((r) => ({
+      ...r,
+      basic_salary: num(r.basic_salary),
+      days_to_expiry: num(r.days_to_expiry),
+    }));
   }
 
   /** R-21: مستندات منتهية أو تنتهي خلال نافذة أيام. */

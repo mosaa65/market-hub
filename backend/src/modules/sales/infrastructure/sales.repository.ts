@@ -313,7 +313,12 @@ export class SalesRepository {
     const current = Number(row.balance);
     const projected = Math.round((current + incrementalDebit) * 100) / 100;
     if (limit <= 0) {
-      return { allowed: true, currentBalance: current, creditLimit: limit, projectedBalance: projected };
+      return {
+        allowed: true,
+        currentBalance: current,
+        creditLimit: limit,
+        projectedBalance: projected,
+      };
     }
     const withinLimit = projected <= limit + 0.005;
     const notWorseThanBefore =

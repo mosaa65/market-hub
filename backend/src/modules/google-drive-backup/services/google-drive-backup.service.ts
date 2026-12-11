@@ -244,8 +244,7 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
   private async resolveOAuthCredentials(): Promise<OAuthCredentials | null> {
     const envClientId =
-      process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() ||
-      process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
+      process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() || process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
     const envClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() || null;
     const envRedirect = process.env.GOOGLE_DRIVE_REDIRECT_URI?.trim();
 
@@ -876,8 +875,6 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
 
     throw new ValidationError("حساب Google Drive غير مربوط. يرجى ربط الحساب أولاً.");
   }
-
-
 
   async runBackupNow(session: ServerSession, directAccessToken?: string) {
     await this.ensureSchemaReady();
