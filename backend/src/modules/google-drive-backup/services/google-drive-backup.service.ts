@@ -76,6 +76,33 @@ export interface DriveBackupInspectionResult {
   warnings: string[];
 }
 
+const GOOGLE_CLIENT_ID_PATTERN = /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i;
+
+function normalizeGoogleClientId(raw?: string | null): string | null {
+  if (!raw) return null;
+  let cleaned = raw.trim();
+  cleaned = cleaned.replace(/^(?:VITE_)?GOOGLE_DRIVE_CLIENT_ID\s*=\s*/i, "").trim();
+  cleaned = cleaned.replace(/^["`']+|["`']+$/g, "").replace(/\s+/g, "");
+  return GOOGLE_CLIENT_ID_PATTERN.test(cleaned) ? cleaned : null;
+}
+
+function normalizeGoogleClientSecret(raw?: string | null): string | null {
+  if (!raw) return null;
+  let cleaned = raw.trim();
+  cleaned = cleaned.replace(/^GOOGLE_DRIVE_CLIENT_SECRET\s*=\s*/i, "").trim();
+  cleaned = cleaned.replace(/^["`']+|["`']+$/g, "").trim();
+  if (!cleaned) return null;
+  // Guard against Firebase API keys, App IDs, or OAuth Client IDs pasted into CLIENT_SECRET by mistake.
+  if (
+    cleaned.startsWith("AIza") ||
+    /^1:[0-9]+:web:/i.test(cleaned) ||
+    GOOGLE_CLIENT_ID_PATTERN.test(cleaned)
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
 const SCHEDULER_POLL_MS = 60_000;
 const DRIVE_LOCK_NAMESPACE = 84210;
 
@@ -243,17 +270,31 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async resolveOAuthCredentials(): Promise<OAuthCredentials | null> {
-    const envClientId =
+    const rawEnvClientId =
       process.env.GOOGLE_DRIVE_CLIENT_ID?.trim() ||
       process.env.VITE_GOOGLE_DRIVE_CLIENT_ID?.trim();
-    const envClientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim() || null;
-    const envRedirect = process.env.GOOGLE_DRIVE_REDIRECT_URI?.trim();
+    const envClientId = normalizeGoogleClientId(rawEnvClientId);
+    if (rawEnvClientId && !envClientId) {
+      this.logger.warn(
+        "Ignoring malformed GOOGLE_DRIVE_CLIENT_ID / VITE_GOOGLE_DRIVE_CLIENT_ID env var (expected *.apps.googleusercontent.com).",
+      );
+    }
+
+    const rawEnvSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET?.trim();
+    const envClientSecret = normalizeGoogleClientSecret(rawEnvSecret);
+    if (rawEnvSecret && !envClientSecret) {
+      this.logger.warn(
+        "Ignoring invalid GOOGLE_DRIVE_CLIENT_SECRET env var (looks like an API key, App ID, or Client ID).",
+      );
+    }
+
+    const envRedirect = process.env.GOOGLE_DRIVE_REDIRECT_URI?.trim() || null;
 
     if (envClientId) {
       return {
         clientId: envClientId,
         clientSecret: envClientSecret,
-        redirectUriOverride: envRedirect || null,
+        redirectUriOverride: envRedirect,
         source: "env",
       };
     }
@@ -270,15 +311,17 @@ export class GoogleDriveBackupService implements OnModuleInit, OnModuleDestroy {
           WHERE id = 1`,
       );
       const row = rows[0];
-      if (!row?.client_id) {
+      const dbClientId = normalizeGoogleClientId(row?.client_id);
+      if (!dbClientId) {
         return null;
       }
+      const decryptedSecret = row?.client_secret_encrypted
+        ? decryptSecretText(row.client_secret_encrypted)
+        : null;
       return {
-        clientId: row.client_id,
-        clientSecret: row.client_secret_encrypted
-          ? decryptSecretText(row.client_secret_encrypted)
-          : null,
-        redirectUriOverride: row.redirect_uri_override,
+        clientId: dbClientId,
+        clientSecret: normalizeGoogleClientSecret(decryptedSecret),
+        redirectUriOverride: row?.redirect_uri_override?.trim() || null,
         source: "database",
       };
     } catch {

@@ -22,7 +22,9 @@ import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import {
   clearDirectDriveAccessToken,
+  ensureGoogleIdentityScript,
   getDirectDriveAccessToken,
+  normalizeGoogleOAuthClientId,
   requestDirectGoogleDriveToken,
   setDirectDriveAccessToken,
 } from "@/lib/backup/google-drive-direct";
@@ -270,16 +272,26 @@ export function GoogleDriveBackupSection() {
     return () => window.removeEventListener("message", onMessage);
   }, [isAr, loadStatus]);
 
-  const envDirectClientId = (
-    import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID as string | undefined
-  )?.trim();
-  const effectiveClientId = envDirectClientId || status?.oauthClientId || "";
+  useEffect(() => {
+    void ensureGoogleIdentityScript().catch(() => undefined);
+  }, []);
+
+  const envDirectClientId = normalizeGoogleOAuthClientId(
+    import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID as string | undefined,
+  );
+  const serverClientId = normalizeGoogleOAuthClientId(status?.oauthClientId);
+  const effectiveClientId = envDirectClientId || serverClientId;
 
   const handleConnectDrive = async () => {
     setConnecting(true);
     try {
       // 1) Full server-side OAuth (includes refresh_token for scheduled background backups)
-      if (status?.oauthConfigured) {
+      // Avoid letting a stale database OAuth row override a newly configured VITE_GOOGLE_DRIVE_CLIENT_ID.
+      const canUseServerOAuth = Boolean(
+        status?.oauthConfigured &&
+          (!envDirectClientId || status.oauthSource === "env" || serverClientId === envDirectClientId),
+      );
+      if (canUseServerOAuth) {
         const { authUrl } = await startGoogleDriveOAuth(window.location.origin);
         const popup = window.open(
           authUrl,

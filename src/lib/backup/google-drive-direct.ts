@@ -4,6 +4,20 @@ export interface DirectGoogleDriveProfile {
   avatarUrl?: string | null;
 }
 
+const GOOGLE_CLIENT_ID_PATTERN = /^[0-9]+-[a-z0-9_-]+\.apps\.googleusercontent\.com$/i;
+
+export function normalizeGoogleOAuthClientId(raw?: string | null): string {
+  if (!raw) return "";
+  let cleaned = raw.trim();
+  cleaned = cleaned.replace(/^(?:VITE_)?GOOGLE_DRIVE_CLIENT_ID\s*=\s*/i, "").trim();
+  cleaned = cleaned.replace(/^["`']+|["`']+$/g, "").replace(/\s+/g, "");
+  return GOOGLE_CLIENT_ID_PATTERN.test(cleaned) ? cleaned : "";
+}
+
+export function isGoogleOAuthClientIdValid(raw?: string | null): boolean {
+  return Boolean(normalizeGoogleOAuthClientId(raw));
+}
+
 const GOOGLE_GSI_SRC = "https://accounts.google.com/gsi/client";
 const GOOGLE_DRIVE_SCOPES = [
   "https://www.googleapis.com/auth/drive.file",
@@ -50,7 +64,7 @@ function getGoogleAccounts(): GoogleAccountsNamespace | undefined {
   return (window as unknown as { google?: { accounts?: GoogleAccountsNamespace } }).google?.accounts;
 }
 
-async function ensureGoogleIdentityScript(): Promise<void> {
+export async function ensureGoogleIdentityScript(): Promise<void> {
   if (typeof window === "undefined") {
     throw new Error("Google Sign-In is only available in the browser.");
   }
@@ -106,10 +120,16 @@ export async function fetchGoogleUserProfile(
   };
 }
 
-export async function requestDirectGoogleDriveToken(clientId: string): Promise<{
+export async function requestDirectGoogleDriveToken(rawClientId: string): Promise<{
   accessToken: string;
   profile: DirectGoogleDriveProfile;
 }> {
+  const clientId = normalizeGoogleOAuthClientId(rawClientId);
+  if (!clientId) {
+    throw new Error(
+      "معرّف عميل Google غير صالح (يجب أن ينتهي بـ .apps.googleusercontent.com وبدون علامات تنصيص).",
+    );
+  }
   await ensureGoogleIdentityScript();
   const oauth2 = getGoogleAccounts()?.oauth2;
   if (!oauth2?.initTokenClient) {
