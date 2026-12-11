@@ -252,7 +252,7 @@ export class AccountingService {
          FROM public.journal_entries
         WHERE source_type = $1
           AND source_id = $2::uuid
-          AND status <> 'REVERSED'
+          AND status = 'POSTED'
         ORDER BY created_at DESC
         LIMIT 1
         FOR UPDATE`,

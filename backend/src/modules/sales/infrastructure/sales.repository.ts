@@ -740,8 +740,8 @@ export class SalesRepository {
   ): Promise<string[]> {
     const blockers: string[] = [];
 
-    if (["draft", "cancelled", "reversed"].includes(header.status)) {
-      blockers.push("لا يمكن تعديل فاتورة مسودة أو ملغاة أو معكوسة");
+    if (["draft", "cancelled", "returned"].includes(header.status)) {
+      blockers.push("لا يمكن تعديل فاتورة مسودة أو ملغاة أو مرتجعة");
     }
 
     const { rows: periodRows } = await tx.query<{ status: string | null }>(
