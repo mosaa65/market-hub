@@ -79,6 +79,23 @@ function PayrollPage() {
     pay_date: "",
   });
 
+  /** يملأ نموذج الفترة بالشهر الحالي (١ إلى آخر الشهر) ويفتحه — لتوفير خطوة يدوية. */
+  function openCurrentMonthPeriod() {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const start = new Date(year, month - 1, 1);
+    const end = new Date(year, month, 0);
+    setPeriodForm({
+      year,
+      month,
+      start_date: start.toISOString().slice(0, 10),
+      end_date: end.toISOString().slice(0, 10),
+      pay_date: end.toISOString().slice(0, 10),
+    });
+    setPeriodModal(true);
+  }
+
   const runColumns: DataTableColumn<HrPayrollRun>[] = [
     {
       key: "run",
@@ -190,9 +207,9 @@ function PayrollPage() {
         subtitle={t("hr.payroll.subtitle")}
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setPeriodModal(true)}>
+            <Button variant="outline" onClick={() => openCurrentMonthPeriod()}>
               <Plus className="size-4" />
-              {t("hr.payroll.new_period")}
+              {t("hr.payroll.current_period")}
             </Button>
             <Button onClick={() => setRunModal(true)} disabled={openPeriods.length === 0}>
               <Calculator className="size-4" />

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowRight, FileText, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { ArrowRight, Banknote, FileText, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -34,6 +34,7 @@ import { formatFormalDate } from "@/lib/format-preferences";
 import { formatSystemNumber } from "@/lib/format-preferences";
 import type { ContractStatus, ContractType, HrContract, HrEmployeeComponent } from "@/lib/hr/types";
 import { EmployeeFormModal } from "@/components/hr/employee-form-modal";
+import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
 
 export const Route = createFileRoute("/_app/hr/employees/$employeeId")({
   head: () => ({ meta: [{ title: "ملف الموظف — Vortex ERP" }] }),
@@ -65,9 +66,18 @@ function EmployeeDetailPage() {
   const { t } = useI18n();
   const { employeeId } = Route.useParams();
   const [tab, setTab] = useState<
-    "profile" | "contracts" | "salary" | "attendance" | "leaves" | "loans" | "documents" | "assets"
+    | "profile"
+    | "contracts"
+    | "salary"
+    | "account"
+    | "attendance"
+    | "leaves"
+    | "loans"
+    | "documents"
+    | "assets"
   >("profile");
   const [editOpen, setEditOpen] = useState(false);
+  const [advanceOpen, setAdvanceOpen] = useState(false);
 
   const { data, isLoading, error } = useHrEmployee(employeeId);
 
@@ -105,6 +115,10 @@ function EmployeeDetailPage() {
                 {t("hr.employees.title")}
               </Link>
             </Button>
+            <Button variant="outline" onClick={() => setAdvanceOpen(true)}>
+              <Banknote className="size-4" />
+              {t("hr.advance.title")}
+            </Button>
             <Button onClick={() => setEditOpen(true)}>
               <Pencil className="size-4" />
               {t("common.edit")}
@@ -120,6 +134,7 @@ function EmployeeDetailPage() {
           { value: "profile", label: t("hr.employees.tab_profile") },
           { value: "contracts", label: t("hr.employees.tab_contracts") },
           { value: "salary", label: t("hr.employees.tab_salary") },
+          { value: "account", label: t("hr.employees.tab_account") },
           { value: "attendance", label: t("hr.employees.tab_attendance") },
           { value: "leaves", label: t("hr.employees.tab_leaves") },
           { value: "loans", label: t("hr.employees.tab_loans") },
@@ -133,6 +148,7 @@ function EmployeeDetailPage() {
       {tab === "salary" ? (
         <SalaryTab employeeId={employeeId} canViewSalary={data.canViewSalary} />
       ) : null}
+      {tab === "account" ? <AccountTab employeeId={employeeId} /> : null}
       {tab === "attendance" ? <AttendanceTab employeeId={employeeId} /> : null}
       {tab === "leaves" ? <LeavesTab employeeId={employeeId} /> : null}
       {tab === "loans" ? <LoansTab employeeId={employeeId} /> : null}
@@ -140,6 +156,14 @@ function EmployeeDetailPage() {
       {tab === "assets" ? <AssetsTab employeeId={employeeId} /> : null}
 
       <EmployeeFormModal open={editOpen} onClose={() => setEditOpen(false)} employee={employee} />
+
+      <EmployeeAdvanceModal
+        open={advanceOpen}
+        onClose={() => setAdvanceOpen(false)}
+        employeeId={employeeId}
+        employeeName={employee.full_name_ar}
+        employeeCode={employee.employee_code ?? null}
+      />
     </div>
   );
 }
@@ -1009,6 +1033,125 @@ function AssetsTab({ employeeId }: { employeeId: string }) {
             </table>
           }
         />
+      </CardContent>
+    </Card>
+  );
+}
+
+/* ============================ كشف حساب الموظف ============================ */
+
+function AccountTab({ employeeId }: { employeeId: string }) {
+  const { t } = useI18n();
+  const { data: loans = [], isLoading, error } = useHrLoans({ employee_id: employeeId });
+
+  const totals = loans.reduce(
+    (acc, l) => {
+      acc.principal += l.principal;
+      acc.recovered += l.recovered_to_date;
+      acc.outstanding += l.outstanding;
+      return acc;
+    },
+    { principal: 0, recovered: 0, outstanding: 0 },
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Summary label={t("hr.account.total_taken")} value={totals.principal} />
+        <Summary label={t("hr.account.total_repaid")} value={totals.recovered} tone="success" />
+        <Summary label={t("hr.account.remaining")} value={totals.outstanding} tone="warning" />
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center justify-between gap-2 text-section">
+            <span>{t("hr.account.title")}</span>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/hr/payroll/adjustments">
+                <Plus className="size-4" />
+                {t("hr.account.add_adjustment")}
+              </Link>
+            </Button>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <SectionList
+            loading={isLoading}
+            error={error}
+            empty={!loans.length}
+            rows={
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-muted-foreground">
+                    <th className="p-2 text-start">{t("hr.account.reference")}</th>
+                    <th className="p-2 text-start">{t("hr.account.kind")}</th>
+                    <th className="p-2 text-end">{t("hr.account.amount")}</th>
+                    <th className="p-2 text-end">{t("hr.account.repaid")}</th>
+                    <th className="p-2 text-end">{t("hr.account.remaining")}</th>
+                    <th className="p-2 text-start">{t("common.status")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loans.map((l) => (
+                    <tr key={l.id} className="border-b last:border-0">
+                      <td className="p-2 font-medium" dir="ltr">
+                        {l.loan_number ?? "—"}
+                      </td>
+                      <td className="p-2">
+                        {l.kind === "ADVANCE" ? t("hr.account.advance") : t("hr.account.loan")}
+                      </td>
+                      <td className="p-2 text-end tabular-nums">
+                        {formatSystemNumber(l.principal)}
+                      </td>
+                      <td className="p-2 text-end tabular-nums">
+                        {formatSystemNumber(l.recovered_to_date)}
+                      </td>
+                      <td className="p-2 text-end font-semibold tabular-nums">
+                        {formatSystemNumber(l.outstanding)}
+                      </td>
+                      <td className="p-2">
+                        <StatusBadge
+                          tone={
+                            l.status === "SETTLED"
+                              ? "success"
+                              : l.status === "ACTIVE"
+                                ? "info"
+                                : "neutral"
+                          }
+                        >
+                          {l.status}
+                        </StatusBadge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            }
+          />
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function Summary({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone?: "success" | "warning";
+}) {
+  const color =
+    tone === "success" ? "text-emerald-600" : tone === "warning" ? "text-amber-600" : "";
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <p className="text-caption text-muted-foreground">{label}</p>
+        <p className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>
+          {formatSystemNumber(value)}
+        </p>
       </CardContent>
     </Card>
   );

@@ -222,8 +222,8 @@ export function CustomerProfileCard({
           >
             <ArrowDownToLine className="size-3.5" />
             {isAr
-              ? `استرداد الرصيد الدائن (${money(creditBalance)})`
-              : `Refund credit (${money(creditBalance)})`}
+              ? `سند صرف من الرصيد الدائن (${money(creditBalance)})`
+              : `Pay out credit (${money(creditBalance)})`}
           </button>
         )}
       </div>

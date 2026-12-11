@@ -107,4 +107,14 @@ export class ReportsRepository {
 
     return rows;
   }
+
+  async canManageBackup(userId: string): Promise<boolean> {
+    const { rows } = await this.pgService.getPool().query<{ allowed: boolean }>(
+      `SELECT public.has_role($1::uuid, 'owner'::public.app_role)
+           OR public.has_role($1::uuid, 'manager'::public.app_role)
+           OR public.is_platform_superadmin($1::uuid) AS allowed`,
+      [userId],
+    );
+    return rows[0]?.allowed === true;
+  }
 }

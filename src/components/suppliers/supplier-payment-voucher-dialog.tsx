@@ -1,25 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { Receipt } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/components/ui/sonner";
 
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { PartyPicker } from "@/components/commerce/party-picker";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import { AmountInput } from "@/components/ui/amount-input";
-import { DynamicPaymentSelector } from "@/components/ui/payment-method";
-import { VoucherFormActions } from "@/components/vouchers/voucher-display";
+import {
+  PartyVoucherForm,
+  toNumberOrNull,
+  useVoucherSettlement,
+} from "@/components/vouchers/party-voucher-form";
 import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { formatSystemNumber } from "@/lib/format-preferences";
 import { useI18n } from "@/lib/i18n";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
-import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
 import { supplierKeys } from "@/lib/query-keys";
 import { todayKey } from "@/lib/time/business-date";
@@ -75,11 +73,8 @@ export function SupplierPaymentVoucherDialog({
 
   const [selectedSupplierId, setSelectedSupplierId] = useState<string>("");
   const [amount, setAmount] = useState<string>("");
-  const [method, setMethod] = useState<string>("cash");
-  const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
-    method: "cash",
-    paymentMethodId: "cash",
-  });
+  const payment = useVoucherSettlement("supplier_payment");
+  const { settlement } = payment;
   const [paymentDate, setPaymentDate] = useState<string>(todayKey);
   const [notes, setNotes] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -108,10 +103,10 @@ export function SupplierPaymentVoucherDialog({
     }
     setSelectedSupplierId(supplier?.id ?? "");
     setAmount("");
-    setMethod("cash");
-    setSettlement({ method: "cash", paymentMethodId: "cash" });
+    payment.reset();
     setPaymentDate(todayKey());
     setNotes("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, supplier, isAr, onOpenChange]);
 
   const currentSupplier = useMemo(
@@ -147,11 +142,6 @@ export function SupplierPaymentVoucherDialog({
     return { cashboxName, bankName };
   };
 
-  const handleFillBalance = () => {
-    if (!currentSupplier || currentSupplier.balance <= 0) return;
-    setAmount(String(currentSupplier.balance));
-  };
-
   const handleCreateVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -169,7 +159,12 @@ export function SupplierPaymentVoucherDialog({
       return;
     }
 
-    const numAmount = Number(amount);
+    if (payment.needsReference && !payment.reference) {
+      toast.error(isAr ? "أدخل رقم المرجع لطريقة الدفع المختارة" : "Reference is required");
+      return;
+    }
+
+    const numAmount = toNumberOrNull(amount) ?? 0;
     if (!numAmount || numAmount <= 0) {
       toast.error(isAr ? "يرجى إدخال مبلغ صحيح أكبر من الصفر" : "Please enter a valid amount");
       return;
@@ -182,11 +177,11 @@ export function SupplierPaymentVoucherDialog({
           supplierId: selectedSupplierId,
           amount: numAmount,
           paymentDate,
-          paymentMethod: settlement.method || method,
-          paymentMethodId: settlement.paymentMethodId || method,
+          paymentMethod: payment.legacyMethod,
+          paymentMethodId: payment.methodId,
           cashboxId: settlement.cashboxId || null,
           bankAccountId: settlement.bankAccountId || null,
-          reference: settlement.reference?.trim() || null,
+          reference: payment.reference || null,
           notes: notes.trim() || null,
         },
       });
@@ -208,7 +203,7 @@ export function SupplierPaymentVoucherDialog({
       const { cashboxName, bankName } = resolveVoucherVessel({
         cashbox_id: settlement.cashboxId || null,
         bank_account_id: settlement.bankAccountId || null,
-        payment_method: settlement.paymentMethodId || method,
+        payment_method: payment.legacyMethod,
       });
 
       setSuccessVoucher({
@@ -218,8 +213,8 @@ export function SupplierPaymentVoucherDialog({
         date: paymentDate,
         supplierName: currentSupplier?.name || (isAr ? "مورد" : "Supplier"),
         supplierPhone: currentSupplier?.phone,
-        method: paymentMethodLabel(settlement.paymentMethodId || method, isAr ? "ar" : "en"),
-        methodId: settlement.paymentMethodId || method,
+        method: payment.methodName || paymentMethodLabel(payment.methodId, isAr ? "ar" : "en"),
+        methodId: payment.methodId,
         cashboxName,
         bankAccountName: bankName,
         notes: notes.trim() || undefined,
@@ -249,133 +244,87 @@ export function SupplierPaymentVoucherDialog({
       <VortexDrawerDialog
         open={open}
         onOpenChange={onOpenChange}
-        title={isAr ? "إصدار سند صرف مورد جديد" : "Issue Supplier Payment Voucher"}
-        description={
+        size="md"
+        title={isAr ? "سند صرف مورد" : "Supplier Payment Voucher"}
+        subtitle={
           isAr
-            ? "تسجيل دفعة صرف نقدية أو بنكية لحساب المورد مع ترحيل قيد محاسبي مزدوج آلي"
-            : "Record disbursement to supplier account with automated double-entry accounting posting"
+            ? "يُصرف لحساب المورد ويُرحّل قيده تلقائيًا"
+            : "Paid to the supplier account with automatic posting"
         }
       >
-        <form onSubmit={handleCreateVoucher} className="space-y-4 pt-2">
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
-              {isAr ? "المورد / المستفيد *" : "Supplier / Beneficiary *"}
-            </label>
-            <PartyPicker
-              kind="supplier"
-              lang={isAr ? "ar" : "en"}
-              label={isAr ? "اختر المورد" : "Select Supplier"}
-              value={selectedSupplierId}
-              onChange={setSelectedSupplierId}
-              options={supplierOptions.map((sup) => ({
-                id: sup.id,
-                name: sup.name,
-                phone: sup.phone ?? null,
-                balance: sup.balance,
-              }))}
-              className="w-full"
-            />
-          </div>
-
-          {currentSupplier && (
-            <div className="flex items-center justify-between rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/30 px-3 py-2.5 text-xs">
-              <div>
-                <span className="text-muted-foreground block">
-                  {isAr ? "المبلغ المستحق للمورد حالياً:" : "Current Due Balance:"}
-                </span>
-                <span className="text-sm font-bold font-mono text-rose-600 dark:text-rose-400">
-                  {formatSystemNumber(currentSupplier.balance)} {currencySymbol}
-                </span>
-              </div>
-              {currentSupplier.balance > 0 && (
-                <button
-                  type="button"
-                  onClick={handleFillBalance}
-                  className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-200 font-semibold hover:bg-rose-200 text-xs transition-colors cursor-pointer"
-                >
-                  {isAr ? "صرف كامل المستحق" : "Disburse Full"}
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start">
-            <div className="min-w-0 space-y-1.5">
+        <PartyVoucherForm
+          kind="supplier_payment"
+          onSubmit={handleCreateVoucher}
+          onCancel={() => onOpenChange(false)}
+          autoFocusAmount={Boolean(supplier)}
+          header={
+            <div className="space-y-1.5">
               <label className="block text-xs font-bold text-foreground">
-                {isAr ? "طريقة ومصدر الصرف *" : "Payment Method & Source *"}
+                {isAr ? "المورد / المستفيد" : "Supplier / Beneficiary"}
               </label>
-              <DynamicPaymentSelector
-                context="purchases"
-                includeCredit={false}
-                value={method}
-                onChange={(nextMethod) => {
-                  setMethod(nextMethod);
-                  setSettlement((prev) => ({
-                    ...prev,
-                    method: nextMethod,
-                    paymentMethodId: nextMethod,
-                  }));
-                }}
-                settlement={settlement}
-                onSettlementChange={setSettlement}
-                disabled={saving}
+              <PartyPicker
+                kind="supplier"
+                lang={isAr ? "ar" : "en"}
+                label={isAr ? "اختر المورد" : "Select Supplier"}
+                value={selectedSupplierId}
+                onChange={setSelectedSupplierId}
+                options={supplierOptions.map((sup) => ({
+                  id: sup.id,
+                  name: sup.name,
+                  phone: sup.phone ?? null,
+                  balance: sup.balance,
+                }))}
+                className="w-full"
               />
             </div>
-
-            <div className="min-w-0 space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">
-                {isAr ? "المبلغ المصروف *" : "Disbursement Amount *"}
-              </label>
-              <AmountInput
-                value={amount === "" ? null : Number(amount)}
-                onValueChange={(val) => setAmount(val != null ? String(val) : "")}
-                currency={currencySymbol}
-                placeholder="0.00"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
-              {isAr ? "تاريخ السند" : "Voucher Date"}
-            </label>
-            <PosDatePicker
-              value={paymentDate}
-              onChange={setPaymentDate}
-              lang={isAr ? "ar" : "en"}
-              label={isAr ? "تاريخ السند" : "Voucher Date"}
-              compactMobile={false}
-              className="w-full"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
-              {isAr ? "البيان / ملاحظات الصرف" : "Memo / Notes"}
-            </label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              placeholder={
-                isAr
-                  ? "مثال: سداد دفعة عن فاتورة توريد أو سداد حساب..."
-                  : "e.g. Disbursement for supplier invoice..."
-              }
-              className="w-full rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
-            />
-          </div>
-
-          <VoucherFormActions
-            onCancel={() => onOpenChange(false)}
-            cancelLabel={isAr ? "إلغاء" : "Cancel"}
-            submitLabel={isAr ? "اعتماد وإصدار سند الصرف" : "Confirm & Issue Voucher"}
-            submittingLabel={isAr ? "جارٍ حفظ وترحيل السند..." : "Recording..."}
-            isSubmitting={saving}
-            disabled={!selectedSupplierId || !Number(amount) || Number(amount) <= 0}
-            submitIcon={<Receipt className="size-4 shrink-0" aria-hidden />}
-          />
-        </form>
+          }
+          amount={amount}
+          onAmountChange={setAmount}
+          quickFill={
+            currentSupplier && currentSupplier.balance > 0
+              ? {
+                  label: isAr ? "صرف كامل المستحق" : "Pay full due",
+                  amount: currentSupplier.balance,
+                }
+              : null
+          }
+          balancePreview={
+            currentSupplier
+              ? (() => {
+                  const after = currentSupplier.balance - (toNumberOrNull(amount) ?? 0);
+                  if (after > 0.001)
+                    return {
+                      label: isAr ? "المتبقي للمورد بعد السند" : "Remaining due",
+                      value: after,
+                      tone: "due" as const,
+                    };
+                  if (after < -0.001)
+                    return {
+                      label: isAr ? "رصيد مدفوع مقدمًا للمورد" : "Prepaid to supplier",
+                      value: after,
+                      tone: "credit" as const,
+                    };
+                  return {
+                    label: isAr ? "تُسوّى مستحقات المورد بالكامل" : "Fully settled",
+                    value: 0,
+                    tone: "settled" as const,
+                  };
+                })()
+              : null
+          }
+          payment={payment}
+          date={paymentDate}
+          onDateChange={setPaymentDate}
+          notes={notes}
+          onNotesChange={setNotes}
+          submitLabel={isAr ? "اعتماد سند الصرف" : "Confirm Voucher"}
+          isSubmitting={saving}
+          disabled={
+            !selectedSupplierId ||
+            (toNumberOrNull(amount) ?? 0) <= 0 ||
+            (payment.needsReference && !payment.reference)
+          }
+        />
       </VortexDrawerDialog>
 
       {successVoucher && (

@@ -91,7 +91,9 @@ export const returnPurchaseLineSchema = z.object({
   productId: z.string().uuid({ message: "معرف الصنف مطلوب" }),
   quantity: z.number().positive({ message: "الكمية يجب أن تكون أكبر من صفر" }),
   uomId: z.string().uuid().nullable().optional(),
+  /** متروك للتوافق فقط — الخادم يسعّر من سطر الفاتورة الأصلي ويتجاهله. */
   unitPrice: z.number().min(0).nullable().optional(),
+  /** متروك للتوافق فقط — الضريبة تُحتسب نسبياً من ضريبة السطر الأصلي. */
   taxAmount: z.number().min(0).optional(),
 });
 
@@ -100,6 +102,10 @@ export const createPurchaseReturnSchema = z.object({
   warehouseId: z.string().uuid({ message: "معرف المستودع مطلوب" }),
   supplierId: z.string().uuid({ message: "معرف المورد مطلوب" }),
   refundMethod: z.string().min(1, { message: "طريقة استرداد القيمة مطلوبة" }),
+  /** توجيه الجزء النقدي (يُحفظ داخل نفس معاملة الترحيل). */
+  cashboxId: z.string().uuid().nullable().optional(),
+  bankAccountId: z.string().uuid().nullable().optional(),
+  paymentReference: z.string().max(200).nullable().optional(),
   note: z.string().nullable().optional(),
   returnDate: z
     .string()

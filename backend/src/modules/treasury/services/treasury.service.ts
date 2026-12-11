@@ -323,9 +323,12 @@ export class TreasuryService {
   }
 
   /**
-   * تسجيل استرداد رصيد دائن لعميل (Customer Credit Refund / Customer Payout)
+   * سند صرف عميل (Customer Payment Voucher) — صرف من الرصيد الدائن للعميل.
    *
-   * العكس المحاسبي للسداد: مدين ذمة العميل 2121 / دائن الصندوق أو البنك.
+   * العكس المحاسبي لسند القبض:
+   *   - دفتر العميل: مدين بالمبلغ (يقترب رصيده الدائن من الصفر).
+   *   - القيد: مدين ذمم العملاء 1211 / دائن الصندوق أو البنك المختار.
+   * الرصيد المتاح يُقرأ من دفتر العميل نفسه داخل القفل، فلا يمكن صرف أكثر منه.
    */
   async refundCustomerCredit(
     session: ServerSession,
@@ -333,67 +336,64 @@ export class TreasuryService {
   ): Promise<{ paymentId: string; voucherNumber: string; newBalance: number }> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertTreasuryRole(session, tx);
-
       await this.treasuryRepo.customerBalanceLock(tx, input.customerId);
 
-      const { rows: custRows } = await tx.query<{ current_balance: string }>(
-        "SELECT coalesce(current_balance, 0)::text AS current_balance FROM public.customers WHERE id = $1::uuid FOR UPDATE",
-        [input.customerId],
-      );
-      const currentBalance = Number(custRows[0]?.current_balance ?? 0);
+      const amount = Math.round(input.amount * 100) / 100;
+      const currentBalance = await this.treasuryRepo.customerLedgerBalance(tx, input.customerId);
       const availableCredit = Math.max(0, Math.round(-currentBalance * 100) / 100);
       if (availableCredit <= 0) {
-        throw new BusinessRuleError("لا يوجد رصيد دائن متاح لهذا العميل للتسوية أو الاسترداد");
+        throw new BusinessRuleError("لا يوجد رصيد دائن لهذا العميل لصرفه");
       }
-      if (input.amount > availableCredit + 0.001) {
+      if (amount > availableCredit + 0.001) {
         throw new BusinessRuleError(
-          `المبلغ المطلوب (${input.amount}) يتجاوز الرصيد الدائن المتاح للعميل (${availableCredit})`,
+          `مبلغ سند الصرف (${amount}) يتجاوز الرصيد الدائن للعميل (${availableCredit})`,
         );
       }
 
-      const todayStr = businessTodayKey();
-      const paymentDate = input.paymentDate ?? todayStr;
-      const receiptNumber = await this.treasuryRepo.nextCustomerReceiptNumber(tx);
+      const paymentDate = input.paymentDate ?? businessTodayKey();
+      const voucherNumber = await this.treasuryRepo.nextTreasuryPaymentVoucherNumber(tx);
 
-      // سند صرف من رصيد العميل = customer_payments بـ transaction_type='refund'.
-      // الكتابة السابقة في supplier_payments بمعرّف عميل كانت تكسر FK المورد.
       const paymentId = await this.treasuryRepo.insertCustomerPayment(tx, {
         customerId: input.customerId,
         invoiceId: null,
-        amount: input.amount,
+        amount,
         paymentMethod: input.paymentMethod ?? "cash",
         paymentDate,
         notes: input.notes ?? null,
-        receiptNumber,
+        receiptNumber: voucherNumber,
         cashboxId: input.cashboxId ?? null,
         bankAccountId: input.bankAccountId ?? null,
         paymentMethodId: input.paymentMethodId ?? null,
-        paymentReference: null,
+        paymentReference: input.reference ?? null,
         status: "COMPLETED",
         createdBy: session.userId,
         transactionType: "refund",
       });
-      const voucherNumber = receiptNumber;
 
-      // حركة دفتر العميل: سحب العميل لماله المدفوع مقدماً (reference_type صحيح)
+      const ledgerNote = [input.notes?.trim() || null, `سند صرف عميل رقم: ${voucherNumber}`]
+        .filter(Boolean)
+        .join(" — ");
+      // المفتاح customer_refund:<id> هو ما تميّز به الكشوف سند صرف العميل.
       await tx.query(
         `INSERT INTO public.customer_ledger
-           (customer_id, entry_type, reference_type, reference_id, note, occurred_at, debit)
-         VALUES ($1::uuid, 'credit', 'customer_refund', $2::uuid, $3,
-                 coalesce($4::timestamptz, now()), $5::numeric)`,
+           (customer_id, entry_type, reference_type, reference_id, note, occurred_at,
+            debit, credit, created_by, source_key)
+         VALUES ($1::uuid, 'payment', 'customer_payment', $2::uuid, $3,
+                 coalesce($4::timestamptz, now()), $5::numeric, 0, $6::uuid, $7)`,
         [
           input.customerId,
           paymentId,
-          `سند استرداد رصيد رقم: ${voucherNumber}`,
+          ledgerNote,
           resolveBusinessTimestamp(paymentDate),
-          String(input.amount),
+          String(amount),
+          session.userId,
+          `customer_refund:${paymentId}`,
         ],
       );
 
       const newBalance = await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
       this.cacheService.delete("catalog:customers");
 
-      // القيد المحاسبي: Dr ذمة العميل 1211 / Cr الصندوق أو البنك
       const creditAccount = await this.resolveVesselAccount(tx, {
         cashboxId: input.cashboxId,
         bankAccountId: input.bankAccountId,
@@ -401,7 +401,7 @@ export class TreasuryService {
         method: input.paymentMethod,
       });
       await this.accountingService.createJournalEntryInner(tx, session, {
-        memo: `سند استرداد رصيد عميل ${voucherNumber}`,
+        memo: `سند صرف عميل ${voucherNumber}`,
         entryDate: paymentDate,
         sourceType: "customer_refund",
         sourceId: paymentId,
@@ -409,15 +409,15 @@ export class TreasuryService {
         lines: [
           {
             account_code: "1211",
-            debit: input.amount,
+            debit: amount,
             partner_type: "customer",
             partner_id: input.customerId,
-            memo: `سحب رصيد سند ${voucherNumber}`,
+            memo: `صرف من رصيد العميل — سند ${voucherNumber}`,
           },
           {
             account_code: creditAccount,
-            credit: input.amount,
-            memo: `صرف استرداد سند ${voucherNumber}`,
+            credit: amount,
+            memo: `سند صرف عميل ${voucherNumber}`,
           },
         ],
       });

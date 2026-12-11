@@ -33,7 +33,7 @@ export class ReportsService {
   async getBackupStatus(session: ServerSession) {
     const appMetadata = session.claims?.app_metadata as Record<string, unknown> | undefined;
     const role = (appMetadata?.role as string | undefined) || session.role;
-    if (!session.userId || !["owner", "manager", "platform_admin"].includes(String(role))) {
+    if (!session.userId || !(await this.reportsRepo.canManageBackup(session.userId))) {
       throw new AuthorizationError("حقوق المالك أو المدير مطلوبة لعرض حالة النسخ الاحتياطي");
     }
 
@@ -83,10 +83,14 @@ export class ReportsService {
   async getBackupPackage(session: ServerSession, fileName: string) {
     const appMetadata = session.claims?.app_metadata as Record<string, unknown> | undefined;
     const role = (appMetadata?.role as string | undefined) || session.role;
-    if (!session.userId || !["owner", "manager", "platform_admin"].includes(String(role))) {
+    if (!session.userId || !(await this.reportsRepo.canManageBackup(session.userId))) {
       throw new AuthorizationError("حقوق المالك أو المدير مطلوبة لتنزيل النسخ الاحتياطي");
     }
-    if (!/^VortexERP - Backup - [0-9]{4}-[0-9]{2}-[0-9]{2} - .+\.vortexbak$/.test(fileName)) {
+    if (
+      !/^VortexERP - Backup - [0-9]{4}-[0-9]{2}-[0-9]{2} - [0-9]{2}-[0-9]{2}-[0-9]{2}-(AM|PM)-UTC - [0-9]{6}\.vortexbak$/.test(
+        fileName,
+      )
+    ) {
       throw new AuthorizationError("اسم ملف النسخة غير صالح");
     }
     const workDir = process.env.BACKUP_WORK_DIR || "/var/lib/vortex-backups";

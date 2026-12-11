@@ -28,16 +28,10 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
-import { recordSupplierPaymentFn } from "@/functions/treasury/record-supplier-payment";
+import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { PartyPicker } from "@/components/commerce/party-picker";
-import { PosDatePicker } from "@/components/commerce/pos-date-picker";
-import {
-  VoucherDateStamp,
-  VoucherFormActions,
-  VoucherListRow,
-} from "@/components/vouchers/voucher-display";
+import { VoucherDateStamp, VoucherListRow } from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
@@ -52,9 +46,7 @@ import { money } from "@/lib/format";
 import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import { isSystemCashSupplierName } from "@/components/contacts/supplier-form-dialog";
-import { AmountInput } from "@/components/ui/amount-input";
-import { DynamicPaymentSelector, PaymentMethodChip } from "@/components/ui/payment-method";
-import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
+import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -64,11 +56,9 @@ import {
   VortexMetricCard,
   VortexSearchInput,
   VortexDateBadge,
-  VortexDrawerDialog,
   VortexTransactionDetailSheet,
 } from "@/components/vortex-ui";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
-import { OperationSuccessModal } from "@/components/communication/operation-success-modal";
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
@@ -145,18 +135,8 @@ function SupplierPaymentVouchersPage() {
   // Create Voucher Modal / Drawer state
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
-  const [selectedSupplierId, setSelectedSupplierId] = useState<string>(
-    searchParams?.supplierId || "",
-  );
-  const [amount, setAmount] = useState("");
-  const [paymentDate, setPaymentDate] = useState(todayKey);
-  const [method, setMethod] = useState("cash");
-  const [settlement, setSettlement] = useState<PaymentSettlementSelection>({
-    method: "cash",
-    paymentMethodId: "cash",
-  });
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
+  /** مورد مختار مسبقًا من الرابط (?supplierId=) يُمرَّر للنموذج الموحّد. */
+  const selectedSupplierId = searchParams?.supplierId || "";
 
   // Print & Details Modals state
   const [printDoc, setPrintDoc] = useState<any>(null);
@@ -166,7 +146,6 @@ function SupplierPaymentVouchersPage() {
   const canEditVouchers = hasRole("accountant");
   const [editVoucherId, setEditVoucherId] = useState<string | null>(null);
   const [selectedTx, setSelectedTx] = useState<any>(null);
-  const [successVoucher, setSuccessVoucher] = useState<any>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const copyVoucherNumber = useCallback(
@@ -386,104 +365,6 @@ function SupplierPaymentVouchersPage() {
   });
 
   const filteredVouchers = register.items;
-
-  // Handle Fill Balance
-  const handleFillBalance = () => {
-    if (currentSupplier && currentSupplier.balance > 0) {
-      setAmount(String(currentSupplier.balance));
-    }
-  };
-
-  // Create Supplier Voucher
-  const handleCreateVoucher = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!selectedSupplierId) {
-      toast.error(isAr ? "يرجى اختيار المورد أو المستفيد أولاً" : "Please select supplier");
-      return;
-    }
-
-    if (currentSupplier && isSystemCashSupplierName(currentSupplier.name)) {
-      toast.error(
-        isAr
-          ? "لا يمكن إصدار سند صرف للمورد النقدي؛ معاملاته فورية ورصيده دائمًا صفر"
-          : "Cannot issue payment voucher for cash supplier",
-      );
-      return;
-    }
-
-    const numAmount = Number(amount);
-    if (!numAmount || numAmount <= 0) {
-      toast.error(isAr ? "يرجى إدخال مبلغ صحيح أكبر من الصفر" : "Please enter a valid amount");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const res = await recordSupplierPaymentFn({
-        data: {
-          supplierId: selectedSupplierId,
-          amount: numAmount,
-          paymentDate,
-          paymentMethod: settlement.method || method,
-          paymentMethodId: settlement.paymentMethodId || method,
-          cashboxId: settlement.cashboxId || null,
-          bankAccountId: settlement.bankAccountId || null,
-          reference: settlement.reference?.trim() || null,
-          notes: notes.trim() || null,
-        },
-      });
-
-      if (!res || !res.voucherId) {
-        throw new Error(isAr ? "فشل إنشاء السند، يرجى المحاولة ثانية" : "Failed to record voucher");
-      }
-
-      const generatedVoucherNumber = res.voucherNumber || `#PV-${res.voucherId.slice(0, 6)}`;
-      toast.success(
-        isAr
-          ? `تم إصدار سند الصرف بنجاح (${generatedVoucherNumber})`
-          : `Payment voucher issued (${generatedVoucherNumber})`,
-      );
-
-      // Refresh list and suppliers
-      await fetchVouchers();
-      await fetchSuppliers();
-
-      const supObj = suppliers.find((s) => s.id === selectedSupplierId);
-      const remainingBal = Number(supObj?.balance ?? 0) - numAmount;
-
-      const { cashboxName, bankName } = resolveVoucherVessel({
-        cashbox_id: settlement.cashboxId || null,
-        bank_account_id: settlement.bankAccountId || null,
-        payment_method: settlement.paymentMethodId || method,
-      });
-
-      setSuccessVoucher({
-        id: res.voucherId,
-        voucherNumber: generatedVoucherNumber,
-        amount: numAmount,
-        date: paymentDate,
-        supplierName: supObj?.name || (isAr ? "مورد" : "Supplier"),
-        supplierPhone: supObj?.phone,
-        method: paymentMethodLabel(settlement.paymentMethodId || method, isAr ? "ar" : "en"),
-        methodId: settlement.paymentMethodId || method,
-        cashboxName,
-        bankAccountName: bankName,
-        notes: notes.trim() || undefined,
-        remainingBalance: remainingBal,
-      });
-
-      // Reset form
-      setCreateDrawerOpen(false);
-      setAmount("");
-      setNotes("");
-    } catch (err: any) {
-      console.error("Create supplier voucher error:", err);
-      toast.error(err.message || (isAr ? "تعذر حفظ سند الصرف" : "Failed to save payment voucher"));
-    } finally {
-      setSaving(false);
-    }
-  };
 
   // Helper to open Print Modal for a voucher
   const handlePrintVoucher = useCallback(
@@ -833,9 +714,6 @@ function SupplierPaymentVouchersPage() {
           <button
             type="button"
             onClick={() => {
-              setAmount("");
-              setNotes("");
-              setPaymentDate(todayKey());
               setCreateDrawerOpen(true);
             }}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 sm:px-3.5 text-xs font-semibold text-primary-foreground shadow-xs transition hover:opacity-95 cursor-pointer active:scale-95"
@@ -1189,8 +1067,6 @@ function SupplierPaymentVouchersPage() {
             <button
               type="button"
               onClick={() => {
-                setAmount("");
-                setNotes("");
                 setCreateDrawerOpen(true);
               }}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground cursor-pointer"
@@ -1202,199 +1078,31 @@ function SupplierPaymentVouchersPage() {
         }}
       />
 
-      {/* ── CREATE PAYMENT VOUCHER DRAWER ── */}
-      <VortexDrawerDialog
+      {/* ── سند صرف مورد: النموذج الموحّد نفسه المستخدم في كل الشاشات ── */}
+      <SupplierPaymentVoucherDialog
         open={createDrawerOpen}
         onOpenChange={setCreateDrawerOpen}
-        title={isAr ? "إصدار سند صرف مورد جديد" : "Issue Supplier Payment Voucher"}
-        description={
-          isAr
-            ? "تسجيل دفعة صرف نقدية أو بنكية لحساب المورد مع ترحيل قيد محاسبي مزدوج آلي"
-            : "Record disbursement to supplier account with automated double-entry accounting posting"
-        }
-      >
-        <form onSubmit={handleCreateVoucher} className="space-y-4 pt-2">
-          {/* اختيار المورد عبر القائمة الموحدة */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
-              {isAr ? "المورد / المستفيد *" : "Supplier / Beneficiary *"}
-            </label>
-            <PartyPicker
-              kind="supplier"
-              lang={isAr ? "ar" : "en"}
-              label={isAr ? "اختر المورد" : "Select Supplier"}
-              value={selectedSupplierId}
-              onChange={setSelectedSupplierId}
-              options={suppliers.map((sup) => ({
-                id: sup.id,
-                name: sup.name,
-                phone: sup.phone,
-                balance: sup.balance,
-              }))}
-              className="w-full"
-            />
-          </div>
-
-          {/* معلومات رصيد المورد السريع */}
-          {currentSupplier && (
-            <div className="flex items-center justify-between rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/60 dark:border-rose-900/30 px-3 py-2.5 text-xs">
-              <div>
-                <span className="text-muted-foreground block">
-                  {isAr ? "المبلغ المستحق للمورد حالياً:" : "Current Due Balance:"}
-                </span>
-                <span className="text-sm font-bold font-mono text-rose-600 dark:text-rose-400">
-                  {money(currentSupplier.balance)}
-                </span>
-              </div>
-              {currentSupplier.balance > 0 && (
-                <button
-                  type="button"
-                  onClick={handleFillBalance}
-                  className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-200 font-semibold hover:bg-rose-200 text-xs transition-colors cursor-pointer"
-                >
-                  {isAr ? "صرف كامل المستحق" : "Disburse Full"}
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* صف موحد: طريقة ومصدر الصرف (يمين) + المبلغ المصروف (يسار) */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start">
-            <div className="min-w-0 space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">
-                {isAr ? "طريقة ومصدر الصرف *" : "Payment Method & Source *"}
-              </label>
-              <DynamicPaymentSelector
-                context="purchases"
-                includeCredit={false}
-                value={method}
-                onChange={(nextMethod) => {
-                  setMethod(nextMethod);
-                  setSettlement((prev) => ({
-                    ...prev,
-                    method: nextMethod,
-                    paymentMethodId: nextMethod,
-                  }));
-                }}
-                settlement={settlement}
-                onSettlementChange={setSettlement}
-                disabled={saving}
-              />
-            </div>
-
-            <div className="min-w-0 space-y-1.5">
-              <label className="block text-xs font-bold text-foreground">
-                {isAr ? "المبلغ المصروف *" : "Disbursement Amount *"}
-              </label>
-              <AmountInput
-                value={amount === "" ? null : Number(amount)}
-                onValueChange={(val) => setAmount(val != null ? String(val) : "")}
-                currency={currencySymbol}
-                placeholder="0.00"
-              />
-            </div>
-          </div>
-
-          {/* تاريخ السند الموحد */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
-              {isAr ? "تاريخ السند" : "Voucher Date"}
-            </label>
-            <PosDatePicker
-              value={paymentDate}
-              onChange={setPaymentDate}
-              lang={isAr ? "ar" : "en"}
-              label={isAr ? "تاريخ السند" : "Voucher Date"}
-              compactMobile={false}
-              className="w-full"
-            />
-          </div>
-
-          {/* البيان / ملاحظات السند */}
-          <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-foreground">
-              {isAr ? "البيان / ملاحظات الصرف" : "Memo / Notes"}
-            </label>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={2}
-              placeholder={
-                isAr
-                  ? "مثال: سداد دفعة عن فاتورة توريد أو سداد حساب..."
-                  : "e.g. Disbursement for supplier invoice..."
+        supplier={
+          currentSupplier
+            ? {
+                id: currentSupplier.id,
+                name: currentSupplier.name,
+                phone: currentSupplier.phone,
+                balance: Number(currentSupplier.balance) || 0,
               }
-              className="w-full rounded-xl border border-border/80 bg-card px-3.5 py-2.5 text-xs font-medium text-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
-            />
-          </div>
-
-          {/* أزرار النموذج الموحدة: إلغاء صغير أقصى اليسار + اعتماد وإصدار كبير يمين */}
-          <VoucherFormActions
-            onCancel={() => setCreateDrawerOpen(false)}
-            cancelLabel={isAr ? "إلغاء" : "Cancel"}
-            submitLabel={isAr ? "اعتماد وإصدار سند الصرف" : "Confirm & Issue Voucher"}
-            submittingLabel={isAr ? "جارٍ حفظ وترحيل السند..." : "Recording..."}
-            isSubmitting={saving}
-            disabled={!selectedSupplierId || !Number(amount) || Number(amount) <= 0}
-            submitIcon={<Receipt className="size-4 shrink-0" aria-hidden />}
-          />
-        </form>
-      </VortexDrawerDialog>
-
-      {/* ── OPERATION SUCCESS MODAL (سند الصرف الأنيق) ── */}
-      {successVoucher && (
-        <OperationSuccessModal
-          open={Boolean(successVoucher)}
-          onClose={() => setSuccessVoucher(null)}
-          title={isAr ? "تم إصدار سند الصرف بنجاح" : "Payment Voucher Issued"}
-          amount={successVoucher.amount}
-          currency={currencySymbol}
-          referenceNumber={successVoucher.voucherNumber}
-          customer={{
-            id: "",
-            name: successVoucher.supplierName,
-            phone: successVoucher.supplierPhone,
-            balance: successVoucher.remainingBalance,
-          }}
-          payment={{
-            id: successVoucher.voucherNumber,
-            receiptNumber: successVoucher.voucherNumber,
-            date: successVoucher.date,
-            amount: successVoucher.amount,
-            method: successVoucher.method,
-            methodId: successVoucher.methodId,
-            remainingBalance: successVoucher.remainingBalance,
-            notes: successVoucher.notes,
-          }}
-          eventType="supplier_payment_voucher"
-          onPrint={() => {
-            const doc = buildSupplierVoucherDocument(
-              {
-                id: successVoucher.voucherNumber,
-                voucherNumber: successVoucher.voucherNumber,
-                date: successVoucher.date,
-                amount: successVoucher.amount,
-                currency: currencySymbol,
-                method: successVoucher.method,
-                supplier: {
-                  name: successVoucher.supplierName,
-                  phone: successVoucher.supplierPhone,
-                  balance: successVoucher.remainingBalance,
-                },
-                cashboxName: successVoucher.cashboxName,
-                bankAccountName: successVoucher.bankAccountName,
-                notes: successVoucher.notes,
-                remainingBalance: successVoucher.remainingBalance,
-              },
-              "فورتيكس ERP",
-              currencySymbol,
-            );
-            setSuccessVoucher(null);
-            setPrintDoc(doc);
-            setPrintOpen(true);
-          }}
-        />
-      )}
+            : null
+        }
+        suppliers={suppliers.map((sup) => ({
+          id: sup.id,
+          name: sup.name,
+          phone: sup.phone,
+          balance: Number(sup.balance) || 0,
+        }))}
+        onSuccess={() => {
+          void fetchVouchers();
+          void fetchSuppliers();
+        }}
+      />
 
       {/* ── TRANSACTION DETAIL SHEET ── */}
       {selectedTx && (

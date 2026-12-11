@@ -43,7 +43,7 @@ export class TreasuryRepository {
       paymentReference: string | null;
       status: string;
       createdBy: string;
-      /** receipt | advance | refund — الافتراضي يُستنتج من وجود الفاتورة */
+      /** receipt | advance | refund — الافتراضي يُستنتج من وجود الفاتورة. */
       transactionType?: "receipt" | "advance" | "refund";
     },
   ): Promise<string> {
@@ -158,6 +158,23 @@ export class TreasuryRepository {
       "SELECT public.fn_next_document_number('supplier_voucher') AS n",
     );
     return rows[0].n;
+  }
+
+  async nextTreasuryPaymentVoucherNumber(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('treasury_payment_voucher') AS n",
+    );
+    return rows[0].n;
+  }
+
+  /** رصيد العميل من دفتره مباشرة (موجب = مدين، سالب = دائن لصالحه). */
+  async customerLedgerBalance(tx: PoolClient, customerId: string): Promise<number> {
+    const { rows } = await tx.query<{ balance: string }>(
+      `SELECT coalesce(round(sum(debit - credit), 2), 0)::text AS balance
+         FROM public.customer_ledger WHERE customer_id = $1::uuid`,
+      [customerId],
+    );
+    return Number(rows[0]?.balance ?? 0);
   }
 
   async insertSupplierPayment(
