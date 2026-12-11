@@ -88,6 +88,10 @@ export interface ReturnItemOption {
   uom_id: string | null;
   /** الكمية المتاحة للإرجاع (بوحدة الفاتورة/الكتالوج). */
   available: number;
+  /** الكمية المباعة/المشتراة في الفاتورة الأصلية (بوحدة الإدخال). */
+  sold?: number;
+  /** ما أُرجع سابقاً من هذا السطر (بوحدة الإدخال). */
+  returned_before?: number;
   /** خطوة الوحدة — تحدد عدد الخانات العشرية. */
   step: number;
   /** سعر/تكلفة الوحدة كما ظهرت في الفاتورة أو في الكتالوج. */
@@ -289,15 +293,16 @@ export async function fetchInvoiceReturnItems(
     rawItems,
   );
 
+  // نعرض كل أسطر الفاتورة (حتى المرتجعة بالكامل) ليرى المستخدم الصورة كاملة؛
+  // الكمية القابلة للإدخال مقيدة بالمتاح.
   const items: ReturnItemOption[] = enriched
-    .filter((item: any) => {
-      const remaining = Number(
-        item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
-      );
-      return Boolean(item.products) && remaining > 0;
-    })
+    .filter((item: any) => Boolean(item.products))
     .map((item: any) => {
       const product = item.products;
+      const sold = Number(item.entered_quantity ?? item.quantity ?? 0);
+      const available = Number(
+        item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
+      );
       return {
         key: `inv:${item.id}`,
         invoice_item_id: item.id,
@@ -307,9 +312,9 @@ export async function fetchInvoiceReturnItems(
         sku: product.sku ?? null,
         unit_label: item.uom?.name_ar || item.uom?.name || "وحدة",
         uom_id: item.uom_id ?? null,
-        available: Number(
-          item.returnable_entered_quantity ?? item.entered_quantity ?? item.quantity ?? 0,
-        ),
+        available,
+        sold,
+        returned_before: Math.max(0, Math.round((sold - available) * 1e6) / 1e6),
         step: Number(item.returnable_quantity_increment ?? item.uom_quantity_increment ?? 0.001),
         unit_price: Number(item[enteredPriceColumn] ?? item[priceColumn] ?? 0),
         tax_per_unit: moneyPerUnit(item.tax, item.entered_quantity ?? item.quantity),
