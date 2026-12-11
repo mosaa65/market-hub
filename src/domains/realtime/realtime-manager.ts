@@ -28,6 +28,7 @@ export class RealtimeManager {
   private nextHandleId = 1;
   private isOnline = typeof navigator !== "undefined" ? navigator.onLine : true;
   private listenersAttached = false;
+  private lastVisibilityReconcileAt = 0;
 
   private constructor() {
     this.attachWindowListeners();
@@ -181,6 +182,7 @@ export class RealtimeManager {
 
       // Query Keys invalidation or patch
       for (const queryKey of sub.queryKeys) {
+        let patched = false;
         if (sub.mode === "patch") {
           let canPatch = true;
           if (sub.rowMapper) {
@@ -195,10 +197,13 @@ export class RealtimeManager {
           }
           if (canPatch) {
             updateQueryListCache(client, queryKey, payload as any);
+            patched = true;
           }
         }
-        // Always queue for server reconciliation (debounce coalescing)
-        managed.pendingQueryKeys.add(JSON.stringify(queryKey));
+        // Only invalidate when patch did not handle this event directly
+        if (!patched) {
+          managed.pendingQueryKeys.add(JSON.stringify(queryKey));
+        }
       }
     }
 
@@ -341,6 +346,10 @@ export class RealtimeManager {
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && this.isOnline) {
+        const now = Date.now();
+        // Throttle tab-return reconciliation to avoid refetch storms
+        if (now - this.lastVisibilityReconcileAt < 60_000) return;
+        this.lastVisibilityReconcileAt = now;
         void this.reconcileAll();
       }
     });

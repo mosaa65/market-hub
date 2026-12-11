@@ -64,8 +64,25 @@ export function GlobalTitleTooltips() {
       }
     };
 
+    let watchdog: number | null = null;
+    const stopWatchdog = () => {
+      if (watchdog !== null) {
+        window.clearInterval(watchdog);
+        watchdog = null;
+      }
+    };
+    const startWatchdog = () => {
+      if (watchdog !== null) return;
+      // عنصر أُزيل من الصفحة (تنقل، إغلاق نافذة) لا يجب أن يترك فقاعة عالقة.
+      watchdog = window.setInterval(() => {
+        const active = activeRef.current;
+        if (!active || !active.el.isConnected) release();
+      }, 400);
+    };
+
     const release = () => {
       clearTimer();
+      stopWatchdog();
       observerRef.current?.disconnect();
       observerRef.current = null;
       const active = activeRef.current;
@@ -95,6 +112,7 @@ export function GlobalTitleTooltips() {
         !(el.textContent ?? "").trim();
       if (needsName) el.setAttribute("aria-label", text);
       activeRef.current = { el, text, addedAriaLabel: needsName };
+      startWatchdog();
 
       // إن أعاد React كتابة `title` أثناء العرض نحدّث النص ونخفيه مجدداً.
       const observer = new MutationObserver(() => {
@@ -154,12 +172,6 @@ export function GlobalTitleTooltips() {
       if (activeRef.current) release();
     };
 
-    // عنصر أُزيل من الصفحة (تنقل، إغلاق نافذة) لا يجب أن يترك فقاعة عالقة.
-    const watchdog = window.setInterval(() => {
-      const active = activeRef.current;
-      if (active && !active.el.isConnected) release();
-    }, 400);
-
     document.addEventListener("pointerover", onPointerOver, true);
     document.addEventListener("pointerout", onPointerOut, true);
     document.addEventListener("focusin", onFocusIn, true);
@@ -172,7 +184,7 @@ export function GlobalTitleTooltips() {
 
     return () => {
       release();
-      window.clearInterval(watchdog);
+      stopWatchdog();
       document.removeEventListener("pointerover", onPointerOver, true);
       document.removeEventListener("pointerout", onPointerOut, true);
       document.removeEventListener("focusin", onFocusIn, true);

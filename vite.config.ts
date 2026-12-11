@@ -60,7 +60,9 @@ export default defineConfig(({ mode }) => {
           // Nitro outputs the client bundle into .output/public, not ./dist.
           // Without this, precache finds zero files (warning in build log).
           globDirectory: ".output/public",
-          globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,woff2}"],
+          // Avoid precaching huge lazy route chunks on first load for weak devices.
+          globPatterns: ["**/*.{html,ico,png,svg,webp,woff2,css}"],
+          maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
           navigateFallback: null,
           runtimeCaching: [
             {
@@ -68,9 +70,13 @@ export default defineConfig(({ mode }) => {
                 request.destination === "style" ||
                 request.destination === "script" ||
                 request.destination === "worker",
-              handler: "StaleWhileRevalidate",
+              handler: "CacheFirst",
               options: {
                 cacheName: "vortex-static-assets",
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
               },
             },
             {

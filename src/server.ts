@@ -59,6 +59,8 @@ const HOP_BY_HOP_HEADERS = [
   "trailer",
   "host",
   "content-length",
+  // لا نطلب ضغطاً من الباك إند الداخلي؛ fetch يفك الضغط تلقائياً ويعيده غير مضغوط.
+  "accept-encoding",
 ];
 
 function backendInternalUrl(): string {
@@ -79,6 +81,7 @@ async function proxyToBackend(request: Request, url: URL): Promise<Response> {
       headers,
       body: hasBody ? await request.arrayBuffer() : undefined,
       redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
     });
     const responseHeaders = new Headers(upstream.headers);
     // fetch يفك الضغط تلقائياً؛ إبقاء الترويسة يجعل المتصفح يفكه مرة ثانية.

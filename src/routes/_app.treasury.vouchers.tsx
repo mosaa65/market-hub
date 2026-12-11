@@ -6,7 +6,7 @@
 
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   Wallet,
   CreditCard,
@@ -111,8 +111,14 @@ export function TreasuryVouchersPage() {
 
   // الفلاتر (نفس عقد TableToolbar الموحّد)
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
   const [filters, setFilters] = useState<FilterValues>({});
   const statusFilter = (filters.status as string) || "ALL";
+  const vesselFilter = (filters.vessel as string) || "all";
   const dateFrom = (filters.dateRange as { from?: string; to?: string } | undefined)?.from;
   const dateTo = (filters.dateRange as { from?: string; to?: string } | undefined)?.to;
 
@@ -194,19 +200,19 @@ export function TreasuryVouchersPage() {
       "treasury-vouchers",
       activeTab,
       statusFilter,
-      filters,
+      vesselFilter,
       dateFrom,
       dateTo,
-      searchQuery,
+      debouncedSearchQuery,
     ],
     queryFn: () =>
       fetchTreasuryVouchers({
         voucherType: activeTab,
         status: statusFilter as "ALL" | "DRAFT" | "POSTED" | "REVERSED",
-        vesselId: (filters.vessel as string) || "all",
+        vesselId: vesselFilter,
         dateFrom,
         dateTo,
-        search: searchQuery,
+        search: debouncedSearchQuery,
       }),
   });
 

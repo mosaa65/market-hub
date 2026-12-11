@@ -47,10 +47,10 @@ export async function createNestServer(): Promise<NestFastifyApplication> {
       },
     });
 
-    // Performance Hardening: High-performance Brotli / Gzip compression
+    // Performance Hardening: Fast gzip compression without blocking event loop on dynamic Brotli
     await app.register(compress, {
-      encodings: ["br", "gzip", "deflate"],
-      threshold: 1024, // Compress responses larger than 1KB
+      encodings: ["gzip", "deflate"],
+      threshold: 4096, // Compress responses larger than 4KB
     });
 
     // Protection Hardening: Distributed rate-limiting against DoS / brute-force

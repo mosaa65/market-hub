@@ -24,10 +24,28 @@ export function useVortexTableRealtime<T extends { id: string | number }>({
 }: UseVortexTableRealtimeOptions<T>) {
   const queryClient = useQueryClient();
   const [lastUpdatedId, setLastUpdatedId] = React.useState<string | number | null>(null);
+  const queryKeyRef = React.useRef(queryKey);
+  const onRowChangeRef = React.useRef(onRowChange);
+  const highlightTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const serializedQueryKey = JSON.stringify(queryKey);
+
+  React.useEffect(() => {
+    queryKeyRef.current = queryKey;
+    onRowChangeRef.current = onRowChange;
+  });
 
   React.useEffect(() => {
     const channelName = `vortex-realtime-${table}-${Math.random().toString(36).substring(2, 7)}`;
     const channel = supabase.channel(channelName);
+
+    const flashRow = (id: string | number) => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      setLastUpdatedId(id);
+      highlightTimerRef.current = setTimeout(() => {
+        highlightTimerRef.current = null;
+        setLastUpdatedId(null);
+      }, 1500);
+    };
 
     channel.on(
       "postgres_changes",
@@ -40,15 +58,15 @@ export function useVortexTableRealtime<T extends { id: string | number }>({
         const event = payload.eventType;
         const newItem = payload.new as T;
         const oldItem = payload.old as Partial<T>;
+        let changedId: string | number | null = null;
 
         queryClient.setQueryData<InfiniteData<{ rows: T[]; nextCursor?: number }>>(
-          queryKey,
+          queryKeyRef.current,
           (oldData) => {
             if (!oldData || !Array.isArray(oldData.pages)) return oldData;
 
             if (event === "UPDATE" && newItem?.id) {
-              setLastUpdatedId(newItem.id);
-              setTimeout(() => setLastUpdatedId(null), 1500);
+              changedId = newItem.id;
 
               return {
                 ...oldData,
@@ -62,13 +80,11 @@ export function useVortexTableRealtime<T extends { id: string | number }>({
             }
 
             if (event === "INSERT" && newItem?.id) {
-              setLastUpdatedId(newItem.id);
-              setTimeout(() => setLastUpdatedId(null), 1500);
-
               const firstPage = oldData.pages[0];
               const exists = oldData.pages.some((p) => p.rows.some((r) => r.id === newItem.id));
               if (exists) return oldData;
 
+              changedId = newItem.id;
               const updatedFirstPage = {
                 ...firstPage,
                 rows: [newItem, ...(firstPage?.rows ?? [])],
@@ -96,16 +112,21 @@ export function useVortexTableRealtime<T extends { id: string | number }>({
           },
         );
 
-        onRowChange?.(event, event === "DELETE" ? oldItem : newItem);
+        if (changedId !== null) flashRow(changedId);
+        onRowChangeRef.current?.(event, event === "DELETE" ? oldItem : newItem);
       },
     );
 
     channel.subscribe();
 
     return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
       void supabase.removeChannel(channel);
     };
-  }, [table, schema, queryKey, queryClient, onRowChange]);
+  }, [table, schema, serializedQueryKey, queryClient]);
 
   return { lastUpdatedId };
 }

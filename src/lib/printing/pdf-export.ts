@@ -158,27 +158,33 @@ export async function exportUnifiedDocumentToPdf(
     frameDoc.write(options.html);
     frameDoc.close();
 
-    // 3. Wait for webfonts and layout
+    // 3. Wait for webfonts and layout (capped to avoid hanging on slow/blocked fonts)
     if (frameDoc.fonts) {
       try {
-        await frameDoc.fonts.ready;
+        await Promise.race([
+          frameDoc.fonts.ready,
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
       } catch {
         // Continue even if fonts fail to report ready
       }
     }
 
-    // 4. Wait for all images inside the iframe to settle
+    // 4. Wait for all images inside the iframe to settle (with defensive timeout)
     const images = Array.from(frameDoc.images);
     if (images.length > 0) {
-      await Promise.all(
-        images.map((img) => {
-          if (img.complete) return Promise.resolve();
-          return new Promise<void>((resolve) => {
-            img.addEventListener("load", () => resolve(), { once: true });
-            img.addEventListener("error", () => resolve(), { once: true });
-          });
-        }),
-      );
+      await Promise.race([
+        Promise.all(
+          images.map((img) => {
+            if (img.complete) return Promise.resolve();
+            return new Promise<void>((resolve) => {
+              img.addEventListener("load", () => resolve(), { once: true });
+              img.addEventListener("error", () => resolve(), { once: true });
+            });
+          }),
+        ),
+        new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      ]);
     }
 
     // Wait two animation frames for styles & reflow
@@ -196,11 +202,15 @@ export async function exportUnifiedDocumentToPdf(
       Math.ceil((scrollHeightPx * 25.4) / 96) + 3,
     );
 
-    // Limit maximum canvas scale defensively to avoid iOS Safari canvas memory limit (~4096px)
+    // Limit maximum canvas scale defensively to avoid freezing weak devices or hitting canvas memory limits
     const maxPixelDimension = Math.max(targetWidthPx, scrollHeightPx);
     const safeScale = isThermal
       ? Math.min(2, Math.max(1, Math.floor(4000 / maxPixelDimension) || 1.5))
-      : 2;
+      : scrollHeightPx > 3200
+        ? 1.25
+        : scrollHeightPx > 1800
+          ? 1.5
+          : 2;
 
     const sanitizeCss = createColorSanitizer();
 
