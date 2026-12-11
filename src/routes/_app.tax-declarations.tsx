@@ -1,4 +1,5 @@
 import { ModuleGuard } from "@/lib/modules";
+import { paymentUiText } from "@/lib/payments/payment-methods";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -112,7 +113,12 @@ function TaxDeclarationsPage() {
     );
     if (filtered.length > 0) return filtered;
     return [
-      { id: "1101", code: "1101", name_ar: "الصندوق الرئيسي", account_type: "ASSET" },
+      {
+        id: "1101",
+        code: "1101",
+        name_ar: paymentUiText("defaultTill", "ar"),
+        account_type: "ASSET",
+      },
       { id: "1111", code: "1111", name_ar: "الحساب البنكي الرئيسي", account_type: "ASSET" },
       { id: "1131", code: "1131", name_ar: "المحفظة الإلكترونية الرئيسية", account_type: "ASSET" },
     ];
