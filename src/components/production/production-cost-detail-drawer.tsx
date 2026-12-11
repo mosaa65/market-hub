@@ -16,6 +16,8 @@ import {
   Warehouse as WarehouseIcon,
   AlertCircle,
   CheckCircle2,
+  History,
+  Pencil,
 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -39,6 +41,9 @@ export interface ProductionCostDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   warehouseName?: string | null;
+  canEdit?: boolean;
+  onEdit?: (order: ProductionOrderSummary) => void;
+  onViewRevisions?: (order: ProductionOrderSummary) => void;
   /** معلمة زائدة للتوافق — تُهمل: لا يوجد زر عكس في شاشة التفاصيل. */
   canReverse?: boolean;
   onReverse?: (order: ProductionOrderSummary) => void;
@@ -64,6 +69,9 @@ export function ProductionCostDetailDrawer({
   open,
   onOpenChange,
   warehouseName,
+  canEdit,
+  onEdit,
+  onViewRevisions,
 }: ProductionCostDetailDrawerProps) {
   const { lang } = useI18n();
   const isRtl = lang === "ar";
@@ -111,6 +119,17 @@ export function ProductionCostDetailDrawer({
           pick(header, "reversal_reason") ??
           pick(header, "reversalReason") ??
           order?.reversal_reason ??
+          null,
+        revision_count: Number(
+          pick(header, "revision_count") ??
+            pick(header, "revisionCount") ??
+            order?.revision_count ??
+            1,
+        ),
+        last_edit_reason:
+          pick(header, "last_edit_reason") ??
+          pick(header, "lastEditReason") ??
+          order?.last_edit_reason ??
           null,
       },
       // مسار الباك اند الاحتياطي يُرجع snake_case بينما الدالة تُرجع JSON بنفس التسمية؛
@@ -296,6 +315,14 @@ export function ProductionCostDetailDrawer({
                   <SheetTitle className="text-lg sm:text-xl font-black text-foreground tracking-tight font-mono">
                     {currentOrderNumber}
                   </SheetTitle>
+                  {Number(detailView?.header.revision_count ?? order?.revision_count ?? 1) > 1 && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-black text-amber-600 dark:text-amber-400">
+                      v
+                      {toSystemDigits(
+                        String(detailView?.header.revision_count ?? order?.revision_count ?? 1),
+                      )}
+                    </span>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -388,6 +415,19 @@ export function ProductionCostDetailDrawer({
               </span>
               <p className="ps-5 text-[11px] leading-relaxed text-destructive/90">
                 {currentReversalReason}
+              </p>
+            </div>
+          )}
+
+          {/* Last Edit Notice if order has been edited */}
+          {(detailView?.header.last_edit_reason ?? order?.last_edit_reason) && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-700 dark:text-amber-300 space-y-1">
+              <span className="font-bold flex items-center gap-1.5">
+                <History className="size-4 shrink-0" />
+                {isRtl ? "سبب آخر تعديل:" : "Last Edit Reason:"}
+              </span>
+              <p className="ps-5 text-[11px] leading-relaxed opacity-90">
+                {detailView?.header.last_edit_reason ?? order?.last_edit_reason}
               </p>
             </div>
           )}
@@ -905,7 +945,7 @@ export function ProductionCostDetailDrawer({
 
         {/* ─── Sticky Action Footer ─── */}
         <div className="shrink-0 p-4 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {/* زر واحد للمعاينة والطباعة: الزر الثاني كان يفتح نفس نافذة
                 المعاينة بالضبط، فظهر زرّان مكرران لا وظيفة ثانية لهما */}
             <Button
@@ -918,6 +958,34 @@ export function ProductionCostDetailDrawer({
               <Printer className="size-3.5 shrink-0" />
               <span>{isRtl ? "معاينة وطباعة السند" : "Preview & Print"}</span>
             </Button>
+            {canEdit && currentStatus === "POSTED" && order && onEdit && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  onOpenChange(false);
+                  onEdit(order);
+                }}
+                className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/40 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+              >
+                <Pencil className="size-3.5 shrink-0" />
+                <span>{isRtl ? "تعديل التشغيلة" : "Edit Run"}</span>
+              </Button>
+            )}
+            {order &&
+              onViewRevisions &&
+              (Number(detailView?.header.revision_count ?? order.revision_count ?? 1) > 1 ||
+                canEdit) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onViewRevisions(order)}
+                  className="rounded-xl h-9 gap-1.5 text-xs font-semibold"
+                >
+                  <History className="size-3.5 shrink-0" />
+                  <span>{isRtl ? "سجل التعديلات" : "Revisions"}</span>
+                </Button>
+              )}
           </div>
 
           <Button

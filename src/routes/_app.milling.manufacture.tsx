@@ -1,4 +1,4 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -8,11 +8,14 @@ import {
   ClipboardList,
   Coins,
   Factory,
+  History,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   Scale,
   Search,
+  ShieldAlert,
   Trash2,
   Warehouse as WarehouseIcon,
   Wheat,
@@ -31,7 +34,6 @@ import {
   MillingPanel,
   MillingSectionTitle,
   MillingSelect,
-  StatTile,
   fmtNum,
 } from "@/components/milling/milling-ui";
 import { WarehousePicker } from "@/components/warehouse/warehouse-picker";
@@ -42,6 +44,8 @@ import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-p
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import { QuickProductionExpenseDialog } from "@/components/expenses/quick-production-expense-dialog";
 import { ExpenseCategoryPicker } from "@/components/expenses/expense-category-picker";
+import { InvoiceEditConfirmDialog } from "@/components/invoices/invoice-edit-confirm-dialog";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { useExpenseLookups } from "@/hooks/use-expenses";
 import { expenseKeys } from "@/lib/expenses/query-keys";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
@@ -50,11 +54,14 @@ import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import type { PosTotalsRow } from "@/components/commerce/pos-totals-card";
 import {
   createAndPostProductionOrder,
+  getProductionOrderEditContext,
   loadProductionBatches,
   loadProductionExpenseSources,
   loadProductionLookups,
+  updateProductionOrder,
   type ProductionDirectCostInput,
   type ProductionExpenseInput,
+  type ProductionExpenseSource,
   type ProductionLossInput,
   type ProductionMaterialInput,
   type ProductionOutputInput,
@@ -130,12 +137,19 @@ const rowControlInputClass =
 const rowSelectClass =
   "h-11 rounded-xl border border-border/80 bg-surface text-xs font-medium hover:border-border focus:border-primary/60 focus:ring-2 focus:ring-primary/20";
 
-export function CompanyProductionPage() {
+export function CompanyProductionPage({ editOrderId }: { editOrderId?: string } = {}) {
+  const navigate = useNavigate();
   const formScopeRef = useFormNavigationScope<HTMLDivElement>();
   const qc = useQueryClient();
   const db = supabase as any;
   const { hasRole, isPlatformSuperadmin } = useAuth();
-  const canDirectPostCosts = hasRole("owner") || hasRole("manager") || isPlatformSuperadmin;
+  const canEditProduction = hasRole("owner") || hasRole("manager") || hasRole("accountant");
+  const canDirectPostCosts =
+    hasRole("owner") ||
+    hasRole("manager") ||
+    isPlatformSuperadmin ||
+    (Boolean(editOrderId) && canEditProduction);
+  const isEditMode = Boolean(editOrderId);
   const { currencySymbol } = useCompanyCurrency();
   const expenseLookups = useExpenseLookups();
   const query = useQuery({
@@ -149,8 +163,15 @@ export function CompanyProductionPage() {
     queryFn: loadProductionExpenseSources,
     staleTime: 15_000,
   });
+  const editContextQuery = useQuery({
+    queryKey: ["production-order-edit-context", editOrderId],
+    queryFn: () => getProductionOrderEditContext(editOrderId!),
+    enabled: Boolean(editOrderId && canEditProduction),
+    retry: 1,
+  });
   const data = query.data;
   const expenseData = expenseSourcesQuery.data;
+  const editContext = editContextQuery.data;
 
   const [warehouseId, setWarehouseId] = useState("");
   const [productionDate, setProductionDate] = useState(localDate);
@@ -162,6 +183,10 @@ export function CompanyProductionPage() {
   const [losses, setLosses] = useState<LossDraft[]>([]);
   const [quickExpenseOpen, setQuickExpenseOpen] = useState(false);
   const [quickWarehouseOpen, setQuickWarehouseOpen] = useState(false);
+  const [editConfirmOpen, setEditConfirmOpen] = useState(false);
+  const [editReason, setEditReason] = useState("");
+  const [revisionsOpen, setRevisionsOpen] = useState(false);
+  const hydratedKeyRef = useRef<string | null>(null);
 
   // شريط البحث عن المواد المصروفة والنواتج (نفس تجربة الطحن والاستلام)
   const [materialSearchQuery, setMaterialSearchQuery] = useState("");
@@ -212,10 +237,10 @@ export function CompanyProductionPage() {
   }, [expenseLookups.data?.categories]);
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || isEditMode) return;
     if (!warehouseId)
       setWarehouseId(data.warehouses.find((w) => w.is_default)?.id ?? data.warehouses[0]?.id ?? "");
-  }, [data, warehouseId]);
+  }, [data, warehouseId, isEditMode]);
 
   const products = data?.products ?? [];
   /* دفعات المستودع المختار فقط — استعلام مستقل يعاد عند تغيير المستودع. */
@@ -245,7 +270,10 @@ export function CompanyProductionPage() {
       (product.item_class === "FINISHED_GOOD" ||
         (product.item_class === "BY_PRODUCT" && product.is_sellable === true)),
   );
-  const massUnits = data?.units.filter((u) => u.dimension_code === "MASS") ?? [];
+  const massUnits = useMemo(
+    () => data?.units.filter((u) => u.dimension_code === "MASS") ?? [],
+    [data?.units],
+  );
   const kiloUnit =
     massUnits.find((u) => ["kg", "كجم", "كيلوجرام"].includes(u.short_name.toLowerCase())) ??
     massUnits[0];
@@ -280,23 +308,138 @@ export function CompanyProductionPage() {
       choices[0]
     );
   };
+  const editMaterialCreditByProduct = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!editContext || warehouseId !== editContext.order.warehouse_id) return map;
+    for (const m of editContext.materials ?? []) {
+      map.set(m.product_id, (map.get(m.product_id) ?? 0) + Number(m.base_quantity || 0));
+    }
+    return map;
+  }, [editContext, warehouseId]);
+
   const availableQuantity = useCallback(
     (productId: string) => {
       if (!data || !warehouseId) return 0;
       const inventory = data.inventory.find(
         (i) => i.product_id === productId && i.warehouse_id === warehouseId,
       );
-      return Number(inventory?.quantity ?? 0);
+      return Number(inventory?.quantity ?? 0) + (editMaterialCreditByProduct.get(productId) ?? 0);
     },
-    [data, warehouseId],
+    [data, warehouseId, editMaterialCreditByProduct],
   );
   const availableBatches = useCallback(
-    (productId: string) =>
-      warehouseBatches.filter(
+    (productId: string) => {
+      const base = warehouseBatches.filter(
         (batch) => batch.product_id === productId && batch.warehouse_id === warehouseId,
-      ),
-    [warehouseBatches, warehouseId],
+      );
+      if (!editContext || warehouseId !== editContext.order.warehouse_id) return base;
+      const merged = new Map(base.map((b) => [b.id, { ...b }]));
+      for (const m of editContext.materials ?? []) {
+        if (m.product_id !== productId) continue;
+        for (const b of m.batches ?? []) {
+          const prev = merged.get(b.batch_id);
+          if (prev) {
+            prev.quantity = Number(prev.quantity) + Number(b.base_quantity || 0);
+          } else {
+            merged.set(b.batch_id, {
+              id: b.batch_id,
+              product_id: productId,
+              warehouse_id: warehouseId,
+              batch_number: b.batch_number,
+              expiry_date: b.expiry_date,
+              quantity: Number(b.current_quantity || 0) + Number(b.base_quantity || 0),
+              created_at: "",
+            });
+          }
+        }
+      }
+      return Array.from(merged.values());
+    },
+    [warehouseBatches, warehouseId, editContext],
   );
+
+  // تعبئة حقول التشغيلة عند فتحها في وضع التعديل
+  useEffect(() => {
+    if (!editOrderId) {
+      hydratedKeyRef.current = null;
+      return;
+    }
+    if (!editContext || !data) return;
+    const revKey = `${editOrderId}:v${editContext.order.revision_count}`;
+    if (hydratedKeyRef.current === revKey) return;
+    hydratedKeyRef.current = revKey;
+
+    setWarehouseId(editContext.order.warehouse_id);
+    setProductionDate(String(editContext.order.production_date ?? "").slice(0, 10) || localDate());
+    setNotes(editContext.order.notes ?? "");
+
+    setMaterials(
+      (editContext.materials ?? []).map((m) => ({
+        productId: m.product_id,
+        quantity: String(Number(m.entered_quantity)),
+        uomId: m.uom_id ?? m.base_uom_id ?? "",
+        batchId: m.batches?.length === 1 ? m.batches[0].batch_id : "",
+      })),
+    );
+
+    setOutputs(
+      (editContext.outputs ?? []).map((o) => ({
+        productId: o.product_id,
+        quantity: String(Number(o.entered_quantity)),
+        uomId: o.uom_id ?? o.base_uom_id ?? "",
+        batchNumber: o.batch_number ?? "",
+        expiryDate: o.expiry_date ? String(o.expiry_date).slice(0, 10) : "",
+      })),
+    );
+
+    const loadedDirectCosts: DirectCostDraft[] = [];
+    const loadedExpenses: ExpenseDraft[] = [];
+    for (const alloc of editContext.allocations ?? []) {
+      if (alloc.is_direct_cost) {
+        const method = alloc.payment_method || "cash";
+        loadedDirectCosts.push({
+          categoryId: alloc.category_id ?? "",
+          amount: String(Number(alloc.amount)),
+          paymentMethod: method,
+          settlement: {
+            method,
+            paymentMethodId: alloc.payment_method_id || method,
+            cashboxId: alloc.cashbox_id || undefined,
+            bankAccountId: alloc.bank_account_id || undefined,
+          },
+          note: alloc.note ?? "",
+        });
+      } else {
+        loadedExpenses.push({
+          expenseLineId: alloc.expense_line_id,
+          amount: String(Number(alloc.amount)),
+          basis: alloc.allocation_basis || "تحميل مباشر على التشغيلة",
+          note: alloc.note ?? "",
+        });
+      }
+    }
+    setDirectCosts(loadedDirectCosts);
+    setExpenses(loadedExpenses);
+
+    setLosses(
+      (editContext.losses ?? []).map((l) => {
+        const isMass = l.uom_id ? massUnits.some((u) => u.id === l.uom_id) : true;
+        const matchingOutput =
+          !isMass && l.uom_id
+            ? editContext.outputs?.find((o) => (o.uom_id ?? o.base_uom_id) === l.uom_id)
+            : undefined;
+        return {
+          type: l.loss_type,
+          quantity: String(Number(l.quantity)),
+          uomId: isMass
+            ? (l.uom_id ?? kiloUnit?.id ?? "")
+            : (kiloUnit?.id ?? massUnits[0]?.id ?? ""),
+          productId: matchingOutput?.product_id ?? "",
+          reason: l.reason ?? "",
+        };
+      }),
+    );
+  }, [editOrderId, editContext, data, kiloUnit?.id, massUnits]);
 
   const selectedProducts = materials.map((line) => products.find((p) => p.id === line.productId));
   const selectedOutputs = outputs.map((line) => products.find((p) => p.id === line.productId));
@@ -490,18 +633,42 @@ export function CompanyProductionPage() {
   };
 
   const expenseSources = useMemo(() => {
-    const raw = (expenseData?.expenseSources ?? []).filter(
+    const mergedMap = new Map<string, ProductionExpenseSource>();
+    for (const s of expenseData?.expenseSources ?? []) {
+      mergedMap.set(s.expense_line_id, { ...s });
+    }
+    if (editContext) {
+      for (const alloc of editContext.allocations ?? []) {
+        if (alloc.is_direct_cost) continue;
+        const creditAmt = Number(alloc.amount || 0);
+        const existing = mergedMap.get(alloc.expense_line_id);
+        if (existing) {
+          existing.available_amount = Number(existing.available_amount) + creditAmt;
+          existing.allocated_amount = Math.max(0, Number(existing.allocated_amount) - creditAmt);
+        } else {
+          mergedMap.set(alloc.expense_line_id, {
+            expense_line_id: alloc.expense_line_id,
+            expense_entry_id: alloc.expense_entry_id,
+            reference: alloc.reference ?? "",
+            expense_date: alloc.expense_date ?? "",
+            description: alloc.description ?? "",
+            category_name: alloc.category_name ?? "",
+            cost_center_id: null,
+            account_code: alloc.account_code,
+            account_name_ar: alloc.account_name_ar,
+            net_amount: Number(alloc.net_amount || creditAmt),
+            allocated_amount: Math.max(0, Number(alloc.amount || 0) - creditAmt),
+            available_amount: Number(alloc.available_amount || 0) + creditAmt,
+          });
+        }
+      }
+    }
+    return Array.from(mergedMap.values()).filter(
       (source) =>
         Number(source.available_amount) > 0 &&
-        (!productionDate || source.expense_date <= productionDate),
+        (!productionDate || !source.expense_date || source.expense_date <= productionDate),
     );
-    const seen = new Set<string>();
-    return raw.filter((item) => {
-      if (seen.has(item.expense_line_id)) return false;
-      seen.add(item.expense_line_id);
-      return true;
-    });
-  }, [expenseData?.expenseSources, productionDate]);
+  }, [expenseData?.expenseSources, editContext, productionDate]);
   const canAllocateExpenses = expenseData?.canAllocateExpenses ?? false;
 
   const directCostsTotal = directCosts.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
@@ -576,7 +743,24 @@ export function CompanyProductionPage() {
           reason: line.reason.trim(),
         }));
 
-      return createAndPostProductionOrder({
+      if (editOrderId) {
+        const res = await updateProductionOrder(editOrderId, {
+          warehouse_id: warehouseId,
+          cost_center_id: editContext?.order.cost_center_id ?? null,
+          production_date: productionDate,
+          notes: notes.trim() || null,
+          edit_reason: editReason.trim(),
+          expected_revision: editContext?.order.revision_count,
+          materials: cleanMaterials,
+          outputs: cleanOutputs,
+          expenses: cleanExpenses,
+          direct_costs: cleanDirectCosts,
+          losses: cleanLosses,
+        });
+        return { mode: "edit" as const, res };
+      }
+
+      const orderId = await createAndPostProductionOrder({
         warehouse_id: warehouseId,
         cost_center_id: null,
         production_date: productionDate,
@@ -587,12 +771,33 @@ export function CompanyProductionPage() {
         direct_costs: cleanDirectCosts,
         losses: cleanLosses,
       });
+      return { mode: "create" as const, orderId };
     },
-    onSuccess: async (orderId) => {
+    onSuccess: async (result) => {
+      if (result.mode === "edit") {
+        setEditConfirmOpen(false);
+        setEditReason("");
+        toast.success(
+          `تم تعديل تشغيلة الإنتاج ${result.res.orderNumber} (النسخة v${result.res.revisionNumber})`,
+        );
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["company-production"] }),
+          qc.invalidateQueries({ queryKey: ["company-production-batches"] }),
+          qc.invalidateQueries({ queryKey: ["company-production-expense-sources"] }),
+          qc.invalidateQueries({ queryKey: ["company-production-order-history"] }),
+          qc.invalidateQueries({ queryKey: ["production-order-cost-detail", editOrderId] }),
+          qc.invalidateQueries({ queryKey: ["production-order-edit-context", editOrderId] }),
+          qc.invalidateQueries({ queryKey: expenseKeys.all }),
+          qc.invalidateQueries({ queryKey: ["inventory"] }),
+          qc.invalidateQueries({ queryKey: ["milling"] }),
+        ]);
+        void navigate({ to: "/production/orders" });
+        return;
+      }
       const { data: order } = await db
         .from("production_orders")
         .select("order_number")
-        .eq("id", orderId)
+        .eq("id", result.orderId)
         .maybeSingle();
       toast.success(`تم ترحيل تشغيلة الإنتاج ${order?.order_number ?? ""}`);
       handleResetCounter();
@@ -604,7 +809,14 @@ export function CompanyProductionPage() {
       await qc.invalidateQueries({ queryKey: ["inventory"] });
       await qc.invalidateQueries({ queryKey: ["milling"] });
     },
-    onError: (error) => toast.error(translateRpcError(error, "ar", "تعذر ترحيل تشغيلة الإنتاج.")),
+    onError: (error) =>
+      toast.error(
+        translateRpcError(
+          error,
+          "ar",
+          isEditMode ? "تعذر تعديل تشغيلة الإنتاج." : "تعذر ترحيل تشغيلة الإنتاج.",
+        ),
+      ),
   });
 
   const duplicateExpenseIds = useMemo(() => {
@@ -679,19 +891,27 @@ export function CompanyProductionPage() {
     materialSearchInputRef.current?.focus();
   }
 
+  const handlePrimaryAction = useCallback(() => {
+    if (!formValid || submit.isPending) return;
+    if (isEditMode) {
+      if (!editContext || !editContext.canEdit) return;
+      setEditConfirmOpen(true);
+      return;
+    }
+    submit.mutate();
+  }, [formValid, submit, isEditMode, editContext]);
+
   // اختصار Ctrl+Enter للترحيل السريع
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.ctrlKey && e.key === "Enter") {
         e.preventDefault();
-        if (formValid && !submit.isPending) {
-          submit.mutate();
-        }
+        handlePrimaryAction();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [formValid, submit.isPending]);
+  }, [handlePrimaryAction]);
 
   const lookupErrorMessage = query.error
     ? translateRpcError(query.error, "ar", "تعذر تحميل بيانات الإنتاج.")
@@ -813,11 +1033,43 @@ export function CompanyProductionPage() {
           <div className="lg:col-span-7 xl:col-span-8 flex flex-col h-full min-h-0 rounded-2xl border border-border/80 bg-card shadow-xs overflow-hidden">
             {/* ترويسة بطاقة الإنتاج */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-4 py-2.5 bg-muted/20 shrink-0">
-              <div className="flex items-center gap-2">
-                <Factory className="size-4 text-primary" />
-                <h3 className="text-sm font-bold text-foreground">تشغيلة إنتاج جديدة</h3>
+              <div className="flex items-center gap-2 flex-wrap">
+                {isEditMode ? (
+                  <Pencil className="size-4 text-amber-500" />
+                ) : (
+                  <Factory className="size-4 text-primary" />
+                )}
+                <h3 className="text-sm font-bold text-foreground">
+                  {isEditMode
+                    ? `تعديل تشغيلة الإنتاج ${editContext?.order.order_number ?? ""}`
+                    : "تشغيلة إنتاج جديدة"}
+                </h3>
+                {isEditMode && editContext && (
+                  <span className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                    v{editContext.order.revision_count}
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
+                {isEditMode && editOrderId && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setRevisionsOpen(true)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted cursor-pointer"
+                    >
+                      <History className="size-3.5" />
+                      <span>سجل التعديلات</span>
+                    </button>
+                    <Link
+                      to="/production/orders"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/5 px-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400 transition hover:bg-rose-500/10"
+                    >
+                      <X className="size-3.5" />
+                      <span>إلغاء التعديل</span>
+                    </Link>
+                  </>
+                )}
                 <Link
                   to="/production/orders"
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-foreground transition hover:bg-muted"
@@ -825,27 +1077,76 @@ export function CompanyProductionPage() {
                   <ClipboardList className="size-3.5" />
                   <span>سجل التشغيلات</span>
                 </Link>
-                <Link
-                  to="/milling/milling"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                >
-                  <span>طحن حبوب العملاء</span>
-                  <ArrowLeft className="size-3" />
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleResetCounter}
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
-                  title="تفريغ الحقول وبدء تشغيلة جديدة"
-                >
-                  <RefreshCw className="size-3" />
-                  <span className="hidden sm:inline">عملية جديدة</span>
-                </button>
+                {!isEditMode && (
+                  <>
+                    <Link
+                      to="/milling/milling"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                    >
+                      <span>طحن حبوب العملاء</span>
+                      <ArrowLeft className="size-3" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleResetCounter}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-background px-2.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted hover:text-foreground active:scale-95 cursor-pointer"
+                      title="تفريغ الحقول وبدء تشغيلة جديدة"
+                    >
+                      <RefreshCw className="size-3" />
+                      <span className="hidden sm:inline">عملية جديدة</span>
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
             {/* منطقة العمل القابلة للتمرير الداخلي */}
             <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3.5 custom-scrollbar">
+              {isEditMode && !canEditProduction && (
+                <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+                  <ShieldAlert className="size-4 shrink-0" />
+                  <span>تعديل أوامر الإنتاج مسموح فقط للمالك أو المدير أو المحاسب.</span>
+                </div>
+              )}
+
+              {isEditMode && canEditProduction && editContextQuery.isLoading && (
+                <div className="rounded-2xl border border-border/70 bg-muted/30 p-3.5 text-xs text-muted-foreground flex items-center gap-2">
+                  <RefreshCw className="size-4 animate-spin text-primary shrink-0" />
+                  <span>جارٍ تحميل بيانات تشغيلة الإنتاج وفحص موانع التعديل…</span>
+                </div>
+              )}
+
+              {isEditMode && canEditProduction && editContextQuery.isError && (
+                <div className="rounded-2xl border border-rose-500/35 bg-rose-500/10 p-3.5 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <AlertCircle className="size-4 shrink-0" />
+                    <span>
+                      {translateRpcError(editContextQuery.error, "ar", "تعذر تحميل سياق التعديل.")}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void editContextQuery.refetch()}
+                    className="rounded-lg border border-rose-500/30 px-2.5 py-1 text-[11px] font-bold hover:bg-rose-500/15"
+                  >
+                    إعادة المحاولة
+                  </button>
+                </div>
+              )}
+
+              {isEditMode && editContext && !editContext.canEdit && (
+                <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300 space-y-1.5">
+                  <div className="font-bold flex items-center gap-2">
+                    <ShieldAlert className="size-4 shrink-0 text-amber-500" />
+                    <span>تعذر تعديل هذه التشغيلة لوجود الموانع التالية:</span>
+                  </div>
+                  <ul className="list-disc ps-6 space-y-0.5 text-[11px]">
+                    {editContext.blockers.map((blocker, i) => (
+                      <li key={i}>{blocker}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {/* ─── 1. المواد المصروفة (نفس شريط البحث والاختصارات في الطحن والاستلام) ─── */}
               <div className="rounded-2xl border border-border/80 bg-surface-2/30 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2101,12 +2402,31 @@ export function CompanyProductionPage() {
                 <button
                   ref={submitButtonRef}
                   type="button"
-                  disabled={!formValid || submit.isPending}
-                  onClick={() => submit.mutate()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                  disabled={
+                    !formValid ||
+                    submit.isPending ||
+                    (isEditMode && (!canEditProduction || !editContext?.canEdit))
+                  }
+                  onClick={handlePrimaryAction}
+                  className={cn(
+                    "inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
+                    isEditMode ? "bg-amber-500 text-white" : "bg-primary text-primary-foreground",
+                  )}
                 >
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>{submit.isPending ? "جارٍ ترحيل التشغيلة…" : "ترحيل تشغيلة الإنتاج"}</span>
+                  {isEditMode ? (
+                    <Pencil className="h-4 w-4" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  <span>
+                    {submit.isPending
+                      ? isEditMode
+                        ? "جارٍ حفظ التعديل وإعادة الترحيل…"
+                        : "جارٍ ترحيل التشغيلة…"
+                      : isEditMode
+                        ? "مراجعة وحفظ تعديل التشغيلة"
+                        : "ترحيل تشغيلة الإنتاج"}
+                  </span>
                   <kbd className="hidden sm:inline-block rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-mono">
                     Ctrl+Enter
                   </kbd>
@@ -2157,6 +2477,69 @@ export function CompanyProductionPage() {
             void qc.invalidateQueries({ queryKey: ["company-production"] });
           }}
         />
+
+        {isEditMode && editContext && (
+          <InvoiceEditConfirmDialog
+            open={editConfirmOpen}
+            onOpenChange={setEditConfirmOpen}
+            invoiceNumber={editContext.order.order_number}
+            currentRevision={Number(editContext.order.revision_count ?? 1)}
+            type="production_order"
+            before={{
+              partyName:
+                data?.warehouses.find((w) => w.id === editContext.order.warehouse_id)?.name_ar ||
+                data?.warehouses.find((w) => w.id === editContext.order.warehouse_id)?.name ||
+                "—",
+              date: String(editContext.order.production_date ?? "").slice(0, 10),
+              paymentLabel: "",
+              lineCount: editContext.materials.length,
+              outputCount: editContext.outputs.length,
+              materialCost: Number(editContext.order.material_cost || 0),
+              conversionCost: Number(editContext.order.conversion_cost || 0),
+              subtotal: Number(editContext.order.material_cost || 0),
+              discount: 0,
+              total: Number(editContext.order.total_cost || 0),
+              paid: 0,
+              remaining: 0,
+            }}
+            after={{
+              partyName:
+                data?.warehouses.find((w) => w.id === warehouseId)?.name_ar ||
+                data?.warehouses.find((w) => w.id === warehouseId)?.name ||
+                "—",
+              date: productionDate,
+              paymentLabel: "",
+              lineCount: materials.filter((m) => m.productId).length,
+              outputCount: outputs.filter((o) => o.productId).length,
+              materialCost: estimatedMaterialCost,
+              conversionCost: estimatedConversionCost,
+              subtotal: estimatedMaterialCost,
+              discount: 0,
+              total: estimatedTotalRunCost,
+              paid: 0,
+              remaining: 0,
+            }}
+            editReason={editReason}
+            onEditReasonChange={setEditReason}
+            submitting={submit.isPending}
+            onConfirm={() => submit.mutate()}
+          />
+        )}
+
+        {isEditMode && editOrderId && (
+          <InvoiceRevisionsDrawer
+            open={revisionsOpen}
+            onOpenChange={setRevisionsOpen}
+            type="production_order"
+            invoiceId={editOrderId}
+            invoiceNumber={editContext?.order.order_number ?? null}
+            initialRevisions={
+              editContext?.revisions as unknown as Parameters<
+                typeof InvoiceRevisionsDrawer
+              >[0]["initialRevisions"]
+            }
+          />
+        )}
       </div>
     </ModuleGuard>
   );

@@ -1,4 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
+import { nestApi } from "@/lib/api/nest-client";
+import type { InvoiceRevisionRecord } from "@/lib/api/sales-bridge";
 import { createAndPostProductionOrderFn } from "@/functions/production/create-and-post-production-order";
 import { reverseProductionOrderFn } from "@/functions/production/reverse-production-order";
 import {
@@ -114,6 +116,9 @@ export interface ProductionOrderSummary {
   completed_at: string | null;
   reversed_at: string | null;
   reversal_reason: string | null;
+  revision_count?: number | null;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
 }
 export async function loadProductionLookups() {
   const [warehouses, products, units, productUoms, inventory, costLayers] = await Promise.all([
@@ -313,6 +318,60 @@ export async function createAndPostProductionOrder(input: {
 export async function reverseProductionOrder(orderId: string, reason: string): Promise<string> {
   const res = await reverseProductionOrderFn({ data: { orderId, reason } });
   return (res as unknown as { orderId: string }).orderId;
+}
+
+export type ProductionOrderEditContext = Awaited<
+  ReturnType<typeof nestApi.production.getEditContext>
+>;
+
+export interface UpdateProductionOrderInput {
+  warehouse_id: string;
+  cost_center_id?: string | null;
+  production_date: string;
+  notes?: string | null;
+  edit_reason: string;
+  expected_revision?: number;
+  materials: ProductionMaterialInput[];
+  outputs: ProductionOutputInput[];
+  expenses: ProductionExpenseInput[];
+  direct_costs?: ProductionDirectCostInput[];
+  losses: ProductionLossInput[];
+}
+
+export type UpdateProductionOrderResult = Awaited<
+  ReturnType<typeof nestApi.production.updateOrder>
+>;
+
+export async function getProductionOrderEditContext(
+  orderId: string,
+): Promise<ProductionOrderEditContext> {
+  return nestApi.production.getEditContext(orderId);
+}
+
+export async function getProductionOrderRevisions(
+  orderId: string,
+): Promise<InvoiceRevisionRecord[]> {
+  const res = await nestApi.production.getRevisions(orderId);
+  return (Array.isArray(res) ? res : []) as unknown as InvoiceRevisionRecord[];
+}
+
+export async function updateProductionOrder(
+  orderId: string,
+  input: UpdateProductionOrderInput,
+): Promise<UpdateProductionOrderResult> {
+  return nestApi.production.updateOrder(orderId, {
+    warehouseId: input.warehouse_id,
+    costCenterId: input.cost_center_id ?? null,
+    productionDate: input.production_date ?? null,
+    notes: input.notes ?? null,
+    editReason: input.edit_reason,
+    expectedRevision: input.expected_revision,
+    materials: input.materials,
+    outputs: input.outputs,
+    expenses: input.expenses ?? [],
+    directCosts: input.direct_costs ?? [],
+    losses: input.losses ?? [],
+  });
 }
 
 /* ── تفاصيل تكلفة الأمر ─────────────────────────────────────────────────────

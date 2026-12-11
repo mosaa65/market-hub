@@ -8,6 +8,8 @@ import {
   Copy,
   Factory,
   FileText,
+  History,
+  Pencil,
   Plus,
   Printer,
   RefreshCw,
@@ -23,6 +25,7 @@ import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { ProductionCostDetailDrawer } from "@/components/production/production-cost-detail-drawer";
+import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { VortexDateBadge, VortexMetricCard } from "@/components/vortex-ui";
 import {
@@ -87,6 +90,7 @@ export function ProductionOrderHistoryPage() {
   const { lang } = useI18n();
   const { isModuleEnabled } = useModules();
   const hasMultiWarehouse = isModuleEnabled("multi_warehouse");
+  const canEditOrders = hasRole("owner") || hasRole("manager") || hasRole("accountant");
   const isRtl = lang === "ar";
 
   const [search, setSearch] = useState("");
@@ -98,6 +102,8 @@ export function ProductionOrderHistoryPage() {
 
   /** التشغيلة المفتوحة في نافذة التفاصيل. */
   const [costOrder, setCostOrder] = useState<ProductionOrderSummary | null>(null);
+  /** التشغيلة المفتوحة في سجل التعديلات. */
+  const [revisionsOrder, setRevisionsOrder] = useState<ProductionOrderSummary | null>(null);
   /** سند الطباعة/المعاينة — يُبنى عند الطلب. */
   const [printDoc, setPrintDoc] = useState<UnifiedDocumentData | null>(null);
   const [preparingOrderId, setPreparingOrderId] = useState<string | null>(null);
@@ -525,6 +531,14 @@ export function ProductionOrderHistoryPage() {
               <span className="truncate font-mono text-xs font-bold text-foreground">
                 {order.order_number}
               </span>
+              {Number(order.revision_count ?? 1) > 1 && (
+                <span
+                  className="inline-flex items-center rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400"
+                  title={order.last_edit_reason ?? undefined}
+                >
+                  v{toSystemDigits(String(order.revision_count))}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={(e) => {
@@ -645,7 +659,7 @@ export function ProductionOrderHistoryPage() {
         key: "actions",
         header: isRtl ? "الإجراءات" : "Actions",
         align: "end",
-        width: "w-[132px]",
+        width: "w-[172px]",
         cell: (order) => (
           <div className="inline-flex items-center gap-1 pe-2" onClick={(e) => e.stopPropagation()}>
             {/* إجراء التفاصيل بأيقونة واضحة ونص صريح — الأيقونة السابقة (Eye) كانت
@@ -659,6 +673,28 @@ export function ProductionOrderHistoryPage() {
               round
               onClick={() => setCostOrder(order)}
             />
+            {canEditOrders && order.status === "POSTED" && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isRtl ? "تعديل التشغيلة" : "Edit run"}
+                icon={<Pencil className="size-4 text-amber-500" />}
+                round
+                onClick={() => void navigate({ to: "/production", search: { editId: order.id } })}
+              />
+            )}
+            {(Number(order.revision_count ?? 1) > 1 || canEditOrders) && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isRtl ? "سجل التعديلات" : "Revision history"}
+                icon={<History className="size-4 text-muted-foreground" />}
+                round
+                onClick={() => setRevisionsOrder(order)}
+              />
+            )}
             <IconButton
               size="sm"
               variant="ghost"
@@ -688,6 +724,8 @@ export function ProductionOrderHistoryPage() {
     statusLabel,
     openPrintPreview,
     preparingOrderId,
+    canEditOrders,
+    navigate,
   ]);
 
   return (
@@ -857,10 +895,18 @@ export function ProductionOrderHistoryPage() {
                   {/* رأس البطاقة: رقم التشغيلة، زر النسخ، والتاريخ والحالة */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
                           {order.order_number}
                         </span>
+                        {Number(order.revision_count ?? 1) > 1 && (
+                          <span
+                            className="inline-flex items-center rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400"
+                            title={order.last_edit_reason ?? undefined}
+                          >
+                            v{toSystemDigits(String(order.revision_count))}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => {
@@ -964,7 +1010,7 @@ export function ProductionOrderHistoryPage() {
 
                 {/* فوتر البطاقة وأزرار الإجراءات السريعة */}
                 <div
-                  className="mt-3.5 flex items-center justify-between border-t border-border/60 pt-2.5"
+                  className="mt-3.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-border/60 pt-2.5"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
@@ -976,19 +1022,46 @@ export function ProductionOrderHistoryPage() {
                     <span>{isRtl ? "تفاصيل التشغيلة" : "Run details"}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => void openPrintPreview(order)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] font-semibold text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
-                    title={isRtl ? "طباعة سند التشغيلة" : "Print run voucher"}
-                  >
-                    {preparingOrderId === order.id ? (
-                      <RefreshCw className="size-3 animate-spin" />
-                    ) : (
-                      <Printer className="size-3" />
+                  <div className="flex items-center gap-1">
+                    {canEditOrders && order.status === "POSTED" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void navigate({ to: "/production", search: { editId: order.id } })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/20"
+                        title={isRtl ? "تعديل التشغيلة" : "Edit run"}
+                      >
+                        <Pencil className="size-3" />
+                        <span>{isRtl ? "تعديل" : "Edit"}</span>
+                      </button>
                     )}
-                    <span>{isRtl ? "طباعة" : "Print"}</span>
-                  </button>
+
+                    {(Number(order.revision_count ?? 1) > 1 || canEditOrders) && (
+                      <button
+                        type="button"
+                        onClick={() => setRevisionsOrder(order)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] font-semibold text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                        title={isRtl ? "سجل التعديلات" : "Revision history"}
+                      >
+                        <History className="size-3" />
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void openPrintPreview(order)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border/80 bg-surface-2/60 px-2 py-1 text-[11px] font-semibold text-muted-foreground transition hover:border-primary/40 hover:bg-primary/5 hover:text-primary"
+                      title={isRtl ? "طباعة سند التشغيلة" : "Print run voucher"}
+                    >
+                      {preparingOrderId === order.id ? (
+                        <RefreshCw className="size-3 animate-spin" />
+                      ) : (
+                        <Printer className="size-3" />
+                      )}
+                      <span>{isRtl ? "طباعة" : "Print"}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -1010,6 +1083,11 @@ export function ProductionOrderHistoryPage() {
                       <span className="font-mono text-xs font-bold text-foreground transition group-hover:text-primary">
                         {order.order_number}
                       </span>
+                      {Number(order.revision_count ?? 1) > 1 && (
+                        <span className="inline-flex items-center rounded border border-amber-500/35 bg-amber-500/10 px-1 py-0 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                          v{toSystemDigits(String(order.revision_count))}
+                        </span>
+                      )}
                       <StatusBadge
                         tone={
                           order.status === "POSTED"
@@ -1054,6 +1132,30 @@ export function ProductionOrderHistoryPage() {
                       round
                       onClick={() => setCostOrder(order)}
                     />
+                    {canEditOrders && order.status === "POSTED" && (
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        tooltip
+                        ariaLabel={isRtl ? "تعديل التشغيلة" : "Edit run"}
+                        icon={<Pencil className="size-4 text-amber-500" />}
+                        round
+                        onClick={() =>
+                          void navigate({ to: "/production", search: { editId: order.id } })
+                        }
+                      />
+                    )}
+                    {(Number(order.revision_count ?? 1) > 1 || canEditOrders) && (
+                      <IconButton
+                        size="sm"
+                        variant="ghost"
+                        tooltip
+                        ariaLabel={isRtl ? "سجل التعديلات" : "Revision history"}
+                        icon={<History className="size-4 text-muted-foreground" />}
+                        round
+                        onClick={() => setRevisionsOrder(order)}
+                      />
+                    )}
                     <IconButton
                       size="sm"
                       variant="ghost"
@@ -1084,6 +1186,20 @@ export function ProductionOrderHistoryPage() {
             if (!open) setCostOrder(null);
           }}
           warehouseName={costOrder ? warehousesById.get(costOrder.warehouse_id) : undefined}
+          canEdit={canEditOrders}
+          onEdit={(order) => void navigate({ to: "/production", search: { editId: order.id } })}
+          onViewRevisions={(order) => setRevisionsOrder(order)}
+        />
+
+        {/* ─── سجل تعديلات ومراجعات تشغيلة الإنتاج ─── */}
+        <InvoiceRevisionsDrawer
+          open={Boolean(revisionsOrder)}
+          onOpenChange={(open) => {
+            if (!open) setRevisionsOrder(null);
+          }}
+          type="production_order"
+          invoiceId={revisionsOrder?.id ?? null}
+          invoiceNumber={revisionsOrder?.order_number ?? null}
         />
 
         {/* ─── سند الطباعة والمعاينة (لا يوجد إجراء عكس في سجل الإنتاج) ─── */}

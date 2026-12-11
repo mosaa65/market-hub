@@ -24,6 +24,9 @@ export interface EditSnapshotSummary {
   lineCount: number;
   bags?: number;
   kg?: number;
+  materialCost?: number;
+  conversionCost?: number;
+  outputCount?: number;
   subtotal: number;
   discount: number;
   total: number;
@@ -36,7 +39,7 @@ export interface InvoiceEditConfirmDialogProps {
   onOpenChange: (open: boolean) => void;
   invoiceNumber: string;
   currentRevision: number;
-  type: "sale" | "purchase" | "milling_intake" | "milling_delivery";
+  type: "sale" | "purchase" | "milling_intake" | "milling_delivery" | "production_order";
   before: EditSnapshotSummary;
   after: EditSnapshotSummary;
   editReason: string;
@@ -68,9 +71,20 @@ export function InvoiceEditConfirmDialog({
   const totalDiff = after.total - before.total;
   const isMilling = type === "milling_intake" || type === "milling_delivery";
   const isDeliveryOnly = type === "milling_delivery";
+  const isProduction = type === "production_order";
 
   const partyLabel =
-    type === "purchase" ? (isRtl ? "المورد" : "Supplier") : isRtl ? "العميل" : "Customer";
+    type === "production_order"
+      ? isRtl
+        ? "المستودع"
+        : "Warehouse"
+      : type === "purchase"
+        ? isRtl
+          ? "المورد"
+          : "Supplier"
+        : isRtl
+          ? "العميل"
+          : "Customer";
 
   const rows: Array<{
     label: string;
@@ -91,7 +105,7 @@ export function InvoiceEditConfirmDialog({
       afterVal: toSystemDigits(after.date),
       changed: before.date !== after.date,
     },
-    ...(!isDeliveryOnly
+    ...(!isDeliveryOnly && !isProduction
       ? [
           {
             label: isRtl ? "طريقة الدفع" : "Payment Method",
@@ -102,11 +116,31 @@ export function InvoiceEditConfirmDialog({
         ]
       : []),
     {
-      label: isMilling ? (isRtl ? "عدد الأصناف" : "Items") : isRtl ? "عدد البنود" : "Line Count",
+      label: isProduction
+        ? isRtl
+          ? "عدد المواد الخام"
+          : "Materials Count"
+        : isMilling
+          ? isRtl
+            ? "عدد الأصناف"
+            : "Items"
+          : isRtl
+            ? "عدد البنود"
+            : "Line Count",
       beforeVal: toSystemDigits(before.lineCount),
       afterVal: toSystemDigits(after.lineCount),
       changed: before.lineCount !== after.lineCount,
     },
+    ...(isProduction && (before.outputCount != null || after.outputCount != null)
+      ? [
+          {
+            label: isRtl ? "عدد النواتج" : "Outputs Count",
+            beforeVal: toSystemDigits(Number(before.outputCount ?? 0)),
+            afterVal: toSystemDigits(Number(after.outputCount ?? 0)),
+            changed: Number(before.outputCount ?? 0) !== Number(after.outputCount ?? 0),
+          },
+        ]
+      : []),
     ...(before.bags != null || after.bags != null
       ? [
           {
@@ -127,65 +161,101 @@ export function InvoiceEditConfirmDialog({
           },
         ]
       : []),
-    ...(!isDeliveryOnly
+    ...(isProduction
       ? [
           {
-            label: isRtl ? "الخصم" : "Discount",
-            beforeVal: `${toSystemDigits(money(before.discount))} ${currencySymbol}`,
-            afterVal: `${toSystemDigits(money(after.discount))} ${currencySymbol}`,
-            changed: Math.abs(before.discount - after.discount) > 0.005,
+            label: isRtl ? "تكلفة المواد الخام" : "Material Cost",
+            beforeVal: `${toSystemDigits(money(Number(before.materialCost ?? before.subtotal)))} ${currencySymbol}`,
+            afterVal: `${toSystemDigits(money(Number(after.materialCost ?? after.subtotal)))} ${currencySymbol}`,
+            changed:
+              Math.abs(
+                Number(before.materialCost ?? before.subtotal) -
+                  Number(after.materialCost ?? after.subtotal),
+              ) > 0.005,
           },
           {
-            label: isRtl ? "صافي الإجمالي" : "Net Total",
+            label: isRtl ? "تكاليف التحويل" : "Conversion Cost",
+            beforeVal: `${toSystemDigits(money(Number(before.conversionCost ?? 0)))} ${currencySymbol}`,
+            afterVal: `${toSystemDigits(money(Number(after.conversionCost ?? 0)))} ${currencySymbol}`,
+            changed:
+              Math.abs(Number(before.conversionCost ?? 0) - Number(after.conversionCost ?? 0)) >
+              0.005,
+          },
+          {
+            label: isRtl ? "إجمالي تكلفة التشغيلة" : "Total Run Cost",
             beforeVal: `${toSystemDigits(money(before.total))} ${currencySymbol}`,
             afterVal: `${toSystemDigits(money(after.total))} ${currencySymbol}`,
             changed: Math.abs(totalDiff) > 0.005,
             highlightClass: "font-black text-foreground",
           },
-          {
-            label: isRtl ? "المدفوع" : "Paid",
-            beforeVal: `${toSystemDigits(money(before.paid))} ${currencySymbol}`,
-            afterVal: `${toSystemDigits(money(after.paid))} ${currencySymbol}`,
-            changed: Math.abs(before.paid - after.paid) > 0.005,
-            highlightClass: "font-bold text-emerald-600 dark:text-emerald-400",
-          },
-          {
-            label: isRtl ? "المتبقي الآجل" : "Remaining Due",
-            beforeVal: `${toSystemDigits(money(before.remaining))} ${currencySymbol}`,
-            afterVal: `${toSystemDigits(money(after.remaining))} ${currencySymbol}`,
-            changed: Math.abs(before.remaining - after.remaining) > 0.005,
-            highlightClass:
-              after.remaining > 0 ? "font-bold text-rose-500" : "font-bold text-muted-foreground",
-          },
         ]
-      : []),
+      : !isDeliveryOnly
+        ? [
+            {
+              label: isRtl ? "الخصم" : "Discount",
+              beforeVal: `${toSystemDigits(money(before.discount))} ${currencySymbol}`,
+              afterVal: `${toSystemDigits(money(after.discount))} ${currencySymbol}`,
+              changed: Math.abs(before.discount - after.discount) > 0.005,
+            },
+            {
+              label: isRtl ? "صافي الإجمالي" : "Net Total",
+              beforeVal: `${toSystemDigits(money(before.total))} ${currencySymbol}`,
+              afterVal: `${toSystemDigits(money(after.total))} ${currencySymbol}`,
+              changed: Math.abs(totalDiff) > 0.005,
+              highlightClass: "font-black text-foreground",
+            },
+            {
+              label: isRtl ? "المدفوع" : "Paid",
+              beforeVal: `${toSystemDigits(money(before.paid))} ${currencySymbol}`,
+              afterVal: `${toSystemDigits(money(after.paid))} ${currencySymbol}`,
+              changed: Math.abs(before.paid - after.paid) > 0.005,
+              highlightClass: "font-bold text-emerald-600 dark:text-emerald-400",
+            },
+            {
+              label: isRtl ? "المتبقي الآجل" : "Remaining Due",
+              beforeVal: `${toSystemDigits(money(before.remaining))} ${currencySymbol}`,
+              afterVal: `${toSystemDigits(money(after.remaining))} ${currencySymbol}`,
+              changed: Math.abs(before.remaining - after.remaining) > 0.005,
+              highlightClass:
+                after.remaining > 0 ? "font-bold text-rose-500" : "font-bold text-muted-foreground",
+            },
+          ]
+        : []),
   ];
 
   const dialogTitle =
-    type === "milling_intake"
+    type === "production_order"
       ? isRtl
-        ? "تأكيد تعديل سند الاستلام والأجور"
-        : "Confirm Milling Intake Edit"
-      : type === "milling_delivery"
-        ? isRtl
-          ? "تأكيد تعديل سند التسليم"
-          : "Confirm Milling Delivery Edit"
-        : isRtl
-          ? "تأكيد تعديل الفاتورة المعتمدة"
-          : "Confirm Invoice Edit";
-
-  const dialogDescription =
-    type === "milling_delivery"
-      ? isRtl
-        ? "سيتم تعديل سند التسليم ذرياً داخل معاملة واحدة مع التحقق من أرصدة الحبوب والنواتج وحفظ نسخة تدقيق قبل وبعد."
-        : "This edit runs atomically in a single transaction, validating grain and output balances and recording full audit snapshots."
+        ? "تأكيد تعديل تشغيلة الإنتاج المعتمدة"
+        : "Confirm Production Run Edit"
       : type === "milling_intake"
         ? isRtl
-          ? "سيتم عكس القيد المحاسبي ودفتر العميل وأسطر الاستلام السابقة ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
-          : "This edit reverses the previous journal entry, customer ledger, and custody intake lines, then reposts atomically with full audit history."
-        : isRtl
-          ? "سيتم تنفيذ التعديل ذرياً داخل معاملة مالية واحدة: عكس القيد المحاسبي وحركة المخزون ودفتر الحسابات السابقين، ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
-          : "This edit runs in a single atomic transaction: reversing the active journal entry, inventory movements, and partner ledger, then reposting with full audit history.";
+          ? "تأكيد تعديل سند الاستلام والأجور"
+          : "Confirm Milling Intake Edit"
+        : type === "milling_delivery"
+          ? isRtl
+            ? "تأكيد تعديل سند التسليم"
+            : "Confirm Milling Delivery Edit"
+          : isRtl
+            ? "تأكيد تعديل الفاتورة المعتمدة"
+            : "Confirm Invoice Edit";
+
+  const dialogDescription =
+    type === "production_order"
+      ? isRtl
+        ? "سيتم تنفيذ التعديل ذرياً داخل معاملة واحدة: عكس القيود المحاسبية وحركات المخزون والدفعات وتكاليف التحويل السابقة، ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
+        : "This edit runs in a single atomic transaction: reversing the active production journal entries, stock movements, batch allocations, and conversion costs, then reposting with full audit history."
+      : type === "milling_delivery"
+        ? isRtl
+          ? "سيتم تعديل سند التسليم ذرياً داخل معاملة واحدة مع التحقق من أرصدة الحبوب والنواتج وحفظ نسخة تدقيق قبل وبعد."
+          : "This edit runs atomically in a single transaction, validating grain and output balances and recording full audit snapshots."
+        : type === "milling_intake"
+          ? isRtl
+            ? "سيتم عكس القيد المحاسبي ودفتر العميل وأسطر الاستلام السابقة ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
+            : "This edit reverses the previous journal entry, customer ledger, and custody intake lines, then reposts atomically with full audit history."
+          : isRtl
+            ? "سيتم تنفيذ التعديل ذرياً داخل معاملة مالية واحدة: عكس القيد المحاسبي وحركة المخزون ودفتر الحسابات السابقين، ثم إعادة الترحيل بالقيم الجديدة مع حفظ نسخة تدقيق كاملة."
+            : "This edit runs in a single atomic transaction: reversing the active journal entry, inventory movements, and partner ledger, then reposting with full audit history.";
 
   return (
     <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
@@ -272,9 +342,13 @@ export function InvoiceEditConfirmDialog({
             rows={2}
             disabled={submitting}
             placeholder={
-              isRtl
-                ? "مثال: تصحيح كمية الصنف أو تحديث سعر الوحدة وفق الاتفاق..."
-                : "Example: Corrected line item quantity or updated agreed unit price..."
+              isProduction
+                ? isRtl
+                  ? "مثال: تصحيح كمية الخامات المصروفة أو تعديل النواتج أو التكاليف المباشرة..."
+                  : "Example: Corrected raw material quantity, outputs, or direct conversion costs..."
+                : isRtl
+                  ? "مثال: تصحيح كمية الصنف أو تحديث سعر الوحدة وفق الاتفاق..."
+                  : "Example: Corrected line item quantity or updated agreed unit price..."
             }
             className="w-full rounded-xl border border-input bg-surface px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15 resize-none"
           />
