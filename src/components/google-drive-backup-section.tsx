@@ -27,6 +27,7 @@ import {
   normalizeGoogleOAuthClientId,
   requestDirectGoogleDriveToken,
   setDirectDriveAccessToken,
+  DEFAULT_GOOGLE_DRIVE_CLIENT_ID,
 } from "@/lib/backup/google-drive-direct";
 import {
   type DriveRetentionPolicy,
@@ -281,7 +282,8 @@ export function GoogleDriveBackupSection() {
   }, []);
 
   const envDirectClientId = normalizeGoogleOAuthClientId(
-    import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID as string | undefined,
+    (import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID as string | undefined) ||
+      DEFAULT_GOOGLE_DRIVE_CLIENT_ID,
   );
   const serverClientId = normalizeGoogleOAuthClientId(status?.oauthClientId);
   const effectiveClientId = envDirectClientId || serverClientId;
