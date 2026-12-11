@@ -30,13 +30,16 @@ function resolveRequestOrigin(req: FastifyRequest): string {
   if (typeof originHeader === "string" && originHeader.startsWith("http")) {
     return originHeader.replace(/\/$/, "");
   }
+  const hostHeader = req.headers["x-forwarded-host"] || req.headers.host || "localhost:3000";
+  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+  const isLocal = /^(localhost|127\.0\.0\.1)(:|$)/i.test(host);
   const protoHeader = req.headers["x-forwarded-proto"];
   const proto =
     typeof protoHeader === "string" && protoHeader.length > 0
       ? protoHeader.split(",")[0].trim()
-      : "http";
-  const hostHeader = req.headers["x-forwarded-host"] || req.headers.host || "localhost:3000";
-  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+      : isLocal
+        ? "http"
+        : "https";
   return `${proto}://${host}`.replace(/\/$/, "");
 }
 
@@ -204,6 +207,20 @@ export class GoogleDriveBackupController {
   async updateSchedule(@CurrentUser() session: ServerSession, @Body() dto: UpdateDriveScheduleDto) {
     const result = await this.driveBackupService.updateSchedule(session, dto);
     return { ok: true, ...result };
+  }
+
+  @Post("export-local")
+  @ApiBearerAuth()
+  @UseGuards(SupabaseAuthGuard)
+  @ApiOperation({ summary: "إنشاء وتنزيل نسخة احتياطية مشفّرة مباشرة للجهاز" })
+  async exportLocal(@CurrentUser() session: ServerSession, @Res() reply: FastifyReply) {
+    const { fileName, content } = await this.driveBackupService.createLocalBackupPackage(session);
+    const bytes = Buffer.from(content, "utf8");
+    reply
+      .header("Content-Type", "application/json; charset=utf-8")
+      .header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`)
+      .header("Content-Length", String(bytes.length))
+      .send(bytes);
   }
 
   @Post("run-now")

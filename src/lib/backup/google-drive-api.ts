@@ -194,6 +194,32 @@ export async function updateGoogleDriveSchedule(input: {
   });
 }
 
+export async function downloadLocalSnapshotBackup(): Promise<string> {
+  const token = await getAccessToken();
+  const base = API_BASE_URL.replace(/\/$/, "");
+  const response = await fetch(`${base}/backups/google-drive/export-local`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body?.error?.message || body?.message || "تعذر إنشاء النسخة الاحتياطية المحلية");
+  }
+  const disposition = response.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+  const fileName = match ? decodeURIComponent(match[1]) : `vortex_backup_${Date.now()}.vortexbak`;
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return fileName;
+}
+
 export async function runGoogleDriveBackupNow(): Promise<{
   ok: true;
   fileId: string;

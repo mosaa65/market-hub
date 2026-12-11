@@ -12,7 +12,7 @@
     "start:prod": "node dist/main",
     "backup-worker": "node dist/backup-worker/main.js",
     "generate:openapi": "node scripts/generate-openapi.js",
-    "test": "vitest run",
+    "test": "node --import tsx --test src/**/*.test.ts",
     "test:e2e": "node test-routes.js",
     "backup-run-once": "node dist/backup-worker/main.js",
     "backup-restore-staging": "node dist/backup-worker/restore.js",
@@ -42,6 +42,7 @@
     "@types/pg": "^8.11.11",
     "source-map-support": "^0.5.21",
     "ts-node": "^10.9.2",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.3"
   }
 }
