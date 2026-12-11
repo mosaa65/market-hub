@@ -1650,7 +1650,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "core",
     requiredRoles: ["owner", "manager", "accountant", "cashier", "warehouse"],
     i18nKey: "nav.settings",
-  },
+ 
   {
     id: "company-settings",
     path: "/settings?section=company",
@@ -1945,6 +1945,8 @@ export interface RouteRegistryFilters {
   isModuleEnabled?: (moduleId?: string) => boolean;
   canAccess?: (entry: RouteSearchEntry) => boolean;
   isVisibleByMillingMode?: (path: string) => boolean;
+  /** وضع الموارد البشرية: الأساسي يُخفي واجهات HR المتقدمة (حضور، إجازات، مكوّنات…). */
+  isVisibleByHrMode?: (entry: RouteSearchEntry) => boolean;
 }
 
 /**
@@ -1952,10 +1954,11 @@ export interface RouteRegistryFilters {
  * القاعدة: لا تُظهر واجهة غير قابلة للوصول فعلاً.
  */
 export function getVisibleRoutes(filters: RouteRegistryFilters = {}): RouteSearchEntry[] {
-  const { isModuleEnabled, canAccess, isVisibleByMillingMode } = filters;
+  const { isModuleEnabled, canAccess, isVisibleByMillingMode, isVisibleByHrMode } = filters;
   return ROUTE_REGISTRY.filter((entry) => {
     if (entry.visibleInSearch === false) return false;
     if (isVisibleByMillingMode && !isVisibleByMillingMode(entry.path.split("?")[0])) return false;
+    if (isVisibleByHrMode && !isVisibleByHrMode(entry)) return false;
     if (isModuleEnabled && entry.moduleId && !isModuleEnabled(entry.moduleId)) return false;
     if (canAccess && !canAccess(entry)) return false;
     return true;

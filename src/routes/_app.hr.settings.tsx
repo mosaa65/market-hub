@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Settings2 } from "lucide-react";
+import { Settings2, Sparkles } from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -27,6 +27,7 @@ import {
   type HrCapability,
   type HrSettings,
 } from "@/lib/hr/types";
+import { useHrComplexityMode } from "@/lib/hr/complexity-mode";
 
 export const Route = createFileRoute("/_app/hr/settings")({
   head: () => ({ meta: [{ title: "إعدادات الموارد البشرية — Vortex ERP" }] }),
@@ -51,6 +52,7 @@ function HrSettingsPage() {
   const { t } = useI18n();
   const { data: settings, isLoading, error } = useHrSettings();
   const save = useHrSettingsMutation();
+  const hrMode = useHrComplexityMode();
   const [tab, setTab] = useState<"general" | "capabilities">("general");
   const [draft, setDraft] = useState<HrSettings | null>(null);
 
@@ -105,6 +107,43 @@ function HrSettingsPage() {
           { value: "capabilities", label: t("hr.settings.capabilities") },
         ]}
       />
+
+      {/* وضع النظام: أساسي (رواتب شهرية فقط) أو متقدم (كل الوحدات) */}
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="flex items-start gap-3">
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
+              <Sparkles className="size-4" />
+            </div>
+            <div>
+              <p className="text-sm font-bold">
+                {hrMode.isAdvanced ? "الوضع المتقدم" : "الوضع الأساسي"}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {hrMode.isAdvanced
+                  ? "كل وحدات الموارد البشرية ظاهرة: الحضور والإجازات والورديات والعهد والمستندات ومكوّنات الرواتب."
+                  : "يظهر الأساس فقط: الموظفون والراتب الشهري والسلف والتقارير — مناسب للمنشآت التي تعمل براتب شهري ثابت."}
+              </p>
+            </div>
+          </div>
+          <div className="flex w-full max-w-xs items-center gap-2 sm:w-auto">
+            <Button
+              size="sm"
+              variant={hrMode.isAdvanced ? "outline" : "default"}
+              onClick={hrMode.setBasic}
+            >
+              أساسي
+            </Button>
+            <Button
+              size="sm"
+              variant={hrMode.isAdvanced ? "default" : "outline"}
+              onClick={hrMode.setAdvanced}
+            >
+              متقدم
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {tab === "general" ? (
         <Card>

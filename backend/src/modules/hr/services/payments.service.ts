@@ -153,9 +153,13 @@ export class PaymentsService {
       });
 
       const paymentIds: string[] = [];
+      // رقم فريد لكل دفعة (الموظف): الرقم الأساسي + لاحقة الموظف، لأن
+      // payment_number فريد على مستوى الجدول وليس لكل تشغيلة.
+      let paymentSeq = 0;
       for (const alloc of allocations) {
+        paymentSeq += 1;
         const id = await this.repo.insertPayment(tx, session.userId, {
-          payment_number: paymentNumber,
+          payment_number: allocations.length > 1 ? `${paymentNumber}-${paymentSeq}` : paymentNumber,
           run_id: run.id,
           employee_id: alloc.employeeId,
           amount: alloc.amount,

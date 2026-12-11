@@ -34,6 +34,7 @@ import { checkBackupReminderStatus } from "@/lib/backup/reminder";
 import { DueReminderBellHint } from "@/components/payment-reminders/due-reminder-bell-hint";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
+import { useHrComplexityMode, isHrRouteVisible } from "@/lib/hr/complexity-mode";
 import { useTheme } from "@/lib/theme";
 import { ThemePaletteQuickSwitcher } from "@/components/theme/theme-palette-quick-switcher";
 import { getSidebarSections, type SidebarSection } from "@/lib/navigation";
@@ -282,15 +283,17 @@ const SidebarContents = memo(function SidebarContents({
   const logoUrl = "/vortex-erp-mark.png";
 
   const { mode: millingMode } = useMillingMode();
+  const { isAdvanced: isHrAdvanced } = useHrComplexityMode();
 
   const filteredSections = useMemo<SidebarSection[]>(() => {
     return getSidebarSections({
       isModuleEnabled,
       isVisibleByMillingMode: (path) => isRouteVisibleByMillingMode(path, millingMode),
+      isVisibleByHrMode: (entry) => isHrRouteVisible(entry.id, isHrAdvanced),
       canAccess: (entry) =>
         canAccessRoute(entry.path, { roles, isPlatformAdmin, isPlatformSuperadmin }),
     });
-  }, [isModuleEnabled, isPlatformAdmin, isPlatformSuperadmin, roles, millingMode]);
+  }, [isModuleEnabled, isPlatformAdmin, isPlatformSuperadmin, roles, millingMode, isHrAdvanced]);
 
   /*
    * Collapsible sections (§4.1).

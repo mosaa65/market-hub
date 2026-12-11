@@ -2,7 +2,7 @@
 import { ModuleGuard, useModules } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -22,11 +22,18 @@ import {
 import { toast } from "@/components/ui/sonner";
 
 export function isSystemMainWarehouse(
-  wh?: { is_default?: boolean | null; code?: string | null; name?: string | null } | null,
+  wh?: {
+    code?: string | null;
+    name?: string | null;
+    name_ar?: string | null;
+  } | null,
 ): boolean {
   if (!wh) return false;
+  const names = new Set([wh.name?.trim(), wh.name_ar?.trim()].filter(Boolean));
   return Boolean(
-    wh.is_default || wh.code?.toUpperCase() === "MAIN" || wh.name?.trim() === "المخزن الرئيسي",
+    wh.code?.toUpperCase() === "MAIN" ||
+    names.has("المستودع الرئيسي") ||
+    names.has("المخزن الرئيسي"),
   );
 }
 import { VortexMetricCard } from "@/components/vortex-ui";
@@ -50,7 +57,7 @@ import { QUERY_KEYS } from "@/lib/query-keys";
 import { confirmAction } from "@/components/ui/confirm-host";
 
 export const Route = createFileRoute("/_app/warehouses")({
-  head: () => ({ meta: [{ title: "المستودعات — فورتيكس ERP" }] }),
+  head: () => ({ meta: [{ title: "المستودعات والمخازن — فورتيكس ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="multi_warehouse">
       <WarehousesPage />
@@ -92,7 +99,7 @@ function WarehousesPage() {
 
   /*
    * The warehouse directory now flows through the shared QueryClient instead of
-   * an ad-hoc `useQuery` with a bespoke key, so sign-out drops it, Realtime can
+   * an ad-hoc `
    * patch it, and a save/delete invalidates exactly this key. The read itself is
    * unchanged: same table, same columns, same ordering.
    */
@@ -127,21 +134,77 @@ function WarehousesPage() {
   );
 
   /*
-   * الإصلاح الذاتي للمستودع الرئيسي: بعض قواعد البيانات القديمة رست قبل أن
-   * يُلزم seed «المستودع الرئيسي» بالتفعيل والافتراضية، فتظهر واجهة المستودعات
-   * «المستودع الرئيسي — غير نشط وغير افتراضي». هنا نُصلح الحالة تلقائيًا مرة
-   * واحدة عند التحميل إذا وُجد صوب MAIN غير مفعل أو غير افتراضي — نفس الضمانة
-   * التي يفرضها seed 01_system/09_essential_partners.sql.
+   * الإصلاح الذاتي للمستودع الرئيسي: يُنشئه إذا كانت قاعدة البيانات بلا
+   * مستودعات، أو يستعيده مفعّلًا وافتراضيًا إذا وُجد اسمه/رمزه القديم.
    */
+  const mainRepairAttempted = useRef(false);
   useEffect(() => {
-    if (!data.length) return;
+    if (mainRepairAttempted.current) return;
+
     const main = data.find(
       (r) =>
         r.code?.toUpperCase() === "MAIN" ||
         r.name?.trim() === "المستودع الرئيسي" ||
-        r.name?.trim() === "المخزن الرئيسي",
+        r.name_ar?.trim() === "المستودع الرئيسي" ||
+        r.name?.trim() === "المخزن الرئيسي" ||
+        r.name_ar?.trim() === "المخزن الرئيسي",
     );
-    if (!main || (main.is_active && main.is_default)) return;
+
+    if (data.length && main && main.is_active && main.is_default) return;
+
+    if (!data.length) {
+      mainRepairAttempted.current = true;
+      void (async () => {
+        try {
+          const { error } = await supabase.from("warehouses").insert({
+            name: "Main Warehouse",
+            name_ar: "المخزن الرئيسي",
+            code: "MAIN",
+            is_default: true,
+            is_active: true,
+          });
+          if (!error) {
+            toast.success(isRtl ? "تم إنشاء المستودع الرئيسي تلقائيًا" : "Main warehouse created automatically");
+            qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
+          }
+        } catch {
+          // لا نعرض خطأ مزعجًا في الواجهة؛ تبقى شاشة إدارة المستودعات قابلة للاستخدام.
+        }
+      })();
+      return;
+    }
+
+    if (!main) {
+      mainRepairAttempted.current = true;
+      void (async () => {
+        try {
+          const { data: created, error } = await supabase
+            .from("warehouses")
+            .insert({
+              name: "Main Warehouse",
+              name_ar: "المخزن الرئيسي",
+              code: "MAIN",
+              is_default: true,
+              is_active: true,
+            })
+            .select("id")
+            .single();
+          if (!error && created?.id) {
+            await supabase.from("warehouses").update({ is_default: false }).neq("id", created.id);
+            await supabase
+              .from("warehouses")
+              .update({ is_default: true, is_active: true })
+              .eq("id", created.id);
+            qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
+          }
+        } catch {
+          // لا نعرض خطأ مزعجًا؛ يمكن للمستخدم إنشاء المستودع يدويًا.
+        }
+      })();
+      return;
+    }
+
+    mainRepairAttempted.current = true;
     void (async () => {
       try {
         await supabase.from("warehouses").update({ is_default: false }).neq("id", main.id);

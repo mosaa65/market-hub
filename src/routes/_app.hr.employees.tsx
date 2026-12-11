@@ -1,15 +1,6 @@
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import {
-  Banknote,
-  BriefcaseBusiness,
-  Building2,
-  Mail,
-  Phone,
-  Plus,
-  Users,
-  Wallet,
-} from "lucide-react";
+import { Banknote, BriefcaseBusiness, Phone, Plus, Users, Wallet } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
 import { ModuleGuard } from "@/lib/modules";
@@ -30,7 +21,6 @@ import {
 import { VortexMetricCard } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
-import { useHrDepartments } from "@/hooks/use-hr";
 import type { EmploymentStatus, HrEmployee } from "@/lib/hr/types";
 import { EmployeeFormModal } from "@/components/hr/employee-form-modal";
 
@@ -97,7 +87,6 @@ function EmployeesPage() {
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<EmploymentStatus | "">("");
-  const [departmentId, setDepartmentId] = useState("");
   const [open, setOpen] = useState(false);
   const [advanceFor, setAdvanceFor] = useState<HrEmployee | null>(null);
   const [viewMode, setViewMode] = usePersistedViewMode("hr-employees", "cards");
@@ -106,13 +95,11 @@ function EmployeesPage() {
     () => ({
       search: search.trim() || undefined,
       status: status || undefined,
-      department_id: departmentId || undefined,
     }),
-    [search, status, departmentId],
+    [search, status],
   );
 
   const { data, isLoading, error, refetch } = useHrEmployees(filters);
-  const { data: departments = [] } = useHrDepartments();
 
   const rows = data?.employees ?? [];
   const canViewSalary = data?.canViewSalary ?? false;
@@ -135,22 +122,10 @@ function EmployeesPage() {
       ),
     },
     {
-      key: "department",
-      header: t("hr.employees.department"),
-      hideBelow: "md",
-      cell: (row) => row.department_name ?? t("hr.common.none"),
-    },
-    {
       key: "position",
       header: t("hr.employees.position"),
       hideBelow: "lg",
       cell: (row) => row.position_name ?? t("hr.common.none"),
-    },
-    {
-      key: "branch",
-      header: t("hr.employees.branch"),
-      hideBelow: "lg",
-      cell: (row) => row.branch_name ?? t("hr.common.none"),
     },
     {
       key: "phone",
@@ -170,7 +145,6 @@ function EmployeesPage() {
 
   const activeCount = rows.filter((r) => r.status === "ACTIVE").length;
   const onLeaveCount = rows.filter((r) => r.status === "ON_LEAVE").length;
-  const departmentCount = new Set(rows.map((r) => r.department_id).filter(Boolean)).size;
 
   const openEmployee = (row: HrEmployee) =>
     void navigate({ to: "/hr/employees/$employeeId", params: { employeeId: row.id } });
@@ -185,17 +159,10 @@ function EmployeesPage() {
         label: statusLabel(t, s),
       })),
     },
-    {
-      key: "department",
-      label: t("hr.employees.department"),
-      type: "select",
-      options: departments.map((d) => ({ value: d.id, label: d.name_ar })),
-    },
   ];
 
   const filterValues: FilterValues = {
     status: status || undefined,
-    department: departmentId || undefined,
   };
 
   return (
@@ -203,7 +170,7 @@ function EmployeesPage() {
       <PageHeader title={t("hr.employees.title")} subtitle={t("hr.employees.subtitle")} />
 
       {/* KPI — بطاقات فورتكس المستخدمة في العملاء والموردين */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
         <VortexMetricCard
           title={t("hr.employees.kpi_total")}
           value={rows.length}
@@ -211,15 +178,6 @@ function EmployeesPage() {
           currency=""
           subtitle={`${activeCount} ${t("hr.employees.kpi_active")}`}
           icon={<Users className="size-4 text-primary" />}
-          tone="default"
-        />
-        <VortexMetricCard
-          title={t("hr.employees.kpi_departments")}
-          value={departmentCount}
-          type="count"
-          currency=""
-          subtitle={t("hr.employees.kpi_departments_hint")}
-          icon={<Building2 className="size-4 text-sky-500" />}
           tone="default"
         />
         <VortexMetricCard
@@ -259,7 +217,6 @@ function EmployeesPage() {
               values: filterValues,
               onValueChange: (values) => {
                 setStatus((values.status as EmploymentStatus) ?? "");
-                setDepartmentId((values.department as string) ?? "");
               },
             }}
             viewToggle={<RecordsViewToggle value={viewMode} onChange={setViewMode} />}
@@ -349,21 +306,6 @@ function EmployeesPage() {
                     <span className="truncate">{row.phone}</span>
                   </span>
                 )}
-                {row.department_name && (
-                  <span className="inline-flex max-w-[130px] items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5">
-                    <Building2 className="size-2 shrink-0" />
-                    <span className="truncate">{row.department_name}</span>
-                  </span>
-                )}
-                {row.email && (
-                  <span
-                    className="inline-flex max-w-[150px] items-center gap-1 truncate rounded-md border border-border/50 bg-surface-2/70 px-1.5 py-0.5"
-                    dir="ltr"
-                  >
-                    <Mail className="size-2 shrink-0" />
-                    <span className="truncate">{row.email}</span>
-                  </span>
-                )}
               </div>
 
               <div
@@ -375,7 +317,7 @@ function EmployeesPage() {
                     {row.position_name ?? t("hr.employees.position")}
                   </p>
                   <p className="truncate font-mono text-xs font-bold tracking-tight text-foreground sm:text-sm">
-                    {row.branch_name ?? t("hr.common.none")}
+                    {row.position_name ?? t("hr.common.none")}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -418,7 +360,6 @@ function EmployeesPage() {
                     <span className="font-mono text-[11px]" dir="ltr">
                       {row.employee_code ?? "—"}
                     </span>
-                    {row.department_name && <span className="truncate">{row.department_name}</span>}
                     {row.phone && (
                       <span className="flex items-center gap-1 font-mono text-[11px]" dir="ltr">
                         <Phone className="size-3 shrink-0 text-muted-foreground" />

@@ -171,7 +171,9 @@ function InventoryPage() {
 
   useEffect(() => {
     if (!warehouses?.length) return;
-    if (!warehouseId) setWarehouseId(warehouses[0].id);
+    if (warehouseId && warehouses.some((w: any) => w.id === warehouseId)) return;
+    const defaultWarehouse = warehouses.find((w: any) => w.is_default) ?? warehouses[0];
+    if (defaultWarehouse?.id) setWarehouseId(defaultWarehouse.id);
   }, [warehouses, warehouseId]);
 
   /*

@@ -13,6 +13,7 @@ import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { useModules } from "@/lib/modules";
 import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
+import { useHrComplexityMode, isHrRouteVisible } from "@/lib/hr/complexity-mode";
 import { canAccessRoute } from "@/lib/route-access";
 import { getVisibleRoutes, type RouteCategory } from "@/lib/navigation";
 import { routeIcon, routeCategoryLabel } from "@/lib/navigation/route-icons";
@@ -44,6 +45,7 @@ export function CommandPalette({
   const { roles, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
   const { isModuleEnabled } = useModules();
   const { mode: millingMode } = useMillingMode();
+  const { isAdvanced: isHrAdvanced } = useHrComplexityMode();
 
   const go = (path: string) => {
     onOpenChange(false);
@@ -58,6 +60,7 @@ export function CommandPalette({
   const entries = getVisibleRoutes({
     isModuleEnabled,
     isVisibleByMillingMode: (path) => isRouteVisibleByMillingMode(path, millingMode),
+    isVisibleByHrMode: (entry) => isHrRouteVisible(entry.id, isHrAdvanced),
     canAccess: (entry) =>
       canAccessRoute(entry.path, { roles, isPlatformAdmin, isPlatformSuperadmin }),
   });

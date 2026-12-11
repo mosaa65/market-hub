@@ -193,11 +193,23 @@ export function computePayrollLine(
   const exceptions: string[] = [];
   const components: ComputedComponentLine[] = [];
 
+  /**
+   * الوضع الأساسي (خطة تبسيط HR): الحضور اختياري — منشأة «كل يوم براتب
+   * شهري» لا تسجّل حضوراً. حين لا توجد أي سجلات حضور للموظف في الفترة
+   * (payableDays = 0) تعتبر أيام الأجر كاملة أيام العمل، حتى لا تخرج
+   * تشغيلة الشهر بمبالغ صفرية تمنع الاعتماد. أي سجل حضور واحد يُلغي
+   * هذا الاحتياط ويُعتمد التناسب على الحضور فعلاً.
+   */
+  const payableDays =
+    input.attendance.payableDays > 0 || context.workingDaysInPeriod <= 0
+      ? input.attendance.payableDays
+      : context.workingDaysInPeriod;
+
   const ratio = prorationRatio(
     context.prorationBasis,
     context.periodDays,
     context.workingDaysInPeriod,
-    input.attendance.payableDays,
+    payableDays,
   );
   const proratedBasic = round2(input.basicSalary * ratio);
 
@@ -217,7 +229,7 @@ export function computePayrollLine(
       componentName: "الراتب الأساسي (تناسب)",
       componentType: "EARNING",
       calc: "FIXED",
-      quantity: input.attendance.payableDays,
+      quantity: payableDays,
       rate: input.basicSalary,
       amount: proratedBasic,
       source: "ATTENDANCE",
@@ -235,7 +247,7 @@ export function computePayrollLine(
       basicSalary: input.basicSalary,
       proratedBasic,
       grossSoFar: grossSoFar(),
-      payableDays: input.attendance.payableDays,
+      payableDays: payableDays,
       overtimeMinutes: input.attendance.overtimeMinutes,
       hourlyRate: input.hourlyRate,
     });
@@ -353,7 +365,7 @@ export function computePayrollLine(
   if (netPay < 0) {
     exceptions.push("الصافي سالب — يجب تصحيح الاستقطاعات");
   }
-  if (input.attendance.payableDays <= 0) {
+  if (payableDays <= 0) {
     exceptions.push("لا أيام أجر لهذه الفترة");
   }
   if (!input.contractId) {
@@ -386,7 +398,7 @@ export function computePayrollLine(
     branchId: input.branchId,
     costCenterId: input.costCenterId,
     basicSalary: round2(input.basicSalary),
-    payableDays: input.attendance.payableDays,
+    payableDays,
     absentDays: input.attendance.absentDays,
     unpaidLeaveDays: input.attendance.unpaidLeaveDays,
     overtimeMinutes: input.attendance.overtimeMinutes,

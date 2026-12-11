@@ -23,6 +23,7 @@ import { formatSystemNumber } from "@/lib/format-preferences";
 import { useHrReport } from "@/hooks/use-hr-phase7";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import { payrollKeys, useHrPayrollRuns } from "@/hooks/use-hr-payroll";
+import { useHrComplexityMode } from "@/lib/hr/complexity-mode";
 
 export const Route = createFileRoute("/_app/hr/reports")({
   head: () => ({ meta: [{ title: "تقارير الموارد البشرية — Vortex ERP" }] }),
@@ -38,12 +39,12 @@ type ReportId =
   | "payroll-summary"
   | "payroll-cost-trend"
   | "bank-transfer"
+  | "advances"
   | "attendance"
   | "lateness"
   | "overtime"
   | "leave"
   | "loans"
-  | "advances"
   | "headcount"
   | "turnover"
   | "employee-cost"
@@ -64,7 +65,16 @@ interface ReportSpec {
   needsStatus?: boolean;
 }
 
-const REPORTS: ReportSpec[] = [
+/** التقارير الافتراضية للوضع الأساسي: رواتب شهرية + سلف فقط. */
+const BASIC_REPORTS: ReportSpec[] = [
+  { id: "payroll-register" },
+  { id: "payroll-summary", needsRun: true },
+  { id: "payroll-cost-trend" },
+  { id: "bank-transfer", needsRun: true },
+  { id: "advances" },
+];
+
+const ALL_REPORTS: ReportSpec[] = [
   { id: "payroll-register" },
   { id: "payroll-summary", needsRun: true },
   { id: "payroll-cost-trend" },
@@ -73,8 +83,8 @@ const REPORTS: ReportSpec[] = [
   { id: "lateness", needsDates: true },
   { id: "overtime", needsDates: true },
   { id: "leave" },
-  { id: "loans" },
   { id: "advances" },
+  { id: "loans" },
   { id: "headcount" },
   { id: "turnover" },
   { id: "employee-cost", needsEmployee: true },
@@ -89,6 +99,8 @@ const REPORTS: ReportSpec[] = [
 
 function ReportsPage() {
   const { t } = useI18n();
+  const { isAdvanced } = useHrComplexityMode();
+  const REPORTS = isAdvanced ? ALL_REPORTS : BASIC_REPORTS;
   const [reportId, setReportId] = useState<ReportId>("payroll-register");
   const { data: runs = [] } = useHrPayrollRuns();
   const { data: employeesData } = useHrEmployees({ status: "ACTIVE" });
@@ -103,7 +115,7 @@ function ReportsPage() {
   const [windowDays, setWindowDays] = useState("60");
   const [assetStatus, setAssetStatus] = useState("");
   const year = new Date().getFullYear();
-  const spec = REPORTS.find((r) => r.id === reportId)!;
+  const spec = REPORTS.find((r) => r.id === reportId) ?? { id: "payroll-register" as ReportId };
 
   const filters = {
     run_id: spec.needsRun ? runId : undefined,
