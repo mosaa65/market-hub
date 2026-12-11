@@ -205,7 +205,7 @@ export function StockSettlementForm({
       }[];
     },
     enabled: Boolean(warehouseId),
-    staleTime: 0,
+    staleTime: 60_000,
   });
 
   const costByProduct = useMemo(() => {

@@ -16,6 +16,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
+      NODE_OPTIONS: ${APP_NODE_OPTIONS:---max-old-space-size=768}
       VITE_BACKEND_API_URL: ${VITE_BACKEND_API_URL:-/api}
       # وكيل /api داخل شبكة Compose الخاصة — لا يعتمد على منفذ مكشوف للمضيف.
       BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:3001}
@@ -35,6 +36,8 @@ services:
     networks:
       - app_private
       - supabase_backend
+    mem_limit: ${APP_MEM_LIMIT:-1024m}
+    cpus: ${APP_CPUS:-1.5}
     init: true
     read_only: true
     tmpfs:
@@ -67,6 +70,7 @@ services:
       NODE_ENV: production
       PORT: 3001
       HOST: 0.0.0.0
+      NODE_OPTIONS: ${BACKEND_NODE_OPTIONS:---max-old-space-size=768}
       SERVER_DATABASE_URL: ${SERVER_DATABASE_URL}
       SUPABASE_URL: ${SUPABASE_URL}
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY}
@@ -80,6 +84,8 @@ services:
       GOOGLE_DRIVE_CLIENT_SECRET: ${GOOGLE_DRIVE_CLIENT_SECRET:-}
       GOOGLE_DRIVE_REDIRECT_URI: ${GOOGLE_DRIVE_REDIRECT_URI:-}
       GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY: ${GOOGLE_DRIVE_TOKEN_ENCRYPTION_KEY:-}
+    mem_limit: ${BACKEND_MEM_LIMIT:-1024m}
+    cpus: ${BACKEND_CPUS:-1.5}
     volumes:
       - ${BACKUP_HOST_PATH:-./backups}:/var/lib/vortex-backups:ro
     expose:

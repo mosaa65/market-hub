@@ -359,7 +359,7 @@ function InventoryPage() {
       if (valueError) throw valueError;
       return (data ?? []) as ValueRow[];
     },
-    staleTime: 0,
+    staleTime: 60_000,
   });
 
   // طبقات التكلفة: (كمية، قيمة) لكل صنف — المتوسط المرجح = مجموع القيمة ÷ مجموع الكمية.
@@ -375,7 +375,7 @@ function InventoryPage() {
       if (error) throw error;
       return (data ?? []) as { product_id: string; quantity: unknown; total_value: unknown }[];
     },
-    staleTime: 0,
+    staleTime: 60_000,
   });
 
   const rows = useMemo(() => rowPages?.pages.flatMap((page) => page.rows) ?? [], [rowPages]);
