@@ -5,17 +5,14 @@ import {
   Clock3,
   Cloud,
   CloudUpload,
-  Copy,
   Download,
   FolderOpen,
   HardDrive,
-  KeyRound,
   Link2,
   Loader2,
   RefreshCw,
   RotateCcw,
   Save,
-  Settings2,
   Trash2,
   Unlink,
 } from "lucide-react";
@@ -41,7 +38,6 @@ import {
   fetchGoogleDriveBackupStatus,
   listGoogleDriveBackups,
   runGoogleDriveBackupNow,
-  saveGoogleDriveOAuthAppConfig,
   startGoogleDriveOAuth,
   updateGoogleDriveSchedule,
 } from "@/lib/backup/google-drive-api";
@@ -145,12 +141,6 @@ export function GoogleDriveBackupSection() {
   const [retentionCount, setRetentionCount] = useState<DriveRetentionPolicy>("all");
   const [folderName, setFolderName] = useState("Vortex ERP Backups");
 
-  // OAuth app credentials form (optional UI fallback when env vars are not set)
-  const [showOAuthSetup, setShowOAuthSetup] = useState(false);
-  const [oauthClientId, setOauthClientId] = useState("");
-  const [oauthClientSecret, setOauthClientSecret] = useState("");
-  const [savingOAuthConfig, setSavingOAuthConfig] = useState(false);
-
   // Action loading states
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -194,8 +184,27 @@ export function GoogleDriveBackupSection() {
       setRetentionCount(s.schedule.retentionCount || "all");
       setFolderName(s.schedule.folderName || "Vortex ERP Backups");
       // Capture provider_token in memory if returning from Supabase Google OAuth
-      const { data: sessionData } = await supabase.auth.getSession();
-      const providerToken = sessionData.session?.provider_token;
+      let providerToken: string | undefined;
+      if (typeof window !== "undefined") {
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+        const hashProviderToken = hashParams.get("provider_token");
+        const queryParams = new URLSearchParams(window.location.search);
+        const oauthCode = queryParams.get("code");
+        if (hashProviderToken) {
+          providerToken = hashProviderToken;
+          window.history.replaceState(null, "", "/settings?section=backup");
+        } else if (oauthCode) {
+          const { data: exchanged } = await supabase.auth
+            .exchangeCodeForSession(oauthCode)
+            .catch(() => ({ data: { session: null } }));
+          providerToken = exchanged.session?.provider_token ?? undefined;
+          window.history.replaceState(null, "", "/settings?section=backup");
+        }
+      }
+      if (!providerToken) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        providerToken = sessionData.session?.provider_token ?? undefined;
+      }
       if (providerToken && !getDirectDriveAccessToken()) {
         setDirectDriveAccessToken(providerToken);
         if (!s.connected) {
@@ -258,32 +267,6 @@ export function GoogleDriveBackupSection() {
     return () => window.removeEventListener("message", onMessage);
   }, [isAr, loadStatus]);
 
-  const handleSaveOAuthAppConfig = async () => {
-    if (!oauthClientId.trim()) {
-      toast.error(
-        isAr ? "يرجى إدخال Google OAuth Client ID أولاً" : "Please provide Google OAuth Client ID",
-      );
-      return;
-    }
-    setSavingOAuthConfig(true);
-    try {
-      await saveGoogleDriveOAuthAppConfig({
-        clientId: oauthClientId.trim(),
-        ...(oauthClientSecret.trim() ? { clientSecret: oauthClientSecret.trim() } : {}),
-      });
-      toast.success(
-        isAr ? "تم حفظ إعدادات تطبيق Google OAuth بنجاح" : "Google OAuth app settings saved",
-      );
-      setOauthClientSecret("");
-      setShowOAuthSetup(false);
-      await loadStatus();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save OAuth config");
-    } finally {
-      setSavingOAuthConfig(false);
-    }
-  };
-
   const envDirectClientId = (
     import.meta.env.VITE_GOOGLE_DRIVE_CLIENT_ID as string | undefined
   )?.trim();
@@ -330,14 +313,18 @@ export function GoogleDriveBackupSection() {
         return;
       }
 
-      // 3) Fallback: attempt Supabase Google OAuth with Drive scope if configured on auth server
+      // 3) Fallback: attempt Supabase Google OAuth account chooser with Drive scope
+      const redirectTo = `${window.location.origin}/settings?section=backup`;
       try {
-        const redirectTo = `${window.location.origin}/settings?section=backup`;
         const { data: linkData, error: linkError } = await supabase.auth.linkIdentity({
           provider: "google",
           options: {
             scopes: "https://www.googleapis.com/auth/drive.file",
             redirectTo,
+            queryParams: {
+              access_type: "offline",
+              prompt: "select_account consent",
+            },
           },
         });
         if (!linkError && linkData?.url) {
@@ -345,16 +332,34 @@ export function GoogleDriveBackupSection() {
           return;
         }
       } catch {
-        // Ignore when Google provider / manual linking is disabled in Supabase
+        // Fall through to signInWithOAuth
       }
 
-      // If no OAuth client is configured anywhere yet, open quick setup drawer once on user click
-      setShowOAuthSetup(true);
+      try {
+        const { data: oauthData, error: oauthError } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            scopes: "https://www.googleapis.com/auth/drive.file",
+            redirectTo,
+            queryParams: {
+              access_type: "offline",
+              prompt: "select_account consent",
+            },
+          },
+        });
+        if (!oauthError && oauthData?.url) {
+          window.location.assign(oauthData.url);
+          return;
+        }
+      } catch {
+        // Ignore
+      }
+
       setConnecting(false);
-      toast.info(
+      toast.error(
         isAr
-          ? "أدخل Google OAuth Client ID مرة واحدة للربط المباشر (السر اختياري)"
-          : "Enter Google OAuth Client ID once for direct connection (Secret is optional)",
+          ? "تعذر فتح نافذة اختيار حساب Google — يرجى تفعيل مزوّد Google على الخادم."
+          : "Could not open Google account chooser. Please enable Google sign-in on the server.",
       );
     } catch (err) {
       setConnecting(false);
@@ -502,18 +507,6 @@ export function GoogleDriveBackupSection() {
                   {isAr ? "غير مربوط بـ Google Drive" : "Not connected"}
                 </Badge>
               )}
-              {status?.canConfigureOAuthApp && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 gap-1 text-xs"
-                  onClick={() => setShowOAuthSetup((v) => !v)}
-                >
-                  <Settings2 className="h-3.5 w-3.5" />
-                  {isAr ? "إعدادات الربط (OAuth)" : "OAuth Config"}
-                </Button>
-              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -534,98 +527,6 @@ export function GoogleDriveBackupSection() {
             <div className="flex items-start gap-2 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-700 dark:text-rose-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{error}</span>
-            </div>
-          )}
-
-          {/* Optional OAuth App Configuration Drawer (only shown if unconfigured or toggled by owner) */}
-          {showOAuthSetup && status && (
-            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <KeyRound className="h-4 w-4 text-amber-600" />
-                  <span>
-                    {isAr
-                      ? "تهيئة تطبيق Google OAuth للربط مع Google Drive"
-                      : "Google OAuth App Credentials"}
-                  </span>
-                </div>
-                {status.oauthConfigured && (
-                  <Badge variant="outline" className="text-[10px] font-mono">
-                    {status.oauthSource === "env" ? "ENV" : "DB"} · {status.oauthClientIdMasked}
-                  </Badge>
-                )}
-              </div>
-
-              <div className="text-xs text-muted-foreground leading-relaxed">
-                {isAr
-                  ? "لتمكين الربط لمرة واحدة من Google Cloud Console، فعّل Google Drive API وأضف رابط إعادة التوجيه التالي في Authorized redirect URIs:"
-                  : "Enable Google Drive API in Google Cloud Console and add this Authorized Redirect URI:"}
-              </div>
-
-              <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-3 py-2 text-xs">
-                <code className="flex-1 truncate font-mono text-foreground" dir="ltr">
-                  {status.redirectUri}
-                </code>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 px-2 text-xs gap-1 shrink-0"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(status.redirectUri);
-                    toast.success(isAr ? "تم نسخ رابط إعادة التوجيه" : "Redirect URI copied");
-                  }}
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                  {isAr ? "نسخ" : "Copy"}
-                </Button>
-              </div>
-
-              {status.canConfigureOAuthApp && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Google OAuth Client ID</Label>
-                    <Input
-                      value={oauthClientId}
-                      onChange={(e) => setOauthClientId(e.target.value)}
-                      placeholder="xxxxxx.apps.googleusercontent.com"
-                      className="rounded-xl text-xs font-mono"
-                      dir="ltr"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">
-                      {isAr
-                        ? "Google OAuth Client Secret (اختياري للربط المباشر)"
-                        : "Google OAuth Client Secret (optional for direct connect)"}
-                    </Label>
-                    <Input
-                      type="password"
-                      value={oauthClientSecret}
-                      onChange={(e) => setOauthClientSecret(e.target.value)}
-                      placeholder="GOCSPX-..."
-                      className="rounded-xl text-xs font-mono"
-                      dir="ltr"
-                    />
-                  </div>
-                  <div className="sm:col-span-2 flex justify-end">
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={() => void handleSaveOAuthAppConfig()}
-                      disabled={savingOAuthConfig}
-                      className="rounded-xl gap-1.5 text-xs"
-                    >
-                      {savingOAuthConfig ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Save className="h-3.5 w-3.5" />
-                      )}
-                      {isAr ? "حفظ بيانات التطبيق" : "Save OAuth Credentials"}
-                    </Button>
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
