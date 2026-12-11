@@ -16,6 +16,7 @@ import { ProductionModule } from "./modules/production/production.module";
 import { MillingModule } from "./modules/milling/milling.module";
 import { ReportsModule } from "./modules/reports/reports.module";
 import { HrModule } from "./modules/hr/hr.module";
+import { GoogleDriveBackupModule } from "./modules/google-drive-backup/google-drive-backup.module";
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { HrModule } from "./modules/hr/hr.module";
     MillingModule,
     ReportsModule,
     HrModule,
+    GoogleDriveBackupModule,
   ],
 })
 export class AppModule {}
