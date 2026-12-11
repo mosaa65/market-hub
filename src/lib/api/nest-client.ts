@@ -1489,6 +1489,181 @@ export const nestApi = {
     getOrderCostDetail: (orderId: string) =>
       request<Record<string, unknown>>(`production/orders/${orderId}/cost-detail`),
 
+    getEditContext: (orderId: string) =>
+      request<{
+        order: {
+          id: string;
+          order_number: string;
+          status: string;
+          warehouse_id: string;
+          cost_center_id: string | null;
+          production_date: string;
+          material_cost: string;
+          conversion_cost: string;
+          total_cost: string;
+          output_cost: string;
+          abnormal_loss_cost: string;
+          notes: string | null;
+          completed_at: string | null;
+          created_at: string | null;
+          revision_count: number;
+          last_edited_at: string | null;
+          last_edited_by: string | null;
+          last_edit_reason: string | null;
+        };
+        materials: Array<{
+          id: string;
+          product_id: string;
+          product_name: string | null;
+          entered_quantity: string;
+          uom_id: string | null;
+          base_uom_id: string | null;
+          uom_conversion_factor: string;
+          base_quantity: string;
+          mass_kg: string | null;
+          unit_cost: string;
+          total_cost: string;
+          inventory_account_code: string;
+          stock_movement_id: string | null;
+          batches: Array<{
+            batch_id: string;
+            batch_number: string;
+            expiry_date: string | null;
+            current_quantity: number;
+            base_quantity: number;
+          }>;
+        }>;
+        outputs: Array<{
+          id: string;
+          product_id: string;
+          product_name: string | null;
+          item_class: string | null;
+          entered_quantity: string;
+          uom_id: string | null;
+          base_uom_id: string | null;
+          uom_conversion_factor: string;
+          base_quantity: string;
+          mass_kg: string | null;
+          allocation_value_per_base: string;
+          allocated_cost: string;
+          actual_stock_cost: string;
+          unit_cost: string;
+          inventory_account_code: string;
+          batch_id: string | null;
+          batch_number: string | null;
+          expiry_date: string | null;
+          stock_movement_id: string | null;
+        }>;
+        allocations: Array<{
+          id: string;
+          expense_line_id: string;
+          expense_entry_id: string;
+          category_id: string | null;
+          category_name: string | null;
+          reference: string | null;
+          expense_date: string | null;
+          account_code: string;
+          account_name_ar: string | null;
+          description: string | null;
+          net_amount: string;
+          available_amount: string;
+          amount: string;
+          allocation_basis: string;
+          note: string | null;
+          journal_entry_id: string | null;
+          is_direct_cost: boolean;
+          vessel_account_code: string | null;
+          cashbox_id: string | null;
+          bank_account_id: string | null;
+          payment_method_id: string | null;
+          payment_method: string | null;
+        }>;
+        losses: Array<{
+          id: string;
+          loss_type: "NORMAL" | "ABNORMAL";
+          quantity: string;
+          uom_id: string | null;
+          uom: string | null;
+          mass_kg: string;
+          reason: string;
+        }>;
+        canEdit: boolean;
+        blockers: string[];
+        revisions: Array<Record<string, unknown>>;
+      }>(`production/orders/${orderId}/edit-context`),
+
+    getRevisions: (orderId: string) =>
+      request<Array<Record<string, unknown>>>(`production/orders/${orderId}/revisions`),
+
+    updateOrder: (
+      orderId: string,
+      dto: {
+        warehouseId: string;
+        costCenterId?: string | null;
+        productionDate?: string | null;
+        notes?: string | null;
+        editReason: string;
+        expectedRevision?: number;
+        materials: Array<{
+          product_id: string;
+          quantity: number;
+          uom_id?: string | null;
+          batch_id?: string | null;
+        }>;
+        outputs: Array<{
+          product_id: string;
+          quantity: number;
+          uom_id?: string | null;
+          allocation_value_per_base?: number | null;
+          batch_number?: string | null;
+          expiry_date?: string | null;
+        }>;
+        expenses?: Array<{
+          expense_line_id: string;
+          amount: number;
+          basis: string;
+          note?: string | null;
+        }>;
+        directCosts?: Array<{
+          category_id: string;
+          amount: number;
+          description?: string | null;
+          basis?: string | null;
+          payment_method?: string | null;
+          payment_method_id?: string | null;
+          cashbox_id?: string | null;
+          bank_account_id?: string | null;
+          account_id?: string | null;
+          note?: string | null;
+        }>;
+        losses?: Array<{
+          loss_type: "NORMAL" | "ABNORMAL";
+          quantity: number;
+          uom_id?: string | null;
+          reason: string;
+          product_id?: string | null;
+          mass_kg?: number | null;
+        }>;
+      },
+    ) =>
+      request<{
+        ok: true;
+        orderId: string;
+        orderNumber: string;
+        revisionNumber: number;
+        totalCost: number;
+        materialCost: number;
+        conversionCost: number;
+        outputCost: number;
+        reversedJournalEntryId: string | null;
+        newJournalEntryId: string | null;
+        reversedJournalEntryIds: string[];
+        newJournalEntryIds: string[];
+      }>(`production/orders/${orderId}`, {
+        method: "PUT",
+        body: JSON.stringify(dto),
+      }),
+
     /* B2: التصنيع الذكي — يستبدل RPC المحذوف smart_manufacture */
     smartManufacture: (dto: {
       warehouseId: string;

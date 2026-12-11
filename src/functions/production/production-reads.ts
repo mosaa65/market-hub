@@ -11,7 +11,7 @@ export const productionOrderHistoryFn = async () => {
     .from("production_orders")
     .select(
       /* created_at ضروري لعرض وقت التشغيلة في السجل (العمود كان التاريخ فقط فظهر بلا وقت) */
-      "id,order_number,production_date,created_at,status,warehouse_id,cost_center_id,material_cost,conversion_cost,total_cost,output_cost,abnormal_loss_cost,notes,completed_at,reversed_at,reversal_reason",
+      "id,order_number,production_date,created_at,status,warehouse_id,cost_center_id,material_cost,conversion_cost,total_cost,output_cost,abnormal_loss_cost,notes,completed_at,reversed_at,reversal_reason,revision_count,last_edited_at,last_edit_reason",
     )
     .order("created_at", { ascending: false })
     .limit(250);

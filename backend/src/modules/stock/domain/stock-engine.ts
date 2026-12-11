@@ -113,16 +113,23 @@ export class StockEngine {
       val1 = val0 + roundN(a.signedQty * eff, 2);
       txCost = incomingCost ?? 0;
     } else {
+      const isExactReversalSource =
+        a.sourceType === "purchase_invoice_edit_reversal" ||
+        a.sourceType === "production_order_edit_reversal" ||
+        a.sourceType === "production_reversal_output";
       const requestedReversalCost =
-        a.sourceType === "purchase_invoice_edit_reversal" &&
+        isExactReversalSource &&
         a.unitCost !== null &&
-        (qty1 <= 0 || val0 >= roundN(Math.abs(a.signedQty) * a.unitCost, 2))
+        (qty1 <= 0 || val0 + 0.02 >= roundN(Math.abs(a.signedQty) * a.unitCost, 2))
           ? a.unitCost
           : null;
       if (requestedReversalCost !== null) outCost = requestedReversalCost;
       else if (qty0 > 0) outCost = roundN(val0 / qty0, 4);
       else outCost = (await this.stockRepo.productCostPrice(tx, a.productId, a.warehouseId)) ?? 0;
       val1 = val0 - roundN(Math.abs(a.signedQty) * (outCost ?? 0), 2);
+      if (requestedReversalCost !== null && qty1 > 0 && val1 < 0 && val1 >= -0.02) {
+        val1 = 0;
+      }
       txCost = outCost ?? 0;
     }
 

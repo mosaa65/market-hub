@@ -68,6 +68,17 @@ export const createProductionOrderSchema = z.object({
 
 export class CreateProductionOrderDto extends createZodDto(createProductionOrderSchema) {}
 
+export const updateProductionOrderSchema = createProductionOrderSchema.extend({
+  editReason: z
+    .string()
+    .trim()
+    .min(3, { message: "يجب كتابة سبب واضح للتعديل (٣ أحرف على الأقل)" })
+    .max(500, { message: "سبب التعديل طويل جداً" }),
+  expectedRevision: z.number().int().min(1).optional(),
+});
+
+export class UpdateProductionOrderDto extends createZodDto(updateProductionOrderSchema) {}
+
 export const reverseProductionOrderSchema = z.object({
   orderId: z.string().uuid({ message: "معرف أمر الإنتاج مطلوب" }),
   reason: z.string().min(1, { message: "سبب عكس أمر الإنتاج مطلوب" }),

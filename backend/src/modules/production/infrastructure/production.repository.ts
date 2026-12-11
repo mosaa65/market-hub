@@ -505,6 +505,13 @@ export class ProductionRepository {
       `INSERT INTO public.product_batches
          (product_id, warehouse_id, batch_number, expiry_date, quantity, unit_cost, note, created_by)
        VALUES ($1::uuid, $2::uuid, $3, $4::date, $5::numeric, $6::numeric, $7, $8::uuid)
+       ON CONFLICT (product_id, warehouse_id, batch_number)
+       DO UPDATE SET
+         quantity = round(public.product_batches.quantity + EXCLUDED.quantity, 3),
+         expiry_date = COALESCE(EXCLUDED.expiry_date, public.product_batches.expiry_date),
+         unit_cost = EXCLUDED.unit_cost,
+         note = EXCLUDED.note,
+         updated_at = now()
        RETURNING id::text AS id`,
       [
         args.productId,
@@ -518,6 +525,18 @@ export class ProductionRepository {
       ],
     );
     return rows[0].id;
+  }
+
+  async findDefaultMassUomId(tx: PoolClient): Promise<string | null> {
+    const { rows } = await tx.query<{ id: string }>(
+      `SELECT id::text
+         FROM public.units
+        WHERE dimension_code = 'MASS'
+        ORDER BY CASE WHEN lower(short_name) IN ('kg', 'كجم', 'كيلوجرام') THEN 0 ELSE 1 END,
+                 id
+        LIMIT 1`,
+    );
+    return rows[0]?.id ?? null;
   }
 
   async lockProductionOrder(tx: PoolClient, orderId: string): Promise<ProductionOrderRow | null> {
@@ -777,5 +796,812 @@ export class ProductionRepository {
         allocation_basis: "RELATIVE_SALES_VALUE",
       },
     };
+  }
+
+  // ── Production Order Editing & Revision Tracking ───────────────────────────
+
+  async lockProductionOrderForEdit(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      order_number: string;
+      status: string;
+      warehouse_id: string;
+      cost_center_id: string | null;
+      production_date: string;
+      material_cost: string;
+      conversion_cost: string;
+      total_cost: string;
+      output_cost: string;
+      abnormal_loss_cost: string;
+      notes: string | null;
+      completed_at: string | null;
+      created_at: string;
+      revision_count: number;
+      last_edited_at: string | null;
+      last_edited_by: string | null;
+      last_edit_reason: string | null;
+    }>(
+      `SELECT o.id::text,
+              o.order_number,
+              o.status,
+              o.warehouse_id::text,
+              o.cost_center_id::text,
+              o.production_date::text,
+              coalesce(o.material_cost, 0)::text AS material_cost,
+              coalesce(o.conversion_cost, 0)::text AS conversion_cost,
+              coalesce(o.total_cost, 0)::text AS total_cost,
+              coalesce(o.output_cost, 0)::text AS output_cost,
+              coalesce(o.abnormal_loss_cost, 0)::text AS abnormal_loss_cost,
+              o.notes,
+              o.completed_at::text,
+              o.created_at::text,
+              coalesce(o.revision_count, 1)::int AS revision_count,
+              o.last_edited_at::text,
+              o.last_edited_by::text,
+              o.last_edit_reason
+         FROM public.production_orders o
+        WHERE o.id = $1::uuid
+        FOR UPDATE`,
+      [orderId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async getOrderMaterialsSnapshot(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      product_id: string;
+      product_name: string | null;
+      entered_quantity: string;
+      uom_id: string | null;
+      base_uom_id: string | null;
+      uom_conversion_factor: string;
+      base_quantity: string;
+      mass_kg: string | null;
+      unit_cost: string;
+      total_cost: string;
+      inventory_account_code: string;
+      stock_movement_id: string | null;
+      batches: Array<{
+        batch_id: string;
+        batch_number: string;
+        expiry_date: string | null;
+        current_quantity: number;
+        base_quantity: number;
+      }>;
+    }>(
+      `SELECT m.id::text,
+              m.product_id::text,
+              coalesce(p.name_ar, p.name) AS product_name,
+              m.entered_quantity::text,
+              m.uom_id::text,
+              m.base_uom_id::text,
+              m.uom_conversion_factor::text,
+              m.base_quantity::text,
+              m.mass_kg::text,
+              m.unit_cost::text,
+              m.total_cost::text,
+              m.inventory_account_code,
+              m.stock_movement_id::text,
+              coalesce((
+                SELECT jsonb_agg(
+                  jsonb_build_object(
+                    'batch_id', a.batch_id::text,
+                    'batch_number', pb.batch_number,
+                    'expiry_date', pb.expiry_date::text,
+                    'current_quantity', pb.quantity::numeric,
+                    'base_quantity', a.base_quantity::numeric
+                  )
+                  ORDER BY pb.expiry_date ASC NULLS LAST, pb.created_at ASC
+                )
+                  FROM public.production_order_batch_allocations a
+                  JOIN public.product_batches pb ON pb.id = a.batch_id
+                 WHERE a.material_id = m.id
+              ), '[]'::jsonb) AS batches
+         FROM public.production_order_materials m
+         JOIN public.products p ON p.id = m.product_id
+        WHERE m.production_order_id = $1::uuid
+        ORDER BY m.created_at ASC, m.id ASC`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async getOrderOutputsSnapshot(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      product_id: string;
+      product_name: string | null;
+      item_class: string | null;
+      entered_quantity: string;
+      uom_id: string | null;
+      base_uom_id: string | null;
+      uom_conversion_factor: string;
+      base_quantity: string;
+      mass_kg: string | null;
+      allocation_value_per_base: string;
+      allocated_cost: string;
+      actual_stock_cost: string;
+      unit_cost: string;
+      inventory_account_code: string;
+      batch_id: string | null;
+      batch_number: string | null;
+      expiry_date: string | null;
+      stock_movement_id: string | null;
+    }>(
+      `SELECT o.id::text,
+              o.product_id::text,
+              coalesce(p.name_ar, p.name) AS product_name,
+              p.item_class,
+              o.entered_quantity::text,
+              o.uom_id::text,
+              o.base_uom_id::text,
+              o.uom_conversion_factor::text,
+              o.base_quantity::text,
+              o.mass_kg::text,
+              o.allocation_value_per_base::text,
+              o.allocated_cost::text,
+              o.actual_stock_cost::text,
+              o.unit_cost::text,
+              o.inventory_account_code,
+              o.batch_id::text,
+              o.batch_number,
+              o.expiry_date::text,
+              o.stock_movement_id::text
+         FROM public.production_order_outputs o
+         JOIN public.products p ON p.id = o.product_id
+        WHERE o.production_order_id = $1::uuid
+        ORDER BY o.created_at ASC, o.id ASC`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async getOrderAllocationsSnapshot(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      expense_line_id: string;
+      expense_entry_id: string;
+      category_id: string | null;
+      category_name: string | null;
+      reference: string | null;
+      expense_date: string | null;
+      account_code: string;
+      account_name_ar: string | null;
+      description: string | null;
+      net_amount: string;
+      available_amount: string;
+      amount: string;
+      allocation_basis: string;
+      note: string | null;
+      journal_entry_id: string | null;
+      is_direct_cost: boolean;
+      vessel_account_code: string | null;
+      cashbox_id: string | null;
+      bank_account_id: string | null;
+      payment_method_id: string | null;
+      payment_method: string | null;
+    }>(
+      `SELECT ca.id::text,
+              ca.expense_line_id::text,
+              ca.expense_entry_id::text,
+              el.category_id::text,
+              coalesce(ec.name_ar, ec.name) AS category_name,
+              ee.reference,
+              ee.expense_date::text,
+              ca.expense_account_code AS account_code,
+              coalesce(acc.name_ar, acc.name) AS account_name_ar,
+              coalesce(el.description, ee.description) AS description,
+              coalesce(el.net_amount, ca.amount)::text AS net_amount,
+              greatest(
+                round(coalesce(el.net_amount, 0) + CASE WHEN coalesce(ee.tax_recoverable, false) THEN 0 ELSE coalesce(el.tax_amount, 0) END, 2)
+                - coalesce((
+                    SELECT sum(pa.amount)
+                      FROM public.production_order_cost_allocations pa
+                      JOIN public.production_orders po ON po.id = pa.production_order_id
+                     WHERE pa.expense_line_id = ca.expense_line_id AND po.status <> 'REVERSED'
+                  ), 0),
+                0
+              )::text AS available_amount,
+              ca.amount::text,
+              ca.allocation_basis,
+              ca.note,
+              ca.journal_entry_id::text,
+              EXISTS (
+                SELECT 1
+                  FROM public.journal_entries dcje
+                 WHERE dcje.source_type = 'production_direct_cost_payment'
+                   AND dcje.source_id = ee.id
+                   AND dcje.status <> 'REVERSED'
+              ) AS is_direct_cost,
+              vessel.vessel_account_code,
+              vessel.cashbox_id::text,
+              vessel.bank_account_id::text,
+              vessel.payment_method_id,
+              vessel.payment_method
+         FROM public.production_order_cost_allocations ca
+         LEFT JOIN public.expense_entries ee ON ee.id = ca.expense_entry_id
+         LEFT JOIN public.expense_lines el ON el.id = ca.expense_line_id
+         LEFT JOIN public.expense_categories ec ON ec.id = el.category_id
+         LEFT JOIN public.accounts acc ON acc.code = ca.expense_account_code
+         LEFT JOIN LATERAL (
+           SELECT va.code::text AS vessel_account_code,
+                  cb.id AS cashbox_id,
+                  ba.id AS bank_account_id,
+                  pm.id AS payment_method_id,
+                  CASE
+                    WHEN ba.id IS NOT NULL THEN 'bank_transfer'
+                    WHEN pm.id IS NOT NULL THEN coalesce(pm.method_type::text, 'cash')
+                    ELSE 'cash'
+                  END AS payment_method
+             FROM public.journal_entries dcje
+             JOIN public.journal_lines dcl ON dcl.entry_id = dcje.id AND dcl.credit > 0
+             JOIN public.accounts va ON va.id = dcl.account_id
+             LEFT JOIN public.cashboxes cb ON cb.account_id = va.id AND cb.is_active = true
+             LEFT JOIN public.company_bank_accounts ba ON ba.account_id = va.id AND ba.is_active = true
+             LEFT JOIN public.payment_methods pm ON pm.account_id = va.id AND pm.is_active = true
+            WHERE dcje.source_type = 'production_direct_cost_payment'
+              AND dcje.source_id = ee.id
+              AND dcje.status <> 'REVERSED'
+            ORDER BY dcl.id ASC
+            LIMIT 1
+         ) vessel ON true
+        WHERE ca.production_order_id = $1::uuid
+        ORDER BY ca.created_at ASC, ca.id ASC`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async getOrderLossesSnapshot(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      loss_type: "NORMAL" | "ABNORMAL";
+      quantity: string;
+      uom_id: string | null;
+      uom: string | null;
+      mass_kg: string;
+      reason: string;
+    }>(
+      `SELECT l.id::text,
+              l.loss_type,
+              l.quantity::text,
+              l.uom_id::text,
+              u.short_name AS uom,
+              l.mass_kg::text,
+              l.reason
+         FROM public.production_order_losses l
+         LEFT JOIN public.units u ON u.id = l.uom_id
+        WHERE l.production_order_id = $1::uuid
+        ORDER BY l.created_at ASC, l.id ASC`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async getOrderJournalsSnapshot(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      entry_number: string;
+      entry_date: string;
+      memo: string;
+      source_type: string;
+      status: string;
+    }>(
+      `SELECT DISTINCT je.id::text, je.entry_number, je.entry_date::text, je.memo, je.source_type, je.status, je.created_at
+         FROM public.journal_entries je
+        WHERE (je.source_type IN ('production_order', 'production_material_issue', 'production_completion')
+               AND je.source_id = $1::uuid)
+           OR je.id IN (
+                SELECT a.journal_entry_id
+                  FROM public.production_order_cost_allocations a
+                 WHERE a.production_order_id = $1::uuid
+                   AND a.journal_entry_id IS NOT NULL
+              )
+           OR (je.source_type = 'production_direct_cost_payment'
+               AND je.source_id IN (
+                 SELECT a.expense_entry_id
+                   FROM public.production_order_cost_allocations a
+                  WHERE a.production_order_id = $1::uuid
+               ))
+        ORDER BY je.created_at ASC, je.id ASC`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async checkProductionOrderBlockers(
+    tx: PoolClient,
+    orderId: string,
+    header: {
+      status: string;
+      production_date: string;
+      warehouse_id: string;
+      completed_at: string | null;
+    },
+  ): Promise<string[]> {
+    const blockers: string[] = [];
+
+    if (header.status !== "POSTED" || !header.completed_at) {
+      blockers.push(
+        "لا يمكن تعديل أمر إنتاج مسودة أو ملغى أو معكوس — التعديل مسموح للتشغيلات المرحّلة فقط",
+      );
+      return blockers;
+    }
+
+    const { rows: periodRows } = await tx.query<{ status: string | null }>(
+      `SELECT status::text
+         FROM public.fiscal_periods
+        WHERE $1::date BETWEEN start_date AND end_date
+        LIMIT 1`,
+      [header.production_date],
+    );
+    if (periodRows[0]?.status === "CLOSED") {
+      blockers.push(`الفترة المالية لتاريخ التشغيلة (${header.production_date}) مقفلة`);
+    }
+
+    // ١. منع تعديل تشغيلة قديمة كانت تضم نفس الصنف كمادة وناتج معاً
+    const { rows: selfRefRows } = await tx.query<{ name: string | null }>(
+      `SELECT coalesce(p.name_ar, p.name) AS name
+         FROM public.production_order_materials m
+         JOIN public.production_order_outputs o
+           ON o.production_order_id = m.production_order_id
+          AND o.product_id = m.product_id
+         JOIN public.products p ON p.id = m.product_id
+        WHERE m.production_order_id = $1::uuid
+        LIMIT 1`,
+      [orderId],
+    );
+    if (selfRefRows[0]) {
+      blockers.push(
+        `لا يمكن تعديل تشغيلة تعيد إنتاج الصنف نفسه المستخدم كمدخل (${selfRefRows[0].name ?? ""})`,
+      );
+    }
+
+    // ٢. فحص النواتج: وجود حركة مخزنية موثقة، عدم وجود استخدام لاحق، وكفاية الرصيد الحالي والدفعات
+    const { rows: outputChecks } = await tx.query<{
+      output_id: string;
+      product_id: string;
+      product_name: string | null;
+      base_quantity: string;
+      stock_movement_id: string | null;
+      batch_id: string | null;
+      batch_number: string | null;
+      batch_qty: string | null;
+      batch_used_cnt: string;
+      has_downstream: boolean;
+    }>(
+      `SELECT o.id::text AS output_id,
+              o.product_id::text,
+              coalesce(p.name_ar, p.name) AS product_name,
+              o.base_quantity::text,
+              o.stock_movement_id::text,
+              o.batch_id::text,
+              o.batch_number,
+              pb.quantity::text AS batch_qty,
+              CASE WHEN o.batch_id IS NULL THEN '0' ELSE (
+                (SELECT count(*) FROM public.sales_invoice_item_batch_allocations sba WHERE sba.batch_id = o.batch_id)
+                +
+                (SELECT count(*) FROM public.production_order_batch_allocations pba WHERE pba.batch_id = o.batch_id)
+              )::text END AS batch_used_cnt,
+              EXISTS (
+                SELECT 1 FROM public.stock_movements sm
+                 WHERE sm.product_id = o.product_id
+                   AND sm.warehouse_id = $2::uuid
+                   AND sm.owner_type = 'COMPANY'
+                   AND sm.owner_id IS NULL
+                   AND sm.created_at > $3::timestamptz
+                   AND NOT (sm.source_type IN ('production_output', 'production_reversal_output') AND sm.source_id = o.id)
+                   AND NOT (sm.source_type IN ('production_order_superseded', 'production_order_edit_reversal') AND sm.production_order_id = $1::uuid)
+              ) AS has_downstream
+         FROM public.production_order_outputs o
+         JOIN public.products p ON p.id = o.product_id
+         LEFT JOIN public.product_batches pb ON pb.id = o.batch_id
+        WHERE o.production_order_id = $1::uuid`,
+      [orderId, header.warehouse_id, header.completed_at],
+    );
+
+    const missingOutMov = outputChecks.some(
+      (o) => Number(o.base_quantity) > 0 && !o.stock_movement_id,
+    );
+    if (missingOutMov) {
+      blockers.push("بعض نواتج التشغيلة لا تملك حركة مخزون موثقة ولا يمكن عكسها بأمان");
+    }
+
+    for (const o of outputChecks) {
+      if (o.has_downstream) {
+        blockers.push(
+          `تم تسجيل حركات مخزنية لاحقة على الناتج (${o.product_name ?? o.product_id}) بعد ترحيل التشغيلة`,
+        );
+        break;
+      }
+      if (
+        o.batch_id &&
+        (Number(o.batch_used_cnt) > 0 || Number(o.batch_qty ?? 0) + 0.0005 < Number(o.base_quantity))
+      ) {
+        blockers.push(
+          `تم صرف أو بيع أو تخصيص جزء من دفعة الناتج (${o.batch_number ?? o.batch_id}) بعد الترحيل`,
+        );
+        break;
+      }
+    }
+
+    const { rows: outputStockSums } = await tx.query<{
+      product_id: string;
+      product_name: string | null;
+      required_qty: string;
+      available_qty: string;
+    }>(
+      `SELECT o.product_id::text,
+              coalesce(p.name_ar, p.name) AS product_name,
+              sum(o.base_quantity)::text AS required_qty,
+              coalesce(inv.quantity, 0)::text AS available_qty
+         FROM public.production_order_outputs o
+         JOIN public.products p ON p.id = o.product_id
+         LEFT JOIN public.inventory inv
+           ON inv.product_id = o.product_id
+          AND inv.warehouse_id = $2::uuid
+          AND inv.owner_type = 'COMPANY'
+          AND inv.owner_id IS NULL
+        WHERE o.production_order_id = $1::uuid
+        GROUP BY o.product_id, coalesce(p.name_ar, p.name), inv.quantity`,
+      [orderId, header.warehouse_id],
+    );
+    for (const row of outputStockSums) {
+      if (Number(row.available_qty) + 0.0005 < Number(row.required_qty)) {
+        blockers.push(
+          `الرصيد المتاح في المستودع للناتج (${row.product_name ?? row.product_id}) أقل من الكمية المنتجة ولا يمكن عكسه`,
+        );
+        break;
+      }
+    }
+
+    // ٣. فحص سلامة المواد الخام وحركاتها ودفعاتها
+    const { rows: missingMatMov } = await tx.query<{ cnt: string }>(
+      `SELECT count(*)::text AS cnt
+         FROM public.production_order_materials m
+        WHERE m.production_order_id = $1::uuid
+          AND m.base_quantity > 0
+          AND m.stock_movement_id IS NULL`,
+      [orderId],
+    );
+    if (Number(missingMatMov[0]?.cnt ?? 0) > 0) {
+      blockers.push("بعض المواد المصروفة في التشغيلة لا تملك حركة مخزون موثقة");
+    }
+
+    // ٤. فحص المصروفات والتكاليف المباشرة المرتبطة
+    const { rows: directCostConflicts } = await tx.query<{
+      reference: string | null;
+      status: string;
+      shared_count: string;
+      external_payment_count: string;
+    }>(
+      `SELECT DISTINCT ee.reference,
+              ee.status::text AS status,
+              (SELECT count(*)
+                 FROM public.production_order_cost_allocations pa2
+                 JOIN public.production_orders po2 ON po2.id = pa2.production_order_id
+                WHERE pa2.expense_entry_id = ee.id
+                  AND pa2.production_order_id <> $1::uuid
+                  AND po2.status <> 'REVERSED')::text AS shared_count,
+              (SELECT count(*)
+                 FROM public.expense_payments ep
+                WHERE ep.entry_id = ee.id)::text AS external_payment_count
+         FROM public.production_order_cost_allocations ca
+         JOIN public.expense_entries ee ON ee.id = ca.expense_entry_id
+        WHERE ca.production_order_id = $1::uuid
+          AND EXISTS (
+            SELECT 1 FROM public.journal_entries dcje
+             WHERE dcje.source_type = 'production_direct_cost_payment'
+               AND dcje.source_id = ee.id
+               AND dcje.status <> 'REVERSED'
+          )`,
+      [orderId],
+    );
+    for (const dc of directCostConflicts) {
+      if (Number(dc.shared_count) > 0) {
+        blockers.push(
+          `التكلفة المباشرة (${dc.reference ?? ""}) محمّلة أيضاً على تشغيلة إنتاج أخرى ولا يمكن تعديلها من هنا`,
+        );
+        break;
+      }
+      if (Number(dc.external_payment_count) > 0) {
+        blockers.push(`التكلفة المباشرة (${dc.reference ?? ""}) تحتوي على سندات سداد خارجية`);
+        break;
+      }
+      if (["REVERSED", "CANCELLED"].includes(dc.status)) {
+        blockers.push(`التكلفة المباشرة (${dc.reference ?? ""}) معكوسة أو ملغاة`);
+        break;
+      }
+    }
+
+    const { rows: badExtExpenses } = await tx.query<{ reference: string | null }>(
+      `SELECT ee.reference
+         FROM public.production_order_cost_allocations ca
+         JOIN public.expense_entries ee ON ee.id = ca.expense_entry_id
+        WHERE ca.production_order_id = $1::uuid
+          AND ee.status::text IN ('REVERSED', 'CANCELLED')
+        LIMIT 1`,
+      [orderId],
+    );
+    if (badExtExpenses[0]) {
+      blockers.push(
+        `المصروف المحمّل (${badExtExpenses[0].reference ?? ""}) معكوس أو ملغى ولا يمكن إعادة تحميله`,
+      );
+    }
+
+    return blockers;
+  }
+
+  async findAllOrderJournalEntriesToReverse(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      entry_date: string;
+      source_type: string | null;
+      source_id: string | null;
+    }>(
+      `SELECT DISTINCT je.id::text, je.entry_date::text, je.source_type, je.source_id::text, je.created_at
+         FROM public.journal_entries je
+        WHERE je.status = 'POSTED'
+          AND je.reverses_id IS NULL
+          AND (
+            (je.source_type IN ('production_order', 'production_material_issue', 'production_completion')
+             AND je.source_id = $1::uuid)
+            OR je.id IN (
+                 SELECT ca.journal_entry_id
+                   FROM public.production_order_cost_allocations ca
+                  WHERE ca.production_order_id = $1::uuid
+                    AND ca.journal_entry_id IS NOT NULL
+               )
+            OR (je.source_type = 'production_expense_allocation'
+                AND je.source_id IN (
+                  SELECT ca.id FROM public.production_order_cost_allocations ca WHERE ca.production_order_id = $1::uuid
+                ))
+          )
+        ORDER BY je.created_at DESC, je.id DESC`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async findInlineDirectCostEntries(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      expense_entry_id: string;
+      reference: string | null;
+      je_id: string;
+      je_date: string;
+    }>(
+      `SELECT DISTINCT ee.id::text AS expense_entry_id,
+              ee.reference,
+              dcje.id::text AS je_id,
+              dcje.entry_date::text AS je_date
+         FROM public.production_order_cost_allocations ca
+         JOIN public.expense_entries ee ON ee.id = ca.expense_entry_id
+         JOIN public.journal_entries dcje
+           ON dcje.source_type = 'production_direct_cost_payment'
+          AND dcje.source_id = ee.id
+          AND dcje.status = 'POSTED'
+          AND dcje.reverses_id IS NULL
+        WHERE ca.production_order_id = $1::uuid`,
+      [orderId],
+    );
+    return rows;
+  }
+
+  async markProductionMovementsSuperseded(
+    tx: PoolClient,
+    orderId: string,
+    movementIds: string[],
+  ): Promise<void> {
+    if (movementIds.length === 0) return;
+    await tx.query("SELECT set_config('app.stock_engine', 'on', true)");
+    try {
+      await tx.query(
+        `UPDATE public.stock_movements
+            SET source_type = 'production_order_superseded'
+          WHERE id = ANY($1::uuid[])
+            AND source_type IN ('production_material', 'production_output')`,
+        [movementIds],
+      );
+      await tx.query(
+        `UPDATE public.stock_movements
+            SET production_order_id = coalesce(production_order_id, $1::uuid)
+          WHERE id = ANY($2::uuid[])`,
+        [orderId, movementIds],
+      );
+    } finally {
+      await tx.query("SELECT set_config('app.stock_engine', 'off', true)");
+    }
+  }
+
+  async restoreBatchesAndDeleteOrderDetails(tx: PoolClient, orderId: string): Promise<void> {
+    // ١. استرجاع دفعات المواد المستهلكة
+    const { rows: matBatchAllocs } = await tx.query<{ batch_id: string; base_quantity: string }>(
+      `SELECT a.batch_id::text, a.base_quantity::text
+         FROM public.production_order_batch_allocations a
+         JOIN public.production_order_materials m ON m.id = a.material_id
+         JOIN public.product_batches pb ON pb.id = a.batch_id
+        WHERE m.production_order_id = $1::uuid
+        FOR UPDATE OF pb`,
+      [orderId],
+    );
+    for (const alloc of matBatchAllocs) {
+      await tx.query(
+        `UPDATE public.product_batches
+            SET quantity = round(quantity + $2::numeric, 3),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [alloc.batch_id, alloc.base_quantity],
+      );
+    }
+
+    // ٢. خصم دفعات النواتج المنتجة مسبقاً
+    const { rows: outBatches } = await tx.query<{ batch_id: string; base_quantity: string }>(
+      `SELECT o.batch_id::text, o.base_quantity::text
+         FROM public.production_order_outputs o
+         JOIN public.product_batches pb ON pb.id = o.batch_id
+        WHERE o.production_order_id = $1::uuid
+          AND o.batch_id IS NOT NULL
+        FOR UPDATE OF pb`,
+      [orderId],
+    );
+    for (const ob of outBatches) {
+      await tx.query(
+        `UPDATE public.product_batches
+            SET quantity = GREATEST(0, round(quantity - $2::numeric, 3)),
+                updated_at = now()
+          WHERE id = $1::uuid`,
+        [ob.batch_id, ob.base_quantity],
+      );
+    }
+
+    // ٣. حذف السطور والتخصيصات تحت الحارس المعاملاتي
+    await tx.query(
+      `DELETE FROM public.production_order_batch_allocations a
+        USING public.production_order_materials m
+        WHERE a.material_id = m.id
+          AND m.production_order_id = $1::uuid`,
+      [orderId],
+    );
+    await tx.query(
+      "DELETE FROM public.production_order_cost_allocations WHERE production_order_id = $1::uuid",
+      [orderId],
+    );
+    await tx.query(
+      "DELETE FROM public.production_order_losses WHERE production_order_id = $1::uuid",
+      [orderId],
+    );
+    await tx.query(
+      "DELETE FROM public.production_order_materials WHERE production_order_id = $1::uuid",
+      [orderId],
+    );
+    await tx.query(
+      "DELETE FROM public.production_order_outputs WHERE production_order_id = $1::uuid",
+      [orderId],
+    );
+  }
+
+  async markDirectCostExpensesReversed(tx: PoolClient, expenseEntryIds: string[]): Promise<void> {
+    if (expenseEntryIds.length === 0) return;
+    await tx.query(
+      `UPDATE public.expense_entries
+          SET status = 'REVERSED'::public.expense_status,
+              paid_amount = 0,
+              updated_at = now()
+        WHERE id = ANY($1::uuid[])`,
+      [expenseEntryIds],
+    );
+  }
+
+  async updateOrderHeaderForEdit(
+    tx: PoolClient,
+    args: {
+      orderId: string;
+      warehouseId: string;
+      costCenterId: string | null;
+      productionDate: string;
+      notes: string | null;
+      revisionCount: number;
+      editedBy: string;
+      editReason: string;
+    },
+  ): Promise<void> {
+    await tx.query(
+      `UPDATE public.production_orders
+          SET warehouse_id = $2::uuid,
+              cost_center_id = $3::uuid,
+              production_date = $4::date,
+              notes = $5,
+              revision_count = $6::int,
+              last_edited_at = now(),
+              last_edited_by = $7::uuid,
+              last_edit_reason = $8,
+              updated_at = now()
+        WHERE id = $1::uuid`,
+      [
+        args.orderId,
+        args.warehouseId,
+        args.costCenterId,
+        args.productionDate,
+        args.notes,
+        args.revisionCount,
+        args.editedBy,
+        args.editReason,
+      ],
+    );
+  }
+
+  async insertOrderRevision(
+    tx: PoolClient,
+    args: {
+      documentId: string;
+      documentNumber: string;
+      revisionNumber: number;
+      editReason: string;
+      editedBy: string;
+      beforeSnapshot: Record<string, unknown>;
+      afterSnapshot: Record<string, unknown>;
+      reversedJournalEntryId: string | null;
+      newJournalEntryId: string | null;
+    },
+  ): Promise<string> {
+    const { rows } = await tx.query<{ id: string }>(
+      `INSERT INTO public.invoice_revisions
+         (document_type, document_id, document_number, revision_number, edit_reason, edited_by,
+          before_snapshot, after_snapshot, reversed_journal_entry_id, new_journal_entry_id)
+       VALUES ('production_order', $1::uuid, $2, $3::int, $4, $5::uuid, $6::jsonb, $7::jsonb, $8::uuid, $9::uuid)
+       RETURNING id::text AS id`,
+      [
+        args.documentId,
+        args.documentNumber,
+        args.revisionNumber,
+        args.editReason,
+        args.editedBy,
+        JSON.stringify(args.beforeSnapshot),
+        JSON.stringify(args.afterSnapshot),
+        args.reversedJournalEntryId,
+        args.newJournalEntryId,
+      ],
+    );
+    return rows[0].id;
+  }
+
+  async getOrderRevisions(tx: PoolClient, orderId: string) {
+    const { rows } = await tx.query<{
+      id: string;
+      document_type: string;
+      document_id: string;
+      document_number: string;
+      revision_number: number;
+      edit_reason: string;
+      edited_by: string | null;
+      edited_by_name: string | null;
+      edited_at: string;
+      before_snapshot: Record<string, unknown>;
+      after_snapshot: Record<string, unknown>;
+      reversed_journal_entry_id: string | null;
+      new_journal_entry_id: string | null;
+    }>(
+      `SELECT r.id::text,
+              r.document_type,
+              r.document_id::text,
+              r.document_number,
+              r.revision_number,
+              r.edit_reason,
+              r.edited_by::text,
+              coalesce(nullif(trim(p.full_name), ''), r.edited_by::text) AS edited_by_name,
+              r.edited_at::text,
+              r.before_snapshot,
+              r.after_snapshot,
+              r.reversed_journal_entry_id::text,
+              r.new_journal_entry_id::text
+         FROM public.invoice_revisions r
+         LEFT JOIN public.profiles p ON p.id = r.edited_by
+        WHERE r.document_type = 'production_order'
+          AND r.document_id = $1::uuid
+        ORDER BY r.revision_number DESC`,
+      [orderId],
+    );
+    return rows;
   }
 }

@@ -7,6 +7,7 @@ import {
   AuthorizationError,
   BusinessRuleError,
   NotFoundError,
+  ValidationError,
 } from "../../../core/errors/domain-error";
 import { IdentityRepository } from "../../identity/infrastructure/identity.repository";
 import { StockEngine } from "../../stock/domain/stock-engine";
@@ -18,6 +19,7 @@ import {
   CreateProductionOrderDto,
   ReverseProductionOrderDto,
   SmartManufactureDto,
+  UpdateProductionOrderDto,
 } from "../dto/production.dto";
 
 @Injectable()
@@ -39,6 +41,13 @@ export class ProductionService {
     throw new AuthorizationError("غير مصرح لك بإجراء أوامر الإنتاج والتصنيع");
   }
 
+  private async assertProductionEditRole(session: ServerSession, tx: any): Promise<void> {
+    for (const r of ["owner", "manager", "accountant"]) {
+      if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
+    }
+    throw new AuthorizationError("تعديل أوامر الإنتاج مسموح فقط للمالك أو المدير أو المحاسب");
+  }
+
   async getCostSources(session: ServerSession): Promise<any[]> {
     return this.txRunner.withTransaction(async (tx) => {
       await this.assertProductionRole(session, tx);
@@ -54,6 +63,742 @@ export class ProductionService {
       await this.assertProductionRole(session, tx);
       return this.productionRepo.getOrderCostDetail(tx, orderId);
     });
+  }
+
+  async getOrderEditContext(session: ServerSession, orderId: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertProductionEditRole(session, tx);
+
+      const header = await this.productionRepo.lockProductionOrderForEdit(tx, orderId);
+      if (!header) throw new NotFoundError("production order", orderId);
+
+      const [materials, outputs, allocations, losses, blockers, revisions] = await Promise.all([
+        this.productionRepo.getOrderMaterialsSnapshot(tx, orderId),
+        this.productionRepo.getOrderOutputsSnapshot(tx, orderId),
+        this.productionRepo.getOrderAllocationsSnapshot(tx, orderId),
+        this.productionRepo.getOrderLossesSnapshot(tx, orderId),
+        this.productionRepo.checkProductionOrderBlockers(tx, orderId, header),
+        this.productionRepo.getOrderRevisions(tx, orderId),
+      ]);
+
+      return {
+        order: header,
+        materials,
+        outputs,
+        allocations,
+        losses,
+        canEdit: blockers.length === 0,
+        blockers,
+        revisions,
+      };
+    });
+  }
+
+  async getOrderRevisions(session: ServerSession, orderId: string) {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertProductionRole(session, tx);
+      return this.productionRepo.getOrderRevisions(tx, orderId);
+    });
+  }
+
+  private async postProductionOrderBody(
+    tx: PoolClient,
+    session: ServerSession,
+    opts: {
+      orderId: string;
+      orderNumber: string;
+      warehouseId: string;
+      costCenterId: string | null;
+      productionDate: string;
+      input: Pick<
+        CreateProductionOrderDto,
+        "materials" | "outputs" | "expenses" | "directCosts" | "losses"
+      >;
+      revisionNumber?: number;
+    },
+  ): Promise<{
+    totalWip: number;
+    totalMaterialCost: number;
+    totalConversionCost: number;
+    outputCost: number;
+    newJournalEntryIds: string[];
+    completionJournalEntryId: string | null;
+  }> {
+    const { orderId, orderNumber, warehouseId, costCenterId, productionDate, input } = opts;
+    const revSuffix = opts.revisionNumber != null ? ` (مراجعة ${opts.revisionNumber})` : "";
+    const batchSettings = await this.productionRepo.loadBatchSettings(tx);
+    const newJournalEntryIds: string[] = [];
+    let completionJournalEntryId: string | null = null;
+
+    // ── 1. صرف المواد الخام واحتساب التكلفة الفعلية ──
+    let totalMaterialCost = 0;
+    let totalInputMass = 0;
+    const materialGroupTotals = new Map<string, number>();
+
+    for (const mat of input.materials) {
+      const product = await this.productionRepo.getProduct(tx, mat.product_id);
+      if (!product) throw new NotFoundError("product", mat.product_id);
+
+      if (
+        !product.item_class ||
+        !["RAW_MATERIAL", "PACKAGING"].includes(product.item_class) ||
+        product.item_nature === "SERVICE" ||
+        product.inventory_policy !== "TRACKED"
+      ) {
+        throw new BusinessRuleError(
+          `المادة ${product.name_ar ?? product.name} يجب أن تكون خاماً أو تعبئة مخزنية متتبعة للشركة`,
+        );
+      }
+      if (product.is_custody_item) {
+        throw new BusinessRuleError("مادة الأمر لا يمكن أن تكون صنف أمانة مملوكاً للعميل");
+      }
+      if (product.tracking === "SERIAL") {
+        throw new BusinessRuleError(
+          `التصنيع لا يدعم حالياً الصرف التسلسلي للصنف ${product.name_ar ?? product.id}`,
+        );
+      }
+
+      const baseQty = await this.productionRepo.toBaseUnits(
+        tx,
+        product.id,
+        mat.quantity,
+        mat.uom_id ?? null,
+      );
+      const factor = mat.quantity > 0 ? baseQty / mat.quantity : 1;
+      const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
+      if (product.item_class === "RAW_MATERIAL" && mass !== null) {
+        totalInputMass = roundN(totalInputMass + mass, 6);
+      }
+
+      // فحص الرصيد المتاح قبل الصرف
+      const beforeQty = await this.stockRepo.lockInventoryQty(tx, {
+        productId: product.id,
+        warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+      });
+      if (beforeQty < baseQty) {
+        throw new BusinessRuleError(
+          `رصيد المادة ${product.name_ar ?? product.id} غير كافٍ في المستودع: المطلوب ${baseQty.toFixed(3)} والمتاح ${beforeQty.toFixed(3)}`,
+        );
+      }
+
+      const materialId = await this.productionRepo.insertProductionMaterial(tx, {
+        orderId,
+        productId: product.id,
+        enteredQuantity: mat.quantity,
+        uomId: mat.uom_id ?? null,
+        baseUomId: product.base_uom_id ?? product.unit_id,
+        uomConversionFactor: factor,
+        baseQuantity: baseQty,
+        massKg: mass,
+        unitCost: 0,
+        totalCost: 0,
+        inventoryAccountCode: product.inventory_account_code || "1311",
+      });
+
+      // إدارة دفعات المواد
+      if (product.tracking === "BATCH") {
+        let remaining = baseQty;
+        if (mat.batch_id) {
+          const batch = await this.productionRepo.findBatchForProduct(tx, {
+            batchId: mat.batch_id,
+            productId: product.id,
+            warehouseId,
+          });
+          if (!batch) throw new BusinessRuleError("الدفعة المحددة لا تخص المادة أو المستودع");
+          if (
+            batchSettings.preventExpired &&
+            batch.expiryDate !== null &&
+            new Date(batch.expiryDate) <= new Date()
+          ) {
+            throw new BusinessRuleError(`لا يمكن صرف دفعة منتهية الصلاحية: ${batch.batchNumber}`);
+          }
+          if (batch.quantity < remaining) {
+            throw new BusinessRuleError(`رصيد الدفعة ${batch.batchNumber} غير كافٍ`);
+          }
+          await this.productionRepo.decrementBatch(tx, batch.id, remaining);
+          await this.productionRepo.insertBatchAllocation(tx, {
+            materialId,
+            batchId: batch.id,
+            baseQuantity: remaining,
+          });
+        } else {
+          const strategy = product.batch_dispatch_strategy ?? batchSettings.strategy;
+          if (strategy === "MANUAL") {
+            throw new BusinessRuleError(`حدد دفعة المادة ${product.name_ar} للصرف اليدوي`);
+          }
+          const candidates = await this.productionRepo.listCandidateBatches(tx, {
+            productId: product.id,
+            warehouseId,
+            strategy,
+            preventExpired: batchSettings.preventExpired,
+          });
+          for (const b of candidates) {
+            if (remaining <= 0) break;
+            const take = Math.min(b.quantity, remaining);
+            await this.productionRepo.decrementBatch(tx, b.id, take);
+            await this.productionRepo.insertBatchAllocation(tx, {
+              materialId,
+              batchId: b.id,
+              baseQuantity: take,
+            });
+            remaining = roundN(remaining - take, 3);
+          }
+          if (remaining > 0) {
+            throw new BusinessRuleError(
+              `رصيد الدفعات الصالحة غير كافٍ للمادة ${product.name_ar}`,
+            );
+          }
+        }
+      }
+
+      // خروج المادة من المخزون
+      await this.stockEngine.postStockDelta(tx, {
+        productId: product.id,
+        warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: -baseQty,
+        unitCost: null,
+        movementKind: "PRODUCTION",
+        sourceType: "production_material",
+        sourceId: materialId,
+        note: `صرف خامات لأمر إنتاج ${orderNumber}${revSuffix}`,
+        actorId: session.userId,
+        movementTypeLegacy: "production_out",
+      });
+
+      // قراءة التكلفة الفعلية المسجلة في حركة المخزون
+      const { rows: movRows } = await tx.query<{
+        id: string;
+        total_cost: string;
+        unit_cost: string;
+      }>(
+        `SELECT id::text, total_cost::text, unit_cost::text
+           FROM public.stock_movements
+          WHERE source_type = 'production_material' AND source_id = $1::uuid
+          ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [materialId],
+      );
+      let lineCost = movRows[0]?.total_cost ? Number(movRows[0].total_cost) : 0;
+      let lineUnitCost = movRows[0]?.unit_cost ? Number(movRows[0].unit_cost) : 0;
+      if (lineCost <= 0) {
+        const fallbackUnit =
+          (await this.stockRepo.productCostPrice(tx, product.id, warehouseId)) ?? 0;
+        lineCost = roundN(fallbackUnit * baseQty, 2);
+        lineUnitCost = fallbackUnit;
+      }
+
+      await this.productionRepo.updateMaterialCostAndMovement(
+        tx,
+        materialId,
+        movRows[0]?.id ?? materialId,
+        lineUnitCost,
+        lineCost,
+      );
+
+      totalMaterialCost = roundN(totalMaterialCost + lineCost, 2);
+      const invAccount = product.inventory_account_code || "1311";
+      materialGroupTotals.set(
+        invAccount,
+        roundN((materialGroupTotals.get(invAccount) ?? 0) + lineCost, 2),
+      );
+    }
+
+    // ── قيد صرف المواد: مدين WIP (1312) / دائن مخزون المواد (1311/1315) ──
+    if (totalMaterialCost > 0) {
+      const materialLines: Array<{
+        account_code: string;
+        debit?: number;
+        credit?: number;
+        memo: string;
+      }> = [
+        {
+          account_code: "1312", // مخزون إنتاج تحت التشغيل (WIP)
+          debit: totalMaterialCost,
+          memo: `مواد مصروفة للتشغيلة ${orderNumber}${revSuffix}`,
+        },
+      ];
+      for (const [code, amount] of materialGroupTotals.entries()) {
+        materialLines.push({
+          account_code: code, // e.g. 1311 for RAW_MATERIAL, 1315 for PACKAGING
+          credit: amount,
+          memo: `صرف مخزون للتشغيلة ${orderNumber}${revSuffix}`,
+        });
+      }
+      const matJe = await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `صرف مواد لتشغيلة إنتاج ${orderNumber}${revSuffix}`,
+        entryDate: productionDate,
+        sourceType: "production_material_issue",
+        sourceId: orderId,
+        isSystem: true,
+        lines: materialLines,
+      });
+      newJournalEntryIds.push(matJe.entryId);
+    }
+
+    // ── 2. رسملة وتحميل المصروفات وتكاليف التحويل (Conversion Costs) ──
+    let totalConversionCost = 0;
+    const mergedExpenses = [...(input.expenses ?? [])];
+
+    // معالجة التكاليف المباشرة إن وجدت
+    for (const dc of input.directCosts ?? []) {
+      const amount = roundN(Number(dc.amount), 2);
+      if (amount <= 0 || !dc.category_id) continue;
+
+      const { rows: catRows } = await tx.query<{
+        id: string;
+        label: string;
+        account_code: string;
+      }>(
+        `SELECT c.id::text AS id,
+                coalesce(nullif(btrim(c.name_ar), ''), c.name, a.name_ar) AS label,
+                a.code AS account_code
+           FROM public.expense_categories c
+           JOIN public.accounts a ON a.id = c.account_id
+          WHERE c.id = $1::uuid
+            AND c.is_active = true
+            AND a.costing_scope = 'MANUFACTURING'
+            AND a.code IN ('5251', '5252', '5253')
+            AND a.account_type::text = 'EXPENSE'
+            AND a.is_active = true
+            AND a.is_postable = true
+          LIMIT 1`,
+        [dc.category_id],
+      );
+      if (!catRows[0]) {
+        throw new BusinessRuleError(
+          "بند التكلفة المختار غير مؤهل للإنتاج أو غير مرتبط بحساب مصروف نشط",
+        );
+      }
+
+      const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
+      const entryDate = businessTodayKey();
+      const { rows: entryRows } = await tx.query<{ id: string }>(
+        `INSERT INTO public.expense_entries
+           (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,
+            cost_center_id, warehouse_id, description, note, total_amount, line_count, currency,
+            created_by, posted_by, posted_at)
+         VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
+                 'MANUAL'::public.expense_source_kind, 'NONE'::public.expense_payee_type, $2::date, $3::date,
+                 $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER',
+                 $9::uuid, $9::uuid, now())
+         RETURNING id::text AS id`,
+        [
+          entryNumber,
+          productionDate,
+          entryDate,
+          costCenterId,
+          warehouseId,
+          dc.description ?? `تكلفة تصنيع مباشرة لأمر ${orderNumber}${revSuffix}`,
+          dc.note ?? null,
+          String(amount),
+          session.userId,
+        ],
+      );
+      const entryId = entryRows[0].id;
+
+      const { rows: lineRows } = await tx.query<{ id: string }>(
+        `INSERT INTO public.expense_lines
+           (entry_id, line_no, category_id, description, quantity, unit_price, tax_rate, tax_amount, net_amount, gross_amount, cost_center_id)
+         VALUES ($1::uuid, 1, $2::uuid, $3, 1, $4::numeric, 0, 0, $4::numeric, $4::numeric, $5::uuid)
+         RETURNING id::text AS id`,
+        [
+          entryId,
+          dc.category_id,
+          dc.description ?? `تكلفة تصنيع مباشرة لأمر ${orderNumber}${revSuffix}`,
+          String(amount),
+          costCenterId ?? (dc as { cost_center_id?: string | null }).cost_center_id ?? null,
+        ],
+      );
+
+      const vesselAccountCode = await this.expensesRepo.resolveVesselAccountCode(tx, {
+        paymentMethodId: dc.payment_method_id ?? null,
+        bankAccountId: dc.bank_account_id ?? null,
+        cashboxId: dc.cashbox_id ?? null,
+      });
+      const dcPayJe = await this.accountingService.createJournalEntryInner(tx, session, {
+        memo: `صرف تكلفة إنتاج مباشرة لأمر ${orderNumber}${revSuffix}`,
+        entryDate: entryDate,
+        sourceType: "production_direct_cost_payment",
+        sourceId: entryId,
+        isSystem: true,
+        lines: [
+          {
+            account_code: "2221", // إقفال المصروف المستحق
+            debit: amount,
+            memo: `سداد تكلفة ${catRows[0].label} لأمر ${orderNumber}${revSuffix}`,
+          },
+          {
+            account_code: vesselAccountCode,
+            credit: amount,
+            memo: `صرف من ${vesselAccountCode}`,
+          },
+        ],
+      });
+      newJournalEntryIds.push(dcPayJe.entryId);
+
+      await tx.query(
+        `UPDATE public.expense_entries
+            SET paid_amount = $2::numeric,
+                status = public.expense_settlement_status(status, $2::numeric, total_amount)
+          WHERE id = $1::uuid`,
+        [entryId, String(amount)],
+      );
+
+      mergedExpenses.push({
+        expense_line_id: lineRows[0].id,
+        amount,
+        basis: dc.basis?.trim() || "تحميل مباشر على التشغيلة",
+        note: dc.note ?? null,
+      });
+    }
+
+    // رسملة كل بند مصروف وتحميله على أمر الإنتاج
+    for (const e of mergedExpenses) {
+      const line = await this.productionRepo.findExpenseLineForAllocation(tx, e.expense_line_id);
+      if (!line) throw new BusinessRuleError("بند المصروف المحدد غير موجود أو غير مؤهل للإنتاج");
+      if (!["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"].includes(line.status)) {
+        throw new BusinessRuleError("لا يمكن تحميل مصروف غير مرحّل على الإنتاج");
+      }
+      if (line.expenseDate > productionDate) {
+        throw new BusinessRuleError(
+          `تاريخ المصروف ${line.expenseDate} بعد تاريخ التشغيلة ${productionDate}`,
+        );
+      }
+      const lineCost = roundN(e.amount, 2);
+      if (lineCost <= 0) throw new BusinessRuleError("قيمة تحميل المصروف يجب أن تكون موجبة");
+      if (lineCost > roundN(line.availableAmount, 2) + 0.005) {
+        throw new BusinessRuleError(
+          `قيمة تحميل المصروف ${lineCost} تتجاوز المتاح ${line.availableAmount}`,
+        );
+      }
+
+      const allocationId = await this.productionRepo.insertCostAllocation(tx, {
+        orderId,
+        expenseLineId: line.lineId,
+        expenseEntryId: line.entryId,
+        costCenterId: costCenterId ?? line.costCenterId,
+        expenseAccountCode: line.accountCode,
+        amount: lineCost,
+        allocationBasis: (e.basis ?? "").trim() || "تحميل مباشر على التشغيلة",
+        note: e.note ?? null,
+        createdBy: session.userId,
+      });
+
+      const { entryId: allocJeId } = await this.accountingService.createJournalEntryInner(
+        tx,
+        session,
+        {
+          memo: `رسملة تكلفة إنتاج من المصروف ${line.entryReference ?? ""}${revSuffix}`,
+          entryDate: productionDate,
+          sourceType: "production_expense_allocation",
+          sourceId: allocationId,
+          isSystem: true,
+          lines: [
+            {
+              account_code: "1312",
+              debit: lineCost,
+              memo: `تحميل على تشغيلة ${orderNumber}${revSuffix}`,
+            },
+            {
+              account_code: line.accountCode,
+              credit: lineCost,
+              memo: "إعادة تصنيف مصروف إلى إنتاج",
+            },
+          ],
+        },
+      );
+      await this.productionRepo.updateAllocationJournal(tx, allocationId, allocJeId);
+      newJournalEntryIds.push(allocJeId);
+      totalConversionCost = roundN(totalConversionCost + lineCost, 2);
+    }
+
+    // ── 3. الفاقد (Losses) ──
+    let abnormalLossMass = 0;
+    let defaultMassUomId: string | null | undefined;
+    for (const l of input.losses ?? []) {
+      let mass = roundN(Number(l.quantity), 6);
+      let lossProduct = null;
+      if (l.product_id) {
+        lossProduct = await this.productionRepo.getProduct(tx, l.product_id);
+      }
+      if (l.mass_kg && l.mass_kg > 0) {
+        mass = roundN(l.mass_kg, 6);
+      } else if (lossProduct) {
+        const lossBase = await this.productionRepo.toBaseUnits(
+          tx,
+          lossProduct.id,
+          l.quantity,
+          null,
+        );
+        const lossM = await this.productionRepo.calculateMassKg(tx, lossProduct.id, lossBase);
+        if (lossM && lossM > 0) mass = lossM;
+      }
+
+      if (l.loss_type !== "NORMAL") {
+        abnormalLossMass = roundN(abnormalLossMass + mass, 6);
+      }
+
+      let lossUomId = l.uom_id ?? lossProduct?.base_uom_id ?? lossProduct?.unit_id ?? null;
+      if (!lossUomId) {
+        if (defaultMassUomId === undefined) {
+          defaultMassUomId = await this.productionRepo.findDefaultMassUomId(tx);
+        }
+        lossUomId = defaultMassUomId;
+      }
+
+      await this.productionRepo.insertProductionLoss(tx, {
+        orderId,
+        lossType: l.loss_type,
+        quantity: l.quantity,
+        uomId: lossUomId,
+        massKg: mass,
+        reason: l.reason,
+      });
+    }
+
+    // ── 4. حساب تكلفة التشغيل الكلية وميزان الكتلة وتوزيع التكلفة على المخرجات ──
+    const totalWip = roundN(totalMaterialCost + totalConversionCost, 2);
+    if (totalWip <= 0) {
+      throw new BusinessRuleError("لا يمكن إقفال تشغيلة بلا تكلفة مواد أو تحويل مسجلة");
+    }
+
+    let abnormalCost = 0;
+    if (abnormalLossMass > 0 && totalInputMass > 0) {
+      abnormalCost = roundN((totalWip * abnormalLossMass) / totalInputMass, 2);
+    }
+
+    const allocatableWip = roundN(totalWip - abnormalCost, 2);
+    let remainingWip = allocatableWip;
+
+    const preparedOutputs: Array<{
+      product: NonNullable<Awaited<ReturnType<ProductionRepository["getProduct"]>>>;
+      enteredQty: number;
+      uomId: string | null;
+      baseQty: number;
+      massKg: number | null;
+      factor: number;
+      allocWeight: number;
+      batchNumber: string | null;
+      expiryDate: string | null;
+    }> = [];
+
+    let totalAllocationWeight = 0;
+
+    for (let i = 0; i < input.outputs.length; i++) {
+      const out = input.outputs[i];
+      const product = await this.productionRepo.getProduct(tx, out.product_id);
+      if (!product) throw new NotFoundError("product", out.product_id);
+
+      if (
+        !product.item_class ||
+        !["FINISHED_GOOD", "BY_PRODUCT"].includes(product.item_class) ||
+        product.item_nature === "SERVICE" ||
+        product.inventory_policy !== "TRACKED"
+      ) {
+        throw new BusinessRuleError(
+          `الناتج ${product.name_ar ?? product.name} يجب أن يكون منتجاً تاماً أو ناتجاً جانبياً مخزنياً`,
+        );
+      }
+
+      const baseQty = await this.productionRepo.toBaseUnits(
+        tx,
+        product.id,
+        out.quantity,
+        out.uom_id ?? null,
+      );
+      const factor = out.quantity > 0 ? baseQty / out.quantity : 1;
+      const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
+
+      const unitValue =
+        out.allocation_value_per_base && out.allocation_value_per_base > 0
+          ? out.allocation_value_per_base
+          : 1;
+      const weight = roundN(baseQty * unitValue, 4);
+      totalAllocationWeight = roundN(totalAllocationWeight + weight, 4);
+
+      let batchNum = out.batch_number?.trim() || null;
+      if (product.tracking === "BATCH" && !batchNum) {
+        batchNum = `${orderNumber}-${String(i + 1).padStart(2, "0")}`;
+      }
+
+      preparedOutputs.push({
+        product,
+        enteredQty: out.quantity,
+        uomId: out.uom_id ?? null,
+        baseQty,
+        massKg: mass,
+        factor,
+        allocWeight: weight,
+        batchNumber: batchNum,
+        expiryDate: out.expiry_date ?? null,
+      });
+    }
+
+    // ── 5. توزيع التكلفة وتوريد النواتج للمخزون ──
+    let actualOutputTotal = 0;
+    const outputGroupTotals = new Map<string, number>();
+
+    for (let i = 0; i < preparedOutputs.length; i++) {
+      const po = preparedOutputs[i];
+      let allocated: number;
+      if (preparedOutputs.length === 1 || i === preparedOutputs.length - 1) {
+        allocated = remainingWip;
+      } else if (totalAllocationWeight > 0) {
+        allocated = roundN((allocatableWip * po.allocWeight) / totalAllocationWeight, 2);
+      } else {
+        allocated = roundN(allocatableWip / preparedOutputs.length, 2);
+      }
+      remainingWip = roundN(remainingWip - allocated, 2);
+      const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 4) : 0;
+
+      const outputId = await this.productionRepo.insertProductionOutput(tx, {
+        orderId,
+        productId: po.product.id,
+        enteredQuantity: po.enteredQty,
+        uomId: po.uomId,
+        baseUomId: po.product.base_uom_id ?? po.product.unit_id,
+        uomConversionFactor: po.factor,
+        baseQuantity: po.baseQty,
+        massKg: po.massKg,
+        allocationValuePerBase: po.allocWeight > 0 ? po.allocWeight / po.baseQty : 1,
+        allocatedCost: allocated,
+        unitCost,
+        inventoryAccountCode: po.product.inventory_account_code || "1313",
+        batchNumber: po.batchNumber,
+        expiryDate: po.expiryDate,
+      });
+
+      await this.stockEngine.postStockDelta(tx, {
+        productId: po.product.id,
+        warehouseId,
+        ownerType: "COMPANY",
+        ownerId: null,
+        signedQty: po.baseQty,
+        unitCost,
+        movementKind: "RECEIPT",
+        sourceType: "production_output",
+        sourceId: outputId,
+        note: `إنتاج تام من أمر إنتاج ${orderNumber}${revSuffix}`,
+        actorId: session.userId,
+        movementTypeLegacy: "production_in",
+      });
+
+      const { rows: outMovRows } = await tx.query<{ id: string; total_cost: string }>(
+        `SELECT id::text, total_cost::text
+           FROM public.stock_movements
+          WHERE source_type = 'production_output' AND source_id = $1::uuid
+          ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [outputId],
+      );
+
+      let batchId: string | null = null;
+      if (po.product.tracking === "BATCH" && po.batchNumber) {
+        batchId = await this.productionRepo.insertOutputBatch(tx, {
+          productId: po.product.id,
+          warehouseId,
+          batchNumber: po.batchNumber,
+          expiryDate: po.expiryDate,
+          quantity: po.baseQty,
+          unitCost,
+          note: `ناتج تشغيلة ${orderNumber}${revSuffix}`,
+          createdBy: session.userId,
+        });
+      }
+
+      await this.productionRepo.updateOutputCostAndMovement(
+        tx,
+        outputId,
+        outMovRows[0]?.id ?? outputId,
+        batchId,
+        allocated,
+        unitCost,
+      );
+
+      actualOutputTotal = roundN(actualOutputTotal + allocated, 2);
+      const invCode = po.product.inventory_account_code || "1313";
+      outputGroupTotals.set(
+        invCode,
+        roundN((outputGroupTotals.get(invCode) ?? 0) + allocated, 2),
+      );
+    }
+
+    // ── 6. القيد المحاسبي الختامي: إقفال الإنتاج تحت التشغيل (WIP) والاعتراف بالمنتج التام ──
+    const finalLines: Array<{
+      account_code: string;
+      debit?: number;
+      credit?: number;
+      memo: string;
+    }> = [];
+
+    for (const [code, amount] of outputGroupTotals.entries()) {
+      finalLines.push({
+        account_code: code,
+        debit: amount,
+        memo: `استلام ناتج تشغيلة ${orderNumber}${revSuffix}`,
+      });
+    }
+
+    if (abnormalCost > 0) {
+      finalLines.push({
+        account_code: "5921",
+        debit: abnormalCost,
+        memo: `فاقد إنتاج غير طبيعي - ${orderNumber}${revSuffix}`,
+      });
+    }
+
+    const variance = roundN(totalWip - actualOutputTotal - abnormalCost, 2);
+    if (variance > 0) {
+      finalLines.push({
+        account_code: "5911",
+        debit: variance,
+        memo: `فرق تقريب تكلفة استلام الإنتاج - ${orderNumber}${revSuffix}`,
+      });
+    } else if (variance < 0) {
+      finalLines.push({
+        account_code: "5911",
+        credit: Math.abs(variance),
+        memo: `فرق تقريب تكلفة استلام الإنتاج - ${orderNumber}${revSuffix}`,
+      });
+    }
+
+    finalLines.push({
+      account_code: "1312",
+      credit: totalWip,
+      memo: `إقفال الإنتاج تحت التنفيذ - ${orderNumber}${revSuffix}`,
+    });
+
+    const compJe = await this.accountingService.createJournalEntryInner(tx, session, {
+      memo: `إقفال تشغيلة إنتاج ${orderNumber}${revSuffix}`,
+      entryDate: productionDate,
+      sourceType: "production_completion",
+      sourceId: orderId,
+      isSystem: true,
+      lines: finalLines,
+    });
+    completionJournalEntryId = compJe.entryId;
+    newJournalEntryIds.push(compJe.entryId);
+
+    await this.productionRepo.updateOrderPosted(tx, {
+      orderId,
+      materialCost: roundN(totalMaterialCost, 2),
+      conversionCost: roundN(totalConversionCost, 2),
+      totalCost: totalWip,
+      outputCost: roundN(actualOutputTotal, 2),
+      abnormalLossCost: abnormalCost,
+      completedBy: session.userId,
+    });
+
+    return {
+      totalWip,
+      totalMaterialCost: roundN(totalMaterialCost, 2),
+      totalConversionCost: roundN(totalConversionCost, 2),
+      outputCost: roundN(actualOutputTotal, 2),
+      newJournalEntryIds,
+      completionJournalEntryId,
+    };
   }
 
   async createAndPostProductionOrder(
@@ -84,678 +829,287 @@ export class ProductionService {
         createdBy: session.userId,
       });
 
-      const batchSettings = await this.productionRepo.loadBatchSettings(tx);
-
-      // ── 1. صرف المواد الخام واحتساب التكلفة الفعلية ──
-      let totalMaterialCost = 0;
-      let totalInputMass = 0;
-      let inputMassComplete = true;
-      const materialGroupTotals = new Map<string, number>();
-
-      for (const mat of input.materials) {
-        const product = await this.productionRepo.getProduct(tx, mat.product_id);
-        if (!product) throw new NotFoundError("product", mat.product_id);
-
-        if (
-          !product.item_class ||
-          !["RAW_MATERIAL", "PACKAGING"].includes(product.item_class) ||
-          product.item_nature === "SERVICE" ||
-          product.inventory_policy !== "TRACKED"
-        ) {
-          throw new BusinessRuleError(
-            `المادة ${product.name_ar ?? product.name} يجب أن تكون خاماً أو تعبئة مخزنية متتبعة للشركة`,
-          );
-        }
-        if (product.is_custody_item) {
-          throw new BusinessRuleError("مادة الأمر لا يمكن أن تكون صنف أمانة مملوكاً للعميل");
-        }
-        if (product.tracking === "SERIAL") {
-          throw new BusinessRuleError(
-            `التصنيع لا يدعم حالياً الصرف التسلسلي للصنف ${product.name_ar ?? product.id}`,
-          );
-        }
-
-        const baseQty = await this.productionRepo.toBaseUnits(
-          tx,
-          product.id,
-          mat.quantity,
-          mat.uom_id ?? null,
-        );
-        const factor = mat.quantity > 0 ? baseQty / mat.quantity : 1;
-        const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
-        if (product.item_class === "RAW_MATERIAL") {
-          if (mass === null) inputMassComplete = false;
-          else totalInputMass = roundN(totalInputMass + mass, 6);
-        }
-
-        // فحص الرصيد المتاح قبل الصرف
-        const beforeQty = await this.stockRepo.lockInventoryQty(tx, {
-          productId: product.id,
-          warehouseId: input.warehouseId,
-          ownerType: "COMPANY",
-          ownerId: null,
-        });
-        if (beforeQty < baseQty) {
-          throw new BusinessRuleError(
-            `رصيد المادة ${product.name_ar ?? product.id} غير كافٍ في المستودع: المطلوب ${baseQty.toFixed(3)} والمتاح ${beforeQty.toFixed(3)}`,
-          );
-        }
-
-        const materialId = await this.productionRepo.insertProductionMaterial(tx, {
-          orderId,
-          productId: product.id,
-          enteredQuantity: mat.quantity,
-          uomId: mat.uom_id ?? null,
-          baseUomId: product.base_uom_id ?? product.unit_id,
-          uomConversionFactor: factor,
-          baseQuantity: baseQty,
-          massKg: mass,
-          unitCost: 0,
-          totalCost: 0,
-          inventoryAccountCode: product.inventory_account_code || "1311",
-        });
-
-        // إدارة دفعات المواد
-        if (product.tracking === "BATCH") {
-          let remaining = baseQty;
-          if (mat.batch_id) {
-            const batch = await this.productionRepo.findBatchForProduct(tx, {
-              batchId: mat.batch_id,
-              productId: product.id,
-              warehouseId: input.warehouseId,
-            });
-            if (!batch) throw new BusinessRuleError("الدفعة المحددة لا تخص المادة أو المستودع");
-            if (
-              batchSettings.preventExpired &&
-              batch.expiryDate !== null &&
-              new Date(batch.expiryDate) <= new Date()
-            ) {
-              throw new BusinessRuleError(`لا يمكن صرف دفعة منتهية الصلاحية: ${batch.batchNumber}`);
-            }
-            if (batch.quantity < remaining) {
-              throw new BusinessRuleError(`رصيد الدفعة ${batch.batchNumber} غير كافٍ`);
-            }
-            await this.productionRepo.decrementBatch(tx, batch.id, remaining);
-            await this.productionRepo.insertBatchAllocation(tx, {
-              materialId,
-              batchId: batch.id,
-              baseQuantity: remaining,
-            });
-          } else {
-            const strategy = product.batch_dispatch_strategy ?? batchSettings.strategy;
-            if (strategy === "MANUAL") {
-              throw new BusinessRuleError(`حدد دفعة المادة ${product.name_ar} للصرف اليدوي`);
-            }
-            const candidates = await this.productionRepo.listCandidateBatches(tx, {
-              productId: product.id,
-              warehouseId: input.warehouseId,
-              strategy,
-              preventExpired: batchSettings.preventExpired,
-            });
-            for (const b of candidates) {
-              if (remaining <= 0) break;
-              const take = Math.min(b.quantity, remaining);
-              await this.productionRepo.decrementBatch(tx, b.id, take);
-              await this.productionRepo.insertBatchAllocation(tx, {
-                materialId,
-                batchId: b.id,
-                baseQuantity: take,
-              });
-              remaining = roundN(remaining - take, 3);
-            }
-            if (remaining > 0) {
-              throw new BusinessRuleError(
-                `رصيد الدفعات الصالحة غير كافٍ للمادة ${product.name_ar}`,
-              );
-            }
-          }
-        }
-
-        // خروج المادة من المخزون
-        await this.stockEngine.postStockDelta(tx, {
-          productId: product.id,
-          warehouseId: input.warehouseId,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: -baseQty,
-          unitCost: null,
-          movementKind: "PRODUCTION",
-          sourceType: "production_material",
-          sourceId: materialId,
-          note: `صرف خامات لأمر إنتاج ${orderNumber}`,
-          actorId: session.userId,
-          movementTypeLegacy: "production_out",
-        });
-
-        // قراءة التكلفة الفعلية المسجلة في حركة المخزون
-        const { rows: movRows } = await tx.query<{
-          id: string;
-          total_cost: string;
-          unit_cost: string;
-        }>(
-          `SELECT id::text, total_cost::text, unit_cost::text
-             FROM public.stock_movements
-            WHERE source_type = 'production_material' AND source_id = $1::uuid
-            ORDER BY created_at DESC, id DESC LIMIT 1`,
-          [materialId],
-        );
-        let lineCost = movRows[0]?.total_cost ? Number(movRows[0].total_cost) : 0;
-        let lineUnitCost = movRows[0]?.unit_cost ? Number(movRows[0].unit_cost) : 0;
-        if (lineCost <= 0) {
-          const fallbackUnit =
-            (await this.stockRepo.productCostPrice(tx, product.id, input.warehouseId)) ?? 0;
-          lineCost = roundN(fallbackUnit * baseQty, 2);
-          lineUnitCost = fallbackUnit;
-        }
-
-        await this.productionRepo.updateMaterialCostAndMovement(
-          tx,
-          materialId,
-          movRows[0]?.id ?? materialId,
-          lineUnitCost,
-          lineCost,
-        );
-
-        totalMaterialCost = roundN(totalMaterialCost + lineCost, 2);
-        const invAccount = product.inventory_account_code || "1311";
-        materialGroupTotals.set(
-          invAccount,
-          roundN((materialGroupTotals.get(invAccount) ?? 0) + lineCost, 2),
-        );
-      }
-
-      // ── قيد صرف المواد: مدين WIP (1312) / دائن مخزون المواد (1311/1315) ──
-      if (totalMaterialCost > 0) {
-        const materialLines: Array<{
-          account_code: string;
-          debit?: number;
-          credit?: number;
-          memo: string;
-        }> = [
-          {
-            account_code: "1312", // مخزون إنتاج تحت التشغيل (WIP)
-            debit: totalMaterialCost,
-            memo: `مواد مصروفة للتشغيلة ${orderNumber}`,
-          },
-        ];
-        for (const [code, amount] of materialGroupTotals.entries()) {
-          materialLines.push({
-            account_code: code, // e.g. 1311 for RAW_MATERIAL, 1315 for PACKAGING
-            credit: amount,
-            memo: `صرف مخزون للتشغيلة ${orderNumber}`,
-          });
-        }
-        await this.accountingService.createJournalEntryInner(tx, session, {
-          memo: `صرف مواد لتشغيلة إنتاج ${orderNumber}`,
-          entryDate: productionDate,
-          sourceType: "production_material_issue",
-          sourceId: orderId,
-          isSystem: true,
-          lines: materialLines,
-        });
-      }
-
-      // ── 2. رسملة وتحميل المصروفات وتكاليف التحويل (Conversion Costs) ──
-      let totalConversionCost = 0;
-      const mergedExpenses = [...(input.expenses ?? [])];
-
-      // معالجة التكاليف المباشرة إن وجدت
-      for (const dc of input.directCosts ?? []) {
-        const amount = roundN(Number(dc.amount), 2);
-        if (amount <= 0 || !dc.category_id) continue;
-
-        const { rows: catRows } = await tx.query<{
-          id: string;
-          label: string;
-          account_code: string;
-        }>(
-          `SELECT c.id::text AS id,
-                  coalesce(nullif(btrim(c.name_ar), ''), c.name, a.name_ar) AS label,
-                  a.code AS account_code
-             FROM public.expense_categories c
-             JOIN public.accounts a ON a.id = c.account_id
-            WHERE c.id = $1::uuid
-              AND c.is_active = true
-              AND a.costing_scope = 'MANUFACTURING'
-              AND a.code IN ('5251', '5252', '5253')
-              AND a.account_type::text = 'EXPENSE'
-              AND a.is_active = true
-              AND a.is_postable = true
-            LIMIT 1`,
-          [dc.category_id],
-        );
-        if (!catRows[0]) {
-          throw new BusinessRuleError(
-            "بند التكلفة المختار غير مؤهل للإنتاج أو غير مرتبط بحساب مصروف نشط",
-          );
-        }
-
-        // ملاحظة: جدول expense_entries يحمل المرجع في عمود reference (لا entry_number)،
-        // ولا يحتوي عمود tax_amount على مستوى الرأس — الضريبة ملك للسطور فقط.
-        const entryNumber = await this.expensesRepo.nextExpenseNumber(tx);
-        const entryDate = businessTodayKey(); // تاريخ الترحيل الفعلي (date) بخلاف expense_date
-        /*
-         * الحالة POSTED تتطلب posting_date وposted_by وposted_at (قيد الجدول)، وكان
-         * إغفالها يجعل الترحيل يفشل بخطأ عمود. status/source_kind/entry_type أنواع
-         * تعداد، والقيمة النصية تُحوَّل صريحاً لتفادي خطأ التعيين النصي.
-         */
-        const { rows: entryRows } = await tx.query<{ id: string }>(
-          `INSERT INTO public.expense_entries
-             (reference, entry_type, status, source_kind, payee_type, expense_date, posting_date,
-              cost_center_id, warehouse_id, description, note, total_amount, line_count, currency,
-              created_by, posted_by, posted_at)
-           VALUES ($1, 'DIRECT'::public.expense_entry_type, 'POSTED'::public.expense_status,
-                   'MANUAL'::public.expense_source_kind, 'NONE'::public.expense_payee_type, $2::date, $3::date,
-                   $4::uuid, $5::uuid, $6, $7, $8::numeric, 1, 'YER',
-                   $9::uuid, $9::uuid, now())
-           RETURNING id::text AS id`,
-          [
-            entryNumber,
-            productionDate,
-            entryDate,
-            input.costCenterId ?? null,
-            input.warehouseId,
-            dc.description ?? `تكلفة تصنيع مباشرة لأمر ${orderNumber}`,
-            dc.note ?? null,
-            String(amount),
-            session.userId,
-          ],
-        );
-        const entryId = entryRows[0].id;
-
-        // ملاحظة: جدول expense_lines يحمل الإجمالي في gross_amount (لا total_amount).
-        const { rows: lineRows } = await tx.query<{ id: string }>(
-          `INSERT INTO public.expense_lines
-             (entry_id, line_no, category_id, description, quantity, unit_price, tax_rate, tax_amount, net_amount, gross_amount, cost_center_id)
-           VALUES ($1::uuid, 1, $2::uuid, $3, 1, $4::numeric, 0, 0, $4::numeric, $4::numeric, $5::uuid)
-           RETURNING id::text AS id`,
-          [
-            entryId,
-            dc.category_id,
-            dc.description ?? `تكلفة تصنيع مباشرة لأمر ${orderNumber}`,
-            String(amount),
-            input.costCenterId ?? (dc as { cost_center_id?: string | null }).cost_center_id ?? null,
-          ],
-        );
-
-        /*
-         * صرف التكلفة المباشرة من الخزينة/البنك لحظة تسجيلها: بدون ذلك يبقى سطر
-         * 2221 «مصروفات مستحقة» دائماً بلا سداد، ولا يظهر أثر نقدي في الصندوق أو
-         * البنك كما في شاشة المصروفات. المصدر يُحل من وسيلة الدفع الحقيقية.
-         */
-        const vesselAccountCode = await this.expensesRepo.resolveVesselAccountCode(tx, {
-          paymentMethodId: dc.payment_method_id ?? null,
-          bankAccountId: dc.bank_account_id ?? null,
-          cashboxId: dc.cashbox_id ?? null,
-        });
-        await this.accountingService.createJournalEntryInner(tx, session, {
-          memo: `صرف تكلفة إنتاج مباشرة لأمر ${orderNumber}`,
-          entryDate: entryDate,
-          sourceType: "production_direct_cost_payment",
-          sourceId: entryId,
-          isSystem: true,
-          lines: [
-            {
-              account_code: "2221", // إقفال المصروف المستحق
-              debit: amount,
-              memo: `سداد تكلفة ${catRows[0].label} لأمر ${orderNumber}`,
-            },
-            {
-              account_code: vesselAccountCode, // صندوق / بنك / محفظة / بطاقة
-              credit: amount,
-              memo: `صرف من ${vesselAccountCode}`,
-            },
-          ],
-        });
-        await tx.query(
-          `UPDATE public.expense_entries
-              SET paid_amount = $2::numeric,
-                  status = public.expense_settlement_status(status, $2::numeric, total_amount)
-            WHERE id = $1::uuid`,
-          [entryId, String(amount)],
-        );
-
-        mergedExpenses.push({
-          expense_line_id: lineRows[0].id,
-          amount,
-          basis: dc.basis?.trim() || "تحميل مباشر على التشغيلة",
-          note: dc.note ?? null,
-        });
-      }
-
-      // رسملة كل بند مصروف وتحميله على أمر الإنتاج
-      for (const e of mergedExpenses) {
-        const line = await this.productionRepo.findExpenseLineForAllocation(tx, e.expense_line_id);
-        if (!line) throw new BusinessRuleError("بند المصروف المحدد غير موجود أو غير مؤهل للإنتاج");
-        if (!["POSTED", "PARTIALLY_PAID", "PAID", "CLOSED"].includes(line.status)) {
-          throw new BusinessRuleError("لا يمكن تحميل مصروف غير مرحّل على الإنتاج");
-        }
-        if (line.expenseDate > productionDate) {
-          throw new BusinessRuleError(
-            `تاريخ المصروف ${line.expenseDate} بعد تاريخ التشغيلة ${productionDate}`,
-          );
-        }
-        const lineCost = roundN(e.amount, 2);
-        if (lineCost <= 0) throw new BusinessRuleError("قيمة تحميل المصروف يجب أن تكون موجبة");
-        if (lineCost > roundN(line.availableAmount, 2) + 0.005) {
-          throw new BusinessRuleError(
-            `قيمة تحميل المصروف ${lineCost} تتجاوز المتاح ${line.availableAmount}`,
-          );
-        }
-
-        const allocationId = await this.productionRepo.insertCostAllocation(tx, {
-          orderId,
-          expenseLineId: line.lineId,
-          expenseEntryId: line.entryId,
-          costCenterId: input.costCenterId ?? line.costCenterId,
-          expenseAccountCode: line.accountCode,
-          amount: lineCost,
-          allocationBasis: (e.basis ?? "").trim() || "تحميل مباشر على التشغيلة",
-          note: e.note ?? null,
-          createdBy: session.userId,
-        });
-
-        // قيد رسملة المصروف: Dr 1312 (WIP) / Cr حساب المصروف (5251/5252/5253)
-        const { entryId: allocJeId } = await this.accountingService.createJournalEntryInner(
-          tx,
-          session,
-          {
-            memo: `رسملة تكلفة إنتاج من المصروف ${line.entryReference ?? ""}`,
-            entryDate: productionDate,
-            sourceType: "production_expense_allocation",
-            sourceId: allocationId,
-            isSystem: true,
-            lines: [
-              {
-                account_code: "1312",
-                debit: lineCost,
-                memo: `تحميل على تشغيلة ${orderNumber}`,
-              },
-              {
-                account_code: line.accountCode,
-                credit: lineCost,
-                memo: "إعادة تصنيف مصروف إلى إنتاج",
-              },
-            ],
-          },
-        );
-        await this.productionRepo.updateAllocationJournal(tx, allocationId, allocJeId);
-        totalConversionCost = roundN(totalConversionCost + lineCost, 2);
-      }
-
-      // ── 3. الفاقد (Losses) ──
-      let normalLossMass = 0;
-      let abnormalLossMass = 0;
-      for (const l of input.losses ?? []) {
-        let mass = roundN(Number(l.quantity), 6);
-        if (l.mass_kg && l.mass_kg > 0) mass = roundN(l.mass_kg, 6);
-        else if (l.product_id) {
-          const lossProduct = await this.productionRepo.getProduct(tx, l.product_id);
-          if (lossProduct) {
-            const lossBase = await this.productionRepo.toBaseUnits(
-              tx,
-              lossProduct.id,
-              l.quantity,
-              null,
-            );
-            const lossM = await this.productionRepo.calculateMassKg(tx, lossProduct.id, lossBase);
-            if (lossM && lossM > 0) mass = lossM;
-          }
-        }
-
-        if (l.loss_type === "NORMAL") normalLossMass = roundN(normalLossMass + mass, 6);
-        else abnormalLossMass = roundN(abnormalLossMass + mass, 6);
-
-        await this.productionRepo.insertProductionLoss(tx, {
-          orderId,
-          lossType: l.loss_type,
-          quantity: l.quantity,
-          uomId: l.uom_id ?? null,
-          massKg: mass,
-          reason: l.reason,
-        });
-      }
-
-      // ── 4. حساب تكلفة التشغيل الكلية وميزان الكتلة وتوزيع التكلفة على المخرجات ──
-      const totalWip = roundN(totalMaterialCost + totalConversionCost, 2);
-      if (totalWip <= 0) {
-        throw new BusinessRuleError("لا يمكن إقفال تشغيلة بلا تكلفة مواد أو تحويل مسجلة");
-      }
-
-      let abnormalCost = 0;
-      if (abnormalLossMass > 0 && totalInputMass > 0) {
-        abnormalCost = roundN((totalWip * abnormalLossMass) / totalInputMass, 2);
-      }
-
-      const allocatableWip = roundN(totalWip - abnormalCost, 2);
-      let remainingWip = allocatableWip;
-
-      // تجهيز مخرجات الإنتاج وتحويل كمياتها وحساب أوزان التوزيع
-      const preparedOutputs: Array<{
-        product: NonNullable<Awaited<ReturnType<ProductionRepository["getProduct"]>>>;
-        enteredQty: number;
-        uomId: string | null;
-        baseQty: number;
-        massKg: number | null;
-        factor: number;
-        allocWeight: number;
-        batchNumber: string | null;
-        expiryDate: string | null;
-      }> = [];
-
-      let totalAllocationWeight = 0;
-      let totalOutputMass = 0;
-      let outputMassComplete = true;
-
-      for (let i = 0; i < input.outputs.length; i++) {
-        const out = input.outputs[i];
-        const product = await this.productionRepo.getProduct(tx, out.product_id);
-        if (!product) throw new NotFoundError("product", out.product_id);
-
-        if (
-          !product.item_class ||
-          !["FINISHED_GOOD", "BY_PRODUCT"].includes(product.item_class) ||
-          product.item_nature === "SERVICE" ||
-          product.inventory_policy !== "TRACKED"
-        ) {
-          throw new BusinessRuleError(
-            `الناتج ${product.name_ar ?? product.name} يجب أن يكون منتجاً تاماً أو ناتجاً جانبياً مخزنياً`,
-          );
-        }
-
-        const baseQty = await this.productionRepo.toBaseUnits(
-          tx,
-          product.id,
-          out.quantity,
-          out.uom_id ?? null,
-        );
-        const factor = out.quantity > 0 ? baseQty / out.quantity : 1;
-        const mass = await this.productionRepo.calculateMassKg(tx, product.id, baseQty);
-        if (mass === null) outputMassComplete = false;
-        else totalOutputMass = roundN(totalOutputMass + mass, 6);
-
-        const unitValue =
-          out.allocation_value_per_base && out.allocation_value_per_base > 0
-            ? out.allocation_value_per_base
-            : 1;
-        const weight = roundN(baseQty * unitValue, 4);
-        totalAllocationWeight = roundN(totalAllocationWeight + weight, 4);
-
-        let batchNum = out.batch_number?.trim() || null;
-        if (product.tracking === "BATCH" && !batchNum) {
-          batchNum = `${orderNumber}-${String(i + 1).padStart(2, "0")}`;
-        }
-
-        preparedOutputs.push({
-          product,
-          enteredQty: out.quantity,
-          uomId: out.uom_id ?? null,
-          baseQty,
-          massKg: mass,
-          factor,
-          allocWeight: weight,
-          batchNumber: batchNum,
-          expiryDate: out.expiry_date ?? null,
-        });
-      }
-
-      // ── 5. توزيع التكلفة وتوريد النواتج للمخزون ──
-      let actualOutputTotal = 0;
-      const outputGroupTotals = new Map<string, number>();
-
-      for (let i = 0; i < preparedOutputs.length; i++) {
-        const po = preparedOutputs[i];
-        let allocated: number;
-        if (preparedOutputs.length === 1 || i === preparedOutputs.length - 1) {
-          allocated = remainingWip;
-        } else if (totalAllocationWeight > 0) {
-          allocated = roundN((allocatableWip * po.allocWeight) / totalAllocationWeight, 2);
-        } else {
-          allocated = roundN(allocatableWip / preparedOutputs.length, 2);
-        }
-        remainingWip = roundN(remainingWip - allocated, 2);
-        const unitCost = po.baseQty > 0 ? roundN(allocated / po.baseQty, 4) : 0;
-
-        const outputId = await this.productionRepo.insertProductionOutput(tx, {
-          orderId,
-          productId: po.product.id,
-          enteredQuantity: po.enteredQty,
-          uomId: po.uomId,
-          baseUomId: po.product.base_uom_id ?? po.product.unit_id,
-          uomConversionFactor: po.factor,
-          baseQuantity: po.baseQty,
-          massKg: po.massKg,
-          allocationValuePerBase: po.allocWeight > 0 ? po.allocWeight / po.baseQty : 1,
-          allocatedCost: allocated,
-          unitCost,
-          inventoryAccountCode: po.product.inventory_account_code || "1313",
-          batchNumber: po.batchNumber,
-          expiryDate: po.expiryDate,
-        });
-
-        // توريد الناتج التام للمخزون
-        await this.stockEngine.postStockDelta(tx, {
-          productId: po.product.id,
-          warehouseId: input.warehouseId,
-          ownerType: "COMPANY",
-          ownerId: null,
-          signedQty: po.baseQty,
-          unitCost,
-          movementKind: "RECEIPT",
-          sourceType: "production_output",
-          sourceId: outputId,
-          note: `إنتاج تام من أمر إنتاج ${orderNumber}`,
-          actorId: session.userId,
-          movementTypeLegacy: "production_in",
-        });
-
-        const { rows: outMovRows } = await tx.query<{ id: string; total_cost: string }>(
-          `SELECT id::text, total_cost::text
-             FROM public.stock_movements
-            WHERE source_type = 'production_output' AND source_id = $1::uuid
-            ORDER BY created_at DESC, id DESC LIMIT 1`,
-          [outputId],
-        );
-
-        let batchId: string | null = null;
-        if (po.product.tracking === "BATCH" && po.batchNumber) {
-          batchId = await this.productionRepo.insertOutputBatch(tx, {
-            productId: po.product.id,
-            warehouseId: input.warehouseId,
-            batchNumber: po.batchNumber,
-            expiryDate: po.expiryDate,
-            quantity: po.baseQty,
-            unitCost,
-            note: `ناتج تشغيلة ${orderNumber}`,
-            createdBy: session.userId,
-          });
-        }
-
-        await this.productionRepo.updateOutputCostAndMovement(
-          tx,
-          outputId,
-          outMovRows[0]?.id ?? outputId,
-          batchId,
-          allocated,
-          unitCost,
-        );
-
-        actualOutputTotal = roundN(actualOutputTotal + allocated, 2);
-        const invCode = po.product.inventory_account_code || "1313";
-        outputGroupTotals.set(
-          invCode,
-          roundN((outputGroupTotals.get(invCode) ?? 0) + allocated, 2),
-        );
-      }
-
-      // ── 6. القيد المحاسبي الختامي: إقفال الإنتاج تحت التشغيل (WIP) والاعتراف بالمنتج التام ──
-      const finalLines: Array<{
-        account_code: string;
-        debit?: number;
-        credit?: number;
-        memo: string;
-      }> = [];
-
-      for (const [code, amount] of outputGroupTotals.entries()) {
-        finalLines.push({
-          account_code: code, // 1313 للمنتج التام، 1314 للنواتج الثانوية
-          debit: amount,
-          memo: `استلام ناتج تشغيلة ${orderNumber}`,
-        });
-      }
-
-      if (abnormalCost > 0) {
-        finalLines.push({
-          // 5921 «فاقد وتلف» — الحساب المخصص للفاقد غير الطبيعي في الدليل،
-          // وليس 5911 «مصروفات متنوعة» (الدليل ينص على عدم دمج الفاقد بها).
-          account_code: "5921",
-          debit: abnormalCost,
-          memo: `فاقد إنتاج غير طبيعي - ${orderNumber}`,
-        });
-      }
-
-      const variance = roundN(totalWip - actualOutputTotal - abnormalCost, 2);
-      if (variance > 0) {
-        finalLines.push({
-          account_code: "5911",
-          debit: variance,
-          memo: `فرق تقريب تكلفة استلام الإنتاج - ${orderNumber}`,
-        });
-      } else if (variance < 0) {
-        finalLines.push({
-          account_code: "5911",
-          credit: Math.abs(variance),
-          memo: `فرق تقريب تكلفة استلام الإنتاج - ${orderNumber}`,
-        });
-      }
-
-      finalLines.push({
-        account_code: "1312", // إقفال الإنتاج تحت التشغيل
-        credit: totalWip,
-        memo: `إقفال الإنتاج تحت التنفيذ - ${orderNumber}`,
-      });
-
-      await this.accountingService.createJournalEntryInner(tx, session, {
-        memo: `إقفال تشغيلة إنتاج ${orderNumber}`,
-        entryDate: productionDate,
-        sourceType: "production_completion",
-        sourceId: orderId,
-        isSystem: true,
-        lines: finalLines,
-      });
-
-      // تحديث حالة وسجل أمر الإنتاج
-      await this.productionRepo.updateOrderPosted(tx, {
+      const posted = await this.postProductionOrderBody(tx, session, {
         orderId,
-        materialCost: roundN(totalMaterialCost, 2),
-        conversionCost: roundN(totalConversionCost, 2),
-        totalCost: totalWip,
-        outputCost: roundN(actualOutputTotal, 2),
-        abnormalLossCost: abnormalCost,
-        completedBy: session.userId,
+        orderNumber,
+        warehouseId: input.warehouseId,
+        costCenterId: input.costCenterId ?? null,
+        productionDate,
+        input,
       });
 
-      return { orderId, orderNumber, totalCost: totalWip };
+      return { orderId, orderNumber, totalCost: posted.totalWip };
+    });
+  }
+
+  async updateProductionOrder(
+    session: ServerSession,
+    orderId: string,
+    input: UpdateProductionOrderDto,
+  ): Promise<{
+    orderId: string;
+    orderNumber: string;
+    revisionNumber: number;
+    totalCost: number;
+    materialCost: number;
+    conversionCost: number;
+    outputCost: number;
+    reversedJournalEntryId: string | null;
+    newJournalEntryId: string | null;
+    reversedJournalEntryIds: string[];
+    newJournalEntryIds: string[];
+  }> {
+    return this.txRunner.withTransaction(async (tx) => {
+      await this.assertProductionEditRole(session, tx);
+
+      const editReason = (input.editReason ?? "").trim();
+      if (editReason.length < 3) {
+        throw new ValidationError("يجب كتابة سبب واضح للتعديل (٣ أحرف على الأقل)");
+      }
+      if (!input.materials || input.materials.length === 0) {
+        throw new ValidationError("يجب اختيار مادة خام واحدة على الأقل");
+      }
+      if (!input.outputs || input.outputs.length === 0) {
+        throw new ValidationError("يجب تحديد مخرج إنتاجي واحد على الأقل");
+      }
+
+      const materialProductIds = new Set(input.materials.map((m) => m.product_id));
+      if (input.outputs.some((o) => materialProductIds.has(o.product_id))) {
+        throw new BusinessRuleError(
+          "الناتج لا يمكن أن يكون الصنف نفسه المستخدم كمادة في التشغيلة نفسها",
+        );
+      }
+
+      const header = await this.productionRepo.lockProductionOrderForEdit(tx, orderId);
+      if (!header) throw new NotFoundError("production order", orderId);
+
+      const currentRevision = Number(header.revision_count ?? 1);
+      if (input.expectedRevision != null && input.expectedRevision !== currentRevision) {
+        throw new BusinessRuleError(
+          `تم تعديل أمر الإنتاج مسبقاً من مستخدم آخر (النسخة الحالية ${currentRevision}). أعد فتح الأمر قبل الحفظ.`,
+        );
+      }
+
+      const blockers = await this.productionRepo.checkProductionOrderBlockers(tx, orderId, header);
+      if (blockers.length > 0) {
+        throw new BusinessRuleError(blockers[0]);
+      }
+
+      const targetProductionDate = input.productionDate ?? header.production_date;
+      await this.accountingService.assertPeriodOpen(tx, header.production_date);
+      await this.accountingService.assertPeriodOpen(tx, targetProductionDate);
+
+      // لقطة الحالة الأصلية قبل العكس والتعديل
+      const [oldMaterials, oldOutputs, oldAllocations, oldLosses, oldJournals] = await Promise.all(
+        [
+          this.productionRepo.getOrderMaterialsSnapshot(tx, orderId),
+          this.productionRepo.getOrderOutputsSnapshot(tx, orderId),
+          this.productionRepo.getOrderAllocationsSnapshot(tx, orderId),
+          this.productionRepo.getOrderLossesSnapshot(tx, orderId),
+          this.productionRepo.getOrderJournalsSnapshot(tx, orderId),
+        ],
+      );
+
+      const beforeSnapshot = {
+        order: header,
+        materials: oldMaterials,
+        outputs: oldOutputs,
+        allocations: oldAllocations,
+        losses: oldLosses,
+        journals: oldJournals,
+      };
+
+      const nextRevision = currentRevision + 1;
+      const reversedJournalEntryIds: string[] = [];
+      let reversedJournalEntryId: string | null = null;
+      let postedResult!: Awaited<ReturnType<ProductionService["postProductionOrderBody"]>>;
+
+      await tx.query("SELECT set_config('app.production_edit', 'on', true)");
+      try {
+        // ١. عكس كافة القيود المحاسبية النشطة (المواد، المصروفات، الإقفال، والتكاليف المباشرة)
+        const orderEntries = await this.productionRepo.findAllOrderJournalEntriesToReverse(
+          tx,
+          orderId,
+        );
+        const inlineDirectCostEntries = await this.productionRepo.findInlineDirectCostEntries(
+          tx,
+          orderId,
+        );
+
+        for (const je of orderEntries) {
+          const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
+            entryId: je.id,
+            reason: `تعديل تشغيلة إنتاج ${header.order_number} (مراجعة ${nextRevision}): ${editReason}`,
+            reversalDate: je.entry_date,
+          });
+          reversedJournalEntryIds.push(rev.reversalId);
+          if (je.source_type === "production_completion" || !reversedJournalEntryId) {
+            reversedJournalEntryId = rev.reversalId;
+          }
+        }
+
+        for (const dcJe of inlineDirectCostEntries) {
+          const rev = await this.accountingService.reverseJournalEntryInner(tx, session, {
+            entryId: dcJe.je_id,
+            reason: `تعديل تشغيلة إنتاج ${header.order_number} (مراجعة ${nextRevision}): ${editReason}`,
+            reversalDate: dcJe.je_date,
+          });
+          reversedJournalEntryIds.push(rev.reversalId);
+        }
+
+        // ٢. عكس حركات المخزون القديمة (سحب النواتج بتكلفتها الدقيقة + إعادة المواد المصروفة)
+        for (const out of oldOutputs) {
+          const baseQty = Number(out.base_quantity);
+          if (baseQty <= 0) continue;
+          const origStockCost = Number(out.actual_stock_cost || out.allocated_cost || 0);
+          const origUnitCost =
+            baseQty > 0 && origStockCost > 0
+              ? roundN(origStockCost / baseQty, 4)
+              : Number(out.unit_cost || 0);
+          await this.stockEngine.postStockDelta(tx, {
+            productId: out.product_id,
+            warehouseId: header.warehouse_id,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: -baseQty,
+            unitCost: origUnitCost,
+            movementKind: "ADJUSTMENT",
+            sourceType: "production_order_edit_reversal",
+            sourceId: orderId,
+            note: `عكس ناتج لتعديل تشغيلة ${header.order_number} (مراجعة ${nextRevision})`,
+            actorId: session.userId,
+            movementTypeLegacy: "production_out",
+          });
+        }
+
+        for (const mat of oldMaterials) {
+          const baseQty = Number(mat.base_quantity);
+          if (baseQty <= 0) continue;
+          await this.stockEngine.postStockDelta(tx, {
+            productId: mat.product_id,
+            warehouseId: header.warehouse_id,
+            ownerType: "COMPANY",
+            ownerId: null,
+            signedQty: baseQty,
+            unitCost: Number(mat.unit_cost || 0),
+            movementKind: "ADJUSTMENT",
+            sourceType: "production_order_edit_reversal",
+            sourceId: orderId,
+            note: `إعادة خامة لتعديل تشغيلة ${header.order_number} (مراجعة ${nextRevision})`,
+            actorId: session.userId,
+            movementTypeLegacy: "production_in",
+          });
+        }
+
+        // ٣. وسم حركات المخزون القديمة كـ superseded واستعادة الدفعات وحذف السطور والتخصيصات القديمة
+        const oldMovementIds = [
+          ...oldMaterials.map((m) => m.stock_movement_id),
+          ...oldOutputs.map((o) => o.stock_movement_id),
+        ].filter((id): id is string => Boolean(id));
+        await this.productionRepo.markProductionMovementsSuperseded(tx, orderId, oldMovementIds);
+
+        await this.productionRepo.restoreBatchesAndDeleteOrderDetails(tx, orderId);
+
+        // ٤. عكس مستندات المصروف المباشر الداخلية (بعد حذف التخصيصات لتفادي حارس guard_allocated_expense_reversal)
+        await this.productionRepo.markDirectCostExpensesReversed(
+          tx,
+          inlineDirectCostEntries.map((d) => d.expense_entry_id),
+        );
+
+        // ٥. تحديث رأس تشغيلة الإنتاج مع الحفاظ على order_number دون تغيير
+        await this.productionRepo.updateOrderHeaderForEdit(tx, {
+          orderId,
+          warehouseId: input.warehouseId,
+          costCenterId: input.costCenterId ?? null,
+          productionDate: targetProductionDate,
+          notes: input.notes ?? null,
+          revisionCount: nextRevision,
+          editedBy: session.userId,
+          editReason,
+        });
+
+        // ٦. إعادة الترحيل الكاملة بالبيانات الجديدة (المواد، الدفعات، المصروفات، الفاقد، النواتج، القيد الختامي)
+        postedResult = await this.postProductionOrderBody(tx, session, {
+          orderId,
+          orderNumber: header.order_number,
+          warehouseId: input.warehouseId,
+          costCenterId: input.costCenterId ?? null,
+          productionDate: targetProductionDate,
+          input,
+          revisionNumber: nextRevision,
+        });
+      } finally {
+        await tx.query("SELECT set_config('app.production_edit', 'off', true)");
+      }
+
+      // ٧. حفظ لقطة المراجعة والتدقيق
+      const [newHeader, newMaterials, newOutputs, newAllocations, newLosses, newJournals] =
+        await Promise.all([
+          this.productionRepo.lockProductionOrderForEdit(tx, orderId),
+          this.productionRepo.getOrderMaterialsSnapshot(tx, orderId),
+          this.productionRepo.getOrderOutputsSnapshot(tx, orderId),
+          this.productionRepo.getOrderAllocationsSnapshot(tx, orderId),
+          this.productionRepo.getOrderLossesSnapshot(tx, orderId),
+          this.productionRepo.getOrderJournalsSnapshot(tx, orderId),
+        ]);
+
+      const afterSnapshot = {
+        order: newHeader,
+        materials: newMaterials,
+        outputs: newOutputs,
+        allocations: newAllocations,
+        losses: newLosses,
+        journals: newJournals,
+      };
+
+      const newJournalEntryId =
+        postedResult.completionJournalEntryId ?? postedResult.newJournalEntryIds[0] ?? null;
+
+      await this.productionRepo.insertOrderRevision(tx, {
+        documentId: orderId,
+        documentNumber: header.order_number,
+        revisionNumber: nextRevision,
+        editReason,
+        editedBy: session.userId,
+        beforeSnapshot,
+        afterSnapshot,
+        reversedJournalEntryId,
+        newJournalEntryId,
+      });
+
+      await tx.query(
+        `INSERT INTO public.audit_logs (actor_id, action, entity_type, entity_id, payload)
+         VALUES ($1::uuid, 'production.order.edited', 'production_order', $2::uuid, $3::jsonb)`,
+        [
+          session.userId,
+          orderId,
+          JSON.stringify({
+            orderNumber: header.order_number,
+            revisionNumber: nextRevision,
+            editReason,
+            previousTotalCost: Number(header.total_cost),
+            newTotalCost: postedResult.totalWip,
+            reversedJournalEntryId,
+            newJournalEntryId,
+            reversedJournalEntryIds,
+            newJournalEntryIds: postedResult.newJournalEntryIds,
+          }),
+        ],
+      );
+
+      return {
+        orderId,
+        orderNumber: header.order_number,
+        revisionNumber: nextRevision,
+        totalCost: postedResult.totalWip,
+        materialCost: postedResult.totalMaterialCost,
+        conversionCost: postedResult.totalConversionCost,
+        outputCost: postedResult.outputCost,
+        reversedJournalEntryId,
+        newJournalEntryId,
+        reversedJournalEntryIds,
+        newJournalEntryIds: postedResult.newJournalEntryIds,
+      };
     });
   }
 

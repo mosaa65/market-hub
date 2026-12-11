@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Post,
+  Put,
   Body,
   Param,
   UseGuards,
@@ -17,6 +18,7 @@ import {
   CreateProductionOrderDto,
   ReverseProductionOrderDto,
   SmartManufactureDto,
+  UpdateProductionOrderDto,
 } from "../dto/production.dto";
 
 @ApiTags("Production")
@@ -41,6 +43,24 @@ export class ProductionController {
     return this.productionService.getOrderCostDetail(session, orderId);
   }
 
+  @Get("orders/:orderId/edit-context")
+  @ApiOperation({ summary: "جلب بيانات تشغيلة الإنتاج وحالة أهلية التعديل والنسخ السابقة" })
+  async getOrderEditContext(
+    @CurrentUser() session: ServerSession,
+    @Param("orderId") orderId: string,
+  ) {
+    return this.productionService.getOrderEditContext(session, orderId);
+  }
+
+  @Get("orders/:orderId/revisions")
+  @ApiOperation({ summary: "جلب سجل تعديلات تشغيلة الإنتاج (revisions)" })
+  async getOrderRevisions(
+    @CurrentUser() session: ServerSession,
+    @Param("orderId") orderId: string,
+  ) {
+    return this.productionService.getOrderRevisions(session, orderId);
+  }
+
   @Post("orders")
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: "تنفيذ وترحيل أمر إنتاج كامل (صرف خامات + مخرجات تامة + قيد محاسبي)" })
@@ -50,6 +70,21 @@ export class ProductionController {
     @Body() dto: CreateProductionOrderDto,
   ) {
     const result = await this.productionService.createAndPostProductionOrder(session, dto);
+    return { ok: true, ...result };
+  }
+
+  @Put("orders/:orderId")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "تعديل أمر إنتاج مرحل ذرياً (عكس القيود والمخزون والدفعات ثم إعادة الترحيل)",
+  })
+  @ApiResponse({ status: 200, description: "تم تعديل أمر الإنتاج بنجاح" })
+  async updateOrder(
+    @CurrentUser() session: ServerSession,
+    @Param("orderId") orderId: string,
+    @Body() dto: UpdateProductionOrderDto,
+  ) {
+    const result = await this.productionService.updateProductionOrder(session, orderId, dto);
     return { ok: true, ...result };
   }
 
