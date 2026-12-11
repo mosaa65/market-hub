@@ -29,6 +29,7 @@ import { ConfirmHost } from "@/components/ui/confirm-host";
 import { IosInstallPrompt } from "@/components/IosInstallPrompt";
 import { VortexSplashScreen } from "@/components/VortexSplashScreen";
 import { HintProvider } from "@/components/ui/hint";
+import { GlobalTitleTooltips } from "@/components/ui/global-title-tooltips";
 import { VortexWelcomeOnboarding } from "@/components/VortexWelcomeOnboarding";
 import { VortexSmartError } from "@/components/vortex-smart-error";
 import { purgeLegacyOfflineStorage } from "@/lib/cleanup-offline-storage";
@@ -200,6 +201,8 @@ function RootComponent() {
                 <IosInstallPrompt />
                 <Toaster />
                 <ConfirmHost />
+                {/* يحوّل كل `title` خام إلى تلميح بلون النظام وخطه. */}
+                <GlobalTitleTooltips />
               </HintProvider>
             </ModulesProvider>
           </AuthProvider>

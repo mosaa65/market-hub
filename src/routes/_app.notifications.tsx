@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
@@ -35,8 +35,15 @@ import {
   useDueReminderStats,
 } from "@/components/payment-reminders/due-reminders-panel";
 
+const NOTIFICATION_TABS = ["all", "danger", "stock", "finance", "backup", "due"] as const;
+type NotificationsTab = (typeof NOTIFICATION_TABS)[number];
+
 export const Route = createFileRoute("/_app/notifications")({
   head: () => ({ meta: [{ title: "Notifications — Vortex ERP" }] }),
+  validateSearch: (search: Record<string, unknown>): { tab?: NotificationsTab } =>
+    typeof search.tab === "string" && (NOTIFICATION_TABS as readonly string[]).includes(search.tab)
+      ? { tab: search.tab as NotificationsTab }
+      : {},
   component: NotificationsPage,
 });
 
@@ -55,9 +62,12 @@ interface AlertItem {
 function NotificationsPage() {
   const { t, lang } = useI18n();
   const isAr = lang === "ar";
-  const [activeTab, setActiveTab] = useState<
-    "all" | "danger" | "stock" | "finance" | "backup" | "due"
-  >("all");
+  const { tab: initialTab } = Route.useSearch();
+  const [activeTab, setActiveTab] = useState<NotificationsTab>(initialTab ?? "all");
+  // الانتقال من تلميح الجرس أثناء فتح الصفحة يغيّر التبويب مباشرة.
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialTab]);
   const dueStats = useDueReminderStats();
   const [searchQuery, setSearchQuery] = useState("");
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);

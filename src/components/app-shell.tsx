@@ -31,6 +31,7 @@ import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { setCompanySettingsCache } from "@/lib/format";
 import { checkBackupReminderStatus } from "@/lib/backup/reminder";
+import { DueReminderBellHint } from "@/components/payment-reminders/due-reminder-bell-hint";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
 import { useTheme } from "@/lib/theme";
@@ -843,6 +844,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // إبقاء الملخص بقيمة آمنة يمنع تعطل الغلاف قبل فتح صفحة التنبيهات، بينما يظل
   // تنبيه ��لنسخة الاحتياطية الفوري يعمل بشكل مستقل.
   const alertsSummary = { total: 0, hasDanger: false };
+  const bellRef = useRef<HTMLButtonElement>(null);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -1032,6 +1034,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             {/* زر الإشعارات مع الشارة الذكية والرقم الصغير */}
             <button
+              ref={bellRef}
               className="relative grid h-10 w-10 place-items-center rounded-full border border-border/60 bg-surface text-muted-foreground hover:text-foreground hover:border-ring/40 hover:bg-surface-2 transition-all active:scale-95"
               title={
                 checkBackupReminderStatus().isDue
@@ -1065,6 +1068,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="absolute top-2 end-2 h-2 w-2 rounded-full bg-primary/70 ring-2 ring-background" />
               )}
             </button>
+
+            {/* تلميح تذكير السداد الذكي: يبقى ظاهراً حتى يُضغط أو يُغلق */}
+            <DueReminderBellHint
+              anchorRef={bellRef}
+              isAr={dir === "rtl"}
+              hidden={searchFocused || pathname === "/notifications"}
+              onOpen={() =>
+                navigate({
+                  to: "/notifications",
+                  search: { tab: "due" },
+                })
+              }
+            />
           </div>
         </header>
 
