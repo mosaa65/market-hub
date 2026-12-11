@@ -9,7 +9,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, Check, ChevronDown, FileText, Loader2, Search, User, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { money } from "@/lib/format";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";

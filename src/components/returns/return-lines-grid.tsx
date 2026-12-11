@@ -31,7 +31,8 @@ export interface ReturnGridLine {
 }
 
 export function returnLineTotal(line: ReturnGridLine, discountFactor: number): number {
-  const gross = line.quantity * line.unit_price * discountFactor + line.quantity * line.tax_per_unit;
+  const gross =
+    line.quantity * line.unit_price * discountFactor + line.quantity * line.tax_per_unit;
   return Math.round(gross * 100) / 100;
 }
 
@@ -214,7 +215,11 @@ export function ReturnLinesGrid({
                     className={cn(
                       "group transition-colors",
                       exhausted && "opacity-55",
-                      isActive ? "bg-primary/5" : line.quantity > 0 ? "bg-primary/[0.025]" : "hover:bg-muted/30",
+                      isActive
+                        ? "bg-primary/5"
+                        : line.quantity > 0
+                          ? "bg-primary/[0.025]"
+                          : "hover:bg-muted/30",
                     )}
                   >
                     <td className="px-2 py-2 text-center align-middle font-mono text-[11px] text-muted-foreground">
@@ -244,7 +249,9 @@ export function ReturnLinesGrid({
                       {toSystemDigits(line.sold.toFixed(decimals))}
                     </td>
                     <td className="px-2 py-2 text-center align-middle font-mono tabular-nums text-muted-foreground">
-                      {line.returned_before > 0 ? toSystemDigits(line.returned_before.toFixed(decimals)) : "—"}
+                      {line.returned_before > 0
+                        ? toSystemDigits(line.returned_before.toFixed(decimals))
+                        : "—"}
                     </td>
                     <td className="px-2 py-2 text-center align-middle font-mono font-bold tabular-nums text-foreground">
                       {toSystemDigits(line.available.toFixed(decimals))}
@@ -269,14 +276,20 @@ export function ReturnLinesGrid({
                         className="h-8 rounded-lg border-border/70 bg-surface px-2 text-center [direction:ltr] [text-align:center]"
                         containerClassName="[&_input]:h-8 [&_input]:text-center"
                         aria-label={
-                          isRtl ? `كمية إرجاع البند ${index + 1}` : `Return quantity of line ${index + 1}`
+                          isRtl
+                            ? `كمية إرجاع البند ${index + 1}`
+                            : `Return quantity of line ${index + 1}`
                         }
                       />
                     </td>
                     <td className="px-2 py-2 text-center align-middle">
                       <span
                         className="inline-block min-w-20 rounded-lg border border-dashed border-border/70 bg-surface-2/50 px-2 py-1 font-mono text-[11px] font-semibold tabular-nums text-muted-foreground"
-                        title={isRtl ? "سعر الفاتورة الأصلية — غير قابل للتعديل" : "Original invoice price — read only"}
+                        title={
+                          isRtl
+                            ? "سعر الفاتورة الأصلية — غير قابل للتعديل"
+                            : "Original invoice price — read only"
+                        }
                       >
                         {toSystemDigits(money(line.unit_price))}
                       </span>

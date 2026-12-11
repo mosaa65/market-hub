@@ -21,7 +21,11 @@ export function ReturnInvoiceCard({
   const open = Math.max(0, Math.round((total - paid) * 100) / 100);
   const cells: { label: string; value: string; tone?: string }[] = [
     { label: isRtl ? "الإجمالي" : "Total", value: money(total) },
-    { label: isRtl ? "المسدد" : "Paid", value: money(paid), tone: "text-emerald-600 dark:text-emerald-400" },
+    {
+      label: isRtl ? "المسدد" : "Paid",
+      value: money(paid),
+      tone: "text-emerald-600 dark:text-emerald-400",
+    },
     {
       label: isRtl ? "المتبقي" : "Open",
       value: money(open),
@@ -50,7 +54,10 @@ export function ReturnInvoiceCard({
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <User className="size-3" />
-                {partyLabel}: <strong className="font-semibold text-foreground">{invoice.party_name ?? "—"}</strong>
+                {partyLabel}:{" "}
+                <strong className="font-semibold text-foreground">
+                  {invoice.party_name ?? "—"}
+                </strong>
               </span>
               <span className="inline-flex items-center gap-1">
                 <Calendar className="size-3" />
@@ -62,11 +69,16 @@ export function ReturnInvoiceCard({
       </div>
       <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         {cells.map((cell) => (
-          <div key={cell.label} className="rounded-xl border border-border/60 bg-surface-2/40 px-2 py-1.5">
+          <div
+            key={cell.label}
+            className="rounded-xl border border-border/60 bg-surface-2/40 px-2 py-1.5"
+          >
             <span className="block text-[9px] font-bold uppercase tracking-wider text-muted-foreground">
               {cell.label}
             </span>
-            <span className={`block font-mono text-xs font-bold tabular-nums ${cell.tone ?? "text-foreground"}`}>
+            <span
+              className={`block font-mono text-xs font-bold tabular-nums ${cell.tone ?? "text-foreground"}`}
+            >
               {toSystemDigits(cell.value)}
             </span>
           </div>

@@ -150,7 +150,10 @@ export async function fetchReturnSourceInvoices(
   const partyTable = PARTY_TABLE[kind];
   const partyColumn = isSales ? "customer_id" : "supplier_id";
   const limit = opts.limit ?? 50;
-  const term = (opts.search ?? "").trim().replace(/[%,()*]/g, " ").trim();
+  const term = (opts.search ?? "")
+    .trim()
+    .replace(/[%,()*]/g, " ")
+    .trim();
 
   // The typed client can't narrow a union table name, so the untyped builder is used.
   const db = supabase as any;
@@ -178,7 +181,8 @@ export async function fetchReturnSourceInvoices(
   if (opts.partyId) query = query.eq(partyColumn, opts.partyId);
   if (term) {
     const filters = [`invoice_number.ilike.%${term}%`];
-    if (partyIdsForSearch.length) filters.push(`${partyColumn}.in.(${partyIdsForSearch.join(",")})`);
+    if (partyIdsForSearch.length)
+      filters.push(`${partyColumn}.in.(${partyIdsForSearch.join(",")})`);
     query = query.or(filters.join(","));
   }
   const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
@@ -243,7 +247,10 @@ export async function fetchReturnSourceInvoice(
 }
 
 /** مجموع المرتجعات السابقة على الفاتورة — للعرض في بطاقة الفاتورة. */
-export async function fetchInvoiceReturnsTotal(kind: ReturnKind, invoiceId: string): Promise<number> {
+export async function fetchInvoiceReturnsTotal(
+  kind: ReturnKind,
+  invoiceId: string,
+): Promise<number> {
   const { data, error } = await (supabase as any)
     .from(kind === "sales" ? "sales_returns" : "purchase_returns")
     .select("total")

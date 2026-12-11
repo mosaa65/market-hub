@@ -11,7 +11,12 @@ import { invoicePaymentState, previewReturnSettlement } from "../create-return";
 
 // 1) فاتورة آجل غير مسددة: المرتجع كله يُخصم من الحساب، بلا صرف ولا اختيار.
 {
-  const v = deriveReturnSettlement({ returnTotal: 400, invoiceTotal: 1000, invoicePaid: 0, excessMode: "refund" });
+  const v = deriveReturnSettlement({
+    returnTotal: 400,
+    invoiceTotal: 1000,
+    invoicePaid: 0,
+    excessMode: "refund",
+  });
   assert.equal(v.reduce, 400);
   assert.equal(v.excess, 0);
   assert.equal(v.needsExcessChoice, false);
@@ -22,7 +27,12 @@ import { invoicePaymentState, previewReturnSettlement } from "../create-return";
 
 // 2) فاتورة مسددة بالكامل + صرف: كل المرتجع نقدي.
 {
-  const v = deriveReturnSettlement({ returnTotal: 400, invoiceTotal: 1000, invoicePaid: 1000, excessMode: "refund" });
+  const v = deriveReturnSettlement({
+    returnTotal: 400,
+    invoiceTotal: 1000,
+    invoicePaid: 1000,
+    excessMode: "refund",
+  });
   assert.equal(v.reduce, 0);
   assert.equal(v.cashRefund, 400);
   assert.equal(v.requiresPaymentRouting, true);
@@ -31,7 +41,12 @@ import { invoicePaymentState, previewReturnSettlement } from "../create-return";
 
 // 3) مسددة جزئياً: الجزء المفتوح من الحساب والزائد فقط نقداً.
 {
-  const v = deriveReturnSettlement({ returnTotal: 700, invoiceTotal: 1000, invoicePaid: 600, excessMode: "refund" });
+  const v = deriveReturnSettlement({
+    returnTotal: 700,
+    invoiceTotal: 1000,
+    invoicePaid: 600,
+    excessMode: "refund",
+  });
   assert.equal(v.open, 400);
   assert.equal(v.reduce, 400);
   assert.equal(v.excess, 300);
@@ -41,7 +56,12 @@ import { invoicePaymentState, previewReturnSettlement } from "../create-return";
 
 // 4) الزائد كرصيد دائن: لا صرف، ويُرسل «credit».
 {
-  const v = deriveReturnSettlement({ returnTotal: 700, invoiceTotal: 1000, invoicePaid: 600, excessMode: "credit" });
+  const v = deriveReturnSettlement({
+    returnTotal: 700,
+    invoiceTotal: 1000,
+    invoicePaid: 600,
+    excessMode: "credit",
+  });
   assert.equal(v.cashRefund, 0);
   assert.equal(v.partyCredit, 300);
   assert.equal(v.requiresPaymentRouting, false);
@@ -55,8 +75,18 @@ for (const [ret, tot, paid] of [
   [1000, 1000, 1000],
   [0.1 + 0.2, 1, 0.5],
 ] as const) {
-  const v = deriveReturnSettlement({ returnTotal: ret, invoiceTotal: tot, invoicePaid: paid, excessMode: "refund" });
-  const s = previewReturnSettlement({ returnTotal: ret, invoiceTotal: tot, invoicePaid: paid, toPartyCredit: false });
+  const v = deriveReturnSettlement({
+    returnTotal: ret,
+    invoiceTotal: tot,
+    invoicePaid: paid,
+    excessMode: "refund",
+  });
+  const s = previewReturnSettlement({
+    returnTotal: ret,
+    invoiceTotal: tot,
+    invoicePaid: paid,
+    toPartyCredit: false,
+  });
   assert.equal(v.reduce, s.partySettled);
   assert.equal(v.cashRefund, s.cashRefund);
 }

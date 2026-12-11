@@ -25,7 +25,10 @@ import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import type { ReturnKind, ReturnPartyOption } from "@/lib/returns/create-return";
-import type { ReturnExcessMode, ReturnSettlementView } from "@/lib/returns/return-settlement-options";
+import type {
+  ReturnExcessMode,
+  ReturnSettlementView,
+} from "@/lib/returns/return-settlement-options";
 
 export interface ReturnSummaryPanelProps {
   kind: ReturnKind;
@@ -111,7 +114,9 @@ export function ReturnSummaryPanel({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const partyWord = isSales ? (isRtl ? "العميل" : "Customer") : isRtl ? "المورد" : "Supplier";
 
-  const reduceLabel = isRtl ? `يُخصم من حساب ${partyWord}` : `Deducted from ${partyWord.toLowerCase()} account`;
+  const reduceLabel = isRtl
+    ? `يُخصم من حساب ${partyWord}`
+    : `Deducted from ${partyWord.toLowerCase()} account`;
   const refundOption = isSales
     ? { ar: "صرف نقدي/بنكي للعميل", en: "Pay out cash/bank" }
     : { ar: "استرداد من المورد إلى الصندوق", en: "Receive cash/bank from supplier" };
@@ -147,7 +152,9 @@ export function ReturnSummaryPanel({
           </div>
           <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 border-s border-border/60 ps-2">
             <WarehouseIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="truncate text-[11px] font-semibold text-foreground">{warehouseLabel}</span>
+            <span className="truncate text-[11px] font-semibold text-foreground">
+              {warehouseLabel}
+            </span>
           </div>
           <span className="shrink-0 rounded-full border border-border/70 bg-surface px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground">
             {toSystemDigits(lineCount)}
@@ -173,7 +180,9 @@ export function ReturnSummaryPanel({
             lang={isRtl ? "ar" : "en"}
             label={partyWord}
             emptyLabel={
-              isRtl ? `كل ${isSales ? "العملاء" : "الموردين"} (فلتر اختياري)` : "All parties (optional filter)"
+              isRtl
+                ? `كل ${isSales ? "العملاء" : "الموردين"} (فلتر اختياري)`
+                : "All parties (optional filter)"
             }
             kind={isSales ? "customer" : "supplier"}
             className="w-full"
@@ -211,7 +220,9 @@ export function ReturnSummaryPanel({
                 </div>
                 {settlementView.needsExcessChoice && (
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-muted-foreground">{isRtl ? "المبلغ الزائد" : "Excess amount"}</span>
+                    <span className="text-muted-foreground">
+                      {isRtl ? "المبلغ الزائد" : "Excess amount"}
+                    </span>
                     <span className="font-mono font-bold tabular-nums text-amber-700 dark:text-amber-300">
                       {toSystemDigits(money(settlementView.excess))}
                     </span>
@@ -335,7 +346,11 @@ export function ReturnSummaryPanel({
               ...(settlementView.partyCredit > 0
                 ? [
                     {
-                      label: isRtl ? (isSales ? "رصيد دائن للعميل" : "رصيد لنا عند المورد") : "Party credit",
+                      label: isRtl
+                        ? isSales
+                          ? "رصيد دائن للعميل"
+                          : "رصيد لنا عند المورد"
+                        : "Party credit",
                       value: money(settlementView.partyCredit),
                     },
                   ]
@@ -355,7 +370,9 @@ export function ReturnSummaryPanel({
             {toSystemDigits(money(total))}
           </span>
           <span className="mt-0.5 block text-[10px] text-muted-foreground">
-            {isRtl ? "الخادم يعيد احتساب المبلغ من الفاتورة الأصلية." : "The server recalculates from the original invoice."}
+            {isRtl
+              ? "الخادم يعيد احتساب المبلغ من الفاتورة الأصلية."
+              : "The server recalculates from the original invoice."}
           </span>
         </div>
 
@@ -374,7 +391,11 @@ export function ReturnSummaryPanel({
           disabled={!canSubmit || submitting}
           className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-amber-500 text-sm font-bold text-white shadow-md shadow-amber-500/20 transition hover:bg-amber-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none"
         >
-          {submitting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+          {submitting ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <CheckCircle2 className="size-4" />
+          )}
           <span className="truncate">
             {isSales
               ? isRtl
