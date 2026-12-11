@@ -642,6 +642,15 @@ export class PurchasingRepository {
       blockers.push("توجد سندات تكاليف إضافية خارجية أو مشتركة مرتبطة بهذه الفاتورة");
     }
 
+    // سندات صرف موثقة التخصيص على هذه الفاتورة: تعديلها يتم من سند الصرف أولاً
+    const { rows: spaRows } = await tx.query<{ cnt: string }>(
+      "SELECT count(*)::text AS cnt FROM public.supplier_payment_allocations WHERE invoice_id = $1::uuid",
+      [invoiceId],
+    );
+    if (Number(spaRows[0]?.cnt ?? 0) > 0) {
+      blockers.push("توجد سندات صرف مخصصة لهذه الفاتورة");
+    }
+
     // فحص دفعات المورد اللاحقة للفاتورة إذا كانت آجلة أو مسددة جزئياً
     const outstanding = Number(header.total) - Number(header.paid);
     if (outstanding > 0.005 && header.supplier_id) {

@@ -48,6 +48,166 @@ export class TreasuryService {
   }
 
   /**
+   * تخصيص مبلغ سند قبض على فواتير العميل: الفاتورة المحددة أولاً ثم الأقدم فالأحدث (FIFO).
+   * يحدّث المسدد في الفواتير ويكتب صف تخصيص واحد لكل فاتورة. يُستخدم في الإنشاء والتعديل.
+   */
+  async allocateCustomerPayment(
+    tx: any,
+    session: ServerSession,
+    args: {
+      customerId: string;
+      paymentId: string;
+      amount: number;
+      invoiceId: string | null;
+      /** true: ترفض فاتورة غير موجودة/لعميل آخر/مسددة؛ false: تتجاهلها وتكمل FIFO */
+      strictInvoice: boolean;
+    },
+  ): Promise<{
+    allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: number }>;
+    surplus: number;
+  }> {
+    let remaining = round2(args.amount);
+    const allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> = [];
+
+    if (args.invoiceId) {
+      const inv = await this.treasuryRepo.getInvoiceForUpdate(tx, args.invoiceId);
+      const valid = !!inv && inv.customer_id === args.customerId;
+      if (args.strictInvoice) {
+        if (!inv) throw new NotFoundError("الفاتورة المحددة غير موجودة");
+        if (inv.customer_id !== args.customerId) {
+          throw new BusinessRuleError("الفاتورة المحددة لا تنتمي لهذا العميل");
+        }
+        if (["cancelled", "returned", "reversed"].includes(inv.status)) {
+          throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} ملغاة أو مرتجعة`);
+        }
+      }
+      if (valid && inv) {
+        const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
+        if (invRem <= 0 && args.strictInvoice) {
+          throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} مسددة بالكامل بالفعل`);
+        }
+        if (invRem > 0) {
+          const alloc = round2(Math.min(remaining, invRem));
+          await this.treasuryRepo.updateSalesInvoicePaid(tx, inv.id, alloc);
+          await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+            customerId: args.customerId,
+            paymentId: args.paymentId,
+            invoiceId: inv.id,
+            amount: alloc,
+            createdBy: session.userId,
+          });
+          allocations.push({ invoiceId: inv.id, invoiceNumber: inv.invoice_number, amount: alloc });
+          remaining = round2(remaining - alloc);
+        }
+      }
+    }
+
+    if (remaining > 0) {
+      const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(
+        tx,
+        args.customerId,
+        args.invoiceId,
+      );
+      for (const openInv of openInvoices) {
+        if (remaining <= 0) break;
+        const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
+        if (openRem <= 0) continue;
+        const alloc = round2(Math.min(remaining, openRem));
+        await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
+        await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+          customerId: args.customerId,
+          paymentId: args.paymentId,
+          invoiceId: openInv.id,
+          amount: alloc,
+          createdBy: session.userId,
+        });
+        allocations.push({
+          invoiceId: openInv.id,
+          invoiceNumber: openInv.invoice_number,
+          amount: alloc,
+        });
+        remaining = round2(remaining - alloc);
+      }
+    }
+
+    return { allocations, surplus: round2(Math.max(0, remaining)) };
+  }
+
+  /**
+   * تخصيص مبلغ سند صرف على فواتير مشتريات المورد (المحددة ثم FIFO) مع حفظ
+   * supplier_payment_allocations لتمكين العكس الدقيق عند التعديل.
+   */
+  async allocateSupplierPayment(
+    tx: any,
+    session: ServerSession,
+    args: { supplierId: string; paymentId: string; amount: number; invoiceId: string | null },
+  ): Promise<{
+    allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: number }>;
+    surplus: number;
+  }> {
+    let remaining = round2(args.amount);
+    const allocations: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> = [];
+
+    if (args.invoiceId) {
+      const inv = await this.treasuryRepo.getPurchaseInvoiceForUpdate(tx, args.invoiceId);
+      if (!inv) throw new NotFoundError("فاتورة المشتريات المحددة غير موجودة");
+      if (inv.supplier_id !== args.supplierId) {
+        throw new BusinessRuleError("فاتورة المشتريات المحددة لا تخص هذا المورد");
+      }
+      if (["cancelled", "returned", "reversed"].includes(inv.status)) {
+        throw new BusinessRuleError(`فاتورة المشتريات رقم ${inv.invoice_number} ملغاة أو مرتجعة`);
+      }
+      const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
+      if (invRem <= 0) {
+        throw new BusinessRuleError(
+          `فاتورة المشتريات رقم ${inv.invoice_number} مسددة بالكامل بالفعل`,
+        );
+      }
+      const alloc = round2(Math.min(remaining, invRem));
+      await this.treasuryRepo.updatePurchaseInvoicePaid(tx, inv.id, alloc);
+      await this.treasuryRepo.insertSupplierPaymentAllocation(tx, {
+        supplierId: args.supplierId,
+        paymentId: args.paymentId,
+        invoiceId: inv.id,
+        amount: alloc,
+        createdBy: session.userId,
+      });
+      allocations.push({ invoiceId: inv.id, invoiceNumber: inv.invoice_number, amount: alloc });
+      remaining = round2(remaining - alloc);
+    }
+
+    if (remaining > 0) {
+      const openInvoices = await this.treasuryRepo.fetchOpenPurchaseInvoices(
+        tx,
+        args.supplierId,
+        args.invoiceId,
+      );
+      for (const openInv of openInvoices) {
+        if (remaining <= 0) break;
+        const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
+        if (openRem <= 0) continue;
+        const alloc = round2(Math.min(remaining, openRem));
+        await this.treasuryRepo.updatePurchaseInvoicePaid(tx, openInv.id, alloc);
+        await this.treasuryRepo.insertSupplierPaymentAllocation(tx, {
+          supplierId: args.supplierId,
+          paymentId: args.paymentId,
+          invoiceId: openInv.id,
+          amount: alloc,
+          createdBy: session.userId,
+        });
+        allocations.push({
+          invoiceId: openInv.id,
+          invoiceNumber: openInv.invoice_number,
+          amount: alloc,
+        });
+        remaining = round2(remaining - alloc);
+      }
+    }
+
+    return { allocations, surplus: round2(Math.max(0, remaining)) };
+  }
+
+  /**
    * تسجيل سند قبض من عميل (Customer Payment Receipt)
    */
   async recordCustomerPayment(
@@ -79,17 +239,6 @@ export class TreasuryService {
         createdBy: session.userId,
       });
 
-      // تخصيص الدفعة على الفاتورة مباشرة عند وجود ارتباط (عقد القاعدة: customer_payment_allocations)
-      if (input.invoiceId) {
-        await tx.query(
-          `INSERT INTO public.customer_payment_allocations
-             (customer_id, payment_id, invoice_id, amount, created_by)
-           VALUES ($1::uuid, $2::uuid, $3::uuid, $4::numeric, $5::uuid)
-           ON CONFLICT (payment_id, invoice_id) DO NOTHING`,
-          [input.customerId, paymentId, input.invoiceId, input.amount, session.userId],
-        );
-      }
-
       // تسجيل الشيك في سجل الشيكات إذا كانت طريقة الدفع شيك
       if (input.method === "cheque") {
         if (!input.chequeNumber) {
@@ -107,78 +256,16 @@ export class TreasuryService {
         });
       }
 
-      // ─── تسديد وتخصيص الفواتير بالتسلسل الزمني FIFO وتوثيق التخصيصات ───
-      let remainingToAllocate = round2(input.amount);
-      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> =
-        [];
-
-      // أ) إذا حُددت فاتورة معينة بالطلب
-      if (input.invoiceId) {
-        const inv = await this.treasuryRepo.getInvoiceForUpdate(tx, input.invoiceId);
-        if (!inv) {
-          throw new NotFoundError("الفاتورة المحددة غير موجودة");
-        }
-        if (inv.customer_id !== input.customerId) {
-          throw new BusinessRuleError("الفاتورة المحددة لا تنتمي لهذا العميل");
-        }
-        const invTotal = round2(Number(inv.total));
-        const invPaid = round2(Number(inv.paid));
-        const invRem = round2(Math.max(0, invTotal - invPaid));
-
-        if (invRem <= 0) {
-          throw new BusinessRuleError(`الفاتورة رقم ${inv.invoice_number} مسددة بالكامل بالفعل`);
-        }
-
-        const primaryAlloc = round2(Math.min(remainingToAllocate, invRem));
-        await this.treasuryRepo.updateSalesInvoicePaid(tx, inv.id, primaryAlloc);
-        await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
+      // ─── تسديد وتخصيص الفواتير (الفاتورة المحددة أولاً ثم FIFO) وتوثيق التخصيصات ───
+      // ملاحظة: التخصيص يُكتب مرة واحدة فقط (كان يُسجَّل مرتين للفاتورة المحددة فيتضخم مبلغه).
+      const { allocations: allocatedInvoices, surplus: remainingToAllocate } =
+        await this.allocateCustomerPayment(tx, session, {
           customerId: input.customerId,
           paymentId,
-          invoiceId: inv.id,
-          amount: primaryAlloc,
-          createdBy: session.userId,
+          amount: input.amount,
+          invoiceId: input.invoiceId ?? null,
+          strictInvoice: true,
         });
-        allocatedInvoices.push({
-          invoiceId: inv.id,
-          invoiceNumber: inv.invoice_number,
-          amount: primaryAlloc,
-        });
-        remainingToAllocate = round2(remainingToAllocate - primaryAlloc);
-      }
-
-      // ب) إذا تبقى فائض بعد سداد الفاتورة المحددة، أو كان السداد عاماً على الحساب:
-      // نسدد باقي فواتير العميل المفتوحة بالتسلسل الزمني من الأقدم إلى الأحدث (FIFO Waterfall)
-      if (remainingToAllocate > 0) {
-        const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(
-          tx,
-          input.customerId,
-          input.invoiceId ?? null,
-        );
-
-        for (const openInv of openInvoices) {
-          if (remainingToAllocate <= 0) break;
-          const openTotal = round2(Number(openInv.total));
-          const openPaid = round2(Number(openInv.paid));
-          const openRem = round2(Math.max(0, openTotal - openPaid));
-          if (openRem <= 0) continue;
-
-          const alloc = round2(Math.min(remainingToAllocate, openRem));
-          await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
-          await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
-            customerId: input.customerId,
-            paymentId,
-            invoiceId: openInv.id,
-            amount: alloc,
-            createdBy: session.userId,
-          });
-          allocatedInvoices.push({
-            invoiceId: openInv.id,
-            invoiceNumber: openInv.invoice_number,
-            amount: alloc,
-          });
-          remainingToAllocate = round2(remainingToAllocate - alloc);
-        }
-      }
 
       // صياغة بيان دفتر الأستاذ موثقاً بأرقام الفواتير المسددة
       const allocationDesc =
@@ -284,6 +371,7 @@ export class TreasuryService {
         paymentReference: null,
         status: "COMPLETED",
         createdBy: session.userId,
+        transactionType: "refund",
       });
       const voucherNumber = receiptNumber;
 
@@ -370,27 +458,17 @@ export class TreasuryService {
         paymentReference: input.paymentReference ?? null,
         status: "COMPLETED",
         createdBy: session.userId,
+        transactionType: "advance",
       });
 
       // ─── تسديد وتخصيص أي فواتير مفتوحة للعميل أولاً ثم إبقاء البقية كدفعة مقدمة ───
-      let remainingAdvance = round2(input.amount);
-      const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(tx, input.customerId);
-      for (const openInv of openInvoices) {
-        if (remainingAdvance <= 0) break;
-        const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
-        if (openRem <= 0) continue;
-
-        const alloc = round2(Math.min(remainingAdvance, openRem));
-        await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
-        await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
-          customerId: input.customerId,
-          paymentId,
-          invoiceId: openInv.id,
-          amount: alloc,
-          createdBy: session.userId,
-        });
-        remainingAdvance = round2(remainingAdvance - alloc);
-      }
+      await this.allocateCustomerPayment(tx, session, {
+        customerId: input.customerId,
+        paymentId,
+        amount: input.amount,
+        invoiceId: null,
+        strictInvoice: false,
+      });
 
       await this.treasuryRepo.insertCustomerLedgerPayment(tx, {
         customerId: input.customerId,
@@ -495,50 +573,13 @@ export class TreasuryService {
       }
 
       // ─── تسديد وتخصيص الفواتير بالتسلسل الزمني FIFO للأقساط ───
-      let remainingSplitAlloc = round2(input.amount);
-      if (input.invoiceId) {
-        const inv = await this.treasuryRepo.getInvoiceForUpdate(tx, input.invoiceId);
-        if (inv && inv.customer_id === input.customerId) {
-          const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
-          if (invRem > 0) {
-            const primaryAlloc = round2(Math.min(remainingSplitAlloc, invRem));
-            await this.treasuryRepo.updateSalesInvoicePaid(tx, inv.id, primaryAlloc);
-            await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
-              customerId: input.customerId,
-              paymentId: lastId,
-              invoiceId: inv.id,
-              amount: primaryAlloc,
-              createdBy: session.userId,
-            });
-            remainingSplitAlloc = round2(remainingSplitAlloc - primaryAlloc);
-          }
-        }
-      }
-
-      if (remainingSplitAlloc > 0) {
-        const openInvoices = await this.treasuryRepo.fetchOpenCustomerInvoices(
-          tx,
-          input.customerId,
-          input.invoiceId ?? null,
-        );
-
-        for (const openInv of openInvoices) {
-          if (remainingSplitAlloc <= 0) break;
-          const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
-          if (openRem <= 0) continue;
-
-          const alloc = round2(Math.min(remainingSplitAlloc, openRem));
-          await this.treasuryRepo.updateSalesInvoicePaid(tx, openInv.id, alloc);
-          await this.treasuryRepo.insertCustomerPaymentAllocation(tx, {
-            customerId: input.customerId,
-            paymentId: lastId,
-            invoiceId: openInv.id,
-            amount: alloc,
-            createdBy: session.userId,
-          });
-          remainingSplitAlloc = round2(remainingSplitAlloc - alloc);
-        }
-      }
+      await this.allocateCustomerPayment(tx, session, {
+        customerId: input.customerId,
+        paymentId: lastId,
+        amount: input.amount,
+        invoiceId: input.invoiceId ?? null,
+        strictInvoice: false,
+      });
 
       await this.treasuryRepo.recalculateCustomerBalance(tx, input.customerId);
       this.cacheService.delete("catalog:customers");
@@ -625,58 +666,14 @@ export class TreasuryService {
         createdBy: session.userId,
       });
 
-      // ─── تسديد وتخصيص فواتير المشتريات بالتسلسل الزمني FIFO ───
-      let remainingToAllocate = round2(input.amount);
-      const allocatedInvoices: Array<{ invoiceId: string; invoiceNumber: string; amount: number }> =
-        [];
-
-      if (input.invoiceId) {
-        const inv = await this.treasuryRepo.getPurchaseInvoiceForUpdate(tx, input.invoiceId);
-        if (!inv) {
-          throw new NotFoundError("فاتورة المشتريات المحددة غير موجودة");
-        }
-        if (inv.supplier_id !== input.supplierId) {
-          throw new BusinessRuleError("فاتورة المشتريات المحددة لا تخص هذا المورد");
-        }
-        const invRem = round2(Math.max(0, Number(inv.total) - Number(inv.paid)));
-        if (invRem <= 0) {
-          throw new BusinessRuleError(
-            `فاتورة المشتريات رقم ${inv.invoice_number} مسددة بالكامل بالفعل`,
-          );
-        }
-
-        const primaryAlloc = round2(Math.min(remainingToAllocate, invRem));
-        await this.treasuryRepo.updatePurchaseInvoicePaid(tx, inv.id, primaryAlloc);
-        allocatedInvoices.push({
-          invoiceId: inv.id,
-          invoiceNumber: inv.invoice_number,
-          amount: primaryAlloc,
+      // ─── تسديد وتخصيص فواتير المشتريات (الفاتورة المحددة ثم FIFO) مع حفظ التخصيصات ───
+      const { allocations: allocatedInvoices, surplus: remainingToAllocate } =
+        await this.allocateSupplierPayment(tx, session, {
+          supplierId: input.supplierId,
+          paymentId,
+          amount: input.amount,
+          invoiceId: input.invoiceId ?? null,
         });
-        remainingToAllocate = round2(remainingToAllocate - primaryAlloc);
-      }
-
-      if (remainingToAllocate > 0) {
-        const openInvoices = await this.treasuryRepo.fetchOpenPurchaseInvoices(
-          tx,
-          input.supplierId,
-          input.invoiceId ?? null,
-        );
-
-        for (const openInv of openInvoices) {
-          if (remainingToAllocate <= 0) break;
-          const openRem = round2(Math.max(0, Number(openInv.total) - Number(openInv.paid)));
-          if (openRem <= 0) continue;
-
-          const alloc = round2(Math.min(remainingToAllocate, openRem));
-          await this.treasuryRepo.updatePurchaseInvoicePaid(tx, openInv.id, alloc);
-          allocatedInvoices.push({
-            invoiceId: openInv.id,
-            invoiceNumber: openInv.invoice_number,
-            amount: alloc,
-          });
-          remainingToAllocate = round2(remainingToAllocate - alloc);
-        }
-      }
 
       const allocationDesc =
         allocatedInvoices.length > 0
@@ -734,6 +731,10 @@ export class TreasuryService {
           },
         ],
       });
+      await tx.query(
+        "UPDATE public.supplier_payments SET journal_entry_id = $2::uuid WHERE id = $1::uuid",
+        [paymentId, entryId],
+      );
 
       return {
         paymentId,
@@ -753,7 +754,7 @@ export class TreasuryService {
 
       const cheque = await this.treasuryRepo.lockChequeById(tx, input.chequeId);
       if (!cheque) throw new NotFoundError("cheque", input.chequeId);
-      if (cheque.status !== "RECEIVED") {
+      if (!["RECEIVED", "UNDER_COLLECTION"].includes(cheque.status)) {
         throw new BusinessRuleError(`لا يمكن تحصيل شيك حالته الحالية: ${cheque.status}`);
       }
 
@@ -800,7 +801,7 @@ export class TreasuryService {
 
       const cheque = await this.treasuryRepo.lockChequeById(tx, input.chequeId);
       if (!cheque) throw new NotFoundError("cheque", input.chequeId);
-      if (cheque.status !== "RECEIVED") {
+      if (!["RECEIVED", "UNDER_COLLECTION"].includes(cheque.status)) {
         throw new BusinessRuleError(`لا يمكن ارتداد شيك حالته الحالية: ${cheque.status}`);
       }
 
@@ -875,7 +876,7 @@ export class TreasuryService {
     return rows[0]?.next_num;
   }
 
-  private async isCashboxActive(tx: any, id: string): Promise<boolean> {
+  async isCashboxActive(tx: any, id: string): Promise<boolean> {
     const { rows } = await tx.query(
       `SELECT is_active AS ok FROM public.cashboxes WHERE id = $1::uuid`,
       [id],
@@ -883,7 +884,7 @@ export class TreasuryService {
     return rows[0]?.ok === true;
   }
 
-  private async isBankAccountActive(tx: any, id: string): Promise<boolean> {
+  async isBankAccountActive(tx: any, id: string): Promise<boolean> {
     const { rows } = await tx.query(
       `SELECT is_active AS ok FROM public.company_bank_accounts WHERE id = $1::uuid`,
       [id],
@@ -891,7 +892,7 @@ export class TreasuryService {
     return rows[0]?.ok === true;
   }
 
-  private async cashboxAccountCode(tx: any, id: string): Promise<string | null> {
+  async cashboxAccountCode(tx: any, id: string): Promise<string | null> {
     const { rows } = await tx.query(
       `SELECT a.code FROM public.cashboxes c JOIN public.accounts a ON a.id = c.account_id
         WHERE c.id = $1::uuid`,
@@ -900,7 +901,7 @@ export class TreasuryService {
     return rows[0]?.code ?? null;
   }
 
-  private async bankAccountCode(tx: any, id: string): Promise<string | null> {
+  async bankAccountCode(tx: any, id: string): Promise<string | null> {
     const { rows } = await tx.query(
       `SELECT a.code FROM public.company_bank_accounts b JOIN public.accounts a ON a.id = b.account_id
         WHERE b.id = $1::uuid`,
@@ -909,7 +910,7 @@ export class TreasuryService {
     return rows[0]?.code ?? null;
   }
 
-  private async resolveVesselAccount(
+  async resolveVesselAccount(
     tx: any,
     opts: {
       cashboxId?: string | null;
@@ -1154,6 +1155,92 @@ export class TreasuryService {
     });
   }
 
+  /**
+   * بناء القيد المحاسبي لسند قبض/صرف عام (يُستخدم في الترحيل الأول وإعادة الترحيل بعد التعديل).
+   */
+  async buildTreasuryVoucherEntry(
+    tx: any,
+    voucher: {
+      voucher_number: string;
+      voucher_type: string;
+      vessel_type?: string | null;
+      cashbox_id?: string | null;
+      bank_account_id?: string | null;
+      counter_account_id?: string | null;
+      counter_account_code?: string | null;
+      party_name: string;
+      description: string;
+      amount: number;
+    },
+    memoSuffix = "",
+  ): Promise<{
+    memo: string;
+    lines: Array<{ account_code: string; debit?: number; credit?: number; memo: string }>;
+  }> {
+    const amt = Number(Number(voucher.amount).toFixed(2));
+    // تحديد حساب الوعاء المالي (صندوق / بنك / محفظة)
+    let settlementAccountCode: string | null = null;
+    if (voucher.cashbox_id) {
+      settlementAccountCode = await this.cashboxAccountCode(tx, voucher.cashbox_id);
+    } else if (voucher.bank_account_id) {
+      settlementAccountCode = await this.bankAccountCode(tx, voucher.bank_account_id);
+    }
+    if (!settlementAccountCode) {
+      settlementAccountCode =
+        voucher.vessel_type === "wallet"
+          ? "1131"
+          : voucher.vessel_type === "bank"
+            ? "1111"
+            : "1101";
+    }
+
+    // تحديد كود الحساب المقابل
+    let counterCode = voucher.counter_account_code;
+    if (!counterCode && voucher.counter_account_id) {
+      const accRes = await tx.query(`SELECT code FROM public.accounts WHERE id = $1::uuid`, [
+        voucher.counter_account_id,
+      ]);
+      counterCode = accRes.rows[0]?.code;
+    }
+    if (!counterCode) {
+      throw new BusinessRuleError("تعذر العثور على كود الحساب المقابل من شجرة الحسابات");
+    }
+
+    const isReceipt = voucher.voucher_type === "RECEIPT";
+    const memo =
+      (isReceipt
+        ? `سند قبض عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`
+        : `سند صرف عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`) +
+      memoSuffix;
+
+    const lines = isReceipt
+      ? [
+          {
+            account_code: settlementAccountCode,
+            debit: amt,
+            memo: `قبض إلى ${settlementAccountCode}`,
+          },
+          {
+            account_code: counterCode,
+            credit: amt,
+            memo: `إيداع لحساب ${counterCode} (${voucher.party_name})`,
+          },
+        ]
+      : [
+          {
+            account_code: counterCode,
+            debit: amt,
+            memo: `صرف على حساب ${counterCode} (${voucher.party_name})`,
+          },
+          {
+            account_code: settlementAccountCode,
+            credit: amt,
+            memo: `صرف من ${settlementAccountCode}`,
+          },
+        ];
+    return { memo, lines };
+  }
+
   /** اعتماد وترحيل سند القبض أو الصرف وإنشاء القيد المحاسبي المتوازن */
   async postTreasuryVoucher(
     session: ServerSession,
@@ -1187,64 +1274,10 @@ export class TreasuryService {
       const amt = Number(Number(voucher.amount).toFixed(2));
       if (amt <= 0) throw new BusinessRuleError("مبلغ السند غير صحيح");
 
-      // تحديد حساب الوعاء المالي (صندوق / بنك / محفظة)
-      let settlementAccountCode: string | null = null;
-      if (voucher.cashbox_id) {
-        settlementAccountCode = await this.cashboxAccountCode(tx, voucher.cashbox_id);
-      } else if (voucher.bank_account_id) {
-        settlementAccountCode = await this.bankAccountCode(tx, voucher.bank_account_id);
-      }
-      if (!settlementAccountCode) {
-        settlementAccountCode =
-          voucher.vessel_type === "wallet"
-            ? "1131"
-            : voucher.vessel_type === "bank"
-              ? "1111"
-              : "1101";
-      }
-
-      // تحديد كود الحساب المقابل
-      let counterCode = voucher.counter_account_code;
-      if (!counterCode) {
-        const accRes = await tx.query(`SELECT code FROM public.accounts WHERE id = $1::uuid`, [
-          voucher.counter_account_id,
-        ]);
-        counterCode = accRes.rows[0]?.code;
-      }
-      if (!counterCode) {
-        throw new BusinessRuleError("تعذر العثور على كود الحساب المقابل من شجرة الحسابات");
-      }
-
-      const isReceipt = voucher.voucher_type === "RECEIPT";
-      const memoText = isReceipt
-        ? `سند قبض عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`
-        : `سند صرف عام ${voucher.voucher_number} — ${voucher.party_name} — ${voucher.description}`;
-
-      const journalLines = isReceipt
-        ? [
-            {
-              account_code: settlementAccountCode,
-              debit: amt,
-              memo: `قبض إلى ${settlementAccountCode}`,
-            },
-            {
-              account_code: counterCode,
-              credit: amt,
-              memo: `إيداع لحساب ${counterCode} (${voucher.party_name})`,
-            },
-          ]
-        : [
-            {
-              account_code: counterCode,
-              debit: amt,
-              memo: `صرف على حساب ${counterCode} (${voucher.party_name})`,
-            },
-            {
-              account_code: settlementAccountCode,
-              credit: amt,
-              memo: `صرف من ${settlementAccountCode}`,
-            },
-          ];
+      const { memo: memoText, lines: journalLines } = await this.buildTreasuryVoucherEntry(tx, {
+        ...voucher,
+        amount: amt,
+      });
 
       const { entryId: journalEntryId } = await this.accountingService.createJournalEntryInner(
         tx,

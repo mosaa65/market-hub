@@ -24,6 +24,7 @@ import {
   Truck,
   Users,
   Wallet,
+  PencilLine,
 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -42,6 +43,8 @@ import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { IconButton } from "@/components/ui/icon-button";
+import { useAuth } from "@/lib/auth";
+import { VoucherEditDialog } from "@/components/treasury/voucher-edit-dialog";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { todayKey } from "@/lib/time/business-date";
 import { useI18n } from "@/lib/i18n";
@@ -158,6 +161,10 @@ function SupplierPaymentVouchersPage() {
   // Print & Details Modals state
   const [printDoc, setPrintDoc] = useState<any>(null);
   const [printOpen, setPrintOpen] = useState(false);
+  const { hasRole } = useAuth();
+  // نفس صلاحية تعديل الفواتير (المحاسب فما فوق)
+  const canEditVouchers = hasRole("accountant");
+  const [editVoucherId, setEditVoucherId] = useState<string | null>(null);
   const [selectedTx, setSelectedTx] = useState<any>(null);
   const [successVoucher, setSuccessVoucher] = useState<any>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -763,6 +770,17 @@ function SupplierPaymentVouchersPage() {
               round
               onClick={() => handlePrintVoucher(v)}
             />
+            {canEditVouchers && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isAr ? "تعديل السند" : "Edit voucher"}
+                icon={<PencilLine />}
+                round
+                onClick={() => setEditVoucherId(v.id)}
+              />
+            )}
             {v.suppliers?.phone && (
               <IconButton
                 size="sm"
@@ -787,6 +805,7 @@ function SupplierPaymentVouchersPage() {
     handleViewDetails,
     handlePrintVoucher,
     handleWhatsAppShare,
+    canEditVouchers,
   ]);
 
   return (
@@ -1037,6 +1056,17 @@ function SupplierPaymentVouchersPage() {
                     round
                     onClick={() => handlePrintVoucher(v)}
                   />
+                  {canEditVouchers && (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "تعديل السند" : "Edit voucher"}
+                      icon={<PencilLine />}
+                      round
+                      onClick={() => setEditVoucherId(v.id)}
+                    />
+                  )}
                   {phone && (
                     <IconButton
                       size="sm"
@@ -1117,6 +1147,17 @@ function SupplierPaymentVouchersPage() {
                     round
                     onClick={() => handlePrintVoucher(v)}
                   />
+                  {canEditVouchers && (
+                    <IconButton
+                      size="sm"
+                      variant="ghost"
+                      tooltip
+                      ariaLabel={isAr ? "تعديل السند" : "Edit voucher"}
+                      icon={<PencilLine />}
+                      round
+                      onClick={() => setEditVoucherId(v.id)}
+                    />
+                  )}
                   {phone ? (
                     <IconButton
                       size="sm"
@@ -1364,6 +1405,15 @@ function SupplierPaymentVouchersPage() {
         />
       )}
 
+      <VoucherEditDialog
+        open={!!editVoucherId}
+        onOpenChange={(o) => !o && setEditVoucherId(null)}
+        documentType="supplier_payment"
+        documentId={editVoucherId}
+        onSaved={() => {
+          void fetchVouchers();
+        }}
+      />
       {/* ── LUXURY PRINT PREVIEW MODAL ── */}
       {printDoc && (
         <LuxuryPrintPreviewModal open={printOpen} onOpenChange={setPrintOpen} doc={printDoc} />

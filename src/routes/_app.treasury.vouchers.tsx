@@ -23,6 +23,8 @@ import {
   Save,
   Check,
   ShieldAlert,
+  PencilLine,
+  AlertTriangle,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/page-header";
@@ -73,6 +75,11 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
+import {
+  executeEditPostedTreasuryVoucher,
+  fetchVoucherEditContext,
+} from "@/lib/api/treasury-bridge";
 
 import {
   fetchTreasuryVouchers,
@@ -117,6 +124,16 @@ export function TreasuryVouchersPage() {
   // حالة نموذج الإنشاء/التعديل داخل الصفحة
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingVoucherId, setEditingVoucherId] = useState<string | null>(null);
+
+  // تعديل سند مرحّل: يعكس القيد الأصلي ويعيد الترحيل بقيد جديد (نفس منهج تعديل الفواتير)
+  const { hasRole } = useAuth();
+  const canEditVouchers = hasRole("accountant");
+  const [postedEdit, setPostedEdit] = useState<{
+    revision: number;
+    canEditFinancial: boolean;
+    blockers: string[];
+  } | null>(null);
+  const [postedEditReason, setPostedEditReason] = useState("");
 
   // حقول النموذج
   const [formVoucherNumber, setFormVoucherNumber] = useState("");
@@ -205,6 +222,7 @@ export function TreasuryVouchersPage() {
     }
 
     setEditingVoucherId(null);
+    setPostedEdit(null);
     setFormDate(todayKey());
     setFormVesselType("cashbox");
     setFormCashboxId(defaultCashbox?.id || cashboxes?.[0]?.id || "");
@@ -220,8 +238,7 @@ export function TreasuryVouchersPage() {
     setIsFormOpen(true);
   };
 
-  const handleEditDraft = (v: TreasuryVoucher) => {
-    if (v.status !== "DRAFT") return;
+  const fillFormFromVoucher = (v: TreasuryVoucher) => {
     setEditingVoucherId(v.id);
     setFormVoucherNumber(v.voucher_number);
     setFormDate(v.voucher_date);
@@ -236,8 +253,97 @@ export function TreasuryVouchersPage() {
     setFormAmount(v.amount);
     setFormDescription(v.description);
     setFormNotes(v.notes || "");
+  };
+
+  const handleEditDraft = (v: TreasuryVoucher) => {
+    if (v.status !== "DRAFT") return;
+    setPostedEdit(null);
+    fillFormFromVoucher(v);
     setIsFormOpen(true);
   };
+
+  const handleEditPosted = async (v: TreasuryVoucher) => {
+    if (v.status !== "POSTED") return;
+    try {
+      const ctx = await fetchVoucherEditContext("treasury_voucher", v.id);
+      if (!ctx.canEdit) {
+        toast.error(
+          isRtl
+            ? "تعديل السندات مسموح فقط للمالك أو المدير أو المحاسب"
+            : "Only owners, managers or accountants can edit vouchers",
+        );
+        return;
+      }
+      fillFormFromVoucher(v);
+      setPostedEdit({
+        revision: ctx.revision,
+        canEditFinancial: ctx.canEditFinancial,
+        blockers: ctx.financialBlockers,
+      });
+      setPostedEditReason("");
+      setIsFormOpen(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (err: any) {
+      toast.error(err?.message || (isRtl ? "تعذر تحميل بيانات السند" : "Failed to load voucher"));
+    }
+  };
+
+  // طفرة حفظ تعديل السند المرحّل (عكس القيد وإعادة الترحيل)
+  const editPostedMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingVoucherId || !postedEdit) throw new Error("لا يوجد سند قيد التعديل");
+      if (postedEditReason.trim().length < 3) throw new Error("يجب كتابة سبب التعديل");
+      if (!formPartyName.trim()) throw new Error("يجب كتابة اسم الطرف المقابل");
+      if (!formCounterAccountId) throw new Error("يجب اختيار الحساب المالي المقابل");
+      if (!formAmount || Number(formAmount) <= 0)
+        throw new Error("يجب إدخال مبلغ صحيح أكبر من الصفر");
+      if (!formDescription.trim()) throw new Error("يجب إدخال البيان التوضيحي للسند");
+      const descriptive = {
+        voucherId: editingVoucherId,
+        expectedRevision: postedEdit.revision,
+        editReason: postedEditReason.trim(),
+        paymentMethod: formPaymentMethod,
+        paymentReference: formPaymentReference || null,
+        partyName: formPartyName.trim(),
+        description: formDescription.trim(),
+        notes: formNotes || null,
+      };
+      return executeEditPostedTreasuryVoucher(
+        postedEdit.canEditFinancial
+          ? {
+              ...descriptive,
+              voucherDate: formDate,
+              cashboxId: formVesselType === "cashbox" ? formCashboxId || null : null,
+              bankAccountId: formVesselType !== "cashbox" ? formBankAccountId || null : null,
+              counterAccountId: formCounterAccountId,
+              counterAccountCode: formCounterAccountCode || null,
+              amount: Number(formAmount),
+            }
+          : descriptive,
+      );
+    },
+    onSuccess: (res) => {
+      toast.success(
+        res.editKind === "financial"
+          ? isRtl
+            ? `تم تعديل السند ${res.voucherNumber}: عُكس القيد الأصلي وأُعيد الترحيل (مراجعة ${res.revision})`
+            : `Voucher ${res.voucherNumber} updated & re-posted (revision ${res.revision})`
+          : isRtl
+            ? `تم حفظ تعديل بيانات السند ${res.voucherNumber} (مراجعة ${res.revision})`
+            : `Voucher ${res.voucherNumber} details updated`,
+      );
+      setIsFormOpen(false);
+      setPostedEdit(null);
+      setEditingVoucherId(null);
+      queryClient.invalidateQueries({ queryKey: ["treasury-vouchers"] });
+      queryClient.invalidateQueries({ queryKey: ["cash-statement"] });
+      queryClient.invalidateQueries({ queryKey: ["treasury-registers"] });
+      refetch();
+    },
+    onError: (err: any) => {
+      toast.error(err.message || "تعذر تعديل السند");
+    },
+  });
 
   // طفرة حفظ المسودة
   const saveDraftMutation = useMutation({
@@ -678,6 +784,17 @@ export function TreasuryVouchersPage() {
                 />
               </>
             )}
+            {v.status === "POSTED" && canEditVouchers && (
+              <IconButton
+                size="sm"
+                variant="ghost"
+                tooltip
+                ariaLabel={isRtl ? "تعديل السند المرحّل" : "Edit posted voucher"}
+                icon={<PencilLine />}
+                round
+                onClick={() => void handleEditPosted(v)}
+              />
+            )}
             {v.status === "POSTED" && (
               <IconButton
                 size="sm"
@@ -696,7 +813,7 @@ export function TreasuryVouchersPage() {
         ),
       },
     ];
-  }, [isRtl, currencySymbol, handlePrint, postMutation]);
+  }, [isRtl, currencySymbol, handlePrint, postMutation, canEditVouchers]);
 
   return (
     <div className="flex flex-col gap-6 p-4 md:p-8 max-w-7xl mx-auto w-full">
@@ -884,17 +1001,21 @@ export function TreasuryVouchersPage() {
               </div>
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-foreground">
-                  {editingVoucherId
+                  {postedEdit
                     ? isRtl
-                      ? "تعديل مسودة السند"
-                      : "Edit Voucher Draft"
-                    : activeTab === "RECEIPT"
+                      ? `تعديل السند المرحّل ${formVoucherNumber}`
+                      : `Edit Posted Voucher ${formVoucherNumber}`
+                    : editingVoucherId
                       ? isRtl
-                        ? "إصدار سند قبض عام جديد"
-                        : "Issue New General Receipt"
-                      : isRtl
-                        ? "إصدار سند صرف عام جديد"
-                        : "Issue New General Payment"}
+                        ? "تعديل مسودة السند"
+                        : "Edit Voucher Draft"
+                      : activeTab === "RECEIPT"
+                        ? isRtl
+                          ? "إصدار سند قبض عام جديد"
+                          : "Issue New General Receipt"
+                        : isRtl
+                          ? "إصدار سند صرف عام جديد"
+                          : "Issue New General Payment"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   {isRtl
@@ -1209,48 +1330,108 @@ export function TreasuryVouchersPage() {
             </div>
           </div>
 
+          {postedEdit && (
+            <div className="mt-5 space-y-3">
+              {postedEdit.canEditFinancial ? (
+                <div className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-xs">
+                  {isRtl
+                    ? "تغيير المبلغ أو التاريخ أو الوعاء أو الحساب المقابل يعكس القيد الأصلي بقيد عكسي ثم يرحّل قيداً جديداً بنفس رقم السند. تغيير البيان والطرف والمرجع فقط لا يمس القيد."
+                    : "Changing amount, date, vessel or counter account reverses the original entry and posts a new one with the same voucher number."}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                  <div className="mb-1 flex items-center gap-2 font-semibold text-amber-700 dark:text-amber-400">
+                    <AlertTriangle className="size-4" />
+                    {isRtl
+                      ? "التعديل المالي غير متاح — ستُحفظ التعديلات الوصفية فقط"
+                      : "Financial edit unavailable — only descriptive changes will be saved"}
+                  </div>
+                  <ul className="list-disc ps-5 space-y-0.5">
+                    {postedEdit.blockers.map((b) => (
+                      <li key={b}>{b}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">
+                  {isRtl ? "سبب التعديل" : "Edit reason"}
+                  <span className="text-destructive ms-1">*</span>
+                </Label>
+                <Textarea
+                  rows={2}
+                  value={postedEditReason}
+                  onChange={(e) => setPostedEditReason(e.target.value)}
+                  placeholder={
+                    isRtl ? "مثال: خطأ في المبلغ / تغيير الحساب المقابل..." : "e.g. wrong amount..."
+                  }
+                  className="text-sm resize-none"
+                />
+              </div>
+            </div>
+          )}
+
           {/* أزرار الإجراءات */}
           <div className="mt-6 pt-4 border-t border-border/60 flex items-center justify-between flex-wrap gap-3">
             <Button type="button" variant="outline" size="sm" onClick={() => setIsFormOpen(false)}>
               {isRtl ? "إلغاء وإغلاق" : "Cancel"}
             </Button>
 
-            <div className="flex items-center gap-2">
+            {postedEdit ? (
               <Button
                 type="button"
-                variant="secondary"
                 size="sm"
-                onClick={() => saveDraftMutation.mutate()}
-                disabled={saveDraftMutation.isPending || saveAndPostMutation.isPending}
-                className="gap-2"
+                onClick={() => editPostedMutation.mutate()}
+                disabled={editPostedMutation.isPending || postedEditReason.trim().length < 3}
+                className="gap-2 shadow-sm font-semibold"
               >
-                <Save className="size-4" />
-                {saveDraftMutation.isPending
+                <PencilLine className="size-4" />
+                {editPostedMutation.isPending
                   ? isRtl
                     ? "جارٍ الحفظ..."
                     : "Saving..."
                   : isRtl
-                    ? "حفظ كمسودة"
-                    : "Save Draft"}
+                    ? "حفظ التعديل وإعادة الترحيل"
+                    : "Save & Re-post"}
               </Button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => saveDraftMutation.mutate()}
+                  disabled={saveDraftMutation.isPending || saveAndPostMutation.isPending}
+                  className="gap-2"
+                >
+                  <Save className="size-4" />
+                  {saveDraftMutation.isPending
+                    ? isRtl
+                      ? "جارٍ الحفظ..."
+                      : "Saving..."
+                    : isRtl
+                      ? "حفظ كمسودة"
+                      : "Save Draft"}
+                </Button>
 
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => saveAndPostMutation.mutate()}
-                disabled={saveDraftMutation.isPending || saveAndPostMutation.isPending}
-                className="gap-2 shadow-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                <Check className="size-4" />
-                {saveAndPostMutation.isPending
-                  ? isRtl
-                    ? "جارٍ الترحيل..."
-                    : "Posting..."
-                  : isRtl
-                    ? "اعتماد وترحيل فوري"
-                    : "Post & Commit"}
-              </Button>
-            </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => saveAndPostMutation.mutate()}
+                  disabled={saveDraftMutation.isPending || saveAndPostMutation.isPending}
+                  className="gap-2 shadow-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white"
+                >
+                  <Check className="size-4" />
+                  {saveAndPostMutation.isPending
+                    ? isRtl
+                      ? "جارٍ الترحيل..."
+                      : "Posting..."
+                    : isRtl
+                      ? "اعتماد وترحيل فوري"
+                      : "Post & Commit"}
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       )}
