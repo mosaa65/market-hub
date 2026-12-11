@@ -111,6 +111,18 @@ export const salesKeys = {
   movements: (customerId?: string) => [...salesKeys.all, "movements", customerId ?? "all"] as const,
 };
 
+export const returnKeys = {
+  all: ["returns"] as const,
+  sourceInvoices: (kind: "sales" | "purchase", partyId: string, search: string) =>
+    [...returnKeys.all, "source-invoices", kind, partyId, search] as const,
+  sourceInvoice: (kind: "sales" | "purchase", invoiceId: string) =>
+    [...returnKeys.all, "source-invoice", kind, invoiceId] as const,
+  invoiceItems: (kind: "sales" | "purchase", invoiceId: string) =>
+    [...returnKeys.all, "invoice-items", kind, invoiceId] as const,
+  invoiceReturnsTotal: (kind: "sales" | "purchase", invoiceId: string) =>
+    [...returnKeys.all, "invoice-returns-total", kind, invoiceId] as const,
+};
+
 export const expenseKeys = {
   all: ["expenses"] as const,
   list: (filters?: Record<string, unknown>) => [...expenseKeys.all, "list", filters ?? {}] as const,

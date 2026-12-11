@@ -58,8 +58,8 @@ export class TreasuryController {
 
   @Post("customer-refunds")
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: "استرداد رصيد دائن لعميل (سحب العميل لماله المدفوع مقدماً)" })
-  @ApiResponse({ status: 201, description: "تم تسجيل سند الاسترداد بنجاح" })
+  @ApiOperation({ summary: "سند صرف عميل من رصيده الدائن" })
+  @ApiResponse({ status: 201, description: "تم تسجيل سند صرف العميل بنجاح" })
   async refundCustomerCredit(
     @CurrentUser() session: ServerSession,
     @Body() dto: RefundCustomerCreditDto,
