@@ -43,6 +43,8 @@ export class TreasuryRepository {
       paymentReference: string | null;
       status: string;
       createdBy: string;
+      /** يحدد اتجاه السند؛ الافتراضي يُستنتج من وجود فاتورة (قبض/مقدم). */
+      transactionType?: "receipt" | "advance" | "refund";
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل customer_payments يرفض عدم التطابق
@@ -60,7 +62,7 @@ export class TreasuryRepository {
          transaction_type, allocation_tracking, created_by)
       VALUES ($1::uuid, $2::uuid, $3::numeric, $4, $5::date, $6,
               $7::uuid, $8::uuid, $9, $10,
-              CASE WHEN $2::uuid IS NULL THEN 'advance' ELSE 'receipt' END,
+              coalesce($12::text, CASE WHEN $2::uuid IS NULL THEN 'advance' ELSE 'receipt' END),
               $2::uuid IS NOT NULL, $11::uuid)
       RETURNING id::text AS id`,
       [
@@ -75,6 +77,7 @@ export class TreasuryRepository {
         p.paymentMethodId,
         p.paymentReference,
         p.createdBy,
+        p.transactionType ?? null,
       ],
     );
     return rows[0].id;
@@ -153,6 +156,23 @@ export class TreasuryRepository {
       "SELECT public.fn_next_document_number('supplier_voucher') AS n",
     );
     return rows[0].n;
+  }
+
+  async nextTreasuryPaymentVoucherNumber(tx: PoolClient): Promise<string> {
+    const { rows } = await tx.query<{ n: string }>(
+      "SELECT public.fn_next_document_number('treasury_payment_voucher') AS n",
+    );
+    return rows[0].n;
+  }
+
+  /** رصيد العميل من دفتره مباشرة (موجب = مدين، سالب = دائن لصالحه). */
+  async customerLedgerBalance(tx: PoolClient, customerId: string): Promise<number> {
+    const { rows } = await tx.query<{ balance: string }>(
+      `SELECT coalesce(round(sum(debit - credit), 2), 0)::text AS balance
+         FROM public.customer_ledger WHERE customer_id = $1::uuid`,
+      [customerId],
+    );
+    return Number(rows[0]?.balance ?? 0);
   }
 
   async insertSupplierPayment(

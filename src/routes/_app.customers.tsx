@@ -13,6 +13,7 @@ import {
   X,
   MoreVertical,
   Wallet,
+  HandCoins,
   AlertTriangle,
   FileText,
   ShoppingCart,
@@ -218,6 +219,7 @@ function CustomersPage() {
   const [selected, setSelected] = useState<Customer | null>(null);
   const [collectionCustomer, setCollectionCustomer] = useState<Customer | null>(null);
   const [collectionOpen, setCollectionOpen] = useState(false);
+  const [collectionKind, setCollectionKind] = useState<"receipt" | "payout">("receipt");
   const [activity, setActivity] = useState<CustomerActivityItem[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [menuOpen, setMenuOpen] = useState<string | null>(null);
@@ -546,6 +548,20 @@ function CustomersPage() {
                 }}
               />
             )}
+            {isModuleEnabled("payments") && Number(r.balance) < 0 && (
+              <IconButton
+                size="sm"
+                variant="outline"
+                tooltip
+                ariaLabel={lang === "ar" ? "سند صرف عميل" : "Customer payment voucher"}
+                icon={<HandCoins />}
+                round
+                onClick={(event) => {
+                  event.stopPropagation();
+                  goPayout(r);
+                }}
+              />
+            )}
             <IconButton
               size="sm"
               variant="outline"
@@ -822,6 +838,14 @@ function CustomersPage() {
 
   // ─── Quick actions navigation ───
   const goPayment = useCallback((c: Customer) => {
+    setCollectionKind("receipt");
+    setCollectionCustomer(c);
+    setCollectionOpen(true);
+  }, []);
+  /** سند صرف عميل: متاح فقط لعميل له رصيد دائن. */
+  const goPayout = useCallback((c: Customer) => {
+    if (!(Number(c.balance) < 0)) return;
+    setCollectionKind("payout");
     setCollectionCustomer(c);
     setCollectionOpen(true);
   }, []);
@@ -1327,6 +1351,20 @@ function CustomersPage() {
                       }}
                     />
                   )}
+                  {isModuleEnabled("payments") && bal < 0 && (
+                    <IconButton
+                      size="sm"
+                      variant="outline"
+                      tooltip
+                      ariaLabel={lang === "ar" ? "سند صرف عميل" : "Customer payment voucher"}
+                      icon={<HandCoins className="size-3.5" />}
+                      round
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        goPayout(r);
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             </div>
@@ -1424,6 +1462,16 @@ function CustomersPage() {
                       <span className="hidden md:inline">{lang === "ar" ? "تحصيل" : "Pay"}</span>
                     </button>
                   )}
+                  {isModuleEnabled("payments") && bal < 0 && (
+                    <button
+                      onClick={() => goPayout(r)}
+                      title={lang === "ar" ? "سند صرف عميل" : "Customer payment voucher"}
+                      className="flex h-8 items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-600 hover:text-white active:scale-95 dark:text-rose-300"
+                    >
+                      <HandCoins className="size-3.5" />
+                      <span className="hidden md:inline">{lang === "ar" ? "صرف" : "Pay out"}</span>
+                    </button>
+                  )}
                   <button
                     onClick={() =>
                       navigate({ to: "/customers/$customerId", params: { customerId: r.id } })
@@ -1480,6 +1528,7 @@ function CustomersPage() {
         custodyBalances={custodyBalances}
         custodyMoney={custodyMoney}
         onPayment={() => selected && goPayment(selected)}
+        onPayout={() => selected && goPayout(selected)}
         onStatement={() => selected && goStatement(selected)}
         onNewSale={() => {
           if (selected)
@@ -1574,6 +1623,7 @@ function CustomersPage() {
         open={collectionOpen}
         onOpenChange={setCollectionOpen}
         customer={collectionCustomer}
+        voucherKind={collectionKind}
         onSuccess={() => {
           void load();
           if (selected) void openCustomer(selected);

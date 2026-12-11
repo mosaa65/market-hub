@@ -62,6 +62,8 @@ export function VoucherDateStamp({
 }
 
 export interface VoucherFormActionsProps {
+  /** in = قبض (اللون الأساسي)، out = صرف (أحمر). */
+  tone?: "in" | "out";
   onCancel: () => void;
   submitLabel: string;
   submittingLabel?: string;
@@ -85,6 +87,7 @@ export function VoucherFormActions({
   disabled = false,
   submitIcon,
   className,
+  tone = "in",
 }: VoucherFormActionsProps) {
   return (
     <div
@@ -107,8 +110,14 @@ export function VoucherFormActions({
 
       <button
         type="submit"
+        data-form-nav
         disabled={disabled || isSubmitting}
-        className="inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs sm:text-sm font-bold text-primary-foreground shadow-sm transition hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+        className={cn(
+          "inline-flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-xl px-4 text-xs sm:text-sm font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+          tone === "out"
+            ? "bg-rose-600 text-white hover:bg-rose-700 focus-visible:ring-rose-500/40"
+            : "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-primary/40",
+        )}
         dir="rtl"
       >
         {isSubmitting ? (

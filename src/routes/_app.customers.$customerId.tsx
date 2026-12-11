@@ -7,7 +7,6 @@ import { useRealtimeTable } from "@/lib/realtime";
 import { useI18n } from "@/lib/i18n";
 import { useDebtIndex } from "@/hooks/use-debts-overview";
 import { CustomerCommunicationMenu } from "@/components/communication/customer-communication-menu";
-import { CustomerRefundDialog } from "@/components/customers/customer-refund-dialog";
 import {
   CustomerFormDialog,
   isSystemCashCustomerName,
@@ -370,12 +369,13 @@ function CustomerProfilePage() {
         />
       )}
 
-      <CustomerRefundDialog
+      {/* سند صرف عميل: نفس نموذج سند القبض، يُصرف من الرصيد الدائن فقط */}
+      <VortexCollectionSheet
         open={refundOpen}
         onOpenChange={setRefundOpen}
-        customerId={customer.id}
-        customerName={customer.name || ""}
-        creditBalance={creditBalance}
+        voucherKind="payout"
+        customer={{ id: customer.id, name: customer.name, phone: customer.phone, balance }}
+        onSuccess={refreshCustomer}
       />
     </div>
   );

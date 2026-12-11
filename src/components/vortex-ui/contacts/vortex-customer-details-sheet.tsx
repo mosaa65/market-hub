@@ -33,6 +33,7 @@ import {
   User,
   Wallet,
   Wheat,
+  HandCoins,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -109,6 +110,8 @@ export interface VortexCustomerDetailsSheetProps {
   custodyBalances?: CustodyBalanceItem[];
   custodyMoney?: CustodyMoneyItem[];
   onPayment?: () => void;
+  /** سند صرف عميل — يظهر فقط عندما يكون للعميل رصيد دائن. */
+  onPayout?: () => void;
   onStatement?: () => void;
   onNewSale?: () => void;
   onViewProfile?: () => void;
@@ -130,6 +133,7 @@ export function VortexCustomerDetailsSheet({
   custodyBalances = [],
   custodyMoney = [],
   onPayment,
+  onPayout,
   onStatement,
   onNewSale,
   onViewProfile,
@@ -710,6 +714,18 @@ export function VortexCustomerDetailsSheet({
                 >
                   <Wallet className="size-3.5 shrink-0" />
                   <span>{isAr ? "سند قبض" : "Receive payment"}</span>
+                </Button>
+              )}
+              {onPayout && balance < 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={closeAfter(onPayout)}
+                  className="rounded-xl h-9 gap-1.5 text-xs font-bold flex-1 sm:flex-initial border-rose-500/30 text-rose-700 hover:bg-rose-500/10 dark:text-rose-300"
+                >
+                  <HandCoins className="size-3.5 shrink-0" />
+                  <span>{isAr ? "سند صرف" : "Pay out"}</span>
                 </Button>
               )}
               <Button

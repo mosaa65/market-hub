@@ -90,6 +90,7 @@ export const refundCustomerCreditSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .nullable()
     .optional(),
+  reference: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
 });
 

@@ -1,3 +1,4 @@
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 import { useEffect, useRef, useState } from "react";
 import { ar } from "date-fns/locale";
 import { CalendarDays, X } from "lucide-react";
@@ -31,6 +32,11 @@ export interface PosDatePickerProps {
   /** Forms show the full date input on phones; toolbars default to icon-only. */
   compactMobile?: boolean;
   responsive?: boolean;
+  /**
+   * يدخل التاريخ ترتيب التنقل بـ Enter كحقل واحد: Enter في أي جزء
+   * (يوم/شهر/سنة) ينقل إلى الحقل التالي في النموذج.
+   */
+  navField?: boolean;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -96,6 +102,7 @@ export function PosDatePicker({
   disabled = false,
   compactMobile = true,
   responsive = false,
+  navField = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
   const resolvedLang = (lang ?? "ar").toLowerCase();
@@ -105,6 +112,14 @@ export function PosDatePicker({
   const dayRef = useRef<HTMLInputElement | null>(null);
   const monthRef = useRef<HTMLInputElement | null>(null);
   const yearRef = useRef<HTMLInputElement | null>(null);
+
+  /** Enter داخل الشهر/السنة: ينتقل كأن التاريخ حقل واحد يمثله اليوم. */
+  const handleNavEnter = (e: React.KeyboardEvent<HTMLInputElement>): boolean => {
+    if (!navField || e.key !== "Enter" || e.nativeEvent.isComposing) return false;
+    e.preventDefault();
+    if (dayRef.current) moveFieldFocus(dayRef.current, e.shiftKey ? "previous" : "next");
+    return true;
+  };
 
   // استخراج الأجزاء من القيمة الممررة (YYYY-MM-DD)
   const extractParts = (isoDate: string) => {
@@ -398,6 +413,7 @@ export function PosDatePicker({
                 value={day}
                 maxLength={2}
                 onChange={handleDayChange}
+                data-form-nav={navField || undefined}
                 onKeyDown={handleDayKeyDown}
                 onBlur={handleDayBlur}
                 onPaste={handlePaste}
@@ -421,7 +437,9 @@ export function PosDatePicker({
                 value={month}
                 maxLength={2}
                 onChange={handleMonthChange}
-                onKeyDown={handleMonthKeyDown}
+                onKeyDown={(e) => {
+                  if (!handleNavEnter(e)) handleMonthKeyDown(e);
+                }}
                 onBlur={handleMonthBlur}
                 onPaste={handlePaste}
                 onFocus={(e) => e.currentTarget.select()}
@@ -444,7 +462,9 @@ export function PosDatePicker({
                 value={year}
                 maxLength={4}
                 onChange={handleYearChange}
-                onKeyDown={handleYearKeyDown}
+                onKeyDown={(e) => {
+                  if (!handleNavEnter(e)) handleYearKeyDown(e);
+                }}
                 onBlur={handleYearBlur}
                 onPaste={handlePaste}
                 onFocus={(e) => e.currentTarget.select()}
