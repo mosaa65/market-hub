@@ -41,6 +41,7 @@ import {
   fetchGoogleDriveBackupStatus,
   listGoogleDriveBackups,
   runGoogleDriveBackupNow,
+  saveGoogleDriveOAuthAppConfig,
   startGoogleDriveOAuth,
   updateGoogleDriveSchedule,
 } from "@/lib/backup/google-drive-api";
@@ -142,7 +143,7 @@ export function GoogleDriveBackupSection() {
   const [timezone, setTimezone] = useState("Asia/Aden");
   const [weeklyDay, setWeeklyDay] = useState(0);
   const [retentionCount, setRetentionCount] = useState<DriveRetentionPolicy>("all");
-  const [folderName, setFolderName] = useState("Vortex ERP Backups");
+  const [folderName, setFolderName] = useState("vortex");
 
   // Action loading states
   const [connecting, setConnecting] = useState(false);
@@ -151,6 +152,9 @@ export function GoogleDriveBackupSection() {
   const [runningNow, setRunningNow] = useState(false);
   const [downloadingLocal, setDownloadingLocal] = useState(false);
   const [providerUnavailableNotice, setProviderUnavailableNotice] = useState(false);
+  const [clientIdSetupOpen, setClientIdSetupOpen] = useState(false);
+  const [clientIdInput, setClientIdInput] = useState("");
+  const [savingClientId, setSavingClientId] = useState(false);
   const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
 
   // Restore dialog
@@ -187,7 +191,7 @@ export function GoogleDriveBackupSection() {
       setTimezone(s.schedule.timezone || "Asia/Aden");
       setWeeklyDay(s.schedule.weeklyDay ?? 0);
       setRetentionCount(s.schedule.retentionCount || "all");
-      setFolderName(s.schedule.folderName || "Vortex ERP Backups");
+      setFolderName(s.schedule.folderName || "vortex");
       // Capture provider_token in memory if returning from Supabase Google OAuth
       let providerToken: string | undefined;
       if (typeof window !== "undefined") {
@@ -215,7 +219,7 @@ export function GoogleDriveBackupSection() {
         if (!s.connected) {
           await connectDirectGoogleDrive({
             accessToken: providerToken,
-            folderName: s.schedule.folderName || "Vortex ERP Backups",
+            folderName: s.schedule.folderName || "vortex",
           }).catch(() => undefined);
           const refreshed = await fetchGoogleDriveBackupStatus();
           setStatus(refreshed);
@@ -289,7 +293,9 @@ export function GoogleDriveBackupSection() {
       // Avoid letting a stale database OAuth row override a newly configured VITE_GOOGLE_DRIVE_CLIENT_ID.
       const canUseServerOAuth = Boolean(
         status?.oauthConfigured &&
-          (!envDirectClientId || status.oauthSource === "env" || serverClientId === envDirectClientId),
+        (!envDirectClientId ||
+          status.oauthSource === "env" ||
+          serverClientId === envDirectClientId),
       );
       if (canUseServerOAuth) {
         const { authUrl } = await startGoogleDriveOAuth(window.location.origin);
@@ -316,7 +322,7 @@ export function GoogleDriveBackupSection() {
         const { accessToken, profile } = await requestDirectGoogleDriveToken(effectiveClientId);
         await connectDirectGoogleDrive({
           accessToken,
-          folderName: folderName.trim() || "Vortex ERP Backups",
+          folderName: folderName.trim() || "vortex",
         });
         toast.success(
           isAr
@@ -329,7 +335,10 @@ export function GoogleDriveBackupSection() {
       }
 
       // 3) Check if Google provider is actually enabled in Supabase Auth before redirecting
-      const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, "");
+      const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(
+        /\/$/,
+        "",
+      );
       const supabaseKey =
         (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ||
         (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
@@ -347,6 +356,27 @@ export function GoogleDriveBackupSection() {
             supabaseGoogleEnabled = Boolean(settingsJson?.external?.google);
           }
         } catch {
+          supabaseGoogleEnabled = false;
+        }
+      }
+
+      // Supabase reports `google: true` even when the provider has no Client Secret,
+      // which makes the redirect land on a raw JSON error
+      // ("Unsupported provider: missing OAuth secret"). Probe the authorize endpoint
+      // first and only redirect when Supabase actually answers with a redirect.
+      if (supabaseGoogleEnabled && supabaseUrl) {
+        try {
+          const probe = await fetch(
+            `${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(
+              `${window.location.origin}/settings?section=backup`,
+            )}`,
+            { redirect: "manual", headers: supabaseKey ? { apikey: supabaseKey } : undefined },
+          );
+          if (probe.type !== "opaqueredirect" && probe.status >= 400) {
+            supabaseGoogleEnabled = false;
+          }
+        } catch {
+          // Network/CORS failure: we cannot verify the provider, so do not risk the broken redirect.
           supabaseGoogleEnabled = false;
         }
       }
@@ -391,11 +421,12 @@ export function GoogleDriveBackupSection() {
       }
 
       setProviderUnavailableNotice(true);
+      setClientIdSetupOpen(true);
       setConnecting(false);
       toast.error(
         isAr
-          ? "مزوّد Google غير مفعّل في Supabase أو متغيرات الخادم بعد — يرجى تفعيل Google Provider في Supabase أو إضافة GOOGLE_DRIVE_CLIENT_ID في الخادم."
-          : "Google provider is not enabled in Supabase or server environment yet.",
+          ? "لم يُضبط معرّف عميل Google (Client ID) بعد — أضفه مرة واحدة من خانة «إعداد ربط Google» ثم اضغط ربط."
+          : "Google Client ID is not set yet — add it once in the Google setup box, then connect again.",
       );
     } catch (err) {
       setConnecting(false);
@@ -406,6 +437,41 @@ export function GoogleDriveBackupSection() {
             ? "تعذر بدء ربط Google Drive"
             : "Could not start Google Drive connection",
       );
+    }
+  };
+
+  const handleSaveClientId = async () => {
+    const cleaned = normalizeGoogleOAuthClientId(clientIdInput);
+    if (!cleaned) {
+      toast.error(
+        isAr
+          ? "معرّف العميل غير صالح — يجب أن ينتهي بـ .apps.googleusercontent.com"
+          : "Invalid Client ID — it must end with .apps.googleusercontent.com",
+      );
+      return;
+    }
+    setSavingClientId(true);
+    try {
+      await saveGoogleDriveOAuthAppConfig({ clientId: cleaned });
+      toast.success(
+        isAr
+          ? "تم حفظ معرّف العميل. اضغط الآن «ربط حساب Google Drive» واختر حسابك."
+          : "Client ID saved. Now press “Sign in with Google Drive” and pick your account.",
+      );
+      setClientIdInput("");
+      setClientIdSetupOpen(false);
+      setProviderUnavailableNotice(false);
+      await loadStatus();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : isAr
+            ? "تعذر حفظ معرّف العميل"
+            : "Could not save Client ID",
+      );
+    } finally {
+      setSavingClientId(false);
     }
   };
 
@@ -448,7 +514,7 @@ export function GoogleDriveBackupSection() {
         timezone,
         weeklyDay,
         retentionCount,
-        folderName: folderName.trim() || "Vortex ERP Backups",
+        folderName: folderName.trim() || "vortex",
       });
       toast.success(
         isAr
@@ -501,9 +567,7 @@ export function GoogleDriveBackupSection() {
     try {
       const fileName = await downloadLocalSnapshotBackup();
       toast.success(
-        isAr
-          ? `تم إنشاء وتنزيل النسخة الاحتياطية: ${fileName}`
-          : `Downloaded backup: ${fileName}`,
+        isAr ? `تم إنشاء وتنزيل النسخة الاحتياطية: ${fileName}` : `Downloaded backup: ${fileName}`,
       );
     } catch (err) {
       toast.error(
@@ -591,8 +655,63 @@ export function GoogleDriveBackupSection() {
           {providerUnavailableNotice && !status?.connected && (
             <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
               {isAr
-                ? "لم يفتح اختيار حساب Google لأن مزوّد Google غير مفعّل في لوحة Supabase (Authentication → Providers → Google) ولم يُضَف GOOGLE_DRIVE_CLIENT_ID في متغيرات بيئة الخادم. يمكنك حالياً تنزيل النسخة الاحتياطية مباشرةً على جهازك عبر زر «تنزيل نسخة الآن»."
-                : "Google account selection could not open because Google provider is disabled in Supabase Auth and GOOGLE_DRIVE_CLIENT_ID is not set in server environment variables. You can download a backup directly via Download Backup Now."}
+                ? "لم يفتح اختيار حساب Google لأن معرّف عميل Google (Client ID) غير مضبوط بعد. أضفه مرة واحدة في الخانة أدناه ثم اضغط «ربط حساب Google Drive». يمكنك حالياً تنزيل النسخة الاحتياطية مباشرةً على جهازك عبر زر «تنزيل نسخة الآن»."
+                : "Google account selection could not open because the Google Client ID is not set yet. Add it once below, then press Sign in with Google Drive. You can still download a backup via Download Backup Now."}
+            </div>
+          )}
+
+          {canManage && !status?.connected && (clientIdSetupOpen || !effectiveClientId) && (
+            <div className="space-y-3 rounded-2xl border border-border/60 bg-muted/30 p-4 text-xs">
+              <div className="font-bold text-foreground">
+                {isAr ? "إعداد ربط Google (مرة واحدة)" : "Google connection setup (one time)"}
+              </div>
+              <ol className="list-decimal space-y-1 ps-5 text-muted-foreground leading-relaxed">
+                <li>
+                  {isAr
+                    ? "من Google Cloud Console فعّل Google Drive API."
+                    : "In Google Cloud Console, enable the Google Drive API."}
+                </li>
+                <li>
+                  {isAr
+                    ? "أنشئ OAuth Client ID من نوع Web application."
+                    : "Create an OAuth Client ID of type Web application."}
+                </li>
+                <li>
+                  {isAr
+                    ? "أضف هذا الرابط في Authorized JavaScript origins: "
+                    : "Add this to Authorized JavaScript origins: "}
+                  <code dir="ltr" className="rounded bg-background px-1.5 py-0.5">
+                    {typeof window !== "undefined" ? window.location.origin : ""}
+                  </code>
+                </li>
+                <li>
+                  {isAr
+                    ? "الصق Client ID هنا واحفظ (لا يحتاج Client Secret)."
+                    : "Paste the Client ID here and save (no Client Secret needed)."}
+                </li>
+              </ol>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Input
+                  value={clientIdInput}
+                  onChange={(e) => setClientIdInput(e.target.value)}
+                  placeholder="1234567890-xxxx.apps.googleusercontent.com"
+                  className="rounded-xl text-xs"
+                  dir="ltr"
+                />
+                <Button
+                  type="button"
+                  onClick={() => void handleSaveClientId()}
+                  disabled={savingClientId || !clientIdInput.trim()}
+                  className="rounded-xl gap-1.5 text-xs"
+                >
+                  {savingClientId ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  {isAr ? "حفظ معرّف العميل" : "Save Client ID"}
+                </Button>
+              </div>
             </div>
           )}
 
@@ -967,7 +1086,7 @@ export function GoogleDriveBackupSection() {
                   value={folderName}
                   onChange={(e) => setFolderName(e.target.value)}
                   disabled={!canManage}
-                  placeholder="Vortex ERP Backups"
+                  placeholder="vortex"
                   className="rounded-xl text-xs"
                   dir="ltr"
                 />

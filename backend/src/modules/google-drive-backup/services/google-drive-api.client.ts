@@ -144,7 +144,7 @@ export class GoogleDriveApiClient {
     folderName: string,
     preferredFolderId?: string | null,
   ): Promise<{ id: string; name: string }> {
-    const cleanName = folderName.trim() || "Vortex ERP Backups";
+    const cleanName = folderName.trim() || "vortex";
 
     if (preferredFolderId) {
       const checkRes = await fetch(
