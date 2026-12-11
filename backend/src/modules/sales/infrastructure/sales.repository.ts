@@ -335,6 +335,11 @@ export class SalesRepository {
       note: string | null;
       createdBy: string;
       returnDate?: string | null;
+      partySettledAmount?: number | null;
+      cashRefundAmount?: number | null;
+      cashboxId?: string | null;
+      bankAccountId?: string | null;
+      paymentReference?: string | null;
     },
   ): Promise<string> {
     // B6/P1-10: الحارس الموحّد — مُشغّل sales_returns يقبل الائتمان كحالة "استرداد إلى رصيد"،
@@ -343,10 +348,12 @@ export class SalesRepository {
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO public.sales_returns
          (return_number, invoice_id, customer_id, warehouse_id, refund_method,
-          subtotal, tax, total, note, created_by, created_at)
+          subtotal, tax, total, note, created_by, created_at,
+          party_settled_amount, cash_refund_amount, cashbox_id, bank_account_id, payment_reference)
        VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5,
              $6::numeric, $7::numeric, $8::numeric, $9, $10::uuid,
-             coalesce($11::timestamptz, now()))
+             coalesce($11::timestamptz, now()),
+               $12::numeric, $13::numeric, $14::uuid, $15::uuid, $16)
        RETURNING id::text AS id`,
       [
         args.returnNumber,
@@ -360,6 +367,11 @@ export class SalesRepository {
         args.note,
         args.createdBy,
         resolveBusinessTimestamp(args.returnDate),
+        args.partySettledAmount == null ? null : String(args.partySettledAmount),
+        args.cashRefundAmount == null ? null : String(args.cashRefundAmount),
+        args.cashboxId ?? null,
+        args.bankAccountId ?? null,
+        args.paymentReference ?? null,
       ],
     );
     return rows[0].id;
