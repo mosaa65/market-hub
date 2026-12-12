@@ -21,6 +21,7 @@ import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-m
 import { buildSupplierVoucherDocument } from "@/lib/printing/voucher-document";
 import { supplierKeys } from "@/lib/query-keys";
 import { todayKey } from "@/lib/time/business-date";
+import { supabase } from "@/integrations/supabase/client";
 
 export interface PaymentVoucherSupplier {
   id: string;
@@ -49,7 +50,16 @@ export interface SupplierPaymentVoucherDialogProps {
   onOpenChange: (open: boolean) => void;
   supplier: PaymentVoucherSupplier | null;
   suppliers?: PaymentVoucherSupplier[];
+  initialInvoiceId?: string | null;
+  invoices?: SupplierPaymentInvoice[];
   onSuccess?: () => void;
+}
+
+interface SupplierPaymentInvoice {
+  id: string;
+  invoiceNumber: string;
+  total: number;
+  paid: number;
 }
 
 /**
@@ -62,6 +72,8 @@ export function SupplierPaymentVoucherDialog({
   onOpenChange,
   supplier,
   suppliers,
+  initialInvoiceId,
+  invoices = [],
   onSuccess,
 }: SupplierPaymentVoucherDialogProps) {
   const { lang } = useI18n();
@@ -85,10 +97,15 @@ export function SupplierPaymentVoucherDialog({
   );
   const [printOpen, setPrintOpen] = useState(false);
 
+  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>(initialInvoiceId ?? "");
+  const [loadedInvoices, setLoadedInvoices] = useState<SupplierPaymentInvoice[]>([]);
+
   const supplierOptions = useMemo<PaymentVoucherSupplier[]>(() => {
     const list = suppliers && suppliers.length > 0 ? suppliers : supplier ? [supplier] : [];
     return list.filter((s) => !isSystemCashSupplierName(s.name));
   }, [suppliers, supplier]);
+
+  const effectiveInvoices = invoices.length > 0 ? invoices : loadedInvoices;
 
   useEffect(() => {
     if (!open) return;
@@ -102,12 +119,46 @@ export function SupplierPaymentVoucherDialog({
       return;
     }
     setSelectedSupplierId(supplier?.id ?? "");
+    setSelectedInvoiceId(initialInvoiceId ?? "");
     setAmount("");
     payment.reset();
     setPaymentDate(todayKey());
     setNotes("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, supplier, isAr, onOpenChange]);
+  }, [open, supplier, isAr, onOpenChange, initialInvoiceId]);
+
+  useEffect(() => {
+    if (!open || !selectedSupplierId || invoices.length > 0) {
+      if (invoices.length > 0) setLoadedInvoices(invoices);
+      return;
+    }
+    let cancelled = false;
+    void supabase
+      .from("purchase_invoices")
+      .select("id,invoice_number,total,paid,status")
+      .eq("supplier_id", selectedSupplierId)
+      .eq("status", "confirmed")
+      .order("created_at", { ascending: true })
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          setLoadedInvoices([]);
+          return;
+        }
+        const openInvoices = (data ?? [])
+          .map((row: any) => ({
+            id: String(row.id),
+            invoiceNumber: String(row.invoice_number ?? ""),
+            total: Number(row.total) || 0,
+            paid: Number(row.paid) || 0,
+          }))
+          .filter((invoice) => invoice.total > invoice.paid);
+        setLoadedInvoices(openInvoices);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, selectedSupplierId, invoices]);
 
   const currentSupplier = useMemo(
     () =>
@@ -115,6 +166,14 @@ export function SupplierPaymentVoucherDialog({
       (supplier && supplier.id === selectedSupplierId ? supplier : null),
     [supplierOptions, selectedSupplierId, supplier],
   );
+
+  const selectedInvoice = useMemo(
+    () => effectiveInvoices.find((invoice) => invoice.id === selectedInvoiceId) ?? null,
+    [effectiveInvoices, selectedInvoiceId],
+  );
+  const selectedInvoiceRemaining = selectedInvoice
+    ? Math.max(0, Math.round((Number(selectedInvoice.total) - Number(selectedInvoice.paid)) * 100) / 100)
+    : 0;
 
   const resolveVoucherVessel = (input: {
     cashbox_id?: string | null;
@@ -154,7 +213,7 @@ export function SupplierPaymentVoucherDialog({
       toast.error(
         isAr
           ? "لا يمكن إصدار سند صرف للمورد النقدي؛ معاملاته فورية ورصيده دائمًا صفر"
-          : "Cannot issue payment voucher for cash supplier",
+          : "Cannot issue payment voucher",
       );
       return;
     }
@@ -170,11 +229,19 @@ export function SupplierPaymentVoucherDialog({
       return;
     }
 
+    if (selectedInvoice && numAmount > selectedInvoiceRemaining + 0.001) {
+      toast.error(isAr
+        ? `المبلغ يتجاوز متبقي الفاتورة (${selectedInvoiceRemaining}). للتسديد الأكبر اختر سداد عام.`
+        : `Amount exceeds invoice remaining (${selectedInvoiceRemaining}). Choose a general payment for a larger amount.`);
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await recordSupplierPaymentFn({
         data: {
           supplierId: selectedSupplierId,
+          invoiceId: selectedInvoiceId || null,
           amount: numAmount,
           paymentDate,
           paymentMethod: payment.legacyMethod,
@@ -275,18 +342,59 @@ export function SupplierPaymentVoucherDialog({
                 }))}
                 className="w-full"
               />
+              {effectiveInvoices.length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-foreground">
+                    {isAr ? "فاتورة محددة (اختياري)" : "Specific invoice (optional)"}
+                  </label>
+                  <select
+                    value={selectedInvoiceId}
+                    onChange={(event) => {
+                      setSelectedInvoiceId(event.target.value);
+                      setAmount("");
+                    }}
+                    className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground"
+                  >
+                    <option value="">{isAr ? "سداد عام — الترتيب الأقدم أولًا" : "General payment — FIFO oldest first"}</option>
+                    {effectiveInvoices.map((invoice) => {
+                      const remaining = Math.max(0, Number(invoice.total) - Number(invoice.paid));
+                      return (
+                        <option key={invoice.id} value={invoice.id}>
+                          #{invoice.invoiceNumber} — {isAr ? "المتبقي" : "Remaining"}: {remaining}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {selectedInvoice && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {isAr ? "متبقي الفاتورة المحددة:" : "Selected invoice remaining:"} {selectedInvoiceRemaining}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           }
           amount={amount}
           onAmountChange={setAmount}
-          maxAmount={currentSupplier && currentSupplier.balance > 0 ? currentSupplier.balance : undefined}
+          maxAmount={
+            selectedInvoice
+              ? selectedInvoiceRemaining
+              : currentSupplier && currentSupplier.balance > 0
+                ? currentSupplier.balance
+                : undefined
+          }
           quickFill={
-            currentSupplier && currentSupplier.balance > 0
+            selectedInvoice && selectedInvoiceRemaining > 0
               ? {
-                  label: isAr ? "صرف كامل المستحق" : "Pay full due",
-                  amount: currentSupplier.balance,
+                  label: isAr ? "سداد كامل الفاتورة" : "Pay invoice in full",
+                  amount: selectedInvoiceRemaining,
                 }
-              : null
+              : currentSupplier && currentSupplier.balance > 0
+                ? {
+                    label: isAr ? "صرف كامل المستحق" : "Pay full due",
+                    amount: currentSupplier.balance,
+                  }
+                : null
           }
           balancePreview={
             currentSupplier

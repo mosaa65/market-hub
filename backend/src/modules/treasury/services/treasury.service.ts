@@ -169,6 +169,11 @@ export class TreasuryService {
           `فاتورة المشتريات رقم ${inv.invoice_number} مسددة بالكامل بالفعل`,
         );
       }
+      if (remaining > invRem + 0.001) {
+        throw new BusinessRuleError(
+          `المبلغ يتجاوز متبقي فاتورة المشتريات رقم ${inv.invoice_number} (${invRem}). للتسديد بمبلغ أكبر اختر سند سداد عام دون فاتورة محددة.`,
+        );
+      }
       const alloc = round2(Math.min(remaining, invRem));
       await this.treasuryRepo.updatePurchaseInvoicePaid(tx, inv.id, alloc);
       await this.treasuryRepo.insertSupplierPaymentAllocation(tx, {

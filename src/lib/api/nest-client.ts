@@ -1025,6 +1025,7 @@ export const nestApi = {
 
     recordSupplierPayment: (dto: {
       supplierId: string;
+      invoiceId?: string | null;
       amount: number;
       paymentMethod?: string | null;
       accountCode?: string | null;
@@ -2172,8 +2173,7 @@ export const nestApi = {
     listAttendance: (filters: HrAttendanceFilters) => {
       const qs = new URLSearchParams();
       for (const [k, v] of Object.entries(filters)) {
-        if (v !== undefined && v !== null && v !== "") qs.set(k, String(v));
-      }
+        if (v !== undefined && v !== null && v !== "") qs
       return request<{ ok: true; days: HrAttendanceDay[] }>(`hr/attendance?${qs.toString()}`);
     },
     saveAttendance: (rows: HrAttendanceInput[]) =>
