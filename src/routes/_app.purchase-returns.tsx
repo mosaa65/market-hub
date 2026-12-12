@@ -120,7 +120,7 @@ function PurchaseReturnsPage() {
       if (error) throw error;
       return (data ?? []) as PurchaseReturn[];
     },
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   useRealtimeTable<{ id: string }>(

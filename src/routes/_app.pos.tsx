@@ -2425,7 +2425,7 @@ function POSPage() {
       <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden bg-[radial-gradient(ellipse_at_top,_color-mix(in_oklab,var(--primary)_8%,transparent),transparent_48%)] p-0 sm:gap-1 sm:p-1 min-[800px]:grid-cols-[minmax(0,1fr)_clamp(300px,28vw,400px)] min-[800px]:grid-rows-[auto_minmax(0,1fr)]">
         <div className="hidden min-w-0 items-center justify-end gap-2 px-1 py-0.5 sm:flex lg:col-span-2 lg:row-start-1 lg:shrink-0" />
         {/* ─── Top Executive Command Deck ─── */}
-        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface/95 px-1.5 py-1.5 shadow-xs backdrop-blur-md sm:gap-2 sm:px-3 sm:py-2 min-[800px]:hidden">
+        <header className="flex min-w-0 shrink-0 items-center justify-between gap-1 self-start overflow-visible rounded-xl border border-border/80 bg-surface px-1.5 py-1.5 shadow-xs sm:gap-2 sm:px-3 sm:py-2 min-[800px]:hidden">
           {/* Quick Command Controls: Customer, Balance, Date, Warehouse, Service */}
           <div className="flex w-full min-w-0 flex-1 items-center gap-1 sm:gap-1.5 md:gap-2">
             {/* Customer Selector with VIP Badge */}
@@ -2869,7 +2869,7 @@ function POSPage() {
                           {/* شريط نفاد المخزون أنيق أعلى البطاقة — بدل تعتيم كامل يخفي المحتوى */}
                           {low && (
                             <span
-                              className={`absolute end-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold backdrop-blur-sm ${allowNegativeSales ? "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300" : "border-destructive/35 bg-destructive/10 text-destructive"}`}
+                              className={`absolute end-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-bold ${allowNegativeSales ? "border-amber-500/35 bg-amber-500/15 text-amber-700 dark:text-amber-300" : "border-destructive/35 bg-destructive/15 text-destructive"}`}
                             >
                               <PackageX className="size-2.5" aria-hidden />
                               {allowNegativeSales
@@ -3297,7 +3297,7 @@ function POSPage() {
           )}
 
           {/* ─── Cart Panel (Primary Workspace on All Devices) ─── */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface/95 p-1.5 shadow-xl ring-1 ring-border/50 backdrop-blur-md sm:p-2 min-[800px]:col-start-2 min-[800px]:row-start-2">
+          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-primary/20 bg-surface p-1.5 shadow-xl ring-1 ring-border/50 sm:p-2 min-[800px]:col-start-2 min-[800px]:row-start-2">
             {/* Cart Header */}
             <div className="mb-1 flex shrink-0 items-center justify-between border-b border-border/60 px-1 pb-1.5">
               <div className="flex items-center gap-2">

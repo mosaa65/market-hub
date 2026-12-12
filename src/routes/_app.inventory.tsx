@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { supabase } from "@/integrations/supabase/client";
 import { QUERY_KEYS } from "@/lib/query-keys";
 import { useInventoryRealtime } from "@/domains/inventory/realtime/inventory-realtime";
+import { fetchCompanyCostLayerTotals } from "@/domains/stock/services/cost-layer-summary";
 import { useI18n } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import {
@@ -206,7 +207,7 @@ function InventoryPage() {
       if (idsError) throw idsError;
       return ((data ?? []) as { id: string }[]).map((p) => p.id);
     },
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   const {
@@ -334,7 +335,7 @@ function InventoryPage() {
     },
     getNextPageParam: (lastPage, pages) => (lastPage.hasMore ? pages.length : undefined),
     enabled: allWarehouses !== undefined && !isFetchingProductIds,
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   // The stream never knows the catalogue size, so the total comes from the
@@ -362,19 +363,12 @@ function InventoryPage() {
     staleTime: 60_000,
   });
 
-  // طبقات التكلفة: (كمية، قيمة) لكل صنف — المتوسط المرجح = مجموع القيمة ÷ مجموع الكمية.
+  // طبقات التكلفة: (كمية، قيمة) لكل صنف — المتوسط المرجح عبر خدمة المجال وRPC.
   const { data: layerRows } = useQuery<
     { product_id: string; quantity: unknown; total_value: unknown }[]
   >({
     queryKey: QUERY_KEYS.costLayers,
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
-        .select("product_id, quantity, total_value")
-        .eq("owner_type", "COMPANY")
-        .limit(20000);
-      if (error) throw error;
-      return (data ?? []) as { product_id: string; quantity: unknown; total_value: unknown }[];
-    },
+    queryFn: () => fetchCompanyCostLayerTotals(null),
     staleTime: 60_000,
   });
 

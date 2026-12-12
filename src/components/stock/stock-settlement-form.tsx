@@ -16,6 +16,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { postStockAdjustment } from "@/lib/items/stock-operations";
+import { fetchCompanyCostLayerTotals } from "@/domains/stock/services/cost-layer-summary";
 import { toast } from "@/components/ui/sonner";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import { PosTotalsCard } from "@/components/commerce/pos-totals-card";
@@ -192,17 +193,7 @@ export function StockSettlementForm({
     queryKey: ["settlement_cost_layers", warehouseId],
     queryFn: async () => {
       if (!warehouseId) return [];
-      const { data, error } = await (supabase.from("item_cost_layers" as never) as any)
-        .select("product_id, quantity, total_value")
-        .eq("warehouse_id", warehouseId)
-        .eq("owner_type", "COMPANY")
-        .limit(20000);
-      if (error) throw error;
-      return (data ?? []) as {
-        product_id: string;
-        quantity: number | string;
-        total_value: number | string;
-      }[];
+      return fetchCompanyCostLayerTotals(warehouseId);
     },
     enabled: Boolean(warehouseId),
     staleTime: 60_000,

@@ -77,14 +77,14 @@ function CustomerProfilePage() {
       if (error) throw error;
       return data as Customer;
     },
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   // ─── حركات العميل الموحّدة: الفواتير والسندات والرصيد الافتتاحي ───
   const { data: ledgerData, isLoading: loadingActivity } = useQuery({
     queryKey: ["customer-movements", customerId],
     queryFn: () => loadCustomerMovements(customerId),
-    staleTime: 0,
+    staleTime: 30_000,
   });
   const activity: CustomerMovement[] = useMemo(() => ledgerData?.movements ?? [], [ledgerData]);
 

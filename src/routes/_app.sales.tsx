@@ -350,7 +350,7 @@ export function SalesPage() {
       if (error) throw error;
       return count ?? 0;
     },
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   const rows = useMemo(

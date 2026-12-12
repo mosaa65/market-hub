@@ -1249,7 +1249,7 @@ function DashboardPage() {
       {/* Top products & Recent sales */}
       <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Card: Top Selling Products */}
-        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card/95 to-surface-2/40 p-5 sm:p-6 shadow-sm backdrop-blur-md">
+        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-surface-2/40 p-5 sm:p-6 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="grid size-9 place-items-center rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
@@ -1331,7 +1331,7 @@ function DashboardPage() {
         </div>
 
         {/* Card: Recent Sales Transaction Stream */}
-        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card/95 to-surface-2/40 p-5 sm:p-6 shadow-sm backdrop-blur-md">
+        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-surface-2/40 p-5 sm:p-6 shadow-sm">
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="grid size-9 place-items-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">

@@ -1650,7 +1650,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     moduleId: "core",
     requiredRoles: ["owner", "manager", "accountant", "cashier", "warehouse"],
     i18nKey: "nav.settings",
- 
+  },
 
   {
     id: "company-settings",

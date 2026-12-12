@@ -147,11 +147,11 @@ if ($DryRun) {
 }
 
 $confirmation = if ($Yes) {
-    "APPLY LOCAL ADMIN MIGRATIONS"
+    "yes"
 } else {
-    Read-Host "Type APPLY LOCAL ADMIN MIGRATIONS to continue"
+    (Read-Host "Type yes to continue").Trim()
 }
-if ($confirmation -cne "APPLY LOCAL ADMIN MIGRATIONS") {
+if ($confirmation -notin @("y", "yes", "Y", "YES", "APPLY LOCAL ADMIN MIGRATIONS")) {
     throw "Cancelled; no migrations were applied."
 }
 

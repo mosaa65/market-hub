@@ -67,14 +67,14 @@ function SupplierProfilePage() {
       if (error) throw error;
       return data as Supplier;
     },
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   // ─── حركات المورد الموحّدة (فواتير، سندات صرف، مرتجعات، افتتاحي وتسويات) ───
   const { data: movementsData, isLoading: loadingActivity } = useQuery({
     queryKey: ["supplier-movements", supplierId],
     queryFn: () => loadSupplierMovements(supplierId),
-    staleTime: 0,
+    staleTime: 30_000,
   });
   const activity: SupplierMovement[] = useMemo(
     () => movementsData?.movements ?? [],

@@ -226,8 +226,8 @@ function PurchasesPage() {
       if (error) throw error;
       return (data ?? []) as unknown as Invoice[];
     },
-    // Reconcile on return to this screen; cached rows remain visible meanwhile.
-    staleTime: 0,
+    // Keep cached rows fresh briefly to avoid redundant refetches on quick navigation.
+    staleTime: 30_000,
   });
   const [search, setSearch] = useState("");
   const [statusTab, setStatusTab] = useState<StatusTab>("all");

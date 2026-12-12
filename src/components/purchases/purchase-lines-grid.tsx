@@ -205,7 +205,7 @@ export function PurchaseLinesGrid({
       <div className="overflow-x-auto">
         {deleteShortcutHint && <span className="sr-only">{deleteShortcutHint}</span>}
         <table className="w-full min-w-[620px] border-collapse text-right text-xs">
-          <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs">
+          <thead className="sticky top-0 z-10 bg-muted">
             <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
               <th className="w-10 px-2 py-2.5 text-center">#</th>
               <th className="px-3 py-2.5">{isRtl ? "الصنف والبيان" : "Item & Details"}</th>
@@ -423,7 +423,7 @@ export function PurchaseLinesGrid({
               );
             })}
           </tbody>
-          <tfoot className="sticky bottom-0 z-10 bg-muted/95 backdrop-blur-xs">
+          <tfoot className="sticky bottom-0 z-10 bg-muted">
             <tr className="border-t border-border/70 text-xs">
               <td />
               <td className="px-3 py-2 font-semibold text-muted-foreground">

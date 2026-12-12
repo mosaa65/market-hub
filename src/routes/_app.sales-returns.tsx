@@ -112,7 +112,7 @@ function SalesReturnsPage() {
       if (qError) throw qError;
       return (data ?? []) as SalesReturn[];
     },
-    staleTime: 0,
+    staleTime: 30_000,
   });
 
   useRealtimeTable<{ id: string }>(

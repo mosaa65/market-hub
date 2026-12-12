@@ -37,8 +37,23 @@ if ((Read-EnvValue $AppEnvPath "SUPABASE_TARGET") -ne "docker" -or
 
 $versions = @{}
 $migrations = @(Get-ChildItem -LiteralPath $MigrationPath -Filter "*.sql" -File | Sort-Object Name)
-if ($migrations.Count -ne 17) {
-    throw "Expected the approved 17-file baseline in supabase/migrations; found $($migrations.Count)."
+$isBaselineOnly = $migrations.Count -eq 17
+if (-not $isBaselineOnly) {
+    Write-Host "Found $($migrations.Count) migrations in supabase/migrations (baseline + forward migrations)." -ForegroundColor Cyan
+    Write-Host "Running incremental local Docker migration runner (supabase_admin)..." -ForegroundColor Cyan
+    Push-Location $RepoRoot
+    try {
+        & $AdminMigrationRunner -DryRun
+        $confirmation = (Read-Host "Type yes to apply pending migrations").Trim()
+        if ($confirmation -notin @("y", "yes", "Y", "YES")) {
+            throw "Cancelled; no migration was run."
+        }
+        & $AdminMigrationRunner -Yes
+    }
+    finally {
+        Pop-Location
+    }
+    return
 }
 foreach ($migration in $migrations) {
     if ($migration.Name -notmatch '^([0-9]{3})_[a-z0-9_]+\.sql$') {
@@ -61,8 +76,8 @@ if ($PostgresPassword -notmatch '^[A-Fa-f0-9]{32}$') {
 }
 
 Write-Host "This applies the 17 baseline migrations to the local Docker production database. It does not reset or delete data."
-$confirmation = Read-Host "Type APPLY SELF-HOSTED MIGRATIONS to continue"
-if ($confirmation -cne "APPLY SELF-HOSTED MIGRATIONS") {
+$confirmation = (Read-Host "Type yes to continue").Trim()
+if ($confirmation -notin @("y", "yes", "Y", "YES", "APPLY SELF-HOSTED MIGRATIONS")) {
     throw "Cancelled; no migration was run."
 }
 
