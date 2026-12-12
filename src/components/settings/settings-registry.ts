@@ -12,7 +12,7 @@ import { SubscriptionSection } from "./sections/subscription-section";
 import { AppearanceSection } from "./sections/appearance-section";
 import { NumberFormatSection } from "./sections/number-format-section";
 import { PaymentMethodsSection } from "./sections/payment-methods-section";
-import { BackupStatusDashboard } from "@/components/backup-status-dashboard";
+import { BackupSection } from "@/components/settings/sections/backup-section";
 import { SidebarNavigationSection } from "./sections/sidebar-navigation-section";
 import { CommunicationSection } from "./sections/communication-section";
 
@@ -127,7 +127,7 @@ registerSettingsSection({
 registerSettingsSection({
   id: "backup",
   routeId: "backup-settings",
-  component: BackupStatusDashboard,
+  component: BackupSection,
 });
 registerSettingsSection({
   id: "subscription",

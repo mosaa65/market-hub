@@ -25,10 +25,8 @@ import {
   CalendarClock,
 } from "lucide-react";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
-import {
-  checkBackupReminderStatus,
-  triggerInstantLocalBackupDownload,
-} from "@/lib/backup/reminder";
+import { useBackupHealth } from "@/lib/backup/use-backup-center";
+import { formatRelative, type ProtectionState } from "@/lib/backup/control-plane";
 import { toast } from "@/components/ui/sonner";
 import {
   DueRemindersPanel,
@@ -70,11 +68,11 @@ function NotificationsPage() {
   }, [initialTab]);
   const dueStats = useDueReminderStats();
   const [searchQuery, setSearchQuery] = useState("");
-  const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
+  const backupHealth = useBackupHealth();
 
   // Ultra-fast cached React Query with 60s stale time
   const {
-    data: alerts = [],
+    data: queryAlerts = [],
     isLoading,
     isRefetching,
     refetch,
@@ -110,37 +108,6 @@ function NotificationsPage() {
       );
 
       const items: AlertItem[] = [];
-
-      // 0) Local Backup Download Reminder Alert
-      const backupStatus = checkBackupReminderStatus();
-      if (backupStatus.isDue) {
-        const freqLabel =
-          backupStatus.frequency === "twice_daily"
-            ? isAr
-              ? "مرتين يومياً"
-              : "Twice Daily"
-            : backupStatus.frequency === "daily"
-              ? isAr
-                ? "يومياً"
-                : "Daily"
-              : isAr
-                ? "أسبوعياً"
-                : "Weekly";
-
-        items.push({
-          id: "backup-local-reminder",
-          kind: "backup_due",
-          title: isAr
-            ? "تنبيه النسخ الاحتياطي الدوري (تحميل محلي)"
-            : "Periodic Local Backup Reminder",
-          sub: backupStatus.messageAr,
-          meta: freqLabel,
-          severity: "warn",
-          actionUrl: "/settings",
-          actionLabel: isAr ? "تحميل النسخة الآن" : "Download Now",
-          isBackupReminder: true,
-        });
-      }
 
       // 1) Stock alerts
       (prodsRes.data ?? []).forEach((p: any) => {
@@ -211,31 +178,11 @@ function NotificationsPage() {
     },
   });
 
-  const handleInstantDownload = async () => {
-    setIsDownloadingBackup(true);
-    toast.info(
-      isAr ? "جاري تجميع البيانات وتشفير النسخة الاحتياطية..." : "Encrypting backup snapshot...",
-    );
-    try {
-      const res = await triggerInstantLocalBackupDownload();
-      if (res.success) {
-        toast.success(
-          isAr
-            ? `تم تحميل النسخة الاحتياطية (${res.fileName}) بنجاح في مجلد التنزيلات!`
-            : `Backup (${res.fileName}) downloaded successfully!`,
-        );
-        refetch();
-      } else {
-        toast.error(
-          res.error || (isAr ? "حدث خطأ أثناء تحميل النسخة الاحتياطية" : "Download failed"),
-        );
-      }
-    } catch (err: any) {
-      toast.error(err?.message || "Error generating backup");
-    } finally {
-      setIsDownloadingBackup(false);
-    }
-  };
+  // Backup health comes from the server worker heartbeat, not the browser.
+  const alerts = useMemo(() => {
+    const backupAlert = buildBackupAlert(backupHealth, isAr);
+    return backupAlert ? [backupAlert, ...queryAlerts] : queryAlerts;
+  }, [backupHealth, queryAlerts, isAr]);
 
   const counts = useMemo(() => {
     return {
@@ -276,7 +223,7 @@ function NotificationsPage() {
         subtitle={
           isAr
             ? "مركز التنبيهات الذكي لرصد المخزون الحرج، الذمم المالية، ومواعيد النسخ الاحتياطي المحلي"
-            : "Smart alert hub for critical stock, outstanding balances, and local backup reminders"
+            : "Smart alert hub for critical stock, outstanding balances, and backup health"
         }
         actions={
           <button
@@ -357,7 +304,7 @@ function NotificationsPage() {
 
         <div onClick={() => setActiveTab("backup")} className="cursor-pointer">
           <VortexMetricCard
-            title={isAr ? "نسخ احتياطي محلي" : "Local Backup"}
+            title={isAr ? "النسخ الاحتياطي" : "Backups"}
             value={num(counts.backup)}
             currency=""
             subtitle={isAr ? "مواعيد التحميل للجهاز" : "Device download schedule"}
@@ -544,7 +491,7 @@ function NotificationsPage() {
                           }`}
                         >
                           {isBackup ? (
-                            <HardDriveDownload className="size-5 animate-pulse" />
+                            <HardDriveDownload className="size-5" />
                           ) : alert.kind === "out" ? (
                             <PackageX className="size-5" />
                           ) : alert.kind === "low" ? (
@@ -575,8 +522,8 @@ function NotificationsPage() {
                             >
                               {isBackup
                                 ? isAr
-                                  ? "نسخة محلية مجدولة"
-                                  : "Scheduled Local Download"
+                                  ? "النسخ الاحتياطي"
+                                  : "Backups"
                                 : alert.kind === "out"
                                   ? isAr
                                     ? "نفاد مخزون"
@@ -609,26 +556,14 @@ function NotificationsPage() {
                         )}
 
                         {isBackup ? (
-                          <button
-                            onClick={handleInstantDownload}
-                            disabled={isDownloadingBackup}
-                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 text-xs font-bold transition-all shadow-md active:scale-95 disabled:opacity-50"
+                          <Link
+                            to="/settings"
+                            search={{ section: "backup" }}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white px-3.5 text-xs font-bold transition-all shadow-md active:scale-95"
                           >
-                            {isDownloadingBackup ? (
-                              <Loader2 className="size-3.5 animate-spin" />
-                            ) : (
-                              <Download className="size-3.5" />
-                            )}
-                            <span>
-                              {isDownloadingBackup
-                                ? isAr
-                                  ? "جاري التجميع..."
-                                  : "Downloading..."
-                                : isAr
-                                  ? "تحميل للـ Downloads الآن"
-                                  : "Download to Device"}
-                            </span>
-                          </button>
+                            <span>{alert.actionLabel}</span>
+                            <ArrowUpRight className="size-3.5" />
+                          </Link>
                         ) : (
                           <Link
                             to={alert.actionUrl}
@@ -649,4 +584,63 @@ function NotificationsPage() {
       )}
     </div>
   );
+}
+
+function buildBackupAlert(health: ProtectionState | null, isAr: boolean): AlertItem | null {
+  if (!health?.alert) return null;
+  const since = formatRelative(health.lastSuccessAt, isAr);
+  const copy: Record<
+    string,
+    { title: [string, string]; sub: [string, string]; severity: "danger" | "warn" }
+  > = {
+    setup: {
+      title: ["عامل النسخ الاحتياطي لم يتصل بعد", "The backup worker has not connected yet"],
+      sub: [
+        "لا توجد نسخ تلقائية حتى تُشغَّل حاوية backup-worker على الخادم.",
+        "No automatic backups until the backup-worker container runs.",
+      ],
+      severity: "warn",
+    },
+    offline: {
+      title: ["عامل النسخ الاحتياطي متوقف", "The backup worker is offline"],
+      sub: [
+        "توقفت إشارة الحاوية؛ لن تُنفَّذ النسخ المجدولة حتى تعود.",
+        "Its heartbeat stopped; scheduled backups will not run until it is back.",
+      ],
+      severity: "danger",
+    },
+    failing: {
+      title: ["فشلت آخر نسخة احتياطية", "The last backup failed"],
+      sub: [
+        `آخر نسخة ناجحة ${since}. راجع السبب وأعد المحاولة.`,
+        `Last success ${since}. Check the cause and retry.`,
+      ],
+      severity: "danger",
+    },
+    stale: {
+      title: ["النسخ الاحتياطي متأخر", "Backups are overdue"],
+      sub: [`آخر نسخة ناجحة ${since}.`, `Last success ${since}.`],
+      severity: "warn",
+    },
+    never: {
+      title: ["لا توجد نسخة احتياطية ناجحة بعد", "No successful backup yet"],
+      sub: [
+        "العامل جاهز؛ أنشئ أول نسخة الآن.",
+        "The worker is ready; create the first backup now.",
+      ],
+      severity: "warn",
+    },
+  };
+  const entry = copy[health.level];
+  if (!entry) return null;
+  return {
+    id: `backup-health-${health.level}`,
+    kind: "backup_due",
+    title: isAr ? entry.title[0] : entry.title[1],
+    sub: isAr ? entry.sub[0] : entry.sub[1],
+    severity: entry.severity,
+    actionUrl: "/settings",
+    actionLabel: isAr ? "فتح النسخ الاحتياطي" : "Open backups",
+    isBackupReminder: true,
+  };
 }

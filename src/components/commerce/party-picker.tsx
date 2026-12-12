@@ -37,6 +37,11 @@ interface PartyPickerProps {
   openOnFocus?: boolean;
   onSelectForward?: () => void;
   id?: string;
+  /**
+   * يُظهر خيار `emptyLabel` (مثل «كل العملاء») دائماً، حتى مع وجود الجهة النقدية.
+   * يُستخدم حين يكون الحقل فلتراً اختيارياً لا طرفاً للمستند (شاشة المرتجعات).
+   */
+  alwaysShowEmpty?: boolean;
 }
 
 /* ------------------------------------------------------------------ */
@@ -163,6 +168,7 @@ export function PartyPicker({
   openOnFocus = false,
   onSelectForward,
   id,
+  alwaysShowEmpty = false,
 }: PartyPickerProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -184,6 +190,7 @@ export function PartyPicker({
   const initialActiveItem = (): string => {
     const current = options.find((option) => option.id === value);
     if (current) return current.is_system ? pinnedItemValue(current) : regularItemValue(current);
+    if (alwaysShowEmpty && emptyLabel) return `__empty__ ${emptyLabel}`;
     const cashParty = options.find((option) => option.is_system);
     return cashParty ? pinnedItemValue(cashParty) : "";
   };
@@ -269,7 +276,9 @@ export function PartyPicker({
 
   // A system cash party is the explicit counterpart for the blank/walk-in
   // choice. Showing both creates two entries that perform the same role.
-  const showEmptyItem = Boolean(emptyLabel && !options.some((option) => option.is_system));
+  const showEmptyItem = Boolean(
+    emptyLabel && (alwaysShowEmpty || !options.some((option) => option.is_system)),
+  );
 
   /**
    * The seeded system party (عميل نقدي / مورد نقدي) is pinned to the TOP of the
@@ -308,6 +317,23 @@ export function PartyPicker({
       }, 60);
     }
   };
+
+  const emptyItem = showEmptyItem ? (
+    <>
+      <CommandItem
+        value={`__empty__ ${emptyLabel}`}
+        onSelect={() => select("")}
+        className={`mb-1 min-h-11 gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset ${!value ? "bg-primary/[0.09] text-primary ring-primary/25" : "ring-transparent"}`}
+      >
+        <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
+          <UserRound className="size-3.5" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium">{emptyLabel}</span>
+        <Check className={`size-4 ${value ? "opacity-0" : "opacity-100"}`} />
+      </CommandItem>
+      <CommandSeparator className="bg-border/50" />
+    </>
+  ) : null;
 
   return (
     <Popover open={open} onOpenChange={setPickerOpen}>
@@ -445,6 +471,8 @@ export function PartyPicker({
             className="h-11 text-xs"
           />
           <CommandList ref={listRef} className="max-h-[min(22rem,48dvh)] p-1.5">
+            {/* خيار «كل العملاء» كفلتر: أول القائمة قبل الجهة النقدية */}
+            {alwaysShowEmpty && emptyItem}
             {pinned.length > 0 && (
               <>
                 <CommandGroup
@@ -497,22 +525,7 @@ export function PartyPicker({
             <CommandEmpty className="py-8 text-xs text-muted-foreground">
               {isArabic ? "لا توجد نتائج مطابقة" : "No matching results"}
             </CommandEmpty>
-            {showEmptyItem && (
-              <>
-                <CommandItem
-                  value={`__empty__ ${emptyLabel}`}
-                  onSelect={() => select("")}
-                  className={`mb-1 min-h-11 gap-2.5 rounded-xl px-2.5 py-2 ring-1 ring-inset ${!value ? "bg-primary/[0.09] text-primary ring-primary/25" : "ring-transparent"}`}
-                >
-                  <span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
-                    <UserRound className="size-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">{emptyLabel}</span>
-                  <Check className={`size-4 ${value ? "opacity-0" : "opacity-100"}`} />
-                </CommandItem>
-                <CommandSeparator className="bg-border/50" />
-              </>
-            )}
+            {showEmptyItem && !alwaysShowEmpty && emptyItem}
             {regular.length > 0 && (
               <CommandGroup
                 heading={

@@ -98,6 +98,32 @@ export class ReportsService {
     if (path.dirname(packagePath) !== path.resolve(workDir)) {
       throw new AuthorizationError("مسار ملف النسخة غير مسموح");
     }
-    return readFile(packagePath);
+    try {
+      return await readFile(packagePath);
+    } catch {
+      // Storage-only deployments keep no host copy: fall back to the backup bucket.
+      return this.downloadBackupFromStorage(fileName);
+    }
+  }
+
+  private async downloadBackupFromStorage(fileName: string): Promise<Buffer> {
+    const supabaseUrl = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
+    const secretKey = process.env.SUPABASE_SECRET_KEY?.trim();
+    if (!supabaseUrl || !secretKey) {
+      throw new AuthorizationError("ملف النسخة غير موجود على الخادم");
+    }
+    const bucket = process.env.BACKUP_STORAGE_BUCKET?.trim() || "tenant-backups";
+    const prefix = (process.env.BACKUP_STORAGE_PREFIX || "system/").replace(/^\/+|\/+$/g, "") + "/";
+    const objectKey = `${prefix}${fileName}`
+      .split("/")
+      .map((segment) => encodeURIComponent(segment))
+      .join("/");
+    const response = await fetch(
+      `${supabaseUrl}/storage/v1/object/${encodeURIComponent(bucket)}/${objectKey}`,
+      { headers: { apikey: secretKey, authorization: `Bearer ${secretKey}` } },
+    );
+    if (!response.ok)
+      throw new AuthorizationError("ملف النسخة غير موجود على الخادم ولا في التخزين");
+    return Buffer.from(await response.arrayBuffer());
   }
 }

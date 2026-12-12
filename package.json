@@ -51,6 +51,7 @@
     "test:sidebar-settings": "npx tsx --tsconfig tsconfig.json src/lib/navigation/__tests__/sidebar-settings-sections.test.ts",
     "test:customer-balances": "npx supabase db query --linked --file supabase/tests/customer_balance_reconciliation_acceptance.sql",
     "test:toast-position": "npx tsx src/lib/__tests__/toast-position.test.ts",
+    "test:backup-control-plane": "npx tsx src/lib/backup/__tests__/control-plane.test.ts",
     "test:business-date": "npx tsx src/lib/time/__tests__/business-date.test.ts",
     "test:daily-journal": "npx tsx src/lib/accounting/__tests__/daily-journal.test.ts",
     "audit:customer-balances": "node scripts/audit-customer-balances.mjs"
