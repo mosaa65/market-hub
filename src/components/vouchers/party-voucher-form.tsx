@@ -63,7 +63,17 @@ function clearedFor(
  * حالة طريقة الدفع لسند واحد: التسوية هي المصدر الوحيد للحقيقة حتى لا
  * تنفصل الطريقة الظاهرة عن الطريقة المرسلة للخزينة.
  */
-export function useVoucherSettlement(kind: PartyVoucherKind) {
+export function useVoucherSettlement(
+  kind: PartyVoucherKind,
+  options: {
+    /**
+     * وضع التعديل: التسوية تُعبّأ من السند المحفوظ، فلا تُستبدل طريقتها تلقائياً
+     * ولا يُمسح مرجعها؛ أي تغيير يحدث فقط باختيار صريح من المستخدم.
+     */
+    editing?: boolean;
+  } = {},
+) {
+  const editing = options.editing === true;
   const context = CONTEXT_BY_KIND[kind];
   const { methods, isLoading } = usePaymentMethodsForContext(context, { includeCredit: false });
   const [settlement, setSettlement] = React.useState<PaymentSettlementSelection>(EMPTY_SETTLEMENT);
@@ -77,7 +87,7 @@ export function useVoucherSettlement(kind: PartyVoucherKind) {
 
   // اختيار أول طريقة متاحة عندما لا تطابق الطريقة الحالية قائمة السياق.
   React.useEffect(() => {
-    if (methods.length === 0) return;
+    if (editing || methods.length === 0) return;
     const active =
       methods.find(
         (m) => m.id === settlement.paymentMethodId || m.legacyValue === settlement.method,
@@ -87,12 +97,25 @@ export function useVoucherSettlement(kind: PartyVoucherKind) {
     setSettlement((current) =>
       current.paymentMethodId === active.id ? current : clearedFor(current, active),
     );
-  }, [methods, settlement.method, settlement.paymentMethodId]);
+  }, [editing, methods, settlement.method, settlement.paymentMethodId]);
 
   React.useEffect(() => {
-    if (needsReference) return;
+    if (editing || needsReference) return;
     setSettlement((current) => (current.reference ? { ...current, reference: "" } : current));
-  }, [needsReference]);
+  }, [editing, needsReference]);
+
+  /** يحوّل معرّف طريقة أو قيمتها القديمة إلى المعرّف المعتمد بنفس قاعدة الطريقة الظاهرة. */
+  const resolveMethodId = React.useCallback(
+    (idOrLegacy: string | null | undefined) => {
+      const key = idOrLegacy || "cash";
+      const found =
+        methods.find((m) => m.id === key) ??
+        methods.find((m) => m.legacyValue === key) ??
+        methods[0];
+      return found?.id ?? key;
+    },
+    [methods],
+  );
 
   const reset = React.useCallback(() => {
     setSettlement(methods[0] ? clearedFor(EMPTY_SETTLEMENT, methods[0]) : EMPTY_SETTLEMENT);
@@ -110,6 +133,7 @@ export function useVoucherSettlement(kind: PartyVoucherKind) {
     needsReference,
     reference: (settlement.reference ?? "").trim(),
     reset,
+    resolveMethodId,
   };
 }
 
@@ -144,6 +168,18 @@ export interface PartyVoucherFormProps {
   disabled?: boolean;
   /** يركّز المبلغ عند الفتح (افتراضي true). */
   autoFocusAmount?: boolean;
+
+  /* ── خيارات نموذج التعديل (نفس الشكل، مع مكونات إضافية) ── */
+  /** يقفل الحقول المالية (المبلغ، الطريقة، التاريخ) ويُبقي البيان قابلاً للتعديل. */
+  lockFinancial?: boolean;
+  /** يخفي حقل المرجع داخل منتقي الطريقة عندما لا تحفظه الشاشة. */
+  hideMethodReference?: boolean;
+  /** محتوى إضافي بعد التاريخ والملاحظات وقبل أزرار الاعتماد. */
+  extraFields?: React.ReactNode;
+  /** نص الحفظ أثناء التنفيذ. */
+  submittingLabel?: string;
+  /** أيقونة زر الاعتماد (الافتراضي حسب نوع السند). */
+  submitIcon?: React.ReactNode;
 }
 
 const COPY: Record<
@@ -190,6 +226,11 @@ export function PartyVoucherForm({
   isSubmitting = false,
   disabled = false,
   autoFocusAmount = true,
+  lockFinancial = false,
+  hideMethodReference = false,
+  extraFields,
+  submittingLabel = "جارٍ الحفظ والترحيل...",
+  submitIcon,
 }: PartyVoucherFormProps) {
   const scopeRef = useFormNavigationScope<HTMLFormElement>();
   const amountRef = React.useRef<HTMLInputElement | null>(null);
@@ -197,11 +238,11 @@ export function PartyVoucherForm({
   const amountValue = toNumberOrNull(amount);
 
   React.useEffect(() => {
-    if (!autoFocusAmount) return;
+    if (!autoFocusAmount || lockFinancial) return;
     // بعد حركة فتح النافذة حتى لا يسرق التركيز منتقي الطرف أو زر الإغلاق.
     const id = window.setTimeout(() => amountRef.current?.focus(), 120);
     return () => window.clearTimeout(id);
-  }, [autoFocusAmount]);
+  }, [autoFocusAmount, lockFinancial]);
 
   const { settlement, setSettlement, methods, isLoading, context, methodId } = payment;
 
@@ -219,7 +260,7 @@ export function PartyVoucherForm({
       <section className="space-y-1.5 rounded-2xl border border-border/70 bg-card p-2.5">
         <div className="flex min-h-5 items-center justify-between gap-2">
           <label className="truncate text-xs font-bold text-foreground">{copy.amount}</label>
-          {quickFill && quickFill.amount > 0 && (
+          {quickFill && quickFill.amount > 0 && !lockFinancial && (
             <button
               type="button"
               onClick={() => {
@@ -248,6 +289,7 @@ export function PartyVoucherForm({
           value={amountValue}
           onValueChange={(v) => onAmountChange(v == null ? "" : String(v))}
           placeholder="0"
+          disabled={lockFinancial || isSubmitting}
           aria-label={copy.amount}
           wordsClassName="text-[10px]"
           containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
@@ -297,7 +339,8 @@ export function PartyVoucherForm({
             )
           }
           includeCredit={false}
-          disabled={isSubmitting}
+          disabled={isSubmitting || lockFinancial}
+          hideReference={hideMethodReference}
           className="w-full min-w-0"
           triggerClassName="h-10"
         />
@@ -314,6 +357,7 @@ export function PartyVoucherForm({
             label="تاريخ السند"
             compactMobile={false}
             navField
+            disabled={lockFinancial || isSubmitting}
             className="w-full"
           />
         </div>
@@ -324,26 +368,30 @@ export function PartyVoucherForm({
             data-form-nav
             value={notes}
             onChange={(e) => onNotesChange(e.target.value)}
+            disabled={isSubmitting}
             placeholder={copy.notes}
             className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/15"
           />
         </div>
       </section>
 
+      {extraFields}
+
       <VoucherFormActions
         onCancel={onCancel}
         cancelLabel="إلغاء"
         submitLabel={submitLabel}
-        submittingLabel="جارٍ الحفظ والترحيل..."
+        submittingLabel={submittingLabel}
         isSubmitting={isSubmitting}
         disabled={disabled}
         tone={copy.tone}
         submitIcon={
-          copy.tone === "in" ? (
+          submitIcon ??
+          (copy.tone === "in" ? (
             <Receipt className="size-4 shrink-0" aria-hidden />
           ) : (
             <HandCoins className="size-4 shrink-0" aria-hidden />
-          )
+          ))
         }
       />
     </form>
