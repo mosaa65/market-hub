@@ -180,10 +180,15 @@ export function ReturnSummaryPanel({
             lang={isRtl ? "ar" : "en"}
             label={partyWord}
             emptyLabel={
-              isRtl
-                ? `كل ${isSales ? "العملاء" : "الموردين"} (فلتر اختياري)`
-                : "All parties (optional filter)"
+              isSales
+                ? isRtl
+                  ? "كل العملاء"
+                  : "All customers"
+                : isRtl
+                  ? "كل الموردين"
+                  : "All suppliers"
             }
+            alwaysShowEmpty
             kind={isSales ? "customer" : "supplier"}
             className="w-full"
           />

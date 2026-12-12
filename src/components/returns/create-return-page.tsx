@@ -13,15 +13,13 @@
  * الخادم هو المرجع في الأسعار والتسوية؛ الواجهة ترسل الكميات وخيار المبلغ الزائد فقط.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Loader2, Receipt, RotateCcw } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { toast } from "@/components/ui/sonner";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { getCompanyCurrencySymbol } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { returnKeys } from "@/lib/query-keys";
 import { paymentMethodLabel } from "@/lib/payments/payment-methods";
@@ -67,11 +65,6 @@ interface SavedReturn {
   invoiceNumber: string;
   doc: UnifiedDocumentData;
 }
-
-const LIST_ROUTE: Record<ReturnKind, "/sales-returns" | "/purchase-returns"> = {
-  sales: "/sales-returns",
-  purchase: "/purchase-returns",
-};
 
 export function CreateReturnPage({
   kind,
@@ -400,10 +393,20 @@ export function CreateReturnPage({
 
   /* ── اختصارات لوحة المفاتيح ─────────────────────────────────────── */
   useEffect(() => {
+    const focusInvoiceFinder = () =>
+      scopeRef.current?.querySelector<HTMLInputElement>("[data-return-invoice-picker]")?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F2") {
+      const target = e.target;
+      const isEditing =
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches("input, textarea, select, [role='combobox']"));
+      // نفس اختصارات شاشة الفاتورة: «/» أو F2 تركّز حقل البحث عن الفاتورة.
+      if (e.key === "/" && !isEditing && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        scopeRef.current?.querySelector<HTMLButtonElement>("[data-return-invoice-picker]")?.click();
+        focusInvoiceFinder();
+      } else if (e.key === "F2") {
+        e.preventDefault();
+        focusInvoiceFinder();
       } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         handleSubmit();
@@ -414,14 +417,6 @@ export function CreateReturnPage({
   }, [handleSubmit]);
 
   /* ── العرض ──────────────────────────────────────────────────────── */
-  const title = isSales
-    ? isRtl
-      ? "مرتجع مبيعات جديد"
-      : "New sales return"
-    : isRtl
-      ? "مرتجع مشتريات جديد"
-      : "New purchase return";
-
   const pickerOptions = invoicesQuery.data ?? [];
 
   return (
@@ -432,35 +427,6 @@ export function CreateReturnPage({
         data-form-nav-scope
         className="flex min-h-0 flex-1 flex-col gap-0 overflow-y-auto p-0 lg:overflow-hidden"
       >
-        {/* ترويسة مختصرة: العنوان + آخر مرتجع + العودة للسجل */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-2 py-2">
-          <div className="flex items-center gap-2">
-            <span className="grid size-8 place-items-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <RotateCcw className="size-4" />
-            </span>
-            <h1 className="text-sm font-black text-foreground">{title}</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            {lastSaved && (
-              <button
-                type="button"
-                onClick={() => setPrintOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/20"
-              >
-                <Receipt className="size-3.5" />
-                {isRtl ? "آخر مرتجع:" : "Last:"} #{toSystemDigits(lastSaved.number)}
-              </button>
-            )}
-            <Link
-              to={LIST_ROUTE[kind]}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-surface px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:text-foreground"
-            >
-              {isRtl ? <ArrowRight className="size-3.5" /> : <ArrowLeft className="size-3.5" />}
-              {isRtl ? "سجل المرتجعات" : "Returns register"}
-            </Link>
-          </div>
-        </div>
-
         <div
           dir={isRtl ? "rtl" : "ltr"}
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-0 lg:overflow-hidden"
@@ -477,7 +443,7 @@ export function CreateReturnPage({
               loading={invoicesQuery.isFetching}
               lang={lang}
               partyLabel={partyWord}
-              dataFormNav
+              onTabForward={focusFirstQuantity}
             />
 
             {invoice && (
@@ -516,8 +482,8 @@ export function CreateReturnPage({
                   }
                   onRequestInvoice={() =>
                     scopeRef.current
-                      ?.querySelector<HTMLButtonElement>("[data-return-invoice-picker]")
-                      ?.click()
+                      ?.querySelector<HTMLInputElement>("[data-return-invoice-picker]")
+                      ?.focus()
                   }
                 />
               )}
