@@ -186,11 +186,10 @@ export function SupplierPaymentVoucherDialog({
         },
       });
 
-      if (!res || !res.voucherId) {
-        throw new Error(isAr ? "فشل إنشاء السند، يرجى المحاولة ثانية" : "Failed to record voucher");
+      const generatedVoucherNumber = res.voucherNumber;
+      if (!generatedVoucherNumber?.trim()) {
+        throw new Error(isAr ? "لم يعُد الخادم رقم السند الرسمي" : "The server did not return the official voucher number");
       }
-
-      const generatedVoucherNumber = res.voucherNumber || `#PV-${res.voucherId.slice(0, 6)}`;
       toast.success(
         isAr
           ? `تم إصدار سند الصرف بنجاح (${generatedVoucherNumber})`

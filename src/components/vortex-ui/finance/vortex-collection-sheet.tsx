@@ -239,10 +239,13 @@ export function VortexCollectionSheet({
             });
         voucherNumber = res?.receiptNumber;
       }
+      if (!voucherNumber?.trim()) {
+        throw new Error("لم يعُد الخادم رقم السند الرسمي؛ لم يتم اعتماد التفاصيل.");
+      }
       invalidateCustomer();
 
       const newReceipt: CollectionReceipt = {
-        receiptNumber: voucherNumber || String(Date.now()).slice(-6),
+        receiptNumber: voucherNumber || "",
         customerName: customer.name ?? "",
         customerPhone: customer.phone || undefined,
         amount: payAmount,

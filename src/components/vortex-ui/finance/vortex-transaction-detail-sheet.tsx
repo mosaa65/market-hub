@@ -81,7 +81,7 @@ export function VortexTransactionDetailContent({
         transaction.type === "payment"
           ? {
               id: transaction.id,
-              receiptNumber: transaction.referenceNumber || transaction.id.slice(-6),
+              receiptNumber: transaction.referenceNumber || "",
               date: transaction.date,
               amount: transaction.amount,
               method: transaction.method,
@@ -224,7 +224,7 @@ export function VortexTransactionDetailSheet({
         <div className="flex items-center gap-2">
           <span>تفاصيل السند المالي</span>
           <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary border border-primary/20">
-            #{toSystemDigits(transaction.referenceNumber || transaction.id.slice(-6))}
+            #{toSystemDigits(transaction.referenceNumber || "—")}
           </span>
         </div>
       }
