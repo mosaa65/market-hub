@@ -280,6 +280,7 @@ export function SupplierPaymentVoucherDialog({
           }
           amount={amount}
           onAmountChange={setAmount}
+          maxAmount={currentSupplier && currentSupplier.balance > 0 ? currentSupplier.balance : undefined}
           quickFill={
             currentSupplier && currentSupplier.balance > 0
               ? {

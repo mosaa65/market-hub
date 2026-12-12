@@ -257,8 +257,8 @@ export function VortexCollectionSheet({
       };
       setReceipt(newReceipt);
       onSuccess?.(newReceipt);
-      // بعد الاعتماد تُغلق النافذة ويكمل المستخدم عمله مباشرة.
-      onOpenChange(false);
+      // تبقى نافذة التفاصيل مفتوحة بعد الاعتماد حتى تظهر بيانات السند
+      // وأزرار المشاركة عبر واتساب/SMS مباشرة للمستخدم.
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "تعذر حفظ السند");
     } finally {
@@ -328,6 +328,8 @@ export function VortexCollectionSheet({
             method: payment.methodName || paymentMethodLabel(receipt.method, "ar"),
             notes: receipt.notes,
             remainingBalance: receipt.remainingBalance,
+            cashboxName: receipt.cashboxName,
+            bankAccountName: receipt.bankAccountName,
           }}
         />
       ) : (

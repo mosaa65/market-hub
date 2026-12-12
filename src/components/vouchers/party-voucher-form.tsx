@@ -264,8 +264,12 @@ export function PartyVoucherForm({
             <button
               type="button"
               onClick={() => {
-                onAmountChange(String(quickFill.amount));
-                amountRef.current?.focus();
+                const filledAmount = Math.round(quickFill.amount * 100) / 100;
+                onAmountChange(String(filledAmount));
+                window.requestAnimationFrame(() => {
+                  amountRef.current?.focus();
+                  amountRef.current?.select();
+                });
               }}
               className={cn(
                 "inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold transition cursor-pointer",
