@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, CheckCircle2, CreditCard, Info, Receipt, X } from "lucide-react";
+import { Banknote, CheckCircle2, HandCoins, Printer, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import { AmountInput } from "@/components/ui/amount-input";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import {
@@ -14,67 +13,127 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
+import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import { useVoucherSettlement } from "@/components/vouchers/party-voucher-form";
+import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { useI18n } from "@/lib/i18n";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { useHrLoanMutations } from "@/hooks/use-hr-phase7";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
+import { useHrEmployee, useHrEmployees } from "@/hooks/use-hr-employees";
+import { useHrLoanMutations, useHrLoans } from "@/hooks/use-hr-phase7";
 import { useHrPayrollPeriods } from "@/hooks/use-hr-payroll";
-import { printEmployeeReceipt } from "@/lib/hr/employee-receipt";
-import { formatFormalDate, formatSystemNumber } from "@/lib/format-preferences";
+import { money } from "@/lib/format";
+import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import { todayKey } from "@/lib/time/business-date";
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
+import { paymentMethodLabel, requiresPaymentReference } from "@/lib/payments/payment-methods";
 import { tafqit } from "@/lib/treasury/vouchers";
-
-const VESSEL_ACCOUNTS = [
-  { code: "1101", key: "cash", methodKey: "cash" },
-  { code: "1111", key: "bank", methodKey: "bank_transfer" },
-  { code: "1131", key: "wallet", methodKey: "wallet" },
-] as const;
+import { buildWhatsAppLink } from "@/lib/communication";
+import type { UnifiedDocumentData } from "@/lib/templates";
 
 export interface EmployeeAdvanceModalProps {
   open: boolean;
   onClose: () => void;
-  employeeId: string | null;
-  employeeName: string;
+  employeeId?: string | null;
+  employeeName?: string;
   employeeCode?: string | null;
 }
 
+type DisburseMode = "advance" | "full_remaining";
+
+function resolvePaymentAccountCode(method?: string | null): string {
+  const m = (method || "").toLowerCase();
+  if (m === "bank_transfer" || m === "bank" || m === "cheque" || m === "card") return "1111";
+  if (m === "wallet" || m === "mobile_money") return "1131";
+  return "1101";
+}
+
 /**
- * «سحب من الراتب / سلفة موظف» — مصمَّم بنفس نموذج ومكوّنات سندات الصرف:
- * - التاريخ الموحد في النظام (`todayKey`) ويُمرَّر كـ `entry_date` لقيد الصرف (P-05).
- * - اختيار الشهر/الفترة المحاسبية الحالية المفتوحة تلقائياً بدون إسقاط خاطئ على شهر آخر.
- * - الوعاء وطريقة الدفع والمرجع والمبلغ مع التفقيط الفوري والبيان والملاحظات.
+ * نموذج موحّد لصرف الراتب أو السحب منه — مطابق تماماً لنموذج سندات العملاء (`PartyVoucherForm`):
+ * - يتيح اختيار الموظف إن لم يكن محدداً مسبقاً.
+ * - يعرض الراتب الشهري، المسحوب/السلف، والمتبقي من راتب الشهر الحالي تلقائياً.
+ * - يدعم وضعين في فورم واحد: «سحب من الراتب (سلفة)» أو «صرف المتبقي كاملاً».
+ * - يستخدم نفس المكونات الموحدة: `AmountInput` + `tafqit` + `PaymentMethodSelect` + `PosDatePicker` + `LuxuryPrintPreviewModal` + واتساب.
  */
 export function EmployeeAdvanceModal({
   open,
   onClose,
-  employeeId,
-  employeeName,
-  employeeCode,
+  employeeId: initialEmployeeId = null,
+  employeeName: initialEmployeeName = "",
+  employeeCode: initialEmployeeCode = null,
 }: EmployeeAdvanceModalProps) {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
   const { currencySymbol, companyProfile } = useCompanyCurrency();
   const { create, disburse } = useHrLoanMutations();
   const { data: periods = [] } = useHrPayrollPeriods();
+  const { data: employeesData } = useHrEmployees({ status: "ACTIVE" });
+  const { methods, isLoading: methodsLoading } = usePaymentMethodsForContext("purchases", {
+    includeCredit: false,
+  });
+  const {
+    settlement,
+    setSettlement,
+    reset: resetSettlement,
+  } = useVoucherSettlement("supplier_payment");
 
+  const [pickedEmployeeId, setPickedEmployeeId] = useState<string>(initialEmployeeId ?? "");
+  const activeEmployeeId = initialEmployeeId || pickedEmployeeId || "";
+
+  const { data: employeeDetail } = useHrEmployee(
+    open && activeEmployeeId ? activeEmployeeId : undefined,
+  );
+  const { data: employeeLoans = [] } = useHrLoans(
+    open && activeEmployeeId ? { employee_id: activeEmployeeId } : {},
+  );
+
+  const [mode, setMode] = useState<DisburseMode>("advance");
   const [formDate, setFormDate] = useState(todayKey);
   const [amount, setAmount] = useState<number | null>(null);
   const [months, setMonths] = useState("1");
-  const [account, setAccount] = useState("1101");
-  const [paymentReference, setPaymentReference] = useState("");
-  const [selectedPeriodId, setSelectedPeriodId] = useState<string>("AUTO");
-  const [reason, setReason] = useState("");
   const [notes, setNotes] = useState("");
+  const [printOpen, setPrintOpen] = useState(false);
   const [receipt, setReceipt] = useState<{
+    employeeName: string;
+    employeePhone: string | null;
     amount: number;
     monthly: number;
     months: number;
-    accountLabel: string;
+    methodLabel: string;
+    vesselName: string;
     reference: string | null;
     entryNumber?: string;
     date: string;
     periodLabel: string;
+    notes: string | null;
   } | null>(null);
+
+  const resolvedEmployee = useMemo(() => {
+    if (employeeDetail?.employee) return employeeDetail.employee;
+    return (employeesData?.employees ?? []).find((e) => e.id === activeEmployeeId) ?? null;
+  }, [employeeDetail, employeesData, activeEmployeeId]);
+
+  const displayEmployeeName =
+    resolvedEmployee?.full_name_ar || initialEmployeeName || (isRtl ? "موظف" : "Employee");
+  const displayEmployeeCode = resolvedEmployee?.employee_code ?? initialEmployeeCode ?? null;
+  const displayEmployeePhone = resolvedEmployee?.phone ?? null;
+
+  // حساب الراتب الشهري، المسحوب، والمتبقي لهذا الشهر
+  const salaryStats = useMemo(() => {
+    const contracts = employeeDetail?.contracts ?? [];
+    const activeContract = contracts.find((c) => c.status === "ACTIVE") ?? contracts[0] ?? null;
+    const monthlySalary = Number(activeContract?.basic_salary ?? 0);
+    const activeLoans = employeeLoans.filter((l) => l.status === "ACTIVE");
+    const withdrawnTotal = activeLoans.reduce((sum, l) => sum + (Number(l.outstanding) || 0), 0);
+    const remainingSalary = Math.max(0, Math.round((monthlySalary - withdrawnTotal) * 100) / 100);
+    return {
+      monthlySalary,
+      withdrawnTotal,
+      remainingSalary,
+      canViewSalary: employeeDetail?.canViewSalary ?? false,
+    };
+  }, [employeeDetail, employeeLoans]);
 
   const openPeriods = useMemo(() => {
     return [...periods]
@@ -82,83 +141,162 @@ export function EmployeeAdvanceModal({
       .sort((a, b) => (a.start_date > b.start_date ? 1 : -1));
   }, [periods]);
 
-  // تحديد الفترة المحاسبية المطابقة لتاريخ السند (الشهر الحالي) تلقائياً،
-  // وإلا أقرب فترة مفتوحة تبدأ في نفس الشهر أو بعده (بدلاً من أخذ أحدث فترة عشوائياً).
   const defaultPeriod = useMemo(() => {
     const matching = openPeriods.find((p) => p.start_date <= formDate && formDate <= p.end_date);
     if (matching) return matching;
-
     const currentMonthPrefix = formDate.slice(0, 7);
     const sameMonth = openPeriods.find((p) => p.start_date.startsWith(currentMonthPrefix));
     if (sameMonth) return sameMonth;
-
-    const upcoming = openPeriods.find((p) => p.start_date >= `${currentMonthPrefix}-01`);
-    return upcoming ?? openPeriods[0] ?? null;
+    return (
+      openPeriods.find((p) => p.start_date >= `${currentMonthPrefix}-01`) ?? openPeriods[0] ?? null
+    );
   }, [openPeriods, formDate]);
-
-  const resolvedPeriod = useMemo(() => {
-    if (selectedPeriodId === "AUTO") return defaultPeriod;
-    return openPeriods.find((p) => p.id === selectedPeriodId) ?? defaultPeriod;
-  }, [selectedPeriodId, openPeriods, defaultPeriod]);
 
   useEffect(() => {
     if (!open) return;
+    setPickedEmployeeId(initialEmployeeId ?? "");
+    setMode("advance");
     setFormDate(todayKey());
     setAmount(null);
     setMonths("1");
-    setAccount("1101");
-    setPaymentReference("");
-    setSelectedPeriodId("AUTO");
-    setReason("");
     setNotes("");
     setReceipt(null);
-  }, [open]);
+    setPrintOpen(false);
+    resetSettlement();
+  }, [open, initialEmployeeId, resetSettlement]);
+
+  // عند التحويل إلى وضع «صرف كامل المتبقي»، تعبئة المبلغ المتبقي تلقائياً
+  const handleModeChange = (nextMode: DisburseMode) => {
+    setMode(nextMode);
+    if (nextMode === "full_remaining") {
+      setMonths("1");
+      if (salaryStats.remainingSalary > 0) {
+        setAmount(salaryStats.remainingSalary);
+      }
+    }
+  };
+
+  const voucherDocument = useMemo<UnifiedDocumentData | null>(() => {
+    if (!receipt) return null;
+    const memo =
+      receipt.notes ||
+      (isRtl
+        ? `صرف من راتب الموظف (${receipt.periodLabel})`
+        : `Salary disbursement (${receipt.periodLabel})`);
+    return {
+      docType: "payment_receipt",
+      title: isRtl ? "سند صرف من الراتب" : "Salary Payment Voucher",
+      number: receipt.reference || receipt.entryNumber || `HR-${receipt.date.replace(/-/g, "")}`,
+      date: receipt.date ? new Date(receipt.date).toISOString() : new Date().toISOString(),
+      partyLabel: isRtl ? "صرفنا إلى الموظف:" : "Paid To Employee:",
+      partyName: receipt.employeeName,
+      partyPhone: receipt.employeePhone || undefined,
+      warehouse: receipt.vesselName || (isRtl ? "الخزينة الرئيسية" : "Main Treasury"),
+      payment: receipt.vesselName
+        ? `${receipt.methodLabel} (${receipt.vesselName})`
+        : receipt.methodLabel,
+      status: isRtl ? "معتمد ومرحّل" : "Posted",
+      subtotal: receipt.amount,
+      tax: 0,
+      discount: 0,
+      total: receipt.amount,
+      paid: receipt.amount,
+      balance: 0,
+      currency: currencySymbol,
+      notes: memo,
+      lines: [
+        {
+          product: memo,
+          qty: 1,
+          unit: isRtl ? "سند" : "Voucher",
+          price: receipt.amount,
+          total: receipt.amount,
+          code: receipt.reference || undefined,
+        },
+      ],
+      company: {
+        name: companyProfile?.name || "Vortex ERP",
+        address: companyProfile?.address || undefined,
+        phone: companyProfile?.phone || undefined,
+      },
+    };
+  }, [receipt, isRtl, currencySymbol, companyProfile]);
 
   if (!open) return null;
 
-  const count = Math.max(1, Number(months) || 1);
+  const count = mode === "full_remaining" ? 1 : Math.max(1, Number(months) || 1);
   const value = amount ?? 0;
-  const monthly = count > 0 ? Math.round((value / count + Number.EPSILON) * 100) / 100 : value;
+  const monthlyInstallment =
+    count > 0 ? Math.round((value / count + Number.EPSILON) * 100) / 100 : value;
   const currentMonthLabel = formDate.slice(0, 7);
-  const periodDisplayLabel = resolvedPeriod?.code ?? currentMonthLabel;
-
-  const resolveVesselLabel = (code: string) => {
-    const vessel = VESSEL_ACCOUNTS.find((c) => c.code === code) ?? VESSEL_ACCOUNTS[0];
-    return paymentMethodLabel(vessel.methodKey, isRtl ? "ar" : "en");
-  };
+  const periodDisplayLabel = defaultPeriod?.code ?? currentMonthLabel;
+  const needsReference = requiresPaymentReference(settlement.method);
+  const referenceValue = (settlement.reference || settlement.paymentReference || "").trim();
 
   async function submit() {
-    if (!employeeId || value <= 0) {
+    if (!activeEmployeeId) {
+      toast.error(isRtl ? "اختر الموظف أولاً" : "Select an employee first");
+      return;
+    }
+    if (value <= 0) {
       toast.error(t("hr.advance.amount_required"));
       return;
     }
+    if (needsReference && !referenceValue) {
+      toast.error(
+        isRtl ? "رقم المرجع / الحوالة مطلوب لطريقة الدفع المختارة" : "Reference is required",
+      );
+      return;
+    }
+
+    const reasonText =
+      mode === "full_remaining"
+        ? isRtl
+          ? `صرف المتبقي من راتب شهر ${periodDisplayLabel}`
+          : `Remaining salary payment (${periodDisplayLabel})`
+        : notes.trim() ||
+          (isRtl
+            ? `سحب من راتب شهر ${periodDisplayLabel}`
+            : `Salary withdrawal (${periodDisplayLabel})`);
+
     try {
       const created = await create.mutateAsync({
-        employee_id: employeeId,
+        employee_id: activeEmployeeId,
         kind: "ADVANCE",
         principal: value,
         installments_count: count,
-        installment_amount: monthly,
-        start_period_id: resolvedPeriod?.id ?? null,
-        reason: reason.trim() || null,
+        installment_amount: monthlyInstallment,
+        start_period_id: defaultPeriod?.id ?? null,
+        reason: reasonText,
         notes: notes.trim() || null,
       });
-      const refValue = paymentReference.trim() || created.loanNumber || null;
+
+      const ref = referenceValue || created.loanNumber || null;
       const paid = await disburse.mutateAsync({
         id: created.id,
-        payment_account_code: account,
+        payment_account_code: resolvePaymentAccountCode(settlement.method),
         entry_date: formDate,
-        reference: refValue,
+        reference: ref,
       });
+
+      const vesselName =
+        settlement.bankAccountName ||
+        settlement.cashboxName ||
+        (isRtl ? "الخزينة الرئيسية" : "Main Treasury");
+
       setReceipt({
+        employeeName: displayEmployeeName,
+        employeePhone: displayEmployeePhone,
         amount: value,
-        monthly,
+        monthly: monthlyInstallment,
         months: count,
-        accountLabel: resolveVesselLabel(account),
-        reference: refValue,
+        methodLabel: paymentMethodLabel(settlement.method, isRtl ? "ar" : "en"),
+        vesselName,
+        reference: ref,
         entryNumber: paid.entryNumber,
         date: formDate,
         periodLabel: periodDisplayLabel,
+        notes: notes.trim() || reasonText,
       });
       toast.success(t("hr.advance.done"));
     } catch {
@@ -166,315 +304,372 @@ export function EmployeeAdvanceModal({
     }
   }
 
-  function print() {
+  function handleWhatsAppShare() {
     if (!receipt) return;
-    printEmployeeReceipt({
-      company: companyProfile
-        ? {
-            name: companyProfile.name,
-            address: companyProfile.address,
-            phone: companyProfile.phone,
-          }
-        : null,
-      currencySymbol,
-      employeeName,
-      employeeCode: employeeCode ?? null,
-      amount: receipt.amount,
-      monthly: receipt.monthly,
-      months: receipt.months,
-      accountLabel: receipt.accountLabel,
-      reference: receipt.reference,
-      entryNumber: receipt.entryNumber ?? null,
-      date: receipt.date,
-      reason: reason.trim() || null,
-      periodLabel: receipt.periodLabel,
-    });
+    const msg = isRtl
+      ? `مرحباً ${receipt.employeeName}، تم صرف مبلغ ${money(receipt.amount)} ${currencySymbol} (${receipt.methodLabel}) بتاريخ ${receipt.date} — سند رقم ${receipt.reference || receipt.entryNumber || "—"}.`
+      : `Hello ${receipt.employeeName}, ${money(receipt.amount)} ${currencySymbol} disbursed on ${receipt.date}.`;
+    const link = buildWhatsAppLink(receipt.employeePhone ?? "", msg);
+    if (link) window.open(link, "_blank", "noopener,noreferrer");
   }
 
   const handleClose = () => {
     setReceipt(null);
+    setPrintOpen(false);
     onClose();
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
-    >
-      <div className="w-full max-w-4xl rounded-2xl border-2 border-primary/30 bg-card p-5 sm:p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200 my-auto max-h-[94vh] overflow-y-auto">
-        {/* رأس النموذج — مطابق لسندات الصرف */}
-        <div className="flex items-center justify-between pb-4 border-b border-border/60">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary">
-              {receipt ? <CheckCircle2 className="size-5" /> : <CreditCard className="size-5" />}
+    <>
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) handleClose();
+        }}
+      >
+        <div className="w-full max-w-2xl rounded-2xl border-2 border-primary/30 bg-card p-5 sm:p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200 my-auto max-h-[94vh] overflow-y-auto">
+          {/* رأس النموذج — مطابق لسند صرف العميل والمورد */}
+          <div className="flex items-center justify-between pb-3.5 border-b border-border/60">
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                {receipt ? <CheckCircle2 className="size-5" /> : <HandCoins className="size-5" />}
+              </div>
+              <div>
+                <h3 className="text-base sm:text-lg font-bold text-foreground">
+                  {receipt
+                    ? t("hr.advance.receipt_title")
+                    : isRtl
+                      ? "سند صرف / سحب من الراتب"
+                      : "Salary Payment / Advance Voucher"}
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  {receipt
+                    ? t("hr.advance.receipt_hint")
+                    : isRtl
+                      ? `شهر ${periodDisplayLabel} (تلقائي حسب تاريخ النظام)`
+                      : `Month ${periodDisplayLabel} (Auto from system date)`}
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-bold text-foreground">
-                {receipt
-                  ? t("hr.advance.receipt_title")
-                  : isRtl
-                    ? "سند صرف سلفة / سحب من الراتب"
-                    : "Salary Advance Payment Voucher"}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {receipt
-                  ? t("hr.advance.receipt_hint")
-                  : isRtl
-                    ? "يُرحَّل قيد صرف السلفة فوراً ويُستقطع تلقائياً من مسير رواتب الشهر المحدد"
-                    : "Posts an accounting disbursement entry and deducts automatically in payroll"}
-              </p>
-            </div>
+            <Button variant="ghost" size="icon" onClick={handleClose} className="rounded-full">
+              <X className="size-5" />
+            </Button>
           </div>
-          <Button variant="ghost" size="icon" onClick={handleClose} className="rounded-full">
-            <X className="size-5" />
-          </Button>
-        </div>
 
-        {receipt ? (
-          <div className="mt-5 space-y-4">
-            <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 sm:p-5 text-sm">
-              <Row label={t("hr.advance.employee")} value={employeeName} />
-              <Row label={t("hr.advance.amount")} value={fmt(receipt.amount)} />
-              <Row label={t("hr.advance.installments")} value={String(receipt.months)} />
-              <Row label={t("hr.advance.monthly")} value={fmt(receipt.monthly)} />
-              <Row label={t("hr.advance.account")} value={receipt.accountLabel} />
-              <Row label={t("hr.advance.start_period")} value={receipt.periodLabel} />
-              {receipt.reference ? (
-                <Row label={t("hr.advance.reference")} value={receipt.reference} />
-              ) : null}
-              {receipt.entryNumber ? (
-                <Row label={t("hr.advance.entry")} value={receipt.entryNumber} />
-              ) : null}
-              <Row label={t("hr.advance.date")} value={formatFormalDate(receipt.date)} />
-            </div>
-
-            <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-3">
-              <Button type="button" variant="outline" size="sm" onClick={handleClose}>
-                {t("common.close")}
-              </Button>
-              <Button type="button" size="sm" onClick={print} className="gap-2 font-semibold">
-                <Receipt className="size-4" />
-                {t("hr.advance.print")}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* تنبيه محاسبي مختصر — نفس أسلوب سندات الصرف */}
-            <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-foreground/90 flex items-start gap-2.5">
-              <Info className="size-4 shrink-0 text-primary mt-0.5" />
-              <p className="leading-relaxed">
-                {isRtl
-                  ? "تُسجَّل هذه العملية كسلفة موظف مع قيد صرف محاسبي (مدين: سلف الموظفين / دائن: الوعاء المالي) وتُخصم تلقائياً عند اعتماد رواتب الشهر."
-                  : "Recorded as an employee salary advance with an immediate disbursement journal entry, deducted automatically when monthly payroll runs."}
-              </p>
-            </div>
-
-            {/* حقول النموذج — نفس شبكة وتنسيق سندات القبض والصرف */}
-            <div className="mt-5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-              {/* تاريخ السند (التاريخ الموحد في النظام) */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  {isRtl ? "تاريخ الصرف" : "Voucher Date"}
-                </Label>
-                <Input
-                  type="date"
-                  value={formDate}
-                  onChange={(e) => setFormDate(e.target.value || todayKey())}
-                  className="text-sm"
+          {receipt ? (
+            <div className="mt-5 space-y-4">
+              <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 text-sm">
+                <Row label={t("hr.advance.employee")} value={receipt.employeeName} />
+                <Row
+                  label={t("hr.advance.amount")}
+                  value={`${toSystemDigits(money(receipt.amount))} ${currencySymbol}`}
                 />
+                <Row
+                  label={t("hr.advance.account")}
+                  value={`${receipt.methodLabel} — ${receipt.vesselName}`}
+                />
+                <Row label={t("hr.advance.start_period")} value={receipt.periodLabel} />
+                {receipt.reference ? (
+                  <Row label={t("hr.advance.reference")} value={receipt.reference} />
+                ) : null}
+                {receipt.entryNumber ? (
+                  <Row label={t("hr.advance.entry")} value={receipt.entryNumber} />
+                ) : null}
+                <Row label={t("hr.advance.date")} value={formatFormalDate(receipt.date)} />
               </div>
 
-              {/* المستفيد (الموظف) */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  {isRtl ? "المستفيد (الموظف)" : "Beneficiary (Employee)"}
-                </Label>
-                <Input
-                  value={employeeCode ? `${employeeName} (${employeeCode})` : employeeName}
-                  readOnly
-                  className="text-sm font-semibold"
-                />
+              <div className="pt-3 border-t border-border/60 flex items-center justify-between flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={handleClose}>
+                  {t("common.close")}
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleWhatsAppShare}
+                    className="gap-1.5 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10"
+                  >
+                    <WhatsAppIcon className="size-4" />
+                    <span>{isRtl ? "واتساب" : "WhatsApp"}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setPrintOpen(true)}
+                    className="gap-1.5 font-semibold"
+                  >
+                    <Printer className="size-4" />
+                    <span>{isRtl ? "طباعة السند الموحد" : "Print Unified Voucher"}</span>
+                  </Button>
+                </div>
               </div>
-
-              {/* شهر بدء الاستقطاع */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">{t("hr.advance.start_period")}</Label>
-                {openPeriods.length > 0 ? (
-                  <Select value={selectedPeriodId} onValueChange={setSelectedPeriodId}>
-                    <SelectTrigger className="text-sm">
-                      <SelectValue />
+            </div>
+          ) : (
+            <div className="mt-4 space-y-3.5">
+              {/* اختيار الموظف (إذا لم يكن محدداً مسبقاً) أو عرضه */}
+              {!initialEmployeeId ? (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold">
+                    {isRtl ? "اختر الموظف" : "Select Employee"}
+                    <span className="text-destructive ms-1">*</span>
+                  </Label>
+                  <Select value={pickedEmployeeId} onValueChange={setPickedEmployeeId}>
+                    <SelectTrigger className="h-10 text-sm">
+                      <SelectValue
+                        placeholder={isRtl ? "اختر موظفاً لصرف راتبه..." : "Select employee..."}
+                      />
                     </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="AUTO">
-                        {isRtl
-                          ? `تلقائي (${defaultPeriod?.code ?? currentMonthLabel})`
-                          : `Auto (${defaultPeriod?.code ?? currentMonthLabel})`}
-                      </SelectItem>
-                      {openPeriods.map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.code}
+                    <SelectContent className="max-h-64">
+                      {(employeesData?.employees ?? []).map((emp) => (
+                        <SelectItem key={emp.id} value={emp.id}>
+                          {emp.full_name_ar}
+                          {emp.employee_code ? ` (${emp.employee_code})` : ""}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                ) : (
-                  <Input
-                    value={
-                      isRtl
-                        ? `${currentMonthLabel} (الشهر الحالي — تلقائي)`
-                        : `${currentMonthLabel} (Current month — auto)`
-                    }
-                    readOnly
-                    className="text-sm font-mono"
-                  />
-                )}
-              </div>
-
-              {/* الوعاء المالي / طريقة الصرف */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  {isRtl ? "الوعاء المالي وطريقة الصرف" : "Vessel & Payment Method"}
-                  <span className="text-destructive ms-1">*</span>
-                </Label>
-                <Select value={account} onValueChange={setAccount}>
-                  <SelectTrigger className="text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {VESSEL_ACCOUNTS.map((c) => (
-                      <SelectItem key={c.code} value={c.code}>
-                        {resolveVesselLabel(c.code)} ({c.code})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* رقم المرجع / الحوالة */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">
-                  {isRtl ? "رقم المرجع / الحوالة" : "Ref / Transfer #"}
-                </Label>
-                <Input
-                  value={paymentReference}
-                  onChange={(e) => setPaymentReference(e.target.value)}
-                  placeholder={isRtl ? "اختياري — يتولد تلقائياً" : "Optional — auto-generated"}
-                  className="text-sm font-mono"
-                />
-              </div>
-
-              {/* عدد أشهر الاستقطاع */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">{t("hr.advance.installments")}</Label>
-                <QuantityInput
-                  value={Number(months) || null}
-                  onValueChange={(v) => setMonths(v == null ? "" : String(v))}
-                  decimals={0}
-                  min={1}
-                  max={36}
-                />
-              </div>
-
-              {/* المبلغ */}
-              <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
-                <Label className="text-xs font-semibold">
-                  {t("hr.advance.amount")}
-                  <span className="text-destructive ms-1">*</span>
-                </Label>
-                <div className="relative">
-                  <AmountInput
-                    min={0.01}
-                    value={amount}
-                    onValueChange={setAmount}
-                    placeholder="0.00"
-                    autoFocus
-                    className="pe-12 text-base font-bold font-mono"
-                  />
-                  <span className="absolute end-3 top-2.5 text-xs text-muted-foreground font-semibold">
-                    {currencySymbol}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-2/40 px-3.5 py-2 text-xs">
+                  <span className="text-muted-foreground">{t("hr.advance.employee")}:</span>
+                  <span className="font-bold text-foreground">
+                    {displayEmployeeName}
+                    {displayEmployeeCode ? ` (${displayEmployeeCode})` : ""}
                   </span>
                 </div>
+              )}
+
+              {/* شريط ملخص راتب هذا الشهر: الراتب | المسحوب | المتبقي */}
+              {activeEmployeeId && (
+                <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border/70 bg-surface-2/40 p-2.5 text-center">
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl ? "الراتب الشهري" : "Monthly Salary"}
+                    </span>
+                    <span className="font-mono text-xs sm:text-sm font-bold text-foreground tabular-nums">
+                      {salaryStats.canViewSalary
+                        ? `${toSystemDigits(money(salaryStats.monthlySalary))} ${currencySymbol}`
+                        : "•••"}
+                    </span>
+                  </div>
+                  <div className="border-x border-border/50 px-1">
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl ? "المسحوب / السلف" : "Withdrawn"}
+                    </span>
+                    <span className="font-mono text-xs sm:text-sm font-bold text-rose-500 tabular-nums">
+                      {toSystemDigits(money(salaryStats.withdrawnTotal))} {currencySymbol}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl ? "المتبقي هذا الشهر" : "Remaining"}
+                    </span>
+                    <span className="font-mono text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {salaryStats.canViewSalary
+                        ? `${toSystemDigits(money(salaryStats.remainingSalary))} ${currencySymbol}`
+                        : "•••"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* نوع العملية: سحب من الراتب أم صرف المتبقي كاملاً */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleModeChange("advance")}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    mode === "advance"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border/70 bg-surface text-muted-foreground hover:bg-muted/40"
+                  }`}
+                >
+                  {isRtl ? "سحب من الراتب (سلفة)" : "Salary Withdrawal"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeChange("full_remaining")}
+                  className={`rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                    mode === "full_remaining"
+                      ? "border-emerald-600 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                      : "border-border/70 bg-surface text-muted-foreground hover:bg-muted/40"
+                  }`}
+                >
+                  {isRtl ? "صرف المتبقي من الراتب" : "Pay Remaining Salary"}
+                </button>
               </div>
 
-              {/* تفقيط المبلغ فور إدخاله */}
-              <div className="md:col-span-2 lg:col-span-3 text-xs bg-muted/40 p-2.5 rounded-xl text-primary font-medium border border-border/40 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-bold me-1">{isRtl ? "التفقيط:" : "In Words:"}</span>
-                  <span>{value > 0 ? tafqit(value) : "—"}</span>
+              {/* ── صف المبلغ (نفس عقد PartyVoucherForm) ── */}
+              <section className="space-y-1.5 rounded-2xl border border-border/70 bg-card p-2.5">
+                <div className="flex min-h-5 items-center justify-between gap-2">
+                  <label className="truncate text-xs font-bold text-foreground">
+                    {t("hr.advance.amount")}
+                  </label>
+                  {salaryStats.canViewSalary && salaryStats.remainingSalary > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAmount(salaryStats.remainingSalary)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-rose-500/10 px-2 py-0.5 text-[11px] font-bold text-rose-700 transition hover:bg-rose-500/15 dark:text-rose-300 cursor-pointer"
+                    >
+                      <span>{isRtl ? "المتبقي:" : "Remaining:"}</span>
+                      <span className="font-mono tabular-nums [unicode-bidi:isolate]">
+                        {money(salaryStats.remainingSalary)}
+                      </span>
+                    </button>
+                  )}
                 </div>
+                <AmountInput
+                  min={0.01}
+                  value={amount}
+                  onValueChange={setAmount}
+                  placeholder="0"
+                  autoFocus
+                  wordsClassName="text-[10px]"
+                  containerClassName="min-w-0 [&_input]:h-11 [&_input]:rounded-xl [&_input]:bg-background [&_input]:text-base [&_input]:font-black"
+                />
                 {value > 0 && (
-                  <span className="text-foreground/80">
-                    {t("hr.advance.preview")}: <b>{fmt(monthly)}</b> × {count}{" "}
-                    {t("hr.advance.months_unit")}
-                  </span>
+                  <p className="text-[11px] font-medium text-primary px-1">
+                    {tafqit(value)}
+                    {mode === "advance" && count > 1
+                      ? ` · (${toSystemDigits(money(monthlyInstallment))} × ${toSystemDigits(String(count))} ${t("hr.advance.months_unit")})`
+                      : ""}
+                  </p>
                 )}
-              </div>
+              </section>
 
-              {/* البيان / السبب */}
-              <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
-                <Label className="text-xs font-semibold">{t("hr.advance.reason")}</Label>
-                <Input
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder={
-                    isRtl
-                      ? "مثال: سلفة على راتب الشهر الحالي..."
-                      : "e.g., Advance against current month salary..."
+              {/* ── صف طريقة الدفع ومصدرها (PaymentMethodSelect الموحّد) ── */}
+              <section className="space-y-1.5">
+                <label className="block text-xs font-bold text-foreground">
+                  {isRtl ? "طريقة الدفع ومصدرها" : "Payment Method & Source"}
+                </label>
+                <PaymentMethodSelect
+                  context="purchases"
+                  methods={methods}
+                  loading={methodsLoading}
+                  value={settlement.paymentMethodId ?? settlement.method}
+                  onChange={(selected) =>
+                    setSettlement((cur) => ({
+                      ...cur,
+                      method: selected.legacyValue,
+                      paymentMethodId: selected.id,
+                      cashboxId: null,
+                      cashboxName: null,
+                      bankAccountId: null,
+                      bankAccountName: null,
+                      reference: "",
+                      paymentReference: null,
+                    }))
                   }
-                  className="text-sm"
+                  settlement={settlement}
+                  onSettlementChange={setSettlement}
+                  includeCredit={false}
+                  className="w-full min-w-0"
+                  triggerClassName="h-10"
                 />
-              </div>
+              </section>
 
-              {/* ملاحظات إضافية */}
-              <div className="space-y-1.5 md:col-span-2 lg:col-span-3">
-                <Label className="text-xs font-semibold">
-                  {isRtl ? "ملاحظات إضافية" : "Notes"}
-                </Label>
-                <Textarea
-                  rows={2}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder={isRtl ? "أي تفاصيل إضافية..." : "Additional details..."}
-                  className="text-sm resize-none"
-                />
-              </div>
-            </div>
-
-            {/* أزرار الإجراءات */}
-            <div className="mt-6 pt-4 border-t border-border/60 flex items-center justify-between flex-wrap gap-3">
-              <Button type="button" variant="outline" size="sm" onClick={handleClose}>
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => void submit()}
-                loading={create.isPending || disburse.isPending}
-                className="gap-2 shadow-sm font-semibold"
+              {/* ── التاريخ والملاحظات والأقساط (نفس عقد PartyVoucherForm) ── */}
+              <section
+                className={`grid grid-cols-1 gap-3 ${
+                  mode === "advance"
+                    ? "sm:grid-cols-[minmax(0,10rem)_minmax(0,6.5rem)_minmax(0,1fr)]"
+                    : "sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]"
+                }`}
               >
-                <Banknote className="size-4" />
-                {t("hr.advance.submit")}
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
+                <div className="min-w-0 space-y-1.5">
+                  <label className="block text-xs font-bold text-foreground">
+                    {isRtl ? "تاريخ السند" : "Voucher Date"}
+                  </label>
+                  <PosDatePicker
+                    value={formDate}
+                    onChange={setFormDate}
+                    lang={isRtl ? "ar" : "en"}
+                    compactMobile={false}
+                    className="w-full"
+                  />
+                </div>
+                {mode === "advance" && (
+                  <div className="min-w-0 space-y-1.5">
+                    <label className="block text-xs font-bold text-foreground">
+                      {isRtl ? "الأقساط (أشهر)" : "Months"}
+                    </label>
+                    <QuantityInput
+                      value={Number(months) || null}
+                      onValueChange={(v) => setMonths(v == null ? "" : String(v))}
+                      decimals={0}
+                      min={1}
+                      max={36}
+                      containerClassName="[&_input]:h-10 [&_input]:rounded-xl [&_input]:bg-card [&_input]:text-center"
+                    />
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1.5">
+                  <label className="block text-xs font-bold text-foreground">
+                    {isRtl ? "ملاحظات (اختياري)" : "Notes (optional)"}
+                  </label>
+                  <Input
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder={
+                      mode === "full_remaining"
+                        ? isRtl
+                          ? `صرف راتب شهر ${periodDisplayLabel}`
+                          : `Salary ${periodDisplayLabel}`
+                        : isRtl
+                          ? "سبب السلفة أو ملاحظة..."
+                          : "Reason or note..."
+                    }
+                    className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground"
+                  />
+                </div>
+              </section>
 
-  function fmt(v: number) {
-    return `${formatSystemNumber(v)} ${currencySymbol}`;
-  }
+              <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-3">
+                <Button type="button" variant="outline" size="sm" onClick={handleClose}>
+                  {t("common.cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void submit()}
+                  loading={create.isPending || disburse.isPending}
+                  className="gap-2 font-semibold"
+                >
+                  <Banknote className="size-4" />
+                  <span>
+                    {mode === "full_remaining"
+                      ? isRtl
+                        ? "اعتماد وصرف الراتب"
+                        : "Confirm Salary Payment"
+                      : t("hr.advance.submit")}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {voucherDocument && (
+        <LuxuryPrintPreviewModal
+          open={printOpen}
+          onClose={() => setPrintOpen(false)}
+          document={voucherDocument}
+          documentType="payment_receipt"
+          title={voucherDocument.title}
+          rtl={isRtl}
+        />
+      )}
+    </>
+  );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-border/40 py-1.5 last:border-0">
+    <div className="flex items-start justify-between gap-3 border-b border-border/40 py-2 last:border-0">
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium">{value}</span>
+      <span className="font-semibold text-foreground">{value}</span>
     </div>
   );
 }

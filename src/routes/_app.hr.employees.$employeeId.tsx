@@ -1,9 +1,29 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { ArrowRight, Banknote, FileText, Pencil, Plus, Trash2, Wallet } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  Banknote,
+  BriefcaseBusiness,
+  Calendar,
+  ChevronLeft,
+  FileText,
+  Mail,
+  MessageSquare,
+  Pencil,
+  Phone,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Wallet,
+} from "lucide-react";
 import { ModuleGuard } from "@/lib/modules";
-import { PageHeader } from "@/components/page-header";
 import { useI18n } from "@/lib/i18n";
+import { useCompanyCurrency } from "@/hooks/use-company-currency";
+import { hrKeys } from "@/hooks/use-hr";
+import { WhatsAppIcon } from "@/components/whatsapp-icon";
+import { buildWhatsAppLink } from "@/lib/communication";
+import { money } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,10 +48,8 @@ import {
 } from "@/hooks/use-hr-employees";
 import { useHrAttendance } from "@/hooks/use-hr-attendance";
 import { useHrLeaveBalances, useHrLeaveRequests } from "@/hooks/use-hr-leave";
-import { useHrLoans } from "@/hooks/use-hr-phase7";
-import { useHrDocuments, useHrAssets } from "@/hooks/use-hr-phase7";
-import { formatFormalDate } from "@/lib/format-preferences";
-import { formatSystemNumber } from "@/lib/format-preferences";
+import { useHrLoans, useHrDocuments, useHrAssets } from "@/hooks/use-hr-phase7";
+import { formatFormalDate, formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import type { ContractStatus, ContractType, HrContract, HrEmployeeComponent } from "@/lib/hr/types";
 import { EmployeeFormModal } from "@/components/hr/employee-form-modal";
 import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
@@ -64,7 +82,11 @@ function Row({ label, value }: { label: string; value: string | null | undefined
 }
 
 function EmployeeDetailPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isAr = lang === "ar";
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { currencySymbol } = useCompanyCurrency();
   const { employeeId } = Route.useParams();
   const [tab, setTab] = useState<
     | "profile"
@@ -81,6 +103,22 @@ function EmployeeDetailPage() {
   const [advanceOpen, setAdvanceOpen] = useState(false);
 
   const { data, isLoading, error } = useHrEmployee(employeeId);
+  const { data: loans = [] } = useHrLoans({ employee_id: employeeId });
+
+  const stats = useMemo(() => {
+    const contracts = data?.contracts ?? [];
+    const activeContract = contracts.find((c) => c.status === "ACTIVE") ?? contracts[0] ?? null;
+    const baseSalary = Number(activeContract?.basic_salary ?? 0);
+    const activeLoans = loans.filter((l) => l.status === "ACTIVE");
+    const outstandingAdvances = activeLoans.reduce((s, l) => s + (Number(l.outstanding) || 0), 0);
+    return {
+      activeContract,
+      baseSalary,
+      contractsCount: contracts.length,
+      activeLoansCount: activeLoans.length,
+      outstandingAdvances,
+    };
+  }, [data, loans]);
 
   if (isLoading) {
     return (
@@ -91,96 +129,280 @@ function EmployeeDetailPage() {
   }
   if (error || !data) {
     return (
-      <EmptyState
-        title={t("common.error")}
-        description={error instanceof Error ? error.message : undefined}
-        variant="page"
-      />
+      <div className="grid min-h-[60vh] place-items-center space-y-3 text-center">
+        <EmptyState
+          title={t("common.error")}
+          description={error instanceof Error ? error.message : undefined}
+          variant="page"
+        />
+        <Button
+          variant="outline"
+          icon={<ArrowRight className="size-4" />}
+          onClick={() => navigate({ to: "/hr/employees" })}
+        >
+          {isAr ? "عودة لقائمة الموظفين" : "Back to employees"}
+        </Button>
+      </div>
     );
   }
 
   const employee = data.employee;
 
+  const refreshEmployee = () => {
+    void queryClient.invalidateQueries({ queryKey: hrKeys.all });
+  };
+
+  const sendWhatsApp = (kind: "general" | "salary") => {
+    if (!employee.phone) return;
+    const msg =
+      kind === "salary"
+        ? isAr
+          ? `مرحباً ${employee.full_name_ar}، نود إشعارك بتفاصيل الراتب والسلف المستحقة (السلف النشطة: ${money(stats.outstandingAdvances)} ${currencySymbol}).`
+          : `Hello ${employee.full_name_ar}, salary & advance update (Active advances: ${money(stats.outstandingAdvances)} ${currencySymbol}).`
+        : isAr
+          ? `مرحباً ${employee.full_name_ar}، تواصل معك إدارة الموارد البشرية.`
+          : `Hello ${employee.full_name_ar}, reaching out from HR.`;
+    const link = buildWhatsAppLink(employee.phone, msg);
+    if (link) window.open(link, "_blank", "noopener,noreferrer");
+  };
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title={employee.full_name_ar}
-        subtitle={[employee.employee_code, employee.department_name, employee.position_name]
-          .filter(Boolean)
-          .join(" · ")}
-        actions={
-          <div className="flex items-center gap-2">
-            <Button asChild variant="outline">
-              <Link to="/hr/employees">
-                <ArrowRight className="size-4 rotate-180" />
-                {t("hr.employees.title")}
-              </Link>
-            </Button>
-            <Button variant="outline" onClick={() => setAdvanceOpen(true)}>
+    <div className="space-y-4 pb-10" dir={isAr ? "rtl" : "ltr"}>
+      {/* مسار التنقل — مطابق لصفحة تفاصيل العميل */}
+      <nav className="flex items-center gap-1 text-xs text-muted-foreground">
+        <button
+          type="button"
+          onClick={() => navigate({ to: "/hr/employees" })}
+          className="font-semibold transition hover:text-primary"
+        >
+          {t("hr.employees.title")}
+        </button>
+        <ChevronLeft className="size-3.5 ltr:rotate-180" />
+        <span className="truncate font-bold text-foreground">{employee.full_name_ar}</span>
+      </nav>
+
+      {/* تخطيط العمودين المطابق لملف العميل والمورد مع هوية الموظف */}
+      <div className="grid items-start gap-4 lg:grid-cols-[290px_minmax(0,1fr)] xl:grid-cols-[310px_minmax(0,1fr)]">
+        {/* البطاقة الجانبية للموظف + الإجراءات + الرسائل */}
+        <aside className="card-mullak rounded-2xl border border-border/80 p-4 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-3">
+              <PartyAvatar name={employee.full_name_ar} className="size-13 shrink-0 text-base" />
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-bold text-foreground">
+                  {employee.full_name_ar}
+                </h2>
+                <p className="font-mono text-xs text-muted-foreground" dir="ltr">
+                  {employee.employee_code ?? "—"}
+                </p>
+              </div>
+            </div>
+            <IconButton
+              size="sm"
+              variant="ghost"
+              tooltip
+              round
+              ariaLabel={isAr ? "تحديث البيانات" : "Refresh"}
+              icon={<RefreshCw className="size-3.5" />}
+              onClick={refreshEmployee}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge tone={STATUS_TONE[employee.status]}>
+              {t(`hr.employees.status_${employee.status.toLowerCase()}`)}
+            </StatusBadge>
+            {employee.position_name ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium text-foreground">
+                <BriefcaseBusiness className="size-3 text-muted-foreground" />
+                {employee.position_name}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="space-y-2 border-t border-border/60 pt-3 text-xs">
+            {employee.phone ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <Phone className="size-3.5" />
+                  {t("hr.employees.phone")}
+                </span>
+                <a
+                  href={`tel:${employee.phone}`}
+                  className="font-mono font-semibold text-primary hover:underline"
+                  dir="ltr"
+                >
+                  {employee.phone}
+                </a>
+              </div>
+            ) : null}
+            {employee.email ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <Mail className="size-3.5" />
+                  {t("hr.employees.email")}
+                </span>
+                <span className="truncate font-mono text-foreground" dir="ltr">
+                  {employee.email}
+                </span>
+              </div>
+            ) : null}
+            {employee.hire_date ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <Calendar className="size-3.5" />
+                  {t("hr.employees.hire_date")}
+                </span>
+                <span className="font-medium text-foreground">
+                  {formatFormalDate(employee.hire_date)}
+                </span>
+              </div>
+            ) : null}
+          </div>
+
+          {/* أزرار الإجراءات السريعة */}
+          <div className="space-y-2 border-t border-border/60 pt-3">
+            <Button
+              className="w-full justify-center gap-2 font-semibold"
+              onClick={() => setAdvanceOpen(true)}
+            >
               <Banknote className="size-4" />
               {t("hr.advance.title")}
             </Button>
-            <Button onClick={() => setEditOpen(true)}>
+            <Button
+              variant="outline"
+              className="w-full justify-center gap-2"
+              onClick={() => setEditOpen(true)}
+            >
               <Pencil className="size-4" />
               {t("common.edit")}
             </Button>
           </div>
-        }
-      />
 
-      {/* بطاقة هوية الموظف — نفس لغة بطاقات العملاء والموردين */}
-      <div className="card-mullak rounded-2xl border border-border/80 p-4">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <PartyAvatar name={employee.full_name_ar} className="size-14 shrink-0 text-lg" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-lg font-bold text-foreground">{employee.full_name_ar}</h3>
-              <StatusBadge tone={STATUS_TONE[employee.status]}>
-                {t(`hr.employees.status_${employee.status.toLowerCase()}`)}
-              </StatusBadge>
-              {!data.canViewSalary ? (
-                <StatusBadge tone="info">{t("hr.employees.no_salary_access")}</StatusBadge>
-              ) : null}
+          {/* قسم التواصل والرسائل (واتساب / SMS / اتصال) */}
+          {employee.phone ? (
+            <div className="space-y-2 border-t border-border/60 pt-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                {isAr ? "الرسائل والتواصل السريع" : "Messaging & Contact"}
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => sendWhatsApp("general")}
+                  className="gap-1.5 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10"
+                >
+                  <WhatsAppIcon className="size-3.5" />
+                  <span>{isAr ? "واتساب" : "WhatsApp"}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => sendWhatsApp("salary")}
+                  className="gap-1.5"
+                >
+                  <MessageSquare className="size-3.5 text-primary" />
+                  <span>{isAr ? "إشعار راتب" : "Salary Alert"}</span>
+                </Button>
+              </div>
             </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span className="font-mono" dir="ltr">
-                {employee.employee_code ?? "—"}
-              </span>
-              {employee.department_name ? <span>{employee.department_name}</span> : null}
-              {employee.position_name ? <span>{employee.position_name}</span> : null}
-              {employee.branch_name ? <span>{employee.branch_name}</span> : null}
+          ) : null}
+        </aside>
+
+        {/* المحتوى الرئيسي: 4 بطاقات KPI + التبويبات */}
+        <div className="min-w-0 space-y-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 shadow-xs">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {isAr ? "الراتب الشهري" : "Monthly Salary"}
+              </p>
+              <p className="mt-1 font-mono text-base font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                {data.canViewSalary
+                  ? `${toSystemDigits(money(stats.baseSalary))} ${currencySymbol}`
+                  : "•••"}
+              </p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                {stats.activeContract
+                  ? isAr
+                    ? "راتب أساسي نشط"
+                    : "Active rate"
+                  : isAr
+                    ? "لا يوجد عقد نشط"
+                    : "No active contract"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 shadow-xs">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {isAr ? "رصيد السلف المتبقي" : "Advances Balance"}
+              </p>
+              <p className="mt-1 font-mono text-base font-black tabular-nums text-amber-600 dark:text-amber-400">
+                {toSystemDigits(money(stats.outstandingAdvances))} {currencySymbol}
+              </p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                {toSystemDigits(String(stats.activeLoansCount))}{" "}
+                {isAr ? "سلفة / قرض نشط" : "active advances"}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 shadow-xs">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {t("hr.employees.tab_contracts")}
+              </p>
+              <p className="mt-1 font-mono text-base font-black tabular-nums text-foreground">
+                {toSystemDigits(String(stats.contractsCount))}
+              </p>
+              <p className="mt-0.5 text-[10px] text-muted-foreground">
+                {employee.department_name ?? (isAr ? "عام" : "General")}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-border/70 bg-card p-3.5 shadow-xs">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {t("hr.employees.status")}
+              </p>
+              <div className="mt-1.5">
+                <StatusBadge tone={STATUS_TONE[employee.status]}>
+                  {t(`hr.employees.status_${employee.status.toLowerCase()}`)}
+                </StatusBadge>
+              </div>
+              <p className="mt-1 text-[10px] text-muted-foreground">
+                {employee.branch_name ?? (isAr ? "الفرع الرئيسي" : "Main branch")}
+              </p>
             </div>
           </div>
+
+          <SegmentedTabs
+            value={tab}
+            onChange={setTab}
+            items={[
+              { value: "profile", label: t("hr.employees.tab_profile") },
+              { value: "contracts", label: t("hr.employees.tab_contracts") },
+              { value: "salary", label: t("hr.employees.tab_salary") },
+              { value: "account", label: t("hr.employees.tab_account") },
+              { value: "attendance", label: t("hr.employees.tab_attendance") },
+              { value: "leaves", label: t("hr.employees.tab_leaves") },
+              { value: "loans", label: t("hr.employees.tab_loans") },
+              { value: "documents", label: t("hr.employees.tab_documents") },
+              { value: "assets", label: t("hr.employees.tab_assets") },
+            ]}
+          />
+
+          {tab === "profile" ? <ProfileTab data={data} /> : null}
+          {tab === "contracts" ? <ContractsTab employeeId={employeeId} /> : null}
+          {tab === "salary" ? (
+            <SalaryTab employeeId={employeeId} canViewSalary={data.canViewSalary} />
+          ) : null}
+          {tab === "account" ? <AccountTab employeeId={employeeId} /> : null}
+          {tab === "attendance" ? <AttendanceTab employeeId={employeeId} /> : null}
+          {tab === "leaves" ? <LeavesTab employeeId={employeeId} /> : null}
+          {tab === "loans" ? <LoansTab employeeId={employeeId} /> : null}
+          {tab === "documents" ? <DocumentsTab employeeId={employeeId} /> : null}
+          {tab === "assets" ? <AssetsTab employeeId={employeeId} /> : null}
         </div>
       </div>
-
-      <SegmentedTabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: "profile", label: t("hr.employees.tab_profile") },
-          { value: "contracts", label: t("hr.employees.tab_contracts") },
-          { value: "salary", label: t("hr.employees.tab_salary") },
-          { value: "account", label: t("hr.employees.tab_account") },
-          { value: "attendance", label: t("hr.employees.tab_attendance") },
-          { value: "leaves", label: t("hr.employees.tab_leaves") },
-          { value: "loans", label: t("hr.employees.tab_loans") },
-          { value: "documents", label: t("hr.employees.tab_documents") },
-          { value: "assets", label: t("hr.employees.tab_assets") },
-        ]}
-      />
-
-      {tab === "profile" ? <ProfileTab data={data} /> : null}
-      {tab === "contracts" ? <ContractsTab employeeId={employeeId} /> : null}
-      {tab === "salary" ? (
-        <SalaryTab employeeId={employeeId} canViewSalary={data.canViewSalary} />
-      ) : null}
-      {tab === "account" ? <AccountTab employeeId={employeeId} /> : null}
-      {tab === "attendance" ? <AttendanceTab employeeId={employeeId} /> : null}
-      {tab === "leaves" ? <LeavesTab employeeId={employeeId} /> : null}
-      {tab === "loans" ? <LoansTab employeeId={employeeId} /> : null}
-      {tab === "documents" ? <DocumentsTab employeeId={employeeId} /> : null}
-      {tab === "assets" ? <AssetsTab employeeId={employeeId} /> : null}
 
       <EmployeeFormModal open={editOpen} onClose={() => setEditOpen(false)} employee={employee} />
 

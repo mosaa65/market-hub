@@ -24,6 +24,7 @@ import { TableToolbar, type SortOption } from "@/components/ui/table-toolbar";
 import { type DataTableColumn, type DataTableSort } from "@/components/ui/data-table";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { IconButton } from "@/components/ui/icon-button";
+import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
 
 /**
  * PayrollPage — مسار رواتب شهري واحد مبسّط بهوية شاشة المبيعات الموحّدة.
@@ -83,6 +84,7 @@ function PayrollPage() {
   const [statusTab, setStatusTab] = useState<PayrollStatusTab>("all");
   const [sortKey, setSortKey] = useState("newest");
   const [sort, setSort] = useState<DataTableSort | null>(null);
+  const [salaryVoucherOpen, setSalaryVoucherOpen] = useState(false);
 
   /** هل توجد فترة مفتوحة لشهر ما لم تُشغَّل بعد؟ */
   const openPeriods = periods.filter((p) => p.status === "OPEN");
@@ -378,6 +380,14 @@ function PayrollPage() {
         </div>
 
         <div className="flex w-full sm:w-auto items-center justify-end gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setSalaryVoucherOpen(true)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shadow-xs transition hover:bg-emerald-500/20"
+          >
+            <Banknote className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{isRtl ? "صرف / سحب لموظف" : "Pay / Advance Employee"}</span>
+          </button>
           <Link
             to="/hr/loans"
             className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-700 dark:text-amber-300 shadow-xs transition hover:bg-amber-500/20"
@@ -628,6 +638,8 @@ function PayrollPage() {
           );
         }}
       />
+
+      <EmployeeAdvanceModal open={salaryVoucherOpen} onClose={() => setSalaryVoucherOpen(false)} />
     </div>
   );
 }

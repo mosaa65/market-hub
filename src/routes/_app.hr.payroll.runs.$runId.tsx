@@ -42,7 +42,7 @@ import type {
 } from "@/lib/hr/types";
 
 export const Route = createFileRoute("/_app/hr/payroll/runs/$runId")({
-  head: () => ({ meta: [{ title: "تشغيلة رواتب — Vortex ERP" }] }),
+  head: () => ({ meta: [{ title: "مسير رواتب — Vortex ERP" }] }),
   component: () => (
     <ModuleGuard moduleId="hr">
       <RunWorkspace />
