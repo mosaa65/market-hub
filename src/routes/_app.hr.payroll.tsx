@@ -225,6 +225,7 @@ function PayrollPage() {
           return ((a.employee_count || 0) - (b.employee_count || 0)) * dir;
         if (sort.key === "period")
           return (a.period_code ?? "").localeCompare(b.period_code ?? "") * dir;
+        if (sort.key === "run") return (a.run_number ?? "").localeCompare(b.run_number ?? "") * dir;
         return a.created_at.localeCompare(b.created_at) * dir;
       });
     } else if (sortKey === "net_desc") {
@@ -245,27 +246,34 @@ function PayrollPage() {
   const runColumns: DataTableColumn<HrPayrollRun>[] = [
     {
       key: "run",
-      header: t("hr.payroll.run_number"),
+      header: isRtl ? "رقم المسير" : "Payroll #",
+      sortable: true,
+      width: "w-[210px]",
       cell: (row) => (
-        <span className="font-mono text-xs font-bold text-primary">{row.run_number ?? "—"}</span>
+        <div className="flex flex-col py-0.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="truncate font-mono text-xs font-bold text-foreground">
+              {row.run_number ?? "—"}
+            </span>
+            {row.journal_entry_id && (
+              <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-0 font-mono text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                {isRtl ? "مقيد" : "JV"}
+              </span>
+            )}
+          </div>
+          <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
+        </div>
       ),
     },
     {
       key: "period",
-      header: t("hr.payroll.period"),
+      header: isRtl ? "الشهر" : "Month",
       sortable: true,
       cell: (row) => (
         <span className="inline-flex items-center rounded-md border border-border/60 bg-surface-2 px-2 py-0.5 font-mono text-xs font-semibold text-foreground">
           {row.period_code ?? "—"}
         </span>
       ),
-    },
-    {
-      key: "date",
-      header: isRtl ? "تاريخ الإنشاء" : "Created",
-      sortable: true,
-      hideBelow: "md",
-      cell: (row) => <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />,
     },
     {
       key: "employees",
@@ -282,18 +290,33 @@ function PayrollPage() {
     },
     {
       key: "earnings",
-      header: isRtl ? "الإجمالي / المستحق" : "Gross",
+      header: isRtl ? "الاستحقاق / الاستقطاع" : "Gross / Deductions",
       align: "end",
-      hideBelow: "lg",
-      cell: (row) => (
-        <span className="font-mono text-xs tabular-nums text-muted-foreground">
-          {toSystemDigits(money(Number(row.total_earnings) || 0))} {currencySymbol}
-        </span>
-      ),
+      hideBelow: "md",
+      cell: (row) => {
+        const gross = Number(row.total_earnings) || 0;
+        const deductions = Number(row.total_deductions) || 0;
+        return (
+          <div className="flex flex-col items-end">
+            <span className="font-mono text-xs font-medium tabular-nums text-foreground">
+              {toSystemDigits(money(gross))} {currencySymbol}
+            </span>
+            {deductions > 0 ? (
+              <span className="font-mono text-[10px] font-semibold tabular-nums text-rose-500">
+                −{toSystemDigits(money(deductions))} {isRtl ? "استقطاع" : "ded."}
+              </span>
+            ) : (
+              <span className="text-[10px] text-muted-foreground">
+                {isRtl ? "بلا استقطاعات" : "No deductions"}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: "net",
-      header: t("hr.payroll.net"),
+      header: isRtl ? "صافي الرواتب" : "Net Payroll",
       align: "end",
       sortable: true,
       cell: (row) => (
@@ -321,7 +344,7 @@ function PayrollPage() {
             size="sm"
             variant="ghost"
             tooltip
-            ariaLabel={isRtl ? "عرض مسير الرواتب" : "View payroll run"}
+            ariaLabel={isRtl ? "عرض مسير الرواتب" : "View payroll"}
             icon={<Eye />}
             round
             onClick={(event) => {
@@ -347,7 +370,11 @@ function PayrollPage() {
               {toSystemDigits(String(runs.length))}
             </span>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">{t("hr.payroll.subtitle")}</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {isRtl
+              ? "إدارة مسيرات الرواتب الشهرية، الاستحقاقات، السلف والاستقطاعات والترحيل المحاسبي"
+              : "Manage monthly payrolls, earnings, advances, deductions and accounting posting"}
+          </p>
         </div>
 
         <div className="flex w-full sm:w-auto items-center justify-end gap-2 flex-wrap">
@@ -525,52 +552,81 @@ function PayrollPage() {
             </button>
           ),
         }}
-        renderCard={(row) => (
-          <div className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-4 transition-all duration-200 hover:shadow-md">
-            <div>
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="block truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
-                    {row.run_number ?? "—"}
-                  </span>
-                  <span className="mt-1 inline-flex items-center rounded-md border border-border/60 bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
-                    {row.period_code ?? "—"}
-                  </span>
+        renderCard={(row) => {
+          const gross = Number(row.total_earnings) || 0;
+          const deductions = Number(row.total_deductions) || 0;
+          const net = Number(row.total_net) || 0;
+          return (
+            <div className="card-mullak group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-4 transition-all duration-200 hover:shadow-md">
+              <div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
+                        {row.run_number ?? "—"}
+                      </span>
+                      {row.journal_entry_id && (
+                        <span className="shrink-0 rounded border border-emerald-500/30 bg-emerald-500/10 px-1 py-0 font-mono text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                          {isRtl ? "مقيد" : "JV"}
+                        </span>
+                      )}
+                    </div>
+                    <span className="mt-1 inline-flex items-center rounded-md border border-border/60 bg-surface-2 px-2 py-0.5 font-mono text-[11px] font-semibold text-muted-foreground">
+                      {row.period_code ?? "—"}
+                    </span>
+                  </div>
+                  <StatusBadge tone={RUN_TONE[row.status]}>
+                    {runStatusLabel(t, row.status)}
+                  </StatusBadge>
                 </div>
-                <StatusBadge tone={RUN_TONE[row.status]}>
-                  {runStatusLabel(t, row.status)}
-                </StatusBadge>
+
+                <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-border/50 bg-surface-2/40 p-2.5 text-xs">
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl ? "الاستحقاق" : "Gross"}
+                    </span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {toSystemDigits(money(gross))} {currencySymbol}
+                    </span>
+                  </div>
+                  <div className="text-end">
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl ? "الاستقطاعات" : "Deductions"}
+                    </span>
+                    <span className="font-mono font-semibold text-rose-500">
+                      {deductions > 0 ? `−${toSystemDigits(money(deductions))}` : "0"}{" "}
+                      {currencySymbol}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-muted-foreground">
+                      {t("hr.payroll.employees")}
+                    </span>
+                    <span className="font-mono font-bold text-foreground">
+                      {toSystemDigits(String(row.employee_count))}
+                    </span>
+                  </div>
+                  <div className="text-end">
+                    <span className="block text-[10px] text-muted-foreground">
+                      {isRtl ? "صافي الرواتب" : "Net"}
+                    </span>
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      {toSystemDigits(money(net))} {currencySymbol}
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-border/50 bg-surface-2/40 p-2.5 text-xs">
-                <div>
-                  <span className="block text-[10px] text-muted-foreground">
-                    {t("hr.payroll.employees")}
-                  </span>
-                  <span className="font-mono font-bold text-foreground">
-                    {toSystemDigits(String(row.employee_count))}
-                  </span>
-                </div>
-                <div className="text-end">
-                  <span className="block text-[10px] text-muted-foreground">
-                    {t("hr.payroll.net")}
-                  </span>
-                  <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                    {toSystemDigits(money(Number(row.total_net) || 0))} {currencySymbol}
-                  </span>
-                </div>
+              <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2.5 text-xs">
+                <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
+                <span className="inline-flex items-center gap-1 font-semibold text-primary">
+                  <Eye className="size-3.5" />
+                  {isRtl ? "عرض التفاصيل" : "View details"}
+                </span>
               </div>
             </div>
-
-            <div className="mt-3 flex items-center justify-between border-t border-border/50 pt-2.5 text-xs">
-              <VortexDateBadge date={row.created_at} variant="subtle" size="sm" />
-              <span className="inline-flex items-center gap-1 font-semibold text-primary">
-                <Eye className="size-3.5" />
-                {isRtl ? "عرض التفاصيل" : "View details"}
-              </span>
-            </div>
-          </div>
-        )}
+          );
+        }}
       />
     </div>
   );

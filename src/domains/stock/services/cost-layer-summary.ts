@@ -9,7 +9,7 @@ export interface CostLayerTotalRow {
 /**
  * Fetches aggregated company cost-layer totals per product via PostgreSQL RPC
  * (`get_company_cost_layer_totals`), falling back cleanly to the raw table
- * query if migration 20261215000001_performance_aggregation_rpcs.sql has not
+ * query if migration 20261215000002_performance_aggregation_rpcs.sql has not
  * yet been applied.
  */
 export async function fetchCompanyCostLayerTotals(
