@@ -149,6 +149,30 @@ export function CreateReturnPage({
     }, 60);
   }, []);
 
+  /**
+   * بعد آخر كمية إرجاع: ننتقل إلى الحقل التالي المناسب لا إلى زر الحفظ مباشرة.
+   * الترتيب: طريقة الدفع (إن كانت التسوية تتطلب صرفاً/قبضاً) ← خيار المبلغ الزائد
+   * (إن وُجد) ← الملاحظة ← زر التسجيل كملاذ أخير.
+   */
+  const focusAfterLines = useCallback(() => {
+    // ننتظر إطاراً حتى تُرسم لوحة التسوية وفق الكمية التي أُدخلت للتو
+    window.requestAnimationFrame(() => {
+      const root = scopeRef.current;
+      if (!root) return;
+      const target =
+        root.querySelector<HTMLElement>(
+          "[data-return-payment] [data-pm-trigger]:not([disabled])",
+        ) ??
+        root.querySelector<HTMLElement>("[data-return-excess] [aria-checked='true']") ??
+        root.querySelector<HTMLElement>("[data-return-note]") ??
+        root.querySelector<HTMLElement>("[data-summary-submit]");
+      if (!target) return;
+      target.focus();
+      target.scrollIntoView?.({ block: "nearest" });
+      if (target instanceof HTMLInputElement) target.select();
+    });
+  }, []);
+
   const selectInvoice = useCallback((next: ReturnSourceInvoice | null) => {
     setInvoice(next);
     setQuantities({});
@@ -251,6 +275,22 @@ export function CreateReturnPage({
   const warehouse = warehouses.find((w) => w.id === warehouseId);
   const warehouseLabel = (isRtl ? warehouse?.name_ar || warehouse?.name : warehouse?.name) || "—";
 
+  /* ── قناة الصرف/القبض الفعلية (صندوق أو بنك أو محفظة) ───────────── */
+  const refundChannel = useMemo(() => {
+    const method = paymentSettlement.method || refundMethod;
+    const kind: "cash" | "bank" | "wallet" =
+      method === "cash" || (paymentSettlement.cashboxId && !paymentSettlement.bankAccountId)
+        ? "cash"
+        : method === "mobile_money" || method === "wallet"
+          ? "wallet"
+          : "bank";
+    const name =
+      kind === "cash"
+        ? paymentSettlement.cashboxName || null
+        : paymentSettlement.bankAccountName || null;
+    return { kind, name };
+  }, [paymentSettlement, refundMethod]);
+
   /* ── التحقق ─────────────────────────────────────────────────────── */
   const validation = useMemo(
     () =>
@@ -283,7 +323,9 @@ export function CreateReturnPage({
     partyName: invoice?.party_name ?? "—",
     warehouse: warehouseLabel !== "—" ? warehouseLabel : undefined,
     payment: settlementView.requiresPaymentRouting
-      ? paymentMethodLabel(refundMethod, isRtl ? "ar" : "en")
+      ? [paymentMethodLabel(refundMethod, isRtl ? "ar" : "en"), refundChannel.name]
+          .filter(Boolean)
+          .join(" — ")
       : isRtl
         ? "خصم من الحساب"
         : "Account adjustment",
@@ -319,10 +361,12 @@ export function CreateReturnPage({
         uomId: line.uom_id,
       }));
       const method = refundMethodForRequest(settlementView, refundMethod);
+      // قناة واحدة فقط: الصندوق للنقد، أو البنك/المحفظة لغيره — لا الاثنين معاً
       const routing = settlementView.requiresPaymentRouting
         ? {
-            cashboxId: paymentSettlement.cashboxId || null,
-            bankAccountId: paymentSettlement.bankAccountId || null,
+            cashboxId: refundChannel.kind === "cash" ? paymentSettlement.cashboxId || null : null,
+            bankAccountId:
+              refundChannel.kind !== "cash" ? paymentSettlement.bankAccountId || null : null,
             paymentReference: paymentSettlement.reference || null,
           }
         : { cashboxId: null, bankAccountId: null, paymentReference: null };
@@ -432,8 +476,9 @@ export function CreateReturnPage({
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-visible lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-0 lg:overflow-hidden"
         >
           {/* العمود الرئيسي */}
-          <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe pt-2 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:px-2">
+          <div className="flex min-w-0 flex-col gap-2 overflow-visible px-1 pb-app-safe pt-2 lg:h-full lg:min-h-0 lg:overflow-hidden lg:px-2">
             <InvoicePicker
+              className="shrink-0"
               options={pickerOptions}
               selected={invoice}
               value={invoiceId}
@@ -448,6 +493,7 @@ export function CreateReturnPage({
 
             {invoice && (
               <ReturnInvoiceCard
+                className="shrink-0"
                 invoice={invoice}
                 returnsTotal={returnsTotalQuery.data ?? null}
                 isRtl={isRtl}
@@ -455,7 +501,10 @@ export function CreateReturnPage({
               />
             )}
 
-            <div data-return-lines className={cn("min-h-0", itemsQuery.isFetching && "opacity-70")}>
+            <div
+              data-return-lines
+              className={cn("flex min-h-0 flex-1 flex-col", itemsQuery.isFetching && "opacity-70")}
+            >
               {invoice && itemsQuery.isLoading ? (
                 <div className="flex min-h-[240px] items-center justify-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="size-4 animate-spin text-primary" />
@@ -477,9 +526,7 @@ export function CreateReturnPage({
                     setQuantities(Object.fromEntries(lines.map((l) => [l.key, l.available])))
                   }
                   onClearAll={() => setQuantities({})}
-                  onExitForward={() =>
-                    scopeRef.current?.querySelector<HTMLElement>("[data-summary-submit]")?.focus()
-                  }
+                  onExitForward={focusAfterLines}
                   onRequestInvoice={() =>
                     scopeRef.current
                       ?.querySelector<HTMLInputElement>("[data-return-invoice-picker]")
@@ -491,7 +538,7 @@ export function CreateReturnPage({
           </div>
 
           {/* عمود القرار 360px */}
-          <div className="px-1 pb-app-safe lg:h-full lg:min-h-0 lg:border-s lg:border-border/60 lg:px-2 lg:py-2">
+          <div className="px-1 pb-app-safe lg:h-full lg:min-h-0 lg:overflow-hidden lg:border-s lg:border-border/60 lg:px-2 lg:py-2">
             <ReturnSummaryPanel
               kind={kind}
               isRtl={isRtl}
@@ -514,6 +561,7 @@ export function CreateReturnPage({
               refundMethod={refundMethod}
               onRefundMethodChange={setRefundMethod}
               paymentSettlement={paymentSettlement}
+              refundChannel={refundChannel}
               onPaymentSettlementChange={setPaymentSettlement}
               note={note}
               onNoteChange={setNote}

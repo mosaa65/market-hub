@@ -1,6 +1,7 @@
 /** بطاقة ملخص الفاتورة الأصلية المختارة في شاشة المرتجع. */
 import { Calendar, FileText, User } from "lucide-react";
 import { money } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { formatFormalDate, toSystemDigits } from "@/lib/format-preferences";
 import type { ReturnSourceInvoice } from "@/lib/returns/create-return";
 import { PaymentStateBadge } from "./invoice-picker";
@@ -10,11 +11,13 @@ export function ReturnInvoiceCard({
   returnsTotal,
   isRtl,
   partyLabel,
+  className,
 }: {
   invoice: ReturnSourceInvoice;
   returnsTotal: number | null;
   isRtl: boolean;
   partyLabel: string;
+  className?: string;
 }) {
   const total = Number(invoice.total) || 0;
   const paid = Number(invoice.paid) || 0;
@@ -38,7 +41,9 @@ export function ReturnInvoiceCard({
   ];
 
   return (
-    <div className="rounded-2xl border border-border/80 bg-card px-3 py-2.5 shadow-xs">
+    <div
+      className={cn("rounded-2xl border border-border/80 bg-card px-3 py-2.5 shadow-xs", className)}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
