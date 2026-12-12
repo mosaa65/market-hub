@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Central Route Registry — سجل مركزي للواجهات.
  *
  * مصدر الحقيقة الوحيد لـ:
@@ -486,19 +486,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
   },
 
   // ── Inventory ───────────────────────────────────────────────────
-  {
-    id: "products",
-    path: "/products",
-    titleAr: "المنتجات والأسعار",
-    titleEn: "Products",
-    descriptionAr: "إدارة بطاقات المنتجات والتسعير والباركود",
-    descriptionEn: "Catalog, pricing & barcodes",
-    keywords: ["اصناف", "منتج", "منتجات", "اسعار", "باركود", "products"],
-    category: "inventory",
-    moduleId: "core",
-    requiredRoles: STOCK,
-    i18nKey: "nav.products",
-  },
+
   {
     id: "inventory",
     path: "/inventory",
@@ -512,32 +500,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: STOCK,
     i18nKey: "nav.inventory",
   },
-  {
-    id: "catalog",
-    path: "/catalog",
-    titleAr: "تصنيفات ووحدات المنتجات",
-    titleEn: "Product Catalog",
-    descriptionAr: "تصنيفات المنتجات وعلاماتها التجارية ووحدات القياس",
-    descriptionEn: "Categories, brands & units",
-    keywords: ["فهرس", "تصنيفات", "علامات", "وحدات", "catalog"],
-    category: "inventory",
-    moduleId: "core",
-    requiredRoles: STOCK,
-    i18nKey: "nav.catalog",
-  },
-  {
-    id: "barcodes",
-    path: "/barcodes",
-    titleAr: "إنشاء وطباعة الباركود",
-    titleEn: "Barcode Labels",
-    descriptionAr: "توليد وطباعة ملصقات الباركود",
-    descriptionEn: "Generate & print barcode labels",
-    keywords: ["باركود", "ملصقات", "barcodes", "labels"],
-    category: "inventory",
-    moduleId: "barcode",
-    requiredRoles: ["owner", "manager", "warehouse", "cashier"],
-    i18nKey: "nav.barcodes",
-  },
+
   {
     id: "settlements",
     path: "/settlements",
@@ -559,6 +522,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: STOCK,
     i18nKey: "nav.settlements",
   },
+
   {
     id: "stock-settlement",
     path: "/stock-settlement",
@@ -577,6 +541,7 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: STOCK,
     i18nKey: "nav.stock_settlement",
   },
+
   {
     id: "transfers",
     path: "/transfers",
@@ -590,19 +555,63 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: STOCK_OPS,
     i18nKey: "nav.transfers",
   },
+
   {
     id: "warehouses",
     path: "/warehouses",
-    titleAr: "المستودعات والفروع",
+    titleAr: "المستودعات والمخازن",
     titleEn: "Warehouses",
-    descriptionAr: "إدارة المستودعات والفروع",
+    descriptionAr: "إدارة المستودعات والمخازن",
     descriptionEn: "Manage warehouses & branches",
-    keywords: ["مستودع", "مستودعات", "فروع", "warehouses"],
+    keywords: ["مستودع", "مستودعات", "مخازن", "مخزن", "warehouses"],
     category: "inventory",
     moduleId: "multi_warehouse",
     requiredRoles: STOCK_OPS,
     i18nKey: "nav.warehouses",
   },
+
+  {
+    id: "products",
+    path: "/products",
+    titleAr: "المنتجات والأسعار",
+    titleEn: "Products",
+    descriptionAr: "إدارة بطاقات المنتجات والتسعير",
+    descriptionEn: "Catalog & pricing",
+    keywords: ["اصناف", "منتج", "منتجات", "اسعار", "باركود", "products"],
+    category: "inventory",
+    moduleId: "core",
+    requiredRoles: STOCK,
+    i18nKey: "nav.products",
+  },
+
+  {
+    id: "catalog",
+    path: "/catalog",
+    titleAr: "التصنيفات والوحدات",
+    titleEn: "Categories & Units",
+    descriptionAr: "تصنيفات المنتجات وعلاماتها التجارية ووحدات القياس",
+    descriptionEn: "Categories, brands & units",
+    keywords: ["فهرس", "تصنيفات", "علامات", "وحدات", "catalog"],
+    category: "inventory",
+    moduleId: "core",
+    requiredRoles: STOCK,
+    i18nKey: "nav.catalog",
+  },
+
+  {
+    id: "barcodes",
+    path: "/barcodes",
+    titleAr: "إنشاء وطباعة الباركود",
+    titleEn: "Barcode Labels",
+    descriptionAr: "توليد وطباعة ملصقات الباركود",
+    descriptionEn: "Generate & print barcode labels",
+    keywords: ["باركود", "ملصقات", "barcodes", "labels"],
+    category: "inventory",
+    moduleId: "barcode",
+    requiredRoles: ["owner", "manager", "warehouse", "cashier"],
+    i18nKey: "nav.barcodes",
+  },
+
   {
     id: "batches",
     path: "/batches",

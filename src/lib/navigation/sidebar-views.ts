@@ -1,4 +1,4 @@
-import type { RouteCategory, RouteSearchEntry, SidebarSection } from "./route-registry";
+﻿import type { RouteCategory, RouteSearchEntry, SidebarSection } from "./route-registry";
 
 export type SidebarViewMode = "daily" | "activity" | "focus" | "explorer";
 
@@ -73,7 +73,7 @@ const DAILY_GROUPS: GroupDefinition[] = [
   },
   {
     key: "finance",
-    titleAr: "المالية",
+    titleAr: "النظام المحاسبي",
     titleEn: "Finance",
     styleCategory: "finance",
     matches: (entry) => entry.category === "finance",
@@ -221,6 +221,18 @@ const PREFERRED_ENTRY_ORDER: Record<string, string[]> = {
     "reports-purchases",
   ],
   vouchers: ["payments", "payment-vouchers"],
+  // الترتيب المفضل لقسم المخزون: العمليات أولاً ثم بيانات الأصناف.
+  inventory: [
+    "inventory",
+    "settlements",
+    "stock-settlement",
+    "transfers",
+    "warehouses",
+    "products",
+    "catalog",
+    "barcodes",
+    "batches",
+  ],
   opening_balances: ["opening-balances-create", "opening-balances"],
 };
 

@@ -1,4 +1,4 @@
-import { ModuleGuard } from "@/lib/modules";
+﻿import { ModuleGuard } from "@/lib/modules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
@@ -105,8 +105,8 @@ const ENTITY_TRANSLATIONS: Record<string, { label: string; icon?: any }> = {
   adjustment: { label: "تسويات الجرد" },
   batch: { label: "الدفعات وتواريخ الصلاحية" },
   batches: { label: "الدفعات وتواريخ الصلاحية" },
-  warehouse: { label: "المستودعات والفروع" },
-  warehouses: { label: "المستودعات والفروع" },
+  warehouse: { label: "المستودعات والمخازن" },
+  warehouses: { label: "المستودعات والمخازن" },
   payment: { label: "السندات والتحصيلات" },
   payments: { label: "السندات والتحصيلات" },
   customer_payments: { label: "تحصيلات العملاء" },

@@ -1,4 +1,4 @@
-/* eslint-disable react-refresh/only-export-components */
+﻿/* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 export type Lang = "en" | "ar";
@@ -1475,8 +1475,8 @@ const ar: Dict = {
   "nav.pos": "نقطة البيع",
   "nav.products": "المنتجات والأسعار",
   "nav.inventory": "المخزون والجرد",
-  "nav.warehouses": "المستودعات والفروع",
-  "nav.catalog": "تصنيفات ووحدات المنتجات",
+  "nav.warehouses": "المستودعات والمخازن",
+  "nav.catalog": "التصنيفات والوحدات",
   "nav.sales": "المبيعات والفواتير",
   "nav.sales_invoice": "إنشاء فاتورة مبيعات",
   "nav.purchases": "المشتريات والتوريد",
@@ -1542,7 +1542,7 @@ const ar: Dict = {
   "nav.section.procurement": "الشراء والتوريد",
   "nav.section.inventory": "المخزون والمستودعات",
   "nav.section.sales": "البيع والتحصيل",
-  "nav.section.finance": "المحاسبة والمالية",
+  "nav.section.finance": "النظام المحاسبي",
   "nav.section.treasury": "الصناديق والخزينة",
   "nav.treasury_registers": "السجلات والكشوفات",
   "nav.treasury_vouchers": "سندات القبض والصرف العامة",
@@ -1577,7 +1577,7 @@ const ar: Dict = {
   "nav.view.group.inventory": "المخزون والجرد",
   "nav.view.group.procurement": "المشتريات والتوريد",
   "nav.view.group.suppliers": "الموردون",
-  "nav.view.group.finance": "المالية",
+  "nav.view.group.finance": "النظام المحاسبي",
   "nav.view.group.treasury": "الصناديق والخزينة",
   "nav.view.group.opening_balances": "الأرصدة الافتتاحية",
   "nav.view.group.expenses": "المصروفات",
@@ -2944,7 +2944,7 @@ const ar: Dict = {
   "transfers.exceeds_stock": "الكمية المطلوبة تتجاوز الرصيد المتوفر: {0}",
 
   // المالية
-  "finance.title": "المالية",
+  "finance.title": "النظام المحاسبي",
   "finance.subtitle": "الذمم، التدفق النقدي، المصروفات والأرباح",
   "finance.new_expense": "مصروف جديد",
   "finance.add_expense": "إضافة مصروف",

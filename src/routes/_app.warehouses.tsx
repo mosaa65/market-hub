@@ -134,12 +134,16 @@ function WarehousesPage() {
   );
 
   /*
-   * الإصلاح الذاتي للمستودع الرئيسي: يُنشئه إذا كانت قاعدة البيانات بلا
+   * المستودع الرئيسي: يُنشئه إذا كانت قاعدة البيانات بلا
    * مستودعات، أو يستعيده مفعّلًا وافتراضيًا إذا وُجد اسمه/رمزه القديم.
+   * لا يُنفَّذ إلا بعد اكتمال التحميل الأول — وإلا كانت القائمة فارغة
+   * مؤقتًا فبدت الشاشة كأن المستودع غير موجود ثم يتفعل بعد لحظات.
    */
   const mainRepairAttempted = useRef(false);
   useEffect(() => {
     if (mainRepairAttempted.current) return;
+    // انتظر حتى يعرف الاستعلام حالته الحقيقية قبل أي إصلاح ذاتي.
+    if (isLoading || isFetching || error) return;
 
     const main = data.find(
       (r) =>
@@ -164,7 +168,9 @@ function WarehousesPage() {
             is_active: true,
           });
           if (!error) {
-            toast.success(isRtl ? "تم إنشاء المستودع الرئيسي تلقائيًا" : "Main warehouse created automatically");
+            toast.success(
+              isRtl ? "تم إنشاء المستودع الرئيسي تلقائيًا" : "Main warehouse created automatically",
+            );
             qc.invalidateQueries({ queryKey: QUERY_KEYS.warehouses });
           }
         } catch {
@@ -225,7 +231,7 @@ function WarehousesPage() {
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [data, isLoading, isFetching, error]);
 
   const label = useCallback(
     (r: Row) => (isRtl ? r.name_ar || r.name : r.name || r.name_ar || "—"),

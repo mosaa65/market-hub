@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Route Icons — ربط سجل المسارات بأيقونات lucide.
  * يفصل بيانات المسارات (نقية، بلا React) عن الأيقونات (طبقة عرض).
  */
@@ -166,7 +166,7 @@ export function routeCategoryLabel(category: string, isAr: boolean): string {
     sales: ["المبيعات والفواتير", "Sales & Invoices"],
     inventory: ["المخزون والجرد", "Inventory & Stocktaking"],
     procurement: ["المشتريات والتوريد", "Purchases & Supply"],
-    finance: ["المالية", "Finance"],
+    finance: ["النظام المحاسبي", "Accounting"],
     expenses: ["المصروفات", "Expenses"],
     production: ["الإنتاج", "Production"],
     milling: ["المطحنة", "Milling"],
