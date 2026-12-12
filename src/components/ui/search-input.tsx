@@ -155,7 +155,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           aria-hidden
           className={cn(
             "pointer-events-none absolute inset-0 -z-10 rounded-full border transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
-            "shadow-[inset_0_1px_0_0_oklch(1_0_0/0.07)] backdrop-blur-xl backdrop-saturate-150",
+            "shadow-[inset_0_1px_0_0_oklch(1_0_0/0.07)]",
             focused
               ? "border-primary/45 bg-surface/90 shadow-[inset_0_1px_0_0_oklch(1_0_0/0.09),0_0_0_3px_oklch(0.62_0.21_260/0.14)]"
               : hovered

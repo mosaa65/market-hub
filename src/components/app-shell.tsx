@@ -786,7 +786,7 @@ const SidebarContents = memo(function SidebarContents({
           {collapsed && (
             <div
               className={cn(
-                "pointer-events-none absolute z-50 whitespace-nowrap rounded-xl bg-popover/95 backdrop-blur-md px-3 py-1.5 text-xs font-semibold text-popover-foreground shadow-xl border border-border/80 transition-all duration-150 scale-95 opacity-0 group-hover:scale-100 group-hover:opacity-100",
+                "pointer-events-none absolute z-50 whitespace-nowrap rounded-xl bg-popover px-3 py-1.5 text-xs font-semibold text-popover-foreground shadow-xl border border-border/80 transition-all duration-150 scale-95 opacity-0 group-hover:scale-100 group-hover:opacity-100",
                 dir === "rtl" ? "right-full me-3.5" : "left-full ms-3.5",
               )}
             >
@@ -929,7 +929,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Top bar */}
         <header
           className={cn(
-            "sticky top-0 z-30 flex min-h-[calc(4rem+env(safe-area-inset-top,0px))] flex-none items-center gap-2.5 border-b border-border/60 bg-background/80 px-4 pt-[env(safe-area-inset-top,0px)] pb-1 backdrop-blur-xl sm:px-6",
+            "sticky top-0 z-30 flex min-h-[calc(4rem+env(safe-area-inset-top,0px))] flex-none items-center gap-2.5 border-b border-border/60 bg-background/95 px-4 pt-[env(safe-area-inset-top,0px)] pb-1 sm:px-6",
             searchFocused && "z-[60]",
           )}
         >
@@ -967,7 +967,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={toggleCollapsed}
             className={cn(
-              "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/40 bg-transparent text-muted-foreground backdrop-blur-sm transition-all duration-300 hover:border-ring/40 hover:bg-surface/40 hover:text-foreground active:scale-95",
+              "hidden md:grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border/40 bg-transparent text-muted-foreground transition-all duration-300 hover:border-ring/40 hover:bg-surface/60 hover:text-foreground active:scale-95",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
               searchFocused && "md:hidden lg:grid",
             )}

@@ -60,11 +60,23 @@ export default defineConfig(({ mode }) => {
           // Nitro outputs the client bundle into .output/public, not ./dist.
           // Without this, precache finds zero files (warning in build log).
           globDirectory: ".output/public",
-          // Avoid precaching huge lazy route chunks on first load for weak devices.
-          globPatterns: ["**/*.{html,ico,png,svg,webp,woff2,css}"],
-          maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
+          // Avoid precaching huge lazy route chunks, large .ico, and all Arabic font subsets on first load.
+          globPatterns: ["**/*.{html,png,svg,webp,css}"],
+          globIgnores: ["**/inama-soft-logo.ico", "**/vortex-erp-*.png"],
+          maximumFileSizeToCacheInBytes: 1 * 1024 * 1024,
           navigateFallback: null,
           runtimeCaching: [
+            {
+              urlPattern: ({ request }) => request.destination === "font",
+              handler: "CacheFirst",
+              options: {
+                cacheName: "vortex-fonts",
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 60 * 24 * 60 * 60,
+                },
+              },
+            },
             {
               urlPattern: ({ request }) =>
                 request.destination === "style" ||

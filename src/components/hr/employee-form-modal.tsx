@@ -125,7 +125,6 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
     setPhone(parsed.local);
     setShowAdditional(Boolean(employee.address || employee.termination_date));
   }, [open, employee]);
-
   // عند تحميل العقد النشط، اعرض راتبه كقيمة مبدئية لحقل الراتب الشهري.
   useEffect(() => {
     if (!open || !employee?.id || salaryLoaded) return;
@@ -134,6 +133,20 @@ export function EmployeeFormModal({ open, onClose, employee }: EmployeeFormModal
       setSalaryLoaded(true);
     }
   }, [open, employee?.id, activeContract, salaryLoaded]);
+
+  // الإغلاق بزر Escape — نفس سلوك نوافذ النظام الأخرى.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !save.isPending) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, save.isPending, onClose]);
+
+  // مغلقة = لا تُرسم إطلاقاً (كما في فورم العميل) — وإلا تظهر الخلفية
+  // والبطاقة ظاهرتين دائماً خلف الصفحة وكأن الفورم مفتوح لا يُغلق.
+  if (!open) return null;
 
   async function submit() {
     if (!form.full_name_ar.trim()) {

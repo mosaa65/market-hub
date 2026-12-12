@@ -37,7 +37,7 @@ import type { FilterDefinition, FilterValues, SortOption } from "@/components/ui
  */
 
 const controlClass =
-  "h-11 w-full rounded-full border border-border/70 bg-surface/55 px-4 text-sm text-foreground shadow-[inset_0_1px_0_0_oklch(1_0_0/0.06)] backdrop-blur-xl transition-[border-color,box-shadow,background-color] duration-200 placeholder:text-muted-foreground/70 hover:border-primary/30 hover:bg-surface/75 focus:border-primary/60 focus:bg-surface/85 focus:outline-none focus:ring-4 focus:ring-primary/12";
+  "h-11 w-full rounded-full border border-border/70 bg-surface px-4 text-sm text-foreground shadow-[inset_0_1px_0_0_oklch(1_0_0/0.06)] transition-[border-color,box-shadow,background-color] duration-200 placeholder:text-muted-foreground/70 hover:border-primary/30 hover:bg-surface focus:border-primary/60 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-primary/12";
 
 function countActive(values: FilterValues): number {
   return Object.values(values).filter((value) => {
@@ -170,7 +170,7 @@ function DropdownOptionList({
       <PopoverContent
         align="start"
         sideOffset={6}
-        className="w-[var(--radix-popover-trigger-width)] min-w-48 rounded-2xl border border-border/60 bg-popover/95 p-1.5 shadow-xl backdrop-blur-2xl"
+        className="w-[var(--radix-popover-trigger-width)] min-w-48 rounded-2xl border border-border/60 bg-popover p-1.5 shadow-xl"
       >
         <div
           data-vaul-no-drag

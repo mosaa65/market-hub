@@ -21,7 +21,7 @@ export const disabledState = "disabled:cursor-not-allowed disabled:opacity-50";
  * "boxed control" shells all share it so they line up pixel-for-pixel.
  */
 export const fieldSurface = [
-  "w-full min-w-0 rounded-[12px] border-input bg-surface/70 backdrop-blur-sm text-foreground",
+  "w-full min-w-0 rounded-[12px] border-input bg-surface text-foreground",
   "shadow-[inset_0_1px_0_0_oklch(1_0_0/0.04)]",
   "transition-[border-color,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
   "placeholder:text-muted-foreground/60",
@@ -34,11 +34,11 @@ export const fieldSurface = [
 
 /** Pill-shaped field used by the global search bar. */
 export const pillFieldSurface = [
-  "w-full min-w-0 rounded-full border-border/60 bg-surface/50 backdrop-blur-xl text-foreground",
+  "w-full min-w-0 rounded-full border-border/60 bg-surface text-foreground",
   "shadow-[inset_0_1px_0_0_oklch(1_0_0/0.05),0_1px_2px_0_oklch(0_0_0/0.12)]",
   "transition-[border-color,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]",
-  "placeholder:text-muted-foreground/60 hover:border-primary/30 hover:bg-surface/70",
-  "focus:outline-none focus:border-primary/50 focus:bg-surface/80 focus:ring-4 focus:ring-primary/15",
+  "placeholder:text-muted-foreground/60 hover:border-primary/30 hover:bg-surface",
+  "focus:outline-none focus:border-primary/50 focus:bg-surface focus:ring-4 focus:ring-primary/15",
   "aria-[invalid=true]:border-destructive/70 aria-[invalid=true]:ring-4 aria-[invalid=true]:ring-destructive/10",
   disabledState,
 ].join(" ");
@@ -137,7 +137,7 @@ export const tableClasses = {
   wrapper: "relative w-full",
   scroller: "w-full overflow-x-auto overscroll-x-contain",
   table: "w-full border-collapse text-sm",
-  head: "sticky top-0 z-10 bg-surface/95 backdrop-blur-sm",
+  head: "sticky top-0 z-10 bg-surface",
   headRow: "border-b border-border",
   headCell:
     "h-10 px-3 text-start align-middle text-[11px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap",
