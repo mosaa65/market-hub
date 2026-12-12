@@ -112,12 +112,21 @@ export function ReturnLinesGrid({
       event.preventDefault();
       event.stopPropagation();
       moveFrom(row, event.shiftKey ? -1 : 1);
+      return;
+    }
+    // Tab من آخر كمية: إلى الحقل المناسب التالي (طريقة الدفع/الملاحظة) لا إلى منتقي الطرف
+    if (event.key === "Tab" && !event.shiftKey) {
+      const pos = editableRows.indexOf(row);
+      if (pos === editableRows.length - 1) {
+        event.preventDefault();
+        onExitForward?.();
+      }
     }
   }
 
   if (!hasInvoice || (!loading && lines.length === 0)) {
     return (
-      <div className="flex h-full min-h-[320px] flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-surface/40 p-8 text-center">
+      <div className="flex h-full min-h-[240px] flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border/80 bg-surface/40 p-8 text-center">
         <div className="mb-3 grid size-12 place-items-center rounded-2xl border border-border/70 bg-surface-2 text-muted-foreground">
           {hasInvoice ? <Package className="size-6" /> : <FileSearch className="size-6" />}
         </div>
@@ -158,8 +167,8 @@ export function ReturnLinesGrid({
   const anyEntered = lines.some((l) => l.quantity > 0);
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-end gap-1.5 px-1">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex shrink-0 items-center justify-end gap-1.5 px-1">
         <button
           type="button"
           onClick={onReturnAll}
@@ -182,16 +191,19 @@ export function ReturnLinesGrid({
 
       <div
         data-form-nav-skip
-        className="relative overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
+        className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface shadow-xs"
       >
-        <div className="overflow-x-auto">
+        {/* التمرير داخل السلة فقط — الشاشة نفسها ثابتة كشاشة فاتورة المبيعات */}
+        <div className="custom-scrollbar min-h-0 flex-1 overflow-auto overscroll-contain">
           <table className="w-full min-w-[760px] border-collapse text-right text-xs">
             <thead className="sticky top-0 z-10 bg-muted">
               <tr className="border-b border-border/70 text-[11px] font-semibold text-muted-foreground">
                 <th className="w-10 px-2 py-2.5 text-center">#</th>
                 <th className="px-3 py-2.5">{isRtl ? "الصنف" : "Item"}</th>
                 <th className="w-20 px-2 py-2.5 text-center">{isRtl ? "الوحدة" : "Unit"}</th>
-                <th className="w-20 px-2 py-2.5 text-center">{isRtl ? "الأصلية" : "Original"}</th>
+                <th className="w-24 px-2 py-2.5 text-center">
+                  {isRtl ? "كمية الفاتورة" : "Invoice qty"}
+                </th>
                 <th className="w-24 px-2 py-2.5 text-center">
                   {isRtl ? "مرتجع سابقاً" : "Returned"}
                 </th>
@@ -226,13 +238,27 @@ export function ReturnLinesGrid({
                       {toSystemDigits(index + 1)}
                     </td>
                     <td className="px-3 py-2 align-middle">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-semibold text-foreground">{line.name}</span>
                         {line.sku && (
                           <span className="rounded border border-border/60 bg-surface-2 px-1 font-mono text-[10px] text-muted-foreground">
                             {line.sku}
                           </span>
                         )}
+                        <span
+                          className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/[0.07] px-1.5 py-0.5 text-[10px] font-semibold text-primary"
+                          title={
+                            isRtl
+                              ? "الكمية المسجلة لهذا البند في الفاتورة الأصلية"
+                              : "Quantity of this line on the original invoice"
+                          }
+                        >
+                          {isRtl ? "في الفاتورة:" : "On invoice:"}
+                          <span className="font-mono tabular-nums">
+                            {toSystemDigits(line.sold.toFixed(decimals))}
+                          </span>
+                          {line.unit_label}
+                        </span>
                         {exhausted && (
                           <span className="rounded bg-muted px-1 text-[9px] font-semibold text-muted-foreground">
                             {isRtl ? "أُرجع بالكامل" : "Fully returned"}
@@ -245,7 +271,7 @@ export function ReturnLinesGrid({
                         {line.unit_label || "—"}
                       </span>
                     </td>
-                    <td className="px-2 py-2 text-center align-middle font-mono tabular-nums text-muted-foreground">
+                    <td className="px-2 py-2 text-center align-middle font-mono font-semibold tabular-nums text-foreground">
                       {toSystemDigits(line.sold.toFixed(decimals))}
                     </td>
                     <td className="px-2 py-2 text-center align-middle font-mono tabular-nums text-muted-foreground">
@@ -325,7 +351,7 @@ export function ReturnLinesGrid({
         </div>
       </div>
       {discountFactor < 1 && (
-        <p className="px-1 text-[10px] text-muted-foreground">
+        <p className="shrink-0 px-1 text-[10px] text-muted-foreground">
           {isRtl
             ? `يُطبَّق خصم الفاتورة الأصلية على الإجمالي (${toSystemDigits(Math.round((1 - discountFactor) * 1000) / 10)}٪).`
             : `The original invoice discount (${Math.round((1 - discountFactor) * 1000) / 10}%) is applied to the totals.`}

@@ -52,6 +52,8 @@ export interface ReturnSummaryPanelProps {
   refundMethod: string;
   onRefundMethodChange: (method: string) => void;
   paymentSettlement: PaymentSettlementSelection;
+  /** القناة الفعلية المختارة للصرف/القبض: صندوق نقدي أو بنك أو محفظة. */
+  refundChannel?: { kind: "cash" | "bank" | "wallet"; name: string | null };
   onPaymentSettlementChange: (selection: PaymentSettlementSelection) => void;
   routingError?: string | null;
   note: string;
@@ -100,6 +102,7 @@ export function ReturnSummaryPanel({
   refundMethod,
   onRefundMethodChange,
   paymentSettlement,
+  refundChannel = { kind: "cash", name: null },
   onPaymentSettlementChange,
   routingError,
   note,
@@ -123,13 +126,34 @@ export function ReturnSummaryPanel({
   const creditOption = isSales
     ? { ar: "رصيد دائن للعميل", en: "Customer credit" }
     : { ar: "رصيد لنا عند المورد", en: "Credit with supplier" };
-  const cashRowLabel = isSales
-    ? isRtl
-      ? "يُصرف من الصندوق/البنك"
-      : "Paid out (cash/bank)"
-    : isRtl
-      ? "يُقبض إلى الصندوق/البنك"
-      : "Received (cash/bank)";
+  // نص صريح بحسب القناة المختارة فعلاً — لا «الصندوق/البنك» معاً
+  const channelAr =
+    refundChannel.kind === "cash"
+      ? isSales
+        ? "يُصرف نقداً من الصندوق"
+        : "يُقبض نقداً إلى الصندوق"
+      : refundChannel.kind === "wallet"
+        ? isSales
+          ? "يُحوَّل من المحفظة"
+          : "يُقبض إلى المحفظة"
+        : isSales
+          ? "يُحوَّل من البنك"
+          : "يُقبض إلى البنك";
+  const channelEn =
+    refundChannel.kind === "cash"
+      ? isSales
+        ? "Paid in cash from cashbox"
+        : "Received in cash to cashbox"
+      : refundChannel.kind === "wallet"
+        ? isSales
+          ? "Paid from wallet"
+          : "Received to wallet"
+        : isSales
+          ? "Paid from bank"
+          : "Received to bank";
+  const cashRowLabel = `${isRtl ? channelAr : channelEn}${
+    refundChannel.name ? ` (${refundChannel.name})` : ""
+  }`;
 
   return (
     <div
@@ -244,7 +268,7 @@ export function ReturnSummaryPanel({
                 </p>
               ) : (
                 <>
-                  <div role="radiogroup" className="grid grid-cols-2 gap-1.5">
+                  <div role="radiogroup" data-return-excess className="grid grid-cols-2 gap-1.5">
                     {(["refund", "credit"] as const).map((mode) => {
                       const opt = mode === "refund" ? refundOption : creditOption;
                       const active = excessMode === mode;
@@ -270,7 +294,7 @@ export function ReturnSummaryPanel({
                   </div>
 
                   {settlementView.requiresPaymentRouting && (
-                    <div className="space-y-1">
+                    <div data-return-payment className="space-y-1">
                       <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
                         <Wallet className="size-3" />
                         {isRtl ? "الصندوق أو الحساب البنكي" : "Cashbox or bank account"}
@@ -282,6 +306,17 @@ export function ReturnSummaryPanel({
                         settlement={paymentSettlement}
                         onSettlementChange={onPaymentSettlementChange}
                       />
+                      {settlementView.cashRefund > 0 && (
+                        <p className="flex items-start gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-2 py-1 text-[10px] font-semibold text-amber-800 dark:text-amber-200">
+                          <Wallet className="mt-0.5 size-3 shrink-0" />
+                          <span>
+                            {cashRowLabel}:{" "}
+                            <span className="font-mono tabular-nums">
+                              {toSystemDigits(money(settlementView.cashRefund))}
+                            </span>
+                          </span>
+                        </p>
+                      )}
                       {routingError && (
                         <p className="flex items-start gap-1.5 rounded-lg border border-rose-500/25 bg-rose-500/[0.08] px-2 py-1 text-[10px] font-medium text-rose-700 dark:text-rose-300">
                           <AlertCircle className="mt-0.5 size-3 shrink-0" />
@@ -310,6 +345,7 @@ export function ReturnSummaryPanel({
               value={note}
               onChange={(e) => onNoteChange(e.target.value)}
               data-form-nav
+              data-return-note
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
