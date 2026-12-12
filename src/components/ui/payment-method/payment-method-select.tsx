@@ -144,6 +144,8 @@ export interface PaymentMethodSelectProps {
   splitSummary?: string;
   settlementClassName?: string;
   triggerClassName?: string;
+  /** يخفي حقل المرجع داخل المنتقي عندما لا تحفظه الشاشة المستضيفة (تعديل سند صرف مورد). */
+  hideReference?: boolean;
 }
 
 function paymentCommandFilter(value: string, search: string): number {
@@ -183,6 +185,7 @@ export function PaymentMethodSelect({
   splitSummary,
   settlementClassName,
   triggerClassName,
+  hideReference = false,
 }: PaymentMethodSelectProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
@@ -369,7 +372,8 @@ export function PaymentMethodSelect({
   }, [selected, isCredit, activeCashboxes, banks, wallets, isAr]);
 
   const hasMultipleVessels = vesselOptions.length > 1;
-  const needsDetail = !isCredit && (needsReference || accountMissing || hasMultipleVessels);
+  const needsDetail =
+    !isCredit && ((needsReference && !hideReference) || accountMissing || hasMultipleVessels);
 
   /**
    * اختيار طريقة دفع مع ضبط الحساب المالي والصندوق أو البنك فوراً دون أي أخطاء حسابية
@@ -1156,7 +1160,7 @@ export function PaymentMethodSelect({
             )}
 
             {/* حقل رقم المرجع / الحوالة / الإشعار */}
-            {needsReference && (
+            {needsReference && !hideReference && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1 text-[10px] font-semibold text-muted-foreground">
