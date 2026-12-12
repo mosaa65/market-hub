@@ -30,8 +30,8 @@ import { useSidebarSections } from "@/lib/navigation/sidebar-sections";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { setCompanySettingsCache } from "@/lib/format";
-import { checkBackupReminderStatus } from "@/lib/backup/reminder";
 import { DueReminderBellHint } from "@/components/payment-reminders/due-reminder-bell-hint";
+import { useBackupHealth } from "@/lib/backup/use-backup-center";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
 import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
 import { useHrComplexityMode, isHrRouteVisible } from "@/lib/hr/complexity-mode";
@@ -848,6 +848,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // تنبيه ��لنسخة الاحتياطية الفوري يعمل بشكل مستقل.
   const alertsSummary = { total: 0, hasDanger: false };
   const bellRef = useRef<HTMLButtonElement>(null);
+  const backupHealth = useBackupHealth();
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -1040,8 +1041,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ref={bellRef}
               className="relative grid h-10 w-10 place-items-center rounded-full border border-border/60 bg-surface text-muted-foreground hover:text-foreground hover:border-ring/40 hover:bg-surface-2 transition-all active:scale-95"
               title={
-                checkBackupReminderStatus().isDue
-                  ? "تنبيه: حان موعد تنزيل نسخة احتياطية محلية للجهاز!"
+                backupHealth?.alert
+                  ? "تنبيه: النسخ الاحتياطي يحتاج انتباهك"
                   : alertsSummary?.total
                     ? `لديك ${alertsSummary.total} تنبيهات نشطة`
                     : t("nav.notifications")
@@ -1056,7 +1057,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Bell className="h-4 w-4" />
 
               {/* الشارة الذكية: دائرة نابضة للتنبيهات العاجلة ورقم أنيق مصغر */}
-              {checkBackupReminderStatus().isDue || alertsSummary?.hasDanger ? (
+              {backupHealth?.alert || alertsSummary?.hasDanger ? (
                 <span className="absolute -top-1 -end-1 flex items-center justify-center">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75" />
                   <span className="relative flex h-4 min-w-[16px] items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-rose-500 px-1 text-[9px] font-extrabold text-white shadow-md ring-2 ring-background">
