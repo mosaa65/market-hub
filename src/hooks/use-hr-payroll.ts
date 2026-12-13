@@ -205,31 +205,37 @@ export function useHrPayrollRunActions() {
 
 /* ------------------------------ التعديلات ------------------------------ */
 
-export function useHrPayrollAdjustments() {
+export function useHrPayrollAdjustments(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: payrollKeys.adjustments(),
     queryFn: () => nestApi.hr.listPayrollAdjustments(),
     select: (data) => data.adjustments,
+    enabled: options?.enabled ?? true,
     staleTime: 20_000,
   });
 }
 
 export function useHrPayrollAdjustmentMutations() {
   const qc = useQueryClient();
-  const invalidate = () => qc.invalidateQueries({ queryKey: payrollKeys.adjustments() });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: payrollKeys.adjustments() });
+    void qc.invalidateQueries({ queryKey: [...hrKeys.all, "employees"] });
+  };
 
   const save = useMutation({
     mutationFn: (dto: {
       id?: string;
       employee_id: string;
-      component_id: string;
+      component_id?: string;
+      kind?: "BONUS" | "DEDUCTION";
       run_id?: string | null;
       amount: number;
       reason: string;
+      entry_date?: string;
     }) => nestApi.hr.savePayrollAdjustment(dto),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
       invalidate();
-      toast.success("تم حفظ التعديل");
+      toast.success(vars.kind === "DEDUCTION" ? "تم حفظ الخصم" : "تم حفظ المكافأة");
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
@@ -238,7 +244,7 @@ export function useHrPayrollAdjustmentMutations() {
     mutationFn: (id: string) => nestApi.hr.deletePayrollAdjustment(id),
     onSuccess: () => {
       invalidate();
-      toast.success("تم حذف التعديل");
+      toast.success("تم حذف السجل");
     },
     onError: (error) => toast.error(errorMessage(error)),
   });

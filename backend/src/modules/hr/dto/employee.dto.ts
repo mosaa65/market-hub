@@ -30,6 +30,7 @@ export const upsertEmployeeSchema = z.object({
   branch_id: z.string().uuid().nullable().optional(),
   department_id: z.string().uuid().nullable().optional(),
   position_id: z.string().uuid().nullable().optional(),
+  position_name: z.string().trim().max(160).nullable().optional(),
   user_id: z.string().uuid().nullable().optional(),
   hire_date: isoDate,
   termination_date: isoDate.nullable().optional(),

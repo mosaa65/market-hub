@@ -27,11 +27,15 @@ export const p7Keys = {
 
 /* ------------------------------ القروض ------------------------------ */
 
-export function useHrLoans(filters: { status?: string; employee_id?: string } = {}) {
+export function useHrLoans(
+  filters: { status?: string; employee_id?: string } = {},
+  options?: { enabled?: boolean },
+) {
   return useQuery({
     queryKey: p7Keys.loans(filters),
     queryFn: () => nestApi.hr.listLoans(filters),
     select: (d) => d.loans,
+    enabled: options?.enabled ?? true,
     staleTime: 15_000,
   });
 }

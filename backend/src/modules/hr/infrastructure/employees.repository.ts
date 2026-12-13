@@ -146,7 +146,7 @@ export class EmployeesRepository {
       values.push(`%${filters.search}%`);
       const p = `$${values.length}`;
       where.push(
-        `(e.full_name_ar ILIKE ${p} OR coalesce(e.full_name_en, '') ILIKE ${p} OR coalesce(e.employee_code, '') ILIKE ${p} OR coalesce(e.national_id, '') ILIKE ${p})`,
+        `(e.full_name_ar ILIKE ${p} OR coalesce(e.full_name_en, '') ILIKE ${p} OR coalesce(e.employee_code, '') ILIKE ${p} OR coalesce(e.national_id, '') ILIKE ${p} OR coalesce(p.title_ar, '') ILIKE ${p})`,
       );
     }
     if (filters.status) {
@@ -263,6 +263,26 @@ export class EmployeesRepository {
       ],
     );
     if (rowCount === 0) throw new NotFoundError("employee", id);
+  }
+
+  async resolvePositionByTitle(tx: PoolClient, userId: string, titleAr: string): Promise<string> {
+    const clean = titleAr.trim();
+    const { rows: found } = await tx.query<{ id: string }>(
+      `SELECT id
+         FROM public.hr_positions
+        WHERE LOWER(BTRIM(title_ar)) = LOWER($1)
+        ORDER BY is_active DESC, created_at ASC
+        LIMIT 1`,
+      [clean],
+    );
+    if (found[0]?.id) return found[0].id;
+    const { rows: created } = await tx.query<{ id: string }>(
+      `INSERT INTO public.hr_positions (title_ar, is_active, created_by)
+       VALUES ($1, true, $2::uuid)
+       RETURNING id`,
+      [clean, userId],
+    );
+    return created[0].id;
   }
 
   async nextContractNumber(tx: PoolClient): Promise<string> {

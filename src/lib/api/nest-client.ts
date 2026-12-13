@@ -2375,10 +2375,12 @@ export const nestApi = {
     savePayrollAdjustment: (dto: {
       id?: string;
       employee_id: string;
-      component_id: string;
+      component_id?: string;
+      kind?: "BONUS" | "DEDUCTION";
       run_id?: string | null;
       amount: number;
       reason: string;
+      entry_date?: string;
     }) =>
       request<{ ok: true; id: string }>("hr/payroll/adjustments", {
         method: "POST",
