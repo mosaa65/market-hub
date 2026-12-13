@@ -1692,3 +1692,62 @@ ol[data-sonner-toaster].vortex-toaster-container [data-sonner-toast][data-swipin
     transition: none;
   }
 }
+
+/* ============================================================
+   تظليل وإضاءة السجل المستهدف عند الانتقال (مثل سجل المرتجعات)
+   ============================================================ */
+@keyframes vortex-record-glow {
+  0% {
+    background-color: color-mix(in oklab, var(--primary) 26%, transparent);
+    box-shadow:
+      0 0 0 2px color-mix(in oklab, var(--primary) 72%, transparent),
+      0 0 26px 2px color-mix(in oklab, var(--primary) 38%, transparent);
+  }
+  35% {
+    background-color: color-mix(in oklab, var(--primary) 16%, transparent);
+    box-shadow:
+      0 0 0 3px color-mix(in oklab, var(--primary) 55%, transparent),
+      0 0 32px 4px color-mix(in oklab, var(--primary) 28%, transparent);
+  }
+  70% {
+    background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+    box-shadow:
+      0 0 0 2px color-mix(in oklab, var(--primary) 42%, transparent),
+      0 0 18px 0 color-mix(in oklab, var(--primary) 20%, transparent);
+  }
+  100% {
+    background-color: color-mix(in oklab, var(--primary) 6%, transparent);
+    box-shadow:
+      0 0 0 1.5px color-mix(in oklab, var(--primary) 32%, transparent),
+      0 0 0 0 transparent;
+  }
+}
+
+.vortex-record-highlight {
+  position: relative;
+  z-index: 1;
+  border-color: color-mix(in oklab, var(--primary) 55%, var(--border)) !important;
+  animation: vortex-record-glow 3.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+tr.vortex-record-highlight > td {
+  background-color: color-mix(in oklab, var(--primary) 11%, transparent) !important;
+  transition: background-color 0.4s ease;
+}
+
+tr.vortex-record-highlight > td:first-child {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+[dir="rtl"] tr.vortex-record-highlight > td:first-child {
+  box-shadow: inset -3px 0 0 var(--primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vortex-record-highlight {
+    animation: none;
+    background-color: color-mix(in oklab, var(--primary) 10%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 45%, transparent);
+  }
+}
+

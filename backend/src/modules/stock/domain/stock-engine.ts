@@ -244,7 +244,9 @@ export class StockEngine {
 
     const before = await this.stockRepo.lockInventoryQty(tx, a);
     const after = roundN(before + a.signedQty, 3);
-    if (after < 0 && !permittedNegativeIssue) {
+    // الحركات الداخلة الموجبة (مثل مرتجع المبيعات أو المشتريات) تُقلّص العجز السابق ولا تُنشئ عجزاً جديداً؛
+    // لذلك يقتصر رفض «المخزون غير كافٍ» على حركات الصرف/الخصم السالبة فقط.
+    if (a.signedQty < 0 && after < 0 && !permittedNegativeIssue) {
       throw new BusinessRuleError(
         `Insufficient stock for item ${a.productId} in warehouse ${a.warehouseId}: available ${before.toFixed(3)}, requested ${Math.abs(a.signedQty)}`,
       );

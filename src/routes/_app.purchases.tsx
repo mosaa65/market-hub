@@ -5,7 +5,7 @@ import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { cn } from "@/lib/utils";
 import { ModuleGuard, useModules } from "@/lib/modules";
 import { createFileRoute, Link, useNavigate, useSearch, redirect } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback, useDeferredValue } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ShoppingCart,
@@ -86,10 +86,33 @@ import { usePurchasesRealtime } from "@/domains/purchases/realtime/purchases-rea
 import { useRealtimeTable } from "@/lib/realtime";
 import { LandedCostVoucherDialog } from "@/components/purchases/landed-cost-voucher-dialog";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
+import {
+  getDocumentStatusMeta,
+  getPaymentStatusMeta,
+  type InvoiceReturnQuantitiesSummary,
+  type InvoiceStatusBreakdown,
+  type LinkedReturnSummaryRow,
+} from "@/lib/invoices/invoice-status";
+import {
+  computePurchaseSummary,
+  filterAndSortPurchaseInvoices,
+  getEffectivePurchaseStatus,
+  nextPurchaseFiltersOnTabChange,
+  nextPurchaseTabOnFiltersChange,
+  preparePurchaseInvoices,
+  resolvePurchaseStatusBreakdown,
+  type PurchaseStatusTab,
+} from "@/lib/invoices/purchase-filters";
+import { fetchInvoiceReturnsAndSummary } from "@/lib/invoices/fetch-invoice-returns-summary";
+import {
+  InvoiceDocumentStatusBadge,
+  InvoiceDualStatusBadges,
+  InvoicePaymentStatusBadge,
+} from "@/components/invoices/invoice-status-badges";
 
 export const Route = createFileRoute("/_app/purchases")({
   validateSearch: (search: Record<string, unknown>): { invoiceId?: string } => ({
-    // يفتح نافذة تفاصيل فاتورة شراء محددة مباشرة (مثلاً من ملف المورد).
+    // يفتح نافذة تفاصيل فاتورة شراء محددة مباشرة (مثلاً من ملف المورد أو سجل المرتجعات).
     invoiceId: typeof search.invoiceId === "string" ? search.invoiceId : undefined,
   }),
   head: () => ({ meta: [{ title: "المشتريات — فورتيكس ERP" }] }),
@@ -118,20 +141,26 @@ interface Invoice {
   revision_count?: number;
   last_edited_at?: string | null;
   last_edit_reason?: string | null;
+  purchase_returns?: LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
   suppliers: { name: string; phone?: string | null } | null;
   warehouses: { name: string; name_ar: string | null } | null;
 }
 
+const PURCHASE_INVOICE_SELECT =
+  "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,purchase_returns(id,return_number,total,refund_method,created_at),suppliers(name,phone),warehouses(name,name_ar)";
+
 type ViewMode = "cards" | "list" | "table";
-type StatusTab = "all" | "paid" | "partial" | "unpaid" | "cancelled";
+type StatusTab = PurchaseStatusTab;
 
 interface Line {
   id: string;
+  product_id?: string | null;
   quantity: number;
   entered_quantity?: number | null;
   entered_unit_cost?: number | null;
   uom_id?: string | null;
   uom_conversion_factor?: number | null;
+  uom_quantity_increment?: number | null;
   uom?: { name?: string | null; name_ar?: string | null } | null;
   unit_cost: number;
   tax: number;
@@ -218,9 +247,7 @@ function PurchasesPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("purchase_invoices")
-        .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,suppliers(name,phone),warehouses(name,name_ar)",
-        )
+        .select(PURCHASE_INVOICE_SELECT)
         .order("created_at", { ascending: false })
         .limit(200);
       if (error) throw error;
@@ -237,6 +264,9 @@ function PurchasesPage() {
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [loadingLines, setLoadingLines] = useState(false);
+  const [selectedReturns, setSelectedReturns] = useState<LinkedReturnSummaryRow[]>([]);
+  const [selectedReturnSummary, setSelectedReturnSummary] =
+    useState<InvoiceReturnQuantitiesSummary | null>(null);
   const [creating, setCreating] = useState(false);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
   const [directPrintInvoice, setDirectPrintInvoice] = useState<Invoice | null>(null);
@@ -247,18 +277,35 @@ function PurchasesPage() {
     number: string;
   } | null>(null);
 
-  const canEditInvoiceRow = useCallback(
-    (inv: Invoice) =>
-      canEditInvoices &&
-      inv.status !== "draft" &&
-      inv.status !== "cancelled" &&
-      inv.status !== "returned",
-    [canEditInvoices],
+  /*
+   * One breakdown per invoice, shared by the KPI summary, every column's
+   * `sortValue`, every cell, and the card/list renderers.
+   *
+   * The screen previously called `resolvePurchaseStatusBreakdown` inside each
+   * of those places — roughly ten times per row per render, always with the same
+   * answer. Resolving it once here is what makes a filter click or a keystroke
+   * cheap instead of quadratic in the number of columns.
+   */
+  const breakdownById = useMemo(() => {
+    const map = new Map<string, InvoiceStatusBreakdown>();
+    for (const inv of rows) map.set(inv.id, resolvePurchaseStatusBreakdown(inv));
+    return map;
+  }, [rows]);
+  const breakdownOf = useCallback(
+    (inv: Invoice) => breakdownById.get(inv.id) ?? resolvePurchaseStatusBreakdown(inv),
+    [breakdownById],
   );
 
-  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=)
-  const canReturnInvoiceRow = (inv: { status?: string | null }) =>
-    isModuleEnabled("returns") && !["draft", "cancelled", "returned"].includes(inv.status ?? "");
+  const canEditInvoiceRow = useCallback(
+    (inv: Invoice) => canEditInvoices && breakdownOf(inv).canEdit,
+    [canEditInvoices, breakdownOf],
+  );
+
+  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=) ويُمنع عند الإرجاع الكامل
+  const canReturnInvoiceRow = useCallback(
+    (inv: Invoice) => isModuleEnabled("returns") && breakdownOf(inv).canReturn,
+    [isModuleEnabled, breakdownOf],
+  );
   const openReturnForInvoice = (inv: { id: string }) => {
     void navigate({ to: "/purchase-returns/new", search: { invoiceId: inv.id } });
   };
@@ -278,6 +325,13 @@ function PurchasesPage() {
    * toolbar preset (`sortKey`).
    */
   const [sort, setSort] = useState<DataTableSort | null>(null);
+  /*
+   * Search is applied locally, instantly — the same pattern as the products
+   * register (and as `_app.sales.tsx`). Nothing about a keystroke touches the
+   * network: the rows already in memory are re-filtered synchronously.
+   */
+  const deferredSearch = useDeferredValue(search);
+  const isFilterPending = search !== deferredSearch;
   const breakpoint = useBreakpoint();
   const tableUsesHorizontalScroll =
     breakpoint === "xs" || breakpoint === "sm" || breakpoint === "md";
@@ -382,9 +436,7 @@ function PurchasesPage() {
     void (async () => {
       const { data, error } = await supabase
         .from("purchase_invoices")
-        .select(
-          "id,invoice_number,status,subtotal,discount,tax,total,paid,payment_method,created_at,note,cashbox_id,bank_account_id,supplier_id,revision_count,last_edited_at,last_edit_reason,suppliers(name,phone),warehouses(name,name_ar)",
-        )
+        .select(PURCHASE_INVOICE_SELECT)
         .eq("id", searchInvoiceId)
         .maybeSingle();
       if (!error && data) void openInvoice(data as unknown as Invoice);
@@ -400,11 +452,13 @@ function PurchasesPage() {
   async function openInvoice(inv: Invoice) {
     setSelected(inv);
     setLoadingLines(true);
+    setSelectedReturns([]);
+    setSelectedReturnSummary(null);
     try {
       const { data, error } = await supabase
         .from("purchase_invoice_items")
         .select(
-          "id,quantity,unit_cost,tax,total,entered_quantity,entered_unit_cost,uom_id,uom_conversion_factor,products(id,name,name_ar,sku),uom:units!purchase_invoice_items_uom_id_fkey(name,name_ar)",
+          "id,product_id,quantity,unit_cost,tax,total,entered_quantity,entered_unit_cost,uom_id,uom_conversion_factor,uom_quantity_increment,products(id,name,name_ar,sku),uom:units!purchase_invoice_items_uom_id_fkey(name,name_ar)",
         )
         .eq("invoice_id", inv.id);
       if (error) {
@@ -419,7 +473,15 @@ function PurchasesPage() {
           ),
         );
       }
-      setLines((data ?? []) as any);
+      const loadedLines = (data ?? []) as any as Line[];
+      setLines(loadedLines);
+      const { returns, returnSummary } = await fetchInvoiceReturnsAndSummary(
+        "purchase",
+        inv.id,
+        loadedLines,
+      );
+      setSelectedReturns(returns);
+      setSelectedReturnSummary(returnSummary);
     } catch (err) {
       console.error("Failed to load invoice items:", err);
       toast.error(
@@ -474,14 +536,16 @@ function PurchasesPage() {
   const statusLabel = useCallback(
     (s: string) => {
       const map: Record<string, string> = {
-        paid: t("sales.status.paid"),
-        partial: t("sales.status.partial"),
-        unpaid: t("sales.status.unpaid"),
+        paid: isRtl ? "مدفوعة بالكامل" : "Fully Paid",
+        partial: isRtl ? "دفع جزئي" : "Partial Payment",
+        unpaid: isRtl ? "غير مسددة (آجل)" : "Unpaid",
+        closed_by_return: isRtl ? "مغلقة بالمرتجع" : "Closed by Return",
+        partial_return: isRtl ? "مرتجع جزئي" : "Partial Return",
         cancelled: t("sales.status.cancelled"),
         completed: isRtl ? "مكتملة" : "Completed",
         confirmed: isRtl ? "مؤكدة" : "Confirmed",
         received: isRtl ? "مستلمة" : "Received",
-        returned: isRtl ? "مرتجعة" : "Returned",
+        returned: isRtl ? "مرتجعة بالكامل" : "Fully Returned",
         draft: isRtl ? "مسودة" : "Draft",
         drafted: isRtl ? "مسودة" : "Draft",
       };
@@ -496,19 +560,31 @@ function PurchasesPage() {
         bg: "bg-emerald-500/10 border-emerald-500/30",
         text: "text-emerald-500",
         dot: "bg-emerald-500",
-        label: t("sales.status.paid"),
+        label: isRtl ? "مدفوعة بالكامل" : "Fully Paid",
       },
       partial: {
         bg: "bg-amber-500/10 border-amber-500/30",
         text: "text-amber-500",
         dot: "bg-amber-500",
-        label: t("sales.status.partial"),
+        label: isRtl ? "دفع جزئي" : "Partial",
       },
       unpaid: {
         bg: "bg-rose-500/10 border-rose-500/30",
         text: "text-rose-500",
         dot: "bg-rose-500",
-        label: t("sales.status.unpaid"),
+        label: isRtl ? "غير مسددة (آجل)" : "Unpaid",
+      },
+      closed_by_return: {
+        bg: "bg-slate-500/10 border-slate-500/30",
+        text: "text-slate-700 dark:text-slate-300",
+        dot: "bg-slate-500",
+        label: isRtl ? "مغلقة بالمرتجع" : "Closed by Return",
+      },
+      partial_return: {
+        bg: "bg-orange-500/10 border-orange-500/35",
+        text: "text-orange-600 dark:text-orange-400",
+        dot: "bg-orange-500",
+        label: isRtl ? "مرتجع جزئي" : "Partial Return",
       },
       cancelled: {
         bg: "bg-muted/40 border-border/80",
@@ -529,10 +605,10 @@ function PurchasesPage() {
         label: isRtl ? "مستلمة" : "Received",
       },
       returned: {
-        bg: "bg-violet-500/10 border-violet-500/30",
+        bg: "bg-violet-500/10 border-violet-500/35",
         text: "text-violet-600 dark:text-violet-400",
         dot: "bg-violet-500",
-        label: isRtl ? "مرتجعة" : "Returned",
+        label: isRtl ? "مرتجعة بالكامل" : "Fully Returned",
       },
       confirmed: {
         bg: "bg-blue-500/10 border-blue-500/30",
@@ -557,8 +633,6 @@ function PurchasesPage() {
       bg: "bg-surface-2",
       text: "text-foreground",
       dot: "bg-foreground",
-      // حالة غير معروفة: نص خام إنجليزي (مثل drafted) — عُرضه كما هو لكن ضمن
-      // الشارة الموحدة بدل كسر التخطيط، مع تفادي ظهوره في مسارات أخرى.
       label: s,
     };
     return (
@@ -582,8 +656,6 @@ function PurchasesPage() {
         key: "payment_method",
         label: isRtl ? "طريقة السداد" : "Payment Method",
         type: "select",
-        // الأسماء من الكتالوج الموحّد: مفتاح `pos.pm.bank` يكتب «بنك» بينما
-        // المبيعات تكتب «تحويل بنكي» لنفس القيمة المخزّنة.
         options: Array.from(
           new Map(
             PAYMENT_METHOD_CATALOG.map((method) => [
@@ -598,13 +670,16 @@ function PurchasesPage() {
       },
       {
         key: "status",
-        label: t("common.status"),
+        label: isRtl ? "حالة الفاتورة والسداد" : "Invoice & Payment Status",
         type: "select",
         options: [
-          { value: "paid", label: t("sales.status.paid") },
-          { value: "partial", label: t("sales.status.partial") },
-          { value: "unpaid", label: t("sales.status.unpaid") },
+          { value: "paid", label: isRtl ? "مسددة بالكامل" : "Fully Paid" },
+          { value: "partial", label: isRtl ? "دفع جزئي" : "Partial Payment" },
+          { value: "unpaid", label: isRtl ? "غير مسددة (آجل)" : "Unpaid" },
+          { value: "partial_return", label: isRtl ? "مرتجع جزئي" : "Partial Return" },
+          { value: "returned", label: isRtl ? "مرتجعة بالكامل" : "Fully Returned" },
           { value: "cancelled", label: t("sales.status.cancelled") },
+          { value: "draft", label: isRtl ? "مسودة" : "Draft" },
         ],
       },
     ],
@@ -621,117 +696,38 @@ function PurchasesPage() {
     [isRtl],
   );
 
-  const filtered = useMemo(() => {
-    let list = rows;
+  const effectiveStatus = useMemo(
+    () => getEffectivePurchaseStatus(statusTab, filters.status),
+    [statusTab, filters.status],
+  );
 
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      list = list.filter((r) => {
-        const invNum = r.invoice_number?.toLowerCase() || "";
-        const sup = r.suppliers?.name?.toLowerCase() || "";
-        const phone = r.suppliers?.phone?.toLowerCase() || "";
-        const note = r.note?.toLowerCase() || "";
-        return invNum.includes(q) || sup.includes(q) || phone.includes(q) || note.includes(q);
-      });
-    }
+  // Every derived value the list needs, resolved once per row.
+  const preparedRows = useMemo(() => preparePurchaseInvoices(rows), [rows]);
 
-    if (statusTab !== "all") {
-      list = list.filter((r) => r.status === statusTab);
-    }
+  const filtered = useMemo(
+    () =>
+      filterAndSortPurchaseInvoices<Invoice>(preparedRows, {
+        statusTab,
+        filters,
+        // Local filter reads the typed text: pure and synchronous, no debounce.
+        search,
+        sortKey,
+        sort,
+      }),
+    [preparedRows, statusTab, filters, search, sortKey, sort],
+  );
 
-    if (filters.status) {
-      list = list.filter((r) => r.status === filters.status);
-    }
+  const metrics = useMemo(() => computePurchaseSummary(rows), [rows]);
 
-    if (filters.payment_method) {
-      list = list.filter((r) => r.payment_method === filters.payment_method);
-    }
+  const handleStatusTabChange = useCallback((id: string) => {
+    setStatusTab(id as StatusTab);
+    setFilters((prev) => nextPurchaseFiltersOnTabChange(prev));
+  }, []);
 
-    if (filters.created_at && typeof filters.created_at === "object") {
-      const { from, to } = filters.created_at as { from?: string; to?: string };
-      if (from) {
-        const fromDate = new Date(from).getTime();
-        list = list.filter((r) => new Date(r.created_at).getTime() >= fromDate);
-      }
-      if (to) {
-        // شمول اليوم الأخير: نهاية اليوم 23:59:59.999 بدلاً من منتصف الليل،
-        // وإلا تُستبعد فواتير اليوم الأخير من النتيجة.
-        const toDate = new Date(to);
-        toDate.setHours(23, 59, 59, 999);
-        list = list.filter((r) => new Date(r.created_at).getTime() <= toDate.getTime());
-      }
-    }
-
-    list = [...list].sort((a, b) => {
-      if (sort) {
-        const aVal =
-          sort.key === "created_at" ? new Date(a.created_at).getTime() : (a as any)[sort.key];
-        const bVal =
-          sort.key === "created_at" ? new Date(b.created_at).getTime() : (b as any)[sort.key];
-        if (aVal == null && bVal == null) return 0;
-        if (aVal == null) return 1;
-        if (bVal == null) return -1;
-        const cmp = aVal < bVal ? -1 : aVal > bVal ? 1 : 0;
-        return sort.direction === "asc" ? cmp : -cmp;
-      }
-
-      switch (sortKey) {
-        case "date_asc":
-          return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
-        case "total_desc":
-          return Number(b.total) - Number(a.total);
-        case "total_asc":
-          return Number(a.total) - Number(b.total);
-        case "date_desc":
-        default:
-          return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-      }
-    });
-
-    return list;
-  }, [rows, search, statusTab, filters, sort, sortKey]);
-
-  const metrics = useMemo(() => {
-    let totalValue = 0;
-    let totalPaid = 0;
-    let totalPending = 0;
-    let paidCount = 0;
-    let partialCount = 0;
-    let unpaidCount = 0;
-    let cancelledCount = 0;
-
-    for (const r of rows) {
-      const tot = Number(r.total) || 0;
-      const pd = Number(r.paid) || 0;
-      const rem = Math.max(0, tot - pd);
-
-      if (r.status !== "cancelled") {
-        totalValue += tot;
-        totalPaid += pd;
-        totalPending += rem;
-      }
-
-      if (r.status === "paid") paidCount++;
-      else if (r.status === "partial") partialCount++;
-      else if (r.status === "unpaid") unpaidCount++;
-      else if (r.status === "cancelled") cancelledCount++;
-    }
-
-    const activeCount = rows.length - cancelledCount;
-    const avgTicket = activeCount > 0 ? totalValue / activeCount : 0;
-
-    return {
-      totalCount: rows.length,
-      totalValue,
-      totalPaid,
-      totalPending,
-      paidCount,
-      partialCount,
-      unpaidCount,
-      cancelledCount,
-      avgTicket,
-    };
-  }, [rows]);
+  const handleToolbarFiltersChange = useCallback((nextFilters: FilterValues) => {
+    setFilters(nextFilters);
+    setStatusTab((prevTab) => nextPurchaseTabOnFiltersChange(prevTab, nextFilters));
+  }, []);
 
   const columns: DataTableColumn<Invoice>[] = useMemo(() => {
     const cols: DataTableColumn<Invoice>[] = [
@@ -838,45 +834,79 @@ function PurchasesPage() {
         },
       },
       {
-        key: "status",
-        header: t("common.status"),
+        key: "document_status",
+        header: isRtl ? "حالة الفاتورة / المرتجع" : "Document / Return",
         sortable: true,
-        width: "w-[140px]",
-        sortValue: (inv) => inv.status,
-        cell: (inv) => statusBadge(inv.status),
-      },
-      {
-        key: "total",
-        header: t("common.total"),
-        align: "end",
-        sortable: true,
-        width: "w-[124px]",
-        sortValue: (inv) => Number(inv.total) || 0,
+        width: "w-[155px]",
+        sortValue: (inv) => breakdownOf(inv).documentStatus,
         cell: (inv) => (
-          <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-            {toSystemDigits(money(Number(inv.total) || 0))}
-          </span>
+          <InvoiceDocumentStatusBadge
+            status={breakdownOf(inv).documentStatus}
+            lang={isRtl ? "ar" : "en"}
+            size="sm"
+          />
         ),
       },
       {
-        key: "paid",
-        header: isRtl ? "المدفوع / المتبقي" : "Paid / Due",
+        key: "payment_status",
+        header: isRtl ? "حالة السداد" : "Payment Status",
+        sortable: true,
+        width: "w-[155px]",
+        sortValue: (inv) => breakdownOf(inv).paymentStatus,
+        cell: (inv) => (
+          <InvoicePaymentStatusBadge
+            status={breakdownOf(inv).paymentStatus}
+            lang={isRtl ? "ar" : "en"}
+            size="sm"
+          />
+        ),
+      },
+      {
+        key: "total",
+        header: isRtl ? "الإجمالي / الصافي" : "Total / Net",
         align: "end",
         sortable: true,
-        width: "w-[140px]",
+        width: "w-[144px]",
+        sortValue: (inv) => Number(inv.total) || 0,
+        cell: (inv) => {
+          const bd = breakdownOf(inv);
+          return (
+            <div className="flex flex-col py-0.5">
+              <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                {toSystemDigits(money(bd.financials.originalTotal))}
+              </span>
+              {bd.hasReturns && (
+                <span className="font-mono text-[10px] font-medium tabular-nums text-orange-600 dark:text-orange-400">
+                  {isRtl ? "صافي: " : "Net: "}
+                  {toSystemDigits(money(bd.financials.netAfterReturn))}
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: "paid",
+        header: isRtl ? "المسدد / المستحق" : "Settled / Due",
+        align: "end",
+        sortable: true,
+        width: "w-[146px]",
         sortValue: (inv) => Number(inv.paid) || 0,
         cell: (inv) => {
-          const total = Number(inv.total) || 0;
-          const paid = Number(inv.paid) || 0;
-          const remaining = Math.max(0, total - paid);
+          const bd = breakdownOf(inv);
+          const { netSettled, remainingDue } = bd.financials;
           return (
             <div className="flex flex-col py-0.5">
               <span className="font-mono text-xs font-medium tabular-nums text-emerald-500">
-                {toSystemDigits(money(paid))}
+                {toSystemDigits(money(netSettled))}
               </span>
-              {remaining > 0 ? (
+              {bd.documentStatus === "fully_returned" ? (
+                <span className="text-[10px] text-violet-600 dark:text-violet-400">
+                  {isRtl ? "مغلقة بالمرتجع" : "Closed by Return"}
+                </span>
+              ) : remainingDue > 0 ? (
                 <span className="font-mono text-[10px] font-semibold tabular-nums text-rose-500">
-                  {toSystemDigits(money(remaining))}
+                  {toSystemDigits(money(remainingDue))}
                 </span>
               ) : (
                 <span className="text-[10px] text-muted-foreground">
@@ -968,7 +998,17 @@ function PurchasesPage() {
     );
 
     return cols;
-  }, [isRtl, hasMultiWarehouse, t, copiedInvoiceId, resolveInvoiceVessel, canEditInvoices]);
+    /* Column identity is intentionally stable across row-level handler churn. */
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isRtl,
+    hasMultiWarehouse,
+    t,
+    copiedInvoiceId,
+    resolveInvoiceVessel,
+    canEditInvoices,
+    breakdownOf,
+  ]);
 
   return (
     <div className="flex items-start gap-4">
@@ -1053,8 +1093,8 @@ function PurchasesPage() {
             icon={<ShoppingCart className="size-5" />}
             iconClassName="bg-primary/10 text-primary border border-primary/20"
             badge={isRtl ? "المشتريات" : "Purchases"}
-            onClick={() => setStatusTab("all")}
-            highlight={statusTab === "all"}
+            onClick={() => handleStatusTabChange("all")}
+            highlight={statusTab === "all" && !effectiveStatus}
             className="cursor-pointer"
           />
           <VortexMetricCard
@@ -1064,8 +1104,8 @@ function PurchasesPage() {
             icon={<CheckCircle2 className="size-5" />}
             iconClassName="bg-blue-500/10 text-blue-500 border border-blue-500/20"
             badge={isRtl ? "مدفوع" : "Paid"}
-            onClick={() => setStatusTab("paid")}
-            highlight={statusTab === "paid"}
+            onClick={() => handleStatusTabChange("paid")}
+            highlight={effectiveStatus === "paid"}
             className="cursor-pointer"
           />
           <VortexMetricCard
@@ -1075,8 +1115,8 @@ function PurchasesPage() {
             icon={<Clock className="size-5" />}
             iconClassName="bg-amber-500/10 text-amber-500 border border-amber-500/20"
             badge={isRtl ? "التزامات" : "Liabilities"}
-            onClick={() => setStatusTab("unpaid")}
-            highlight={statusTab === "unpaid"}
+            onClick={() => handleStatusTabChange("unpaid")}
+            highlight={effectiveStatus === "unpaid"}
             className="cursor-pointer"
           />
           <VortexMetricCard
@@ -1101,6 +1141,9 @@ function PurchasesPage() {
               search={{
                 value: search,
                 onValueChange: setSearch,
+                // No debounce: the local filter is synchronous and instant, so
+                // the list reacts under the keystroke.
+                loading: isFilterPending,
                 placeholder: isRtl
                   ? "ابحث برقم الفاتورة، المورد، الهاتف..."
                   : "Search PO number, supplier, phone...",
@@ -1109,7 +1152,7 @@ function PurchasesPage() {
               filters={{
                 definitions: purchaseFilterDefinitions,
                 values: filters,
-                onValueChange: setFilters,
+                onValueChange: handleToolbarFiltersChange,
               }}
               sort={{
                 options: purchaseSortOptions,
@@ -1125,7 +1168,6 @@ function PurchasesPage() {
                 <PrimaryAction
                   label={isRtl ? "فاتورة شراء جديدة" : "New Purchase"}
                   icon={<Plus />}
-
                   onClick={() => void navigate({ to: "/purchase-invoice" })}
                 />
               }
@@ -1133,7 +1175,7 @@ function PurchasesPage() {
               {/* Quick Filter Tabs — the shared coloured strip, visible in ALL view modes */}
               <QuickFilterBar
                 value={statusTab}
-                onChange={(id) => setStatusTab(id as StatusTab)}
+                onChange={handleStatusTabChange}
                 items={[
                   {
                     id: "all",
@@ -1160,6 +1202,18 @@ function PurchasesPage() {
                     tone: "danger",
                   },
                   {
+                    id: "partial_return",
+                    label: isRtl ? "مرتجع جزئي" : "Partial Return",
+                    count: metrics.partialReturnCount,
+                    tone: "warning",
+                  },
+                  {
+                    id: "returned",
+                    label: isRtl ? "مرتجعة بالكامل" : "Fully Returned",
+                    count: metrics.returnedCount,
+                    tone: "info",
+                  },
+                  {
                     id: "cancelled",
                     label: isRtl ? "ملغاة" : "Cancelled",
                     count: metrics.cancelledCount,
@@ -1174,6 +1228,7 @@ function PurchasesPage() {
           columns={columns}
           sort={sort}
           onSortChange={setSort}
+          refreshing={isFilterPending || (isFetching && !loading)}
           minWidth={hasMultiWarehouse ? 1120 : 980}
           horizontalScroll={tableUsesHorizontalScroll}
           onRowClick={(inv) => void openInvoice(inv)}
@@ -1238,9 +1293,14 @@ function PurchasesPage() {
                   /* ─── The shared unified grid (2-up mobile, 3 md, 4 lg, 5 2xl) ─── */
                   <div className="grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
                     {filtered.map((inv) => {
-                      const total = Number(inv.total) || 0;
-                      const paid = Number(inv.paid) || 0;
-                      const remaining = Math.max(0, total - paid);
+                      const bd = breakdownOf(inv);
+                      const {
+                        originalTotal,
+                        returnsTotal,
+                        netAfterReturn,
+                        netSettled,
+                        remainingDue,
+                      } = bd.financials;
                       const supplierName = inv.suppliers?.name ?? "—";
 
                       return (
@@ -1274,14 +1334,19 @@ function PurchasesPage() {
                                     )}
                                   </button>
                                 </div>
-                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                   <VortexDateBadge
                                     date={inv.created_at}
                                     variant="formal"
                                     size="sm"
                                     showTime
                                   />
-                                  <div className="shrink-0">{statusBadge(inv.status)}</div>
+                                  <InvoiceDualStatusBadges
+                                    breakdown={bd}
+                                    lang={isRtl ? "ar" : "en"}
+                                    size="sm"
+                                    showConfirmedDocumentBadge={false}
+                                  />
                                   {(inv.revision_count ?? 1) > 1 && (
                                     <button
                                       type="button"
@@ -1347,20 +1412,46 @@ function PurchasesPage() {
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-muted-foreground">{t("common.total")}</span>
                                 <span className="truncate font-mono text-sm font-bold text-foreground">
-                                  <Ltr>{money(total)}</Ltr>
+                                  <Ltr>{money(originalTotal)}</Ltr>
                                 </span>
                               </div>
+                              {bd.hasReturns && (
+                                <>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-muted-foreground">
+                                      {isRtl ? "مبلغ المرتجعات" : "Returns"}
+                                    </span>
+                                    <span className="truncate font-mono font-medium text-orange-600 dark:text-orange-400">
+                                      <Ltr>{`-${money(returnsTotal)}`}</Ltr>
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-muted-foreground">
+                                      {isRtl ? "الصافي بعد المرتجع" : "Net After Return"}
+                                    </span>
+                                    <span className="truncate font-mono font-semibold text-foreground">
+                                      <Ltr>{money(netAfterReturn)}</Ltr>
+                                    </span>
+                                  </div>
+                                </>
+                              )}
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-muted-foreground">{t("common.paid")}</span>
+                                <span className="text-muted-foreground">
+                                  {bd.hasReturns
+                                    ? isRtl
+                                      ? "صافي المسدد"
+                                      : "Net Settled"
+                                    : t("common.paid")}
+                                </span>
                                 <span className="truncate font-mono font-medium text-emerald-500">
-                                  <Ltr>{money(paid)}</Ltr>
+                                  <Ltr>{money(netSettled)}</Ltr>
                                 </span>
                               </div>
-                              {remaining > 0 && (
+                              {bd.documentStatus !== "fully_returned" && remainingDue > 0 && (
                                 <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 font-semibold text-rose-500">
                                   <span>{isRtl ? "المتبقي للمورد" : "Due to Supplier"}</span>
                                   <span className="truncate font-mono">
-                                    <Ltr>{money(remaining)}</Ltr>
+                                    <Ltr>{money(remainingDue)}</Ltr>
                                   </span>
                                 </div>
                               )}
@@ -1369,91 +1460,97 @@ function PurchasesPage() {
 
                           {/* Actions Footer */}
                           <div
-                            className={cn(
-                              "mt-3.5 grid place-items-center gap-1 border-t border-border/60 pt-3",
-                              canEditInvoiceRow(inv) ? "grid-cols-6" : "grid-cols-5",
-                            )}
+                            className="mt-3.5 flex flex-wrap items-center justify-between gap-1 border-t border-border/60 pt-3"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="contents">
+                            <button
+                              type="button"
+                              disabled={!inv.suppliers?.phone}
+                              onClick={() => shareInvoiceWhatsApp(inv)}
+                              aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
+                              className={`grid size-8 place-items-center rounded-full border transition sm:size-9 ${
+                                inv.suppliers?.phone
+                                  ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
+                                  : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
+                              }`}
+                              title={
+                                !inv.suppliers?.phone
+                                  ? isRtl
+                                    ? "هذا المورد لا يوجد لديه رقم هاتف مسجل"
+                                    : "No phone registered"
+                                  : isRtl
+                                    ? "مشاركة عبر واتساب"
+                                    : "Share via WhatsApp"
+                              }
+                            >
+                              <WhatsAppIcon className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={!inv.suppliers?.phone}
+                              onClick={() => shareInvoiceSms(inv)}
+                              aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
+                              className={`grid size-8 place-items-center rounded-full border transition sm:size-9 ${
+                                inv.suppliers?.phone
+                                  ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
+                                  : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
+                              }`}
+                              title={
+                                !inv.suppliers?.phone
+                                  ? isRtl
+                                    ? "هذا المورد لا يوجد لديه رقم هاتف مسجل"
+                                    : "No phone registered"
+                                  : isRtl
+                                    ? "مشاركة عبر SMS"
+                                    : "Share via SMS"
+                              }
+                            >
+                              <MessageSquare className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLandedCostInvoice(inv)}
+                              aria-label={
+                                isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
+                              }
+                              className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-primary/10 hover:text-primary sm:size-9"
+                              title={
+                                isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
+                              }
+                            >
+                              <Truck className="size-4" />
+                            </button>
+                            {canReturnInvoiceRow(inv) && (
                               <button
                                 type="button"
-                                disabled={!inv.suppliers?.phone}
-                                onClick={() => shareInvoiceWhatsApp(inv)}
-                                aria-label={isRtl ? "مشاركة عبر واتساب" : "Share via WhatsApp"}
-                                className={`grid size-8 place-items-center rounded-full border transition sm:size-9 ${
-                                  inv.suppliers?.phone
-                                    ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-emerald-500 cursor-pointer"
-                                    : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
-                                }`}
-                                title={
-                                  !inv.suppliers?.phone
-                                    ? isRtl
-                                      ? "هذا المورد لا يوجد لديه رقم هاتف مسجل"
-                                      : "No phone registered"
-                                    : isRtl
-                                      ? "مشاركة عبر واتساب"
-                                      : "Share via WhatsApp"
-                                }
+                                onClick={() => openReturnForInvoice(inv)}
+                                aria-label={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
+                                className="grid size-8 place-items-center rounded-full border border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400 transition hover:bg-rose-500/15 sm:size-9"
+                                title={isRtl ? "مرتجع من الفاتورة" : "Return from invoice"}
                               >
-                                <WhatsAppIcon className="size-4" />
+                                <RotateCcw className="size-4" />
                               </button>
+                            )}
+                            {canEditInvoiceRow(inv) && (
                               <button
                                 type="button"
-                                disabled={!inv.suppliers?.phone}
-                                onClick={() => shareInvoiceSms(inv)}
-                                aria-label={isRtl ? "مشاركة عبر رسالة نصية" : "Share via SMS"}
-                                className={`grid size-8 place-items-center rounded-full border transition sm:size-9 ${
-                                  inv.suppliers?.phone
-                                    ? "border-border/70 text-muted-foreground hover:bg-surface-2 hover:text-blue-500 cursor-pointer"
-                                    : "border-border/40 text-muted-foreground/30 cursor-not-allowed opacity-50"
-                                }`}
-                                title={
-                                  !inv.suppliers?.phone
-                                    ? isRtl
-                                      ? "هذا المورد لا يوجد لديه رقم هاتف مسجل"
-                                      : "No phone registered"
-                                    : isRtl
-                                      ? "مشاركة عبر SMS"
-                                      : "Share via SMS"
-                                }
+                                onClick={() => openEditInvoice(inv)}
+                                aria-label={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
+                                className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/5 text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/15 sm:size-9"
+                                title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
                               >
-                                <MessageSquare className="size-4" />
+                                <Pencil className="size-4" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setLandedCostInvoice(inv)}
-                                aria-label={
-                                  isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
-                                }
-                                className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-primary/10 hover:text-primary sm:size-9"
-                                title={
-                                  isRtl ? "إضافة تكاليف مشتريات (شحن/جمارك)" : "Add Landed Costs"
-                                }
-                              >
-                                <Truck className="size-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void openInvoice(inv)}
-                                aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
-                                className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-9"
-                                title={isRtl ? "عرض التفاصيل" : "View Details"}
-                              >
-                                <Eye className="size-4" />
-                              </button>
-                              {canEditInvoiceRow(inv) && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditInvoice(inv)}
-                                  aria-label={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
-                                  className="grid size-8 place-items-center rounded-full border border-amber-500/30 bg-amber-500/5 text-amber-600 dark:text-amber-400 transition hover:bg-amber-500/15 sm:size-9"
-                                  title={isRtl ? "تعديل الفاتورة" : "Edit invoice"}
-                                >
-                                  <Pencil className="size-4" />
-                                </button>
-                              )}
-                            </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void openInvoice(inv)}
+                              aria-label={isRtl ? "عرض التفاصيل" : "View Details"}
+                              className="grid size-8 place-items-center rounded-full border border-border/70 text-muted-foreground transition hover:bg-surface-2 hover:text-foreground sm:size-9"
+                              title={isRtl ? "عرض التفاصيل" : "View Details"}
+                            >
+                              <Eye className="size-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => void openDirectPrint(inv)}
@@ -1472,18 +1569,22 @@ function PurchasesPage() {
                   /* ─── Luxury Row-Cards View (List with Accent Strip) ─── */
                   <div className="space-y-2.5">
                     {filtered.map((inv) => {
-                      const total = Number(inv.total) || 0;
-                      const paid = Number(inv.paid) || 0;
-                      const remaining = Math.max(0, total - paid);
+                      const bd = breakdownOf(inv);
+                      const { originalTotal, returnsTotal, netAfterReturn, remainingDue } =
+                        bd.financials;
                       const supplierName = inv.suppliers?.name ?? "—";
                       const barColor =
-                        inv.status === "paid"
-                          ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
-                          : inv.status === "partial"
-                            ? "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
-                            : inv.status === "unpaid"
-                              ? "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]"
-                              : "bg-muted-foreground/30";
+                        bd.documentStatus === "fully_returned"
+                          ? "bg-violet-500 shadow-[0_0_8px_rgba(139,92,246,0.45)]"
+                          : bd.documentStatus === "partial_return"
+                            ? "bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.45)]"
+                            : bd.paymentStatus === "paid"
+                              ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]"
+                              : bd.paymentStatus === "partial"
+                                ? "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.5)]"
+                                : bd.paymentStatus === "unpaid"
+                                  ? "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]"
+                                  : "bg-muted-foreground/30";
 
                       return (
                         <div
@@ -1504,7 +1605,12 @@ function PurchasesPage() {
                                 <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
                                   {inv.invoice_number}
                                 </span>
-                                <div className="shrink-0">{statusBadge(inv.status)}</div>
+                                <InvoiceDualStatusBadges
+                                  breakdown={bd}
+                                  lang={isRtl ? "ar" : "en"}
+                                  size="sm"
+                                  showConfirmedDocumentBadge={false}
+                                />
                                 {(inv.revision_count ?? 1) > 1 && (
                                   <button
                                     type="button"
@@ -1550,21 +1656,33 @@ function PurchasesPage() {
                           </div>
 
                           <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">
-                            <div className="min-w-0 text-start sm:min-w-[120px] sm:text-end">
+                            <div className="min-w-0 text-start sm:min-w-[140px] sm:text-end">
                               <div className="text-[10px] text-muted-foreground">
                                 {isRtl ? "الإجمالي:" : "Total:"}
                               </div>
                               <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
-                                <Ltr>{money(total)}</Ltr>
+                                <Ltr>{money(originalTotal)}</Ltr>
                               </div>
-                              {remaining > 0 ? (
+                              {bd.hasReturns && (
+                                <div className="truncate font-mono text-[10px] font-medium text-orange-600 dark:text-orange-400">
+                                  {isRtl ? "مرتجع: " : "Ret: "}
+                                  {toSystemDigits(money(returnsTotal))} •{" "}
+                                  {isRtl ? "صافي: " : "Net: "}
+                                  {toSystemDigits(money(netAfterReturn))}
+                                </div>
+                              )}
+                              {bd.documentStatus === "fully_returned" ? (
+                                <div className="text-[10px] font-medium text-violet-600 dark:text-violet-400">
+                                  {isRtl ? "مغلقة بالمرتجع" : "Closed by Return"}
+                                </div>
+                              ) : remainingDue > 0 ? (
                                 <div className="truncate font-mono text-[10px] font-semibold text-rose-500">
-                                  {isRtl ? "متبقي: " : "Due: "}
-                                  <Ltr>{money(remaining)}</Ltr>
+                                  {isRtl ? "مستحق: " : "Due: "}
+                                  <Ltr>{money(remainingDue)}</Ltr>
                                 </div>
                               ) : (
                                 <div className="text-[10px] font-medium text-emerald-500">
-                                  {isRtl ? "مدفوعة بالكامل" : "Fully paid"}
+                                  {isRtl ? "مسددة بالكامل" : "Fully paid"}
                                 </div>
                               )}
                             </div>
@@ -1651,7 +1769,11 @@ function PurchasesPage() {
         <VortexInvoiceDetailsSheet
           open={Boolean(selected)}
           onOpenChange={(isOpen) => {
-            if (!isOpen) setSelected(null);
+            if (!isOpen) {
+              setSelected(null);
+              setSelectedReturns([]);
+              setSelectedReturnSummary(null);
+            }
           }}
           type="purchase"
           invoice={
@@ -1673,9 +1795,28 @@ function PurchasesPage() {
                   revision_count: selected.revision_count,
                   last_edited_at: selected.last_edited_at,
                   last_edit_reason: selected.last_edit_reason,
+                  returns:
+                    selectedReturns.length > 0
+                      ? selectedReturns
+                      : (selected.purchase_returns ?? []),
                 }
               : null
           }
+          returnSummary={selectedReturnSummary}
+          onNavigateToReturns={(returnId) => {
+            if (!selected) return;
+            const targetInvoiceId = selected.id;
+            setSelected(null);
+            setSelectedReturns([]);
+            setSelectedReturnSummary(null);
+            void navigate({
+              to: "/purchase-returns",
+              search: {
+                invoiceId: targetInvoiceId,
+                ...(returnId ? { returnId } : {}),
+              } as any,
+            });
+          }}
           party={{
             name: selected?.suppliers?.name ?? (lang === "ar" ? "مورد عام" : "General Vendor"),
             phone: selected?.suppliers?.phone,
@@ -1725,6 +1866,14 @@ function PurchasesPage() {
                 }
               : undefined
           }
+          onReturnInvoice={
+            selected &&
+            canReturnInvoiceRow(selected) &&
+            (!selectedReturnSummary?.hasExactQuantities ||
+              selectedReturnSummary.remainingReturnableQuantity > 0.0001)
+              ? () => openReturnForInvoice(selected)
+              : undefined
+          }
           onViewRevisions={
             selected
               ? () => {
@@ -1759,7 +1908,13 @@ function PurchasesPage() {
               partyPhone: directPrintInvoice.suppliers?.phone ?? "",
               warehouse: hasMultiWarehouse ? whName(directPrintInvoice.warehouses) : undefined,
               payment: pmLabel(directPrintInvoice.payment_method),
-              status: statusLabel(directPrintInvoice.status),
+              status: (() => {
+                const bd = resolvePurchaseStatusBreakdown(directPrintInvoice);
+                const langCode = isRtl ? "ar" : "en";
+                const docLabel = getDocumentStatusMeta(bd.documentStatus, langCode).label;
+                const payLabel = getPaymentStatusMeta(bd.paymentStatus, langCode).label;
+                return bd.hasReturns ? `${docLabel} — ${payLabel}` : payLabel;
+              })(),
               lines: directPrintLines.map((l) => ({
                 product: l.products?.name_ar || l.products?.name || "—",
                 qty: Number(l.entered_quantity ?? l.quantity),
@@ -2412,6 +2567,8 @@ function CreateDialog({
           return (a.name_ar || a.name).localeCompare(b.name_ar || b.name, lang);
       }
     });
+    // `getDefaultPurchaseUom` is a module-level pure helper; its identity is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products, search, selectedCategory, productSort, stockMap, lang]);
 
   function addToCart(p: Product) {
