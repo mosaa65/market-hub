@@ -79,6 +79,7 @@ import { OperationSuccessModal } from "@/components/communication/operation-succ
 import { buildReceiptVoucherDocument } from "@/lib/printing/voucher-document";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 const paymentsSearchSchema = z.object({
   customerId: z.string().optional(),
@@ -761,15 +762,13 @@ function CustomerReceiptsPage() {
           const isCash = !p.customers || !p.customer_id;
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span
-                className={
-                  isCash
-                    ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                    : "grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground"
-                }
-              >
-                {name.slice(0, 1).toUpperCase()}
-              </span>
+              {isCash ? (
+                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
+                  {name.slice(0, 1).toUpperCase()}
+                </span>
+              ) : (
+                <PartyAvatar name={name} className="size-7 text-[10px]" />
+              )}
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">{name}</span>
                 <span
@@ -1150,15 +1149,13 @@ function CustomerReceiptsPage() {
                 {/* Customer */}
                 <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className={
-                        isCash
-                          ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                          : "grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground"
-                      }
-                    >
-                      {name.slice(0, 1).toUpperCase()}
-                    </span>
+                    {isCash ? (
+                      <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
+                        {name.slice(0, 1).toUpperCase()}
+                      </span>
+                    ) : (
+                      <PartyAvatar name={name} className="size-7 text-[10px]" />
+                    )}
                     <div className="min-w-0">
                       <span className="block truncate text-xs font-medium text-foreground">
                         {name}

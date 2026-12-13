@@ -62,6 +62,7 @@ import {
 } from "@/lib/invoices/return-register-helpers";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/sonner";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/purchase-returns")({
   validateSearch: (
@@ -625,13 +626,18 @@ function PurchaseReturnsPage() {
         header: isRtl ? "المورد" : "Supplier",
         width: "w-[180px]",
         cell: (r) => (
-          <div className="flex flex-col py-0.5">
-            <span className="truncate text-xs font-medium text-foreground">{supplierName(r)}</span>
-            {r.suppliers?.phone && (
-              <span className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
-                {r.suppliers.phone}
+          <div className="flex items-center gap-2 py-0.5">
+            <PartyAvatar name={supplierName(r)} className="size-7 text-[10px]" />
+            <div className="flex min-w-0 flex-col">
+              <span className="truncate text-xs font-medium text-foreground">
+                {supplierName(r)}
               </span>
-            )}
+              {r.suppliers?.phone && (
+                <span className="dir-ltr truncate font-mono text-[10px] text-muted-foreground">
+                  {r.suppliers.phone}
+                </span>
+              )}
+            </div>
           </div>
         ),
       },
@@ -1051,7 +1057,10 @@ function PurchaseReturnCard({
           <span className="block truncate font-mono text-xs font-bold text-foreground">
             {r.return_number}
           </span>
-          <div className="truncate text-[11px] text-muted-foreground">{supplierName}</div>
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+            <PartyAvatar name={supplierName} className="size-5 text-[9px]" />
+            <span className="truncate">{supplierName}</span>
+          </div>
           {linkedInvoiceNumber && (
             <div className="mt-0.5 inline-flex items-center gap-1 rounded border border-border/70 bg-surface-2/70 px-1.5 py-0 font-mono text-[10px] font-semibold text-muted-foreground">
               <FileText className="size-2.5 shrink-0" />
@@ -1182,7 +1191,10 @@ function PurchaseReturnListRow({
             </span>
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span className="truncate">{supplierName}</span>
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <PartyAvatar name={supplierName} className="size-5 text-[9px]" />
+              <span className="truncate">{supplierName}</span>
+            </span>
             {hasMultiWarehouse && <span className="truncate">— {warehouseName}</span>}
           </div>
         </div>

@@ -116,6 +116,7 @@ import {
   InvoiceDualStatusBadges,
   InvoicePaymentStatusBadge,
 } from "@/components/invoices/invoice-status-badges";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/purchases")({
   validateSearch: (search: Record<string, unknown>): { invoiceId?: string } => ({
@@ -782,9 +783,7 @@ function PurchasesPage() {
           const supplierName = inv.suppliers?.name ?? "—";
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground">
-                {supplierName.slice(0, 1).toUpperCase()}
-              </span>
+              <PartyAvatar name={supplierName} className="size-7 text-[10px]" />
               <div className="min-w-0">
                 <span className="block truncate text-xs font-medium text-foreground">
                   {supplierName}
@@ -1364,9 +1363,7 @@ function PurchasesPage() {
                             {/* Supplier */}
                             <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                               <div className="flex min-w-0 items-center gap-1.5">
-                                <div className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold">
-                                  {supplierName.slice(0, 1).toUpperCase()}
-                                </div>
+                                <PartyAvatar name={supplierName} className="size-6 text-[10px]" />
                                 <div className="min-w-0">
                                   <div className="truncate font-medium text-foreground">
                                     {supplierName}

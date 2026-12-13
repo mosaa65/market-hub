@@ -101,6 +101,7 @@ import {
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 
 export const Route = createFileRoute("/_app/sales")({
   validateSearch: (
@@ -1293,15 +1294,13 @@ export function SalesPage() {
           const { name, isCash, isLinked } = party(inv);
           return (
             <div className="flex items-center gap-2 py-0.5">
-              <span
-                className={
-                  isCash
-                    ? "grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary"
-                    : "grid size-7 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold text-muted-foreground"
-                }
-              >
-                {isCash ? <ShoppingBag className="size-3.5" /> : name.slice(0, 1).toUpperCase()}
-              </span>
+              {isCash ? (
+                <span className="grid size-7 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-[10px] font-bold text-primary">
+                  <ShoppingBag className="size-3.5" />
+                </span>
+              ) : (
+                <PartyAvatar name={name} className="size-7 text-[10px]" />
+              )}
               <div className="min-w-0">
                 <span
                   className={`block truncate text-xs ${isLinked ? "font-medium text-foreground" : "font-medium italic text-muted-foreground"}`}
@@ -1874,19 +1873,13 @@ export function SalesPage() {
                   {/* Customer */}
                   <div className="mt-3 border-t border-border/60 pt-2.5 text-xs">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <div
-                        className={
-                          isCash
-                            ? "grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary"
-                            : "grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[10px] font-bold"
-                        }
-                      >
-                        {isCash ? (
+                      {isCash ? (
+                        <div className="grid size-6 shrink-0 place-items-center rounded-full border border-primary/25 bg-primary/10 text-primary">
                           <ShoppingBag className="size-3" />
-                        ) : (
-                          customerName.slice(0, 1).toUpperCase()
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <PartyAvatar name={customerName} className="size-6 text-[10px]" />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1 truncate font-medium text-foreground">
                           <span className="truncate">{customerName}</span>
