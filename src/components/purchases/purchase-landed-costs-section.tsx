@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { PaymentMethodSelect } from "@/components/ui/payment-method/payment-method-select";
+import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { money } from "@/lib/format";
 import { toSystemDigits } from "@/lib/format-preferences";
 import { Button } from "@/components/ui/button";
@@ -45,7 +47,13 @@ export interface LandedCostDraftItem {
   supplierId?: string;
   amount: number | string;
   taxRate: number;
+  /**
+   * نوع التسوية الذي يفهمه الخادم: `cash` يُرحَّل على الصندوق، `bank` على
+   * البنك/المحفظة المختارة. `credit` يبقى فقط لبنود قديمة سُجّلت آجلًا.
+   */
   paymentMethod: "credit" | "cash" | "bank";
+  /** المعرّف الكتالوجي لطريقة الدفع المختارة من المنتقي الموحد (cash, kuraimi_bank, jaib…). */
+  paymentMethodId?: string | null;
   cashboxId?: string | null;
   bankAccountId?: string | null;
   paymentReference?: string | null;
@@ -77,6 +85,13 @@ export interface PurchaseLandedCostsSectionProps {
   onBackToItems: () => void;
 }
 
+/** تحويل قيمة طريقة الدفع من الكتالوج إلى نوع التسوية الذي يرحّله الخادم. */
+function toLandedCostSettlement(legacyValue?: string | null): LandedCostDraftItem["paymentMethod"] {
+  if (legacyValue === "credit") return "credit";
+  if (!legacyValue || legacyValue === "cash") return "cash";
+  return "bank";
+}
+
 export function PurchaseLandedCostsSection({
   isRtl,
   costTypes,
@@ -90,6 +105,15 @@ export function PurchaseLandedCostsSection({
   onSplitMethodChange,
   onBackToItems,
 }: PurchaseLandedCostsSectionProps) {
+  // طرق الدفع المفعّلة لقسم المشتريات (نفس مصدر المنتقي الموحد في الفاتورة).
+  // الشيكات مستبعدة لأن بند التكلفة لا يحمل بيانات الشيك.
+  const { methods: allPaymentMethods, isLoading: paymentMethodsLoading } =
+    usePaymentMethodsForContext("purchases", { includeCredit: true });
+  const paymentMethods = React.useMemo(
+    () => allPaymentMethods.filter((m) => m.legacyValue !== "cheque"),
+    [allPaymentMethods],
+  );
+
   // حساب إجمالي تكاليف الشراء
   const totalLandedCost = React.useMemo(() => {
     return costs.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
@@ -331,7 +355,7 @@ export function PurchaseLandedCostsSection({
               >
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-center">
                   {/* نوع التكلفة */}
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "نوع التكلفة" : "Cost Type"}
                     </label>
@@ -374,7 +398,7 @@ export function PurchaseLandedCostsSection({
                   </div>
 
                   {/* البيان / الوصف */}
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-3">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "البيان / الوصف" : "Description"}
                     </label>
@@ -388,8 +412,49 @@ export function PurchaseLandedCostsSection({
                     />
                   </div>
 
+                  {/* طريقة الدفع لهذا البند (المنتقي الموحد) */}
+                  <div className="sm:col-span-3">
+                    <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
+                      {isRtl ? "طريقة الدفع" : "Payment Method"}
+                    </label>
+                    <PaymentMethodSelect
+                      context="purchases"
+                      methods={paymentMethods}
+                      loading={paymentMethodsLoading}
+                      // البنود القديمة المسجلة آجلًا تبقى ظاهرة كما هي، والجديدة بلا آجل.
+                      includeCredit={cost.paymentMethod === "credit"}
+                      value={
+                        cost.paymentMethodId ||
+                        (cost.paymentMethod === "bank" ? "bank_transfer" : cost.paymentMethod)
+                      }
+                      onChange={(method) =>
+                        onUpdateCost(index, {
+                          paymentMethodId: method.id,
+                          paymentMethod: toLandedCostSettlement(method.legacyValue),
+                        })
+                      }
+                      settlement={{
+                        method:
+                          cost.paymentMethod === "bank" ? "bank_transfer" : cost.paymentMethod,
+                        paymentMethodId: cost.paymentMethodId ?? null,
+                        cashboxId: cost.cashboxId ?? null,
+                        bankAccountId: cost.bankAccountId ?? null,
+                        reference: cost.paymentReference ?? "",
+                      }}
+                      onSettlementChange={(next) =>
+                        onUpdateCost(index, {
+                          paymentMethodId: next.paymentMethodId ?? cost.paymentMethodId ?? null,
+                          paymentMethod: toLandedCostSettlement(next.method),
+                          cashboxId: next.cashboxId ?? null,
+                          bankAccountId: next.bankAccountId ?? null,
+                          paymentReference: next.reference?.trim() ? next.reference : null,
+                        })
+                      }
+                    />
+                  </div>
+
                   {/* المبلغ وزر الحذف */}
-                  <div className="sm:col-span-4 flex items-end gap-2">
+                  <div className="sm:col-span-3 flex items-end gap-2">
                     <div className="flex-1 min-w-0">
                       <label className="mb-1 block text-[11px] font-bold text-amber-700 dark:text-amber-400">
                         {isRtl ? "المبلغ (ر.ي)" : "Amount"}
@@ -413,7 +478,6 @@ export function PurchaseLandedCostsSection({
                     </button>
                   </div>
                 </div>
-
               </div>
             );
           })}

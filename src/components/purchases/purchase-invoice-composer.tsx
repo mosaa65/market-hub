@@ -636,6 +636,7 @@ export function PurchaseInvoiceComposer({
             amount: String(cost.amount),
             taxRate: Number(cost.taxRate || 0),
             paymentMethod: pm,
+            paymentMethodId: null,
             cashboxId: cost.cashboxId,
             bankAccountId: cost.bankAccountId,
             paymentReference: cost.paymentReference,
