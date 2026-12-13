@@ -184,12 +184,15 @@ export class CatalogService {
         ],
       );
 
-      // Best-effort audit log
+      // سجل تدقيق مستقل عن سجل النسخ الاحتياطي؛ backup_logs مخصص لملفات النسخ
+      // ويفرض storage_type وfile_name وأنواع عمليات محددة.
       try {
         await tx.query(
-          `INSERT INTO public.backup_logs (action_type, status, metadata)
-           VALUES ('settings', 'success', $1::jsonb)`,
+          `INSERT INTO public.audit_logs
+             (actor_id, action, entity_type, payload)
+           VALUES ($1::uuid, 'document_numbering.updated', 'document_numbering', $2::jsonb)`,
           [
+            session.userId,
             JSON.stringify({
               message: `Document numbering updated: ${input.documentType}`,
               document_type: input.documentType,
@@ -253,12 +256,16 @@ export class CatalogService {
         );
       }
 
-      // Best-effort audit log
+      // سجل تدقيق مستقل عن سجل النسخ الاحتياطي. لا يجوز استخدام backup_logs
+      // لتسجيل تغييرات الإعدادات لأنه يفرض storage_type وfile_name ويقبل
+      // أنواع عمليات النسخ فقط.
       try {
         await tx.query(
-          `INSERT INTO public.backup_logs (action_type, status, metadata)
-           VALUES ('settings', 'success', $1::jsonb)`,
+          `INSERT INTO public.audit_logs
+             (actor_id, action, entity_type, payload)
+           VALUES ($1::uuid, 'company.milling_mode.updated', 'company_settings', $2::jsonb)`,
           [
+            session.userId,
             JSON.stringify({
               message: `Facility milling mode updated to: ${mode}`,
               milling_mode: mode,
