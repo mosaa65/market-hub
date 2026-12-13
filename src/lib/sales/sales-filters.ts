@@ -1,10 +1,17 @@
 import type { DataTableSort } from "@/components/ui/data-table";
 import type { FilterValues } from "@/components/ui/table-toolbar";
+import {
+  resolveInvoiceStatusBreakdown,
+  type LinkedReturnSummaryRow,
+} from "@/lib/invoices/invoice-status";
 import { isSplitPaymentValue, paymentMethodLabel } from "@/lib/payments/payment-methods";
 
-export type SalesStatusTab = "all" | "cash" | "paid" | "partial" | "unpaid" | "cancelled";
+export type SalesStatusTab =
+  "all" | "cash" | "paid" | "partial" | "unpaid" | "partial_return" | "returned" | "cancelled";
 
 export type SalesDisplayStatus = "draft" | "cancelled" | "returned" | "paid" | "partial" | "unpaid";
+
+export type SalesStatusFilter = SalesDisplayStatus | "partial_return";
 
 export interface SalesSummaryRow {
   id: string;
@@ -13,6 +20,7 @@ export interface SalesSummaryRow {
   total: number | string | null;
   paid: number | string | null;
   customer_id: string | null;
+  sales_returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
 }
 
 export interface SalesFilterableInvoice {
@@ -27,6 +35,7 @@ export interface SalesFilterableInvoice {
   created_at: string;
   customer_id: string | null;
   warehouse_id: string | null;
+  sales_returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
   customers?: {
     id?: string;
     name: string;
@@ -39,11 +48,13 @@ export interface SalesMetricsSummary {
   totalRevenue: number;
   totalPaid: number;
   totalPending: number;
+  totalReturns: number;
   totalCount: number;
   paidCount: number;
   partialCount: number;
   unpaidCount: number;
   cancelledCount: number;
+  partialReturnCount: number;
   returnedCount: number;
   draftCount: number;
   cashCount: number;
@@ -54,52 +65,61 @@ export interface SalesSummaryPartitions {
   metrics: SalesMetricsSummary;
   partialIds: string[];
   paidIds: string[];
+  unpaidIds: string[];
+  partialReturnIds: string[];
+  returnedIds: string[];
 }
 
 const VALID_DISPLAY_STATUSES = new Set<string>([
   "draft",
   "cancelled",
   "returned",
+  "partial_return",
   "paid",
   "partial",
   "unpaid",
 ]);
 
-export function isSalesDisplayStatus(value: string): value is SalesDisplayStatus {
+export function isSalesDisplayStatus(value: string): value is SalesStatusFilter {
   return VALID_DISPLAY_STATUSES.has(value);
 }
 
 /**
  * Resolves the effective display/filter status for a sales invoice.
- *
- * `sales_invoices.status` stores document lifecycle ('draft' | 'confirmed' | 'cancelled' | 'returned'),
- * whereas settlement state ('paid' | 'partial' | 'unpaid') depends on `paid` vs `total` (and `payment_status`).
- * Matching Postgres `derive_payment_status(paid, total)` avoids false zeros when `status` is `'confirmed'`
- * or when `payment_status` was left at the `'unpaid'` column default on insert.
+ * Delegates to the unified `resolveInvoiceStatusBreakdown` so payment status
+ * and return status never contradict each other.
  */
 export function resolveSalesDisplayStatus(inv: {
   status?: string | null;
   payment_status?: string | null;
   total?: number | string | null;
   paid?: number | string | null;
+  sales_returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
 }): SalesDisplayStatus {
-  if (inv.status === "cancelled") return "cancelled";
-  if (inv.status === "returned") return "returned";
-  if (inv.status === "draft") return "draft";
+  const breakdown = resolveInvoiceStatusBreakdown({
+    status: inv.status,
+    payment_status: inv.payment_status,
+    total: inv.total,
+    paid: inv.paid,
+    returns: inv.sales_returns,
+  });
+  return breakdown.legacyDisplayStatus;
+}
 
-  const total = Number(inv.total) || 0;
-  const paid = Number(inv.paid) || 0;
-
-  if (total > 0 && paid >= total - 0.005) return "paid";
-  if (paid > 0.005) return "partial";
-
-  if (inv.status === "paid" || inv.payment_status === "paid" || inv.payment_status === "overpaid") {
-    return "paid";
-  }
-  if (inv.status === "partial" || inv.payment_status === "partial") {
-    return "partial";
-  }
-  return "unpaid";
+export function resolveSalesStatusBreakdown(inv: {
+  status?: string | null;
+  payment_status?: string | null;
+  total?: number | string | null;
+  paid?: number | string | null;
+  sales_returns?: readonly LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
+}) {
+  return resolveInvoiceStatusBreakdown({
+    status: inv.status,
+    payment_status: inv.payment_status,
+    total: inv.total,
+    paid: inv.paid,
+    returns: inv.sales_returns,
+  });
 }
 
 export function isCashPartyInvoice(
@@ -166,7 +186,7 @@ export function sanitizePostgrestSearch(raw: string): string {
 export function getEffectiveSalesStatus(
   statusTab: SalesStatusTab,
   toolbarStatus?: unknown,
-): SalesDisplayStatus | undefined {
+): SalesStatusFilter | undefined {
   if (typeof toolbarStatus === "string" && isSalesDisplayStatus(toolbarStatus)) {
     return toolbarStatus;
   }
@@ -174,6 +194,8 @@ export function getEffectiveSalesStatus(
     statusTab === "paid" ||
     statusTab === "partial" ||
     statusTab === "unpaid" ||
+    statusTab === "partial_return" ||
+    statusTab === "returned" ||
     statusTab === "cancelled"
   ) {
     return statusTab;
@@ -197,11 +219,13 @@ export function nextStatusTabOnFiltersChange(
     nextStatus === "paid" ||
     nextStatus === "partial" ||
     nextStatus === "unpaid" ||
+    nextStatus === "partial_return" ||
+    nextStatus === "returned" ||
     nextStatus === "cancelled"
   ) {
     return nextStatus;
   }
-  if (nextStatus === "returned" || nextStatus === "draft") {
+  if (nextStatus === "draft") {
     return "all";
   }
   if (prevTab !== "all" && prevTab !== "cash") {
@@ -230,10 +254,12 @@ export function computeSalesSummaryAndPartitions(
   let totalRevenue = 0;
   let totalPaid = 0;
   let totalPending = 0;
+  let totalReturns = 0;
   let paidCount = 0;
   let partialCount = 0;
   let unpaidCount = 0;
   let cancelledCount = 0;
+  let partialReturnCount = 0;
   let returnedCount = 0;
   let draftCount = 0;
   let cashCount = 0;
@@ -241,35 +267,53 @@ export function computeSalesSummaryAndPartitions(
 
   const partialIds: string[] = [];
   const paidIds: string[] = [];
+  const unpaidIds: string[] = [];
+  const partialReturnIds: string[] = [];
+  const returnedIds: string[] = [];
 
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const tot = Number(r.total) || 0;
     const pd = Number(r.paid) || 0;
-    const displayStatus = resolveSalesDisplayStatus(r);
+    const breakdown = resolveInvoiceStatusBreakdown({
+      status: r.status,
+      payment_status: r.payment_status,
+      total: r.total,
+      paid: r.paid,
+      returns: r.sales_returns,
+    });
+    const { documentStatus, paymentStatus } = breakdown;
 
-    if (displayStatus !== "cancelled" && displayStatus !== "draft") {
+    if (documentStatus !== "cancelled" && documentStatus !== "draft") {
       totalRevenue += tot;
       totalPaid += pd;
-      if (displayStatus !== "returned") {
-        totalPending += Math.max(0, tot - pd);
+      totalReturns += breakdown.returnsTotal;
+      if (documentStatus !== "fully_returned") {
+        totalPending += breakdown.financials.remainingDue;
       }
       activeCount++;
     }
 
-    if (displayStatus === "paid") {
+    if (documentStatus === "partial_return") {
+      partialReturnCount++;
+      partialReturnIds.push(r.id);
+    } else if (documentStatus === "fully_returned") {
+      returnedCount++;
+      returnedIds.push(r.id);
+    }
+
+    if (paymentStatus === "paid") {
       paidCount++;
       paidIds.push(r.id);
-    } else if (displayStatus === "partial") {
+    } else if (paymentStatus === "partial") {
       partialCount++;
       partialIds.push(r.id);
-    } else if (displayStatus === "unpaid") {
+    } else if (paymentStatus === "unpaid") {
       unpaidCount++;
-    } else if (displayStatus === "cancelled") {
+      unpaidIds.push(r.id);
+    } else if (documentStatus === "cancelled") {
       cancelledCount++;
-    } else if (displayStatus === "returned") {
-      returnedCount++;
-    } else if (displayStatus === "draft") {
+    } else if (documentStatus === "draft") {
       draftCount++;
     }
 
@@ -283,11 +327,13 @@ export function computeSalesSummaryAndPartitions(
       totalRevenue,
       totalPaid,
       totalPending,
+      totalReturns,
       totalCount: rows.length,
       paidCount,
       partialCount,
       unpaidCount,
       cancelledCount,
+      partialReturnCount,
       returnedCount,
       draftCount,
       cashCount,
@@ -295,6 +341,9 @@ export function computeSalesSummaryAndPartitions(
     },
     partialIds,
     paidIds,
+    unpaidIds,
+    partialReturnIds,
+    returnedIds,
   };
 }
 
@@ -352,6 +401,8 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
     isCash: boolean;
     partyName: string;
     displayStatus: SalesDisplayStatus;
+    documentStatus: string;
+    paymentStatus: string;
     pmText: string;
   }
 
@@ -365,8 +416,24 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
     const isCash = isCashPartyInvoice(r, cashCustomerIds);
     if (requireCashParty && !isCash) continue;
 
-    const displayStatus = resolveSalesDisplayStatus(r);
-    if (effectiveStatus && displayStatus !== effectiveStatus) continue;
+    const breakdown = resolveInvoiceStatusBreakdown({
+      status: r.status,
+      payment_status: r.payment_status,
+      total: r.total,
+      paid: r.paid,
+      returns: r.sales_returns,
+    });
+    const displayStatus = breakdown.legacyDisplayStatus;
+
+    if (effectiveStatus) {
+      if (effectiveStatus === "partial_return") {
+        if (breakdown.documentStatus !== "partial_return") continue;
+      } else if (effectiveStatus === "returned") {
+        if (breakdown.documentStatus !== "fully_returned") continue;
+      } else if (displayStatus !== effectiveStatus) {
+        continue;
+      }
+    }
 
     if (activeWh && r.warehouse_id !== activeWh) continue;
 
@@ -407,10 +474,12 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
       timeMs,
       total,
       paid,
-      remaining: Math.max(0, total - paid),
+      remaining: breakdown.financials.remainingDue,
       isCash,
       partyName,
       displayStatus,
+      documentStatus: breakdown.documentStatus,
+      paymentStatus: breakdown.paymentStatus,
       pmText:
         sort?.key === "payment_method"
           ? paymentMethodLabel(
@@ -435,6 +504,10 @@ export function filterAndSortSalesInvoices<T extends SalesFilterableInvoice>(
           return a.partyName.localeCompare(b.partyName, "ar") * dir;
         case "payment_method":
           return a.pmText.localeCompare(b.pmText, "ar") * dir;
+        case "document_status":
+          return a.documentStatus.localeCompare(b.documentStatus) * dir;
+        case "payment_status":
+          return a.paymentStatus.localeCompare(b.paymentStatus) * dir;
         case "status":
           return a.displayStatus.localeCompare(b.displayStatus) * dir;
         case "created_at":

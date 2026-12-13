@@ -181,11 +181,13 @@ const EMPTY_SUMMARY_PARTITIONS: SalesSummaryPartitions = {
     totalRevenue: 0,
     totalPaid: 0,
     totalPending: 0,
+    totalReturns: 0,
     totalCount: 0,
     paidCount: 0,
     partialCount: 0,
     unpaidCount: 0,
     cancelledCount: 0,
+    partialReturnCount: 0,
     returnedCount: 0,
     draftCount: 0,
     cashCount: 0,
@@ -193,6 +195,9 @@ const EMPTY_SUMMARY_PARTITIONS: SalesSummaryPartitions = {
   },
   partialIds: [],
   paidIds: [],
+  unpaidIds: [],
+  partialReturnIds: [],
+  returnedIds: [],
 };
 
 function chunkIds(ids: readonly string[], size: number): string[][] {

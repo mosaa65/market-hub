@@ -133,7 +133,8 @@ assert.deepEqual(nextFiltersOnStatusTabChange({ status: "paid", warehouse_id: "w
   warehouse_id: "w1",
 });
 assert.equal(nextStatusTabOnFiltersChange("paid", { status: "unpaid" }), "unpaid");
-assert.equal(nextStatusTabOnFiltersChange("paid", { status: "returned" }), "all");
+assert.equal(nextStatusTabOnFiltersChange("paid", { status: "returned" }), "returned");
+assert.equal(nextStatusTabOnFiltersChange("paid", { status: "draft" }), "all");
 assert.equal(nextStatusTabOnFiltersChange("cash", { warehouse_id: "w1" }), "cash");
 assert.equal(nextStatusTabOnFiltersChange("paid", { warehouse_id: "w1" }), "all");
 assert.equal(
@@ -259,5 +260,97 @@ assert.deepEqual(
   }).map((r) => r.id),
   ["c", "a", "b"],
 );
+
+// 7. Partial return vs partial payment separation
+const mixedReturnInvoices: SalesFilterableInvoice[] = [
+  {
+    id: "pr-unpaid",
+    invoice_number: "INV-PR1",
+    status: "confirmed",
+    payment_status: "partial",
+    total: 500,
+    paid: 200, // debt reduction from return of 200 (0 cash paid)
+    payment_method: "credit",
+    note: null,
+    created_at: new Date(2026, 2, 13, 10, 0, 0).toISOString(),
+    customer_id: creditId,
+    warehouse_id: "w1",
+    sales_returns: [{ id: "ret-1", total: 200 }],
+  },
+  {
+    id: "pr-partial",
+    invoice_number: "INV-PR2",
+    status: "confirmed",
+    payment_status: "partial",
+    total: 500,
+    paid: 350, // 150 cash paid + 200 return
+    payment_method: "cash",
+    note: null,
+    created_at: new Date(2026, 2, 13, 11, 0, 0).toISOString(),
+    customer_id: creditId,
+    warehouse_id: "w1",
+    sales_returns: [{ id: "ret-2", total: 200 }],
+  },
+  {
+    id: "full-ret",
+    invoice_number: "INV-FR1",
+    status: "returned",
+    payment_status: "paid",
+    total: 400,
+    paid: 400,
+    payment_method: "cash",
+    note: null,
+    created_at: new Date(2026, 2, 13, 12, 0, 0).toISOString(),
+    customer_id: creditId,
+    warehouse_id: "w1",
+    sales_returns: [{ id: "ret-3", total: 400 }],
+  },
+];
+
+const mixedSummary = computeSalesSummaryAndPartitions(mixedReturnInvoices, cashSet);
+assert.equal(mixedSummary.metrics.partialReturnCount, 2);
+assert.equal(mixedSummary.metrics.returnedCount, 1);
+assert.equal(mixedSummary.metrics.unpaidCount, 1);
+assert.equal(mixedSummary.metrics.partialCount, 1);
+assert.deepEqual(mixedSummary.partialReturnIds, ["pr-unpaid", "pr-partial"]);
+assert.deepEqual(mixedSummary.returnedIds, ["full-ret"]);
+assert.deepEqual(mixedSummary.unpaidIds, ["pr-unpaid"]);
+assert.deepEqual(mixedSummary.partialIds, ["pr-partial"]);
+
+// 'partial_return' filter is independent and does not get mixed into 'partial' payment filter
+assert.deepEqual(
+  filterAndSortSalesInvoices(mixedReturnInvoices, {
+    statusTab: "partial_return",
+    filters: {},
+    search: "",
+    sortKey: "date_desc",
+    sort: null,
+  }).map((r) => r.id),
+  ["pr-partial", "pr-unpaid"],
+);
+assert.deepEqual(
+  filterAndSortSalesInvoices(mixedReturnInvoices, {
+    statusTab: "partial",
+    filters: {},
+    search: "",
+    sortKey: "date_desc",
+    sort: null,
+  }).map((r) => r.id),
+  ["pr-partial"],
+);
+assert.deepEqual(
+  filterAndSortSalesInvoices(mixedReturnInvoices, {
+    statusTab: "returned",
+    filters: {},
+    search: "",
+    sortKey: "date_desc",
+    sort: null,
+  }).map((r) => r.id),
+  ["full-ret"],
+);
+assert.equal(getEffectiveSalesStatus("partial_return", undefined), "partial_return");
+assert.equal(getEffectiveSalesStatus("returned", undefined), "returned");
+assert.equal(nextStatusTabOnFiltersChange("all", { status: "partial_return" }), "partial_return");
+assert.equal(nextStatusTabOnFiltersChange("all", { status: "returned" }), "returned");
 
 console.log("sales-filters.test.ts: all assertions passed");
