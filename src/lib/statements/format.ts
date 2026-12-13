@@ -5,7 +5,7 @@
  */
 
 import { money } from "@/lib/format";
-import { formatFormalDateTime } from "@/lib/format-preferences";
+import { formatFormalDateTime, formatSystemNumber } from "@/lib/format-preferences";
 import { paymentMethodLabel as cataloguePaymentMethodLabel } from "@/lib/payments/payment-methods";
 import { kindLabel } from "./engine";
 import type {
@@ -28,23 +28,15 @@ export function esc(value: unknown): string {
 /** تنسيق مبلغ مع رمز العملة */
 export function fmtMoney(value: number, symbol?: string): string {
   if (symbol) {
-    const base = new Intl.NumberFormat("ar-YE", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Number(value || 0));
-    return `${base} ${symbol}`;
+    const amount = formatSystemNumber(Number(value || 0), { decimals: 2 });
+    return `${amount} ${symbol}`;
   }
   return money(Number(value || 0));
 }
 
 /** مبلغ بلا رمز — للأعمدة المالية داخل الجداول */
 export function fmtAmount(value: number): string {
-  return stripArabicLetterMark(
-    new Intl.NumberFormat("ar-YE", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Number(value || 0)),
-  );
+  return stripArabicLetterMark(formatSystemNumber(Number(value || 0), { decimals: 2 }));
 }
 
 /**
