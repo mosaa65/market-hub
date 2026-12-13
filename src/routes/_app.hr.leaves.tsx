@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { formatFormalDate } from "@/lib/format-preferences";
 import { useHrLeaveMutations, useHrLeaveRequests, useHrLeaveTypes } from "@/hooks/use-hr-leave";
+import { EmployeePicker } from "@/components/hr/employee-picker";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import type { HrLeaveRequest, LeaveStatus } from "@/lib/hr/types";
 import { LeaveBalancesTab } from "@/components/hr/leave-balances-tab";
@@ -287,18 +288,12 @@ function LeavesPage() {
         <FormSection title={t("hr.leaves.title")}>
           <FormGrid cols={2}>
             <FormField label={t("hr.attendance.employee")} required>
-              <select
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+              <EmployeePicker
+                employees={employees}
                 value={form.employee_id}
-                onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
-              >
-                <option value="">{t("hr.common.none")}</option>
-                {employees.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.full_name_ar} {e.employee_code ? `(${e.employee_code})` : ""}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setForm({ ...form, employee_id: v })}
+                placeholder={t("hr.common.none")}
+              />
             </FormField>
             <FormField label={t("hr.leaves.type")} required>
               <select

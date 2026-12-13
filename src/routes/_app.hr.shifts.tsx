@@ -26,6 +26,7 @@ import {
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import { formatFormalDate } from "@/lib/format-preferences";
 import type { HrShift, HrShiftAssignment } from "@/lib/hr/types";
+import { EmployeePicker } from "@/components/hr/employee-picker";
 
 export const Route = createFileRoute("/_app/hr/shifts")({
   head: () => ({ meta: [{ title: "الورديات — Vortex ERP" }] }),
@@ -398,11 +399,6 @@ function ShiftRosterTab() {
   const [to, setTo] = useState("");
   const [notes, setNotes] = useState("");
 
-  const employeeOptions = useMemo(
-    () => employees.map((e) => ({ id: e.id, label: `${e.employee_code} — ${e.full_name_ar}` })),
-    [employees],
-  );
-
   function openNew() {
     setEmployeeId("");
     setShiftId(shifts.find((s) => s.is_active)?.id ?? "");
@@ -531,18 +527,13 @@ function ShiftRosterTab() {
         <FormSection title={t("hr.roster.title")}>
           <FormGrid cols={2}>
             <FormField label={t("hr.roster.employee")} required>
-              <select
-                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              <EmployeePicker
+                employees={employees}
                 value={employeeId}
-                onChange={(e) => setEmployeeId(e.target.value)}
-              >
-                <option value="">— {t("hr.roster.employee")} —</option>
-                {employeeOptions.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                onChange={setEmployeeId}
+                placeholder={t("hr.roster.employee")}
+                className="w-full"
+              />
             </FormField>
             <FormField label={t("hr.roster.shift")} required>
               <select

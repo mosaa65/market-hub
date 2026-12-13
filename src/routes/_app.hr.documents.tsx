@@ -26,6 +26,7 @@ import { useHrDocumentMutations, useHrDocuments, useHrDocumentTypes } from "@/ho
 import { useHrDocumentTypeMutations } from "@/hooks/use-hr-phase7";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import type { HrEmployeeDocument } from "@/lib/hr/types";
+import { EmployeePicker } from "@/components/hr/employee-picker";
 export const Route = createFileRoute("/_app/hr/documents")({
   head: () => ({ meta: [{ title: "مستندات الموظفين — Vortex ERP" }] }),
   component: () => (
@@ -267,21 +268,12 @@ function DocumentsPage() {
           <FormSection title={t("hr.documents.section_basic")}>
             <FormGrid cols={2}>
               <FormField label={t("hr.documents.employee")} required>
-                <Select
+                <EmployeePicker
+                  employees={employees}
                   value={form.employee_id}
-                  onValueChange={(v) => setForm((f) => ({ ...f, employee_id: v }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("hr.documents.choose_employee")} />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    {employees.map((e) => (
-                      <SelectItem key={e.id} value={e.id}>
-                        {e.full_name_ar} · {e.employee_code ?? "—"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onChange={(employeeId) => setForm((f) => ({ ...f, employee_id: employeeId }))}
+                  placeholder={t("hr.documents.choose_employee")}
+                />
               </FormField>
               <FormField label={t("hr.documents.type")} required>
                 <Select

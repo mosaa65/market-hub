@@ -26,6 +26,7 @@ import { formatFormalDate, formatSystemNumber } from "@/lib/format-preferences";
 import { useHrAssetMutations, useHrAssets } from "@/hooks/use-hr-phase7";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
 import type { AssetStatus, HrEmployeeAsset } from "@/lib/hr/types";
+import { EmployeePicker } from "@/components/hr/employee-picker";
 
 export const Route = createFileRoute("/_app/hr/assets")({
   head: () => ({ meta: [{ title: "العهد والأصول — Vortex ERP" }] }),
@@ -214,21 +215,12 @@ function AssetsPage() {
           <FormSection title={t("hr.assets.section_basic")}>
             <FormGrid cols={2}>
               <FormField label={t("hr.assets.employee")} required>
-                <Select
+                <EmployeePicker
+                  employees={employees}
                   value={form.employee_id}
-                  onValueChange={(v) => setForm((f) => ({ ...f, employee_id: v }))}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("hr.assets.choose_employee")} />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    {employees.map((e) => (
-                      <SelectItem key={e.id} value={e.id}>
-                        {e.full_name_ar} · {e.employee_code ?? "—"}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  onChange={(employeeId) => setForm((f) => ({ ...f, employee_id: employeeId }))}
+                  placeholder={t("hr.assets.choose_employee")}
+                />
               </FormField>
               <FormField label={t("hr.assets.name")} required>
                 <Input

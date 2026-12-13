@@ -17,6 +17,7 @@ import {
   useHrLeaveTypes,
 } from "@/hooks/use-hr-leave";
 import { useHrEmployees } from "@/hooks/use-hr-employees";
+import { EmployeePicker } from "@/components/hr/employee-picker";
 import type { HrLeaveBalance } from "@/lib/hr/types";
 
 /**
@@ -197,18 +198,12 @@ export function LeaveBalancesTab() {
         <FormSection title={t("hr.balances.title")}>
           <FormGrid cols={2}>
             <FormField label={t("hr.attendance.employee")} required span={2}>
-              <select
-                className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm"
+              <EmployeePicker
+                employees={employees}
                 value={form.employee_id}
-                onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
-              >
-                <option value="">{t("hr.common.none")}</option>
-                {employees.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.full_name_ar} {e.employee_code ? `(${e.employee_code})` : ""}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => setForm({ ...form, employee_id: v })}
+                placeholder={t("hr.common.none")}
+              />
             </FormField>
             <FormField label={t("hr.leaves.type")} required>
               <select

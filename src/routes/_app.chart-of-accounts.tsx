@@ -9,6 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Table,
   TableBody,
   TableCell,
@@ -468,6 +476,43 @@ function ChartOfAccountsPage() {
     { key: "SYSTEM", label: "حسابات النظام المحمية", icon: Lock, count: countsByScope.SYSTEM },
   ] as const;
 
+  const typeTriggerLabel =
+    typeFilterItems.find((item) => item.key === typeFilter)?.label ?? "التصنيف المحاسبي";
+  const scopeTriggerLabel =
+    scopeFilterItems.find((item) => item.key === scopeFilter)?.label ?? "طبيعة الحساب والترحيل";
+
+  const renderDropdownItem = (
+    item: (typeof typeFilterItems)[number] | (typeof scopeFilterItems)[number],
+    active: boolean,
+    onClick: () => void,
+  ) => {
+    const Icon = item.icon;
+    return (
+      <DropdownMenuItem
+        key={item.key}
+        onClick={onClick}
+        className={cn(
+          "flex items-center justify-between gap-6 py-1.5 text-xs",
+          active && "bg-primary/10 text-primary font-bold",
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Icon className={cn("size-4 shrink-0", (item as any).color)} />
+          <span className="truncate">{item.label}</span>
+        </span>
+        <Badge
+          variant={active ? "default" : "secondary"}
+          className={cn(
+            "rounded-full px-2 py-0.5 text-[10px] tabular-nums shrink-0",
+            active && "bg-primary text-primary-foreground",
+          )}
+        >
+          {item.count}
+        </Badge>
+      </DropdownMenuItem>
+    );
+  };
+
   return (
     <div
       className="mx-auto w-full max-w-[1600px] space-y-5 p-3 sm:space-y-6 sm:p-5 lg:p-6"
@@ -549,7 +594,7 @@ function ChartOfAccountsPage() {
       {/* Search Header Strip */}
       <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
         <CardContent className="space-y-3 p-3.5 sm:p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
             <div className="min-w-0 flex-1">
               <VortexSearchInput
                 value={searchQuery}
@@ -560,6 +605,67 @@ function ChartOfAccountsPage() {
                 className="h-11 rounded-xl border-border/80 bg-background text-sm shadow-2xs"
                 aria-label="البحث في دليل الحسابات"
               />
+            </div>
+
+            {/* Dropdown Filters: Types + Nature/Posting */}
+            <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      "min-h-10 h-11 gap-2 rounded-xl text-xs font-semibold",
+                      typeFilter !== "ALL" &&
+                        "border-primary/50 bg-primary/10 text-primary hover:bg-primary/15",
+                    )}
+                  >
+                    <Building2 className="size-4 shrink-0" />
+                    <span className="truncate">{typeTriggerLabel}</span>
+                    <Filter className="size-3.5 shrink-0 text-muted-foreground" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64 rounded-xl">
+                  <DropdownMenuLabel className="text-[11px] font-bold">
+                    التصنيفات المحاسبية (الأنواع)
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {typeFilterItems.map((item) =>
+                    renderDropdownItem(item, typeFilter === item.key, () =>
+                      setTypeFilter(item.key as AccountTypeFilter),
+                    ),
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className={cn(
+                      "min-h-10 h-11 gap-2 rounded-xl text-xs font-semibold",
+                      scopeFilter !== "ALL" &&
+                        "border-primary/50 bg-primary/10 text-primary hover:bg-primary/15",
+                    )}
+                  >
+                    <Filter className="size-4 shrink-0" />
+                    <span className="truncate">{scopeTriggerLabel}</span>
+                    <Filter className="size-3.5 shrink-0 text-muted-foreground" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64 rounded-xl">
+                  <DropdownMenuLabel className="text-[11px] font-bold">
+                    طبيعة الحساب والترحيل
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {scopeFilterItems.map((item) =>
+                    renderDropdownItem(item, scopeFilter === item.key, () =>
+                      setScopeFilter(item.key as AccountScopeFilter),
+                    ),
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
 
@@ -591,320 +697,224 @@ function ChartOfAccountsPage() {
         </CardContent>
       </Card>
 
-      {/* Main Layout: 2 Sidebar Filter Lists + Responsive Tree Table */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-4">
-        {/* Elegant Filter Lists (Sidebar) */}
-        <aside className="space-y-4 lg:col-span-1">
-          {/* List 1: Types */}
-          <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
-            <CardHeader className="border-b border-border/60 bg-muted/20 px-4 py-3">
-              <CardTitle className="flex items-center gap-2 text-xs font-bold text-foreground">
-                <Building2 className="size-4 text-primary" />
-                التصنيفات المحاسبية (الأنواع)
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-2">
-              <nav className="space-y-1" aria-label="فلاتر نوع الحساب">
-                {typeFilterItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = typeFilter === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => setTypeFilter(item.key as AccountTypeFilter)}
-                      className={cn(
-                        "w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors",
-                        active
-                          ? "bg-primary/10 text-primary font-bold shadow-2xs ring-1 ring-primary/20"
-                          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                      )}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Icon className={cn("size-4 shrink-0", item.color)} />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                      <Badge
-                        variant={active ? "default" : "secondary"}
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[10px] tabular-nums shrink-0",
-                          active && "bg-primary text-primary-foreground",
-                        )}
-                      >
-                        {item.count}
-                      </Badge>
-                    </button>
-                  );
-                })}
-              </nav>
-            </CardContent>
-          </Card>
-
-          {/* List 2: Nature & Posting Scope */}
-          <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
-            <CardHeader className="border-b border-border/60 bg-muted/20 px-4 py-3">
-              <CardTitle className="flex items-center gap-2 text-xs font-bold text-foreground">
-                <Filter className="size-4 text-primary" />
-                طبيعة الحساب والترحيل
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="p-2">
-              <nav className="space-y-1" aria-label="فلاتر نطاق الحساب">
-                {scopeFilterItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = scopeFilter === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => setScopeFilter(item.key as AccountScopeFilter)}
-                      className={cn(
-                        "w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors",
-                        active
-                          ? "bg-primary/10 text-primary font-bold shadow-2xs ring-1 ring-primary/20"
-                          : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                      )}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Icon className="size-4 shrink-0 text-muted-foreground" />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                      <Badge
-                        variant={active ? "default" : "secondary"}
-                        className={cn(
-                          "rounded-full px-2 py-0.5 text-[10px] tabular-nums shrink-0",
-                          active && "bg-primary text-primary-foreground",
-                        )}
-                      >
-                        {item.count}
-                      </Badge>
-                    </button>
-                  );
-                })}
-              </nav>
-            </CardContent>
-          </Card>
-        </aside>
-
-        {/* Account Tree Table View */}
-        <div className="lg:col-span-3">
-          <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
-            <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3 sm:px-5">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-                  <FolderTree className="size-4.5" />
-                </span>
-                <div className="min-w-0">
-                  <CardTitle className="truncate text-sm font-bold sm:text-base">
-                    شجرة دليل الحسابات
-                  </CardTitle>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    انطواء هرمي تفاعلي، الرمز، التصنيف، وحالة الترحيل والأرصدة
-                  </p>
-                </div>
+      {/* Account Tree Table View (Full Width) */}
+      <div>
+        <Card className="overflow-hidden rounded-2xl border-border/70 shadow-2xs">
+          <CardHeader className="flex flex-row items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                <FolderTree className="size-4.5" />
+              </span>
+              <div className="min-w-0">
+                <CardTitle className="truncate text-sm font-bold sm:text-base">
+                  شجرة دليل الحسابات
+                </CardTitle>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  انطواء هرمي تفاعلي، الرمز، التصنيف، وحالة الترحيل والأرصدة
+                </p>
               </div>
-              <Badge
-                variant="outline"
-                className="shrink-0 rounded-full bg-background px-2.5 py-1 text-[11px] font-semibold tabular-nums"
-              >
-                {filteredAccounts.length} / {totalCount}
-              </Badge>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="w-full overflow-x-auto touch-pan-x [-webkit-overflow-scrolling:touch] overscroll-x-contain">
-                <Table className="min-w-[960px]">
-                  <TableHeader>
-                    <TableRow className="bg-muted/40 hover:bg-muted/40">
-                      <TableHead className="min-w-[320px] px-4">الحساب والتسلسل الهرمي</TableHead>
-                      <TableHead className="min-w-[125px]">التصنيف</TableHead>
-                      <TableHead className="w-[75px] text-center">المستوى</TableHead>
-                      <TableHead className="min-w-[120px]">الترحيل</TableHead>
-                      <TableHead className="min-w-[125px] text-end">إجمالي المدين</TableHead>
-                      <TableHead className="min-w-[125px] text-end">إجمالي الدائن</TableHead>
-                      <TableHead className="min-w-[135px] text-end">الرصيد المحاسبي</TableHead>
-                      <TableHead className="w-[75px] text-center">الأستاذ</TableHead>
+            </div>
+            <Badge
+              variant="outline"
+              className="shrink-0 rounded-full bg-background px-2.5 py-1 text-[11px] font-semibold tabular-nums"
+            >
+              {filteredAccounts.length} / {totalCount}
+            </Badge>
+          </CardHeader>
+          <CardContent className="p-0">
+            <div className="w-full overflow-x-auto touch-pan-x [-webkit-overflow-scrolling:touch] overscroll-x-contain">
+              <Table className="min-w-[960px]">
+                <TableHeader>
+                  <TableRow className="bg-muted/40 hover:bg-muted/40">
+                    <TableHead className="min-w-[320px] px-4">الحساب والتسلسل الهرمي</TableHead>
+                    <TableHead className="min-w-[125px]">التصنيف</TableHead>
+                    <TableHead className="w-[75px] text-center">المستوى</TableHead>
+                    <TableHead className="min-w-[120px]">الترحيل</TableHead>
+                    <TableHead className="min-w-[125px] text-end">إجمالي المدين</TableHead>
+                    <TableHead className="min-w-[125px] text-end">إجمالي الدائن</TableHead>
+                    <TableHead className="min-w-[135px] text-end">الرصيد المحاسبي</TableHead>
+                    <TableHead className="w-[75px] text-center">الأستاذ</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell
+                        colSpan={8}
+                        className="h-36 text-center text-sm text-muted-foreground"
+                      >
+                        <RefreshCw className="mx-auto mb-2 size-5 animate-spin text-primary" />
+                        جاري تحميل شجرة الحسابات…
+                      </TableCell>
                     </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {loading ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={8}
-                          className="h-36 text-center text-sm text-muted-foreground"
-                        >
-                          <RefreshCw className="mx-auto mb-2 size-5 animate-spin text-primary" />
-                          جاري تحميل شجرة الحسابات…
-                        </TableCell>
-                      </TableRow>
-                    ) : filteredAccounts.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className="h-44 text-center">
-                          <div className="mx-auto flex max-w-sm flex-col items-center gap-2 text-muted-foreground">
-                            <span className="grid size-11 place-items-center rounded-full bg-muted">
-                              <Search className="size-5" />
-                            </span>
-                            <p className="font-semibold text-foreground">لا توجد حسابات مطابقة</p>
-                            <p className="text-xs">
-                              جرّب جزءاً من الاسم أو الرمز، أو خفف الفلاتر المختارة.
-                            </p>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="mt-1 rounded-xl"
-                              onClick={clearFilters}
-                            >
-                              عرض جميع الحسابات
-                            </Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      filteredAccounts.map((a) => {
-                        const isCollapsed = collapsedNodes[a.code];
-                        const hasChildren = a.children_count > 0 || !a.is_postable;
-                        const indentPx = Math.min((a.level - 1) * 22, 110);
-
-                        return (
-                          <TableRow
-                            key={a.id}
-                            className={cn(
-                              "group border-b border-border/50 transition-colors hover:bg-primary/[0.035]",
-                              !a.is_postable && "bg-muted/15 font-semibold",
-                              a.level === 1 && "bg-muted/30 font-bold",
-                            )}
+                  ) : filteredAccounts.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={8} className="h-44 text-center">
+                        <div className="mx-auto flex max-w-sm flex-col items-center gap-2 text-muted-foreground">
+                          <span className="grid size-11 place-items-center rounded-full bg-muted">
+                            <Search className="size-5" />
+                          </span>
+                          <p className="font-semibold text-foreground">لا توجد حسابات مطابقة</p>
+                          <p className="text-xs">
+                            جرّب جزءاً من الاسم أو الرمز، أو خفف الفلاتر المختارة.
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="mt-1 rounded-xl"
+                            onClick={clearFilters}
                           >
-                            <TableCell className="px-4 py-2.5">
-                              <div
-                                className="flex min-w-0 items-center gap-2"
-                                style={{ paddingRight: `${indentPx}px` }}
-                              >
-                                {hasChildren ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleCollapse(a.code)}
-                                    className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                                    aria-label={isCollapsed ? "توسيع الحساب" : "طي الحساب"}
-                                  >
-                                    {isCollapsed ? (
-                                      <ChevronRight className="size-4" />
-                                    ) : (
-                                      <ChevronDown className="size-4" />
-                                    )}
-                                  </button>
-                                ) : (
-                                  <span className="w-7 shrink-0 text-center text-muted-foreground/40">
-                                    •
-                                  </span>
+                            عرض جميع الحسابات
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ) : (
+                    filteredAccounts.map((a) => {
+                      const isCollapsed = collapsedNodes[a.code];
+                      const hasChildren = a.children_count > 0 || !a.is_postable;
+                      const indentPx = Math.min((a.level - 1) * 22, 110);
+
+                      return (
+                        <TableRow
+                          key={a.id}
+                          className={cn(
+                            "group border-b border-border/50 transition-colors hover:bg-primary/[0.035]",
+                            !a.is_postable && "bg-muted/15 font-semibold",
+                            a.level === 1 && "bg-muted/30 font-bold",
+                          )}
+                        >
+                          <TableCell className="px-4 py-2.5">
+                            <div
+                              className="flex min-w-0 items-center gap-2"
+                              style={{ paddingRight: `${indentPx}px` }}
+                            >
+                              {hasChildren ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleCollapse(a.code)}
+                                  className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                                  aria-label={isCollapsed ? "توسيع الحساب" : "طي الحساب"}
+                                >
+                                  {isCollapsed ? (
+                                    <ChevronRight className="size-4" />
+                                  ) : (
+                                    <ChevronDown className="size-4" />
+                                  )}
+                                </button>
+                              ) : (
+                                <span className="w-7 shrink-0 text-center text-muted-foreground/40">
+                                  •
+                                </span>
+                              )}
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums",
+                                  a.level === 1
+                                    ? "border-primary/40 bg-primary/15 text-primary"
+                                    : "border-border/70 bg-surface-2 text-foreground",
                                 )}
+                              >
+                                {a.code}
+                              </span>
+                              <div className="min-w-0 flex-1">
                                 <span
                                   className={cn(
-                                    "shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums",
+                                    "block truncate text-xs",
                                     a.level === 1
-                                      ? "border-primary/40 bg-primary/15 text-primary"
-                                      : "border-border/70 bg-surface-2 text-foreground",
+                                      ? "text-sm font-extrabold text-foreground"
+                                      : a.is_postable
+                                        ? "font-medium text-foreground"
+                                        : "font-bold text-foreground",
                                   )}
+                                  title={a.name_ar}
                                 >
-                                  {a.code}
+                                  {a.name_ar}
                                 </span>
-                                <div className="min-w-0 flex-1">
-                                  <span
-                                    className={cn(
-                                      "block truncate text-xs",
-                                      a.level === 1
-                                        ? "text-sm font-extrabold text-foreground"
-                                        : a.is_postable
-                                          ? "font-medium text-foreground"
-                                          : "font-bold text-foreground",
-                                    )}
-                                    title={a.name_ar}
-                                  >
-                                    {a.name_ar}
-                                  </span>
-                                  {a.parent_code && a.level > 1 && (
-                                    <span className="block truncate font-mono text-[10px] text-muted-foreground/75">
-                                      تابع لـ {a.parent_code}
-                                    </span>
-                                  )}
-                                </div>
-                                {a.children_count > 0 && (
-                                  <Badge
-                                    variant="secondary"
-                                    className="shrink-0 rounded-full px-2 py-0.5 text-[10px] tabular-nums font-semibold"
-                                  >
-                                    {a.children_count} فرعي
-                                  </Badge>
-                                )}
-                                {a.is_system && (
-                                  <span
-                                    title="حساب نظام محمي"
-                                    className="grid size-6 shrink-0 place-items-center rounded-md bg-blue-500/10 text-blue-600"
-                                  >
-                                    <Lock className="size-3" />
+                                {a.parent_code && a.level > 1 && (
+                                  <span className="block truncate font-mono text-[10px] text-muted-foreground/75">
+                                    تابع لـ {a.parent_code}
                                   </span>
                                 )}
                               </div>
-                            </TableCell>
-                            <TableCell>{getTypeBadge(a.account_type)}</TableCell>
-                            <TableCell className="text-center">
-                              <Badge
-                                variant="outline"
-                                className="rounded-md text-[10px] tabular-nums font-semibold"
-                              >
-                                {a.level}
-                              </Badge>
-                            </TableCell>
-                            <TableCell>
-                              {a.is_postable ? (
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
-                                  <CheckCircle2 className="size-3.5" />
-                                  قابل للقيد
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
-                                  <ShieldAlert className="size-3.5" />
-                                  تجميعي
-                                </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
-                              {a.total_debit > 0 ? money(a.total_debit) : "—"}
-                            </TableCell>
-                            <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
-                              {a.total_credit > 0 ? money(a.total_credit) : "—"}
-                            </TableCell>
-                            <TableCell className="text-end font-mono text-xs font-bold tabular-nums text-foreground">
-                              {a.current_balance !== 0 ? money(a.current_balance) : "0.00"}
-                            </TableCell>
-                            <TableCell className="text-center">
-                              {a.is_postable && (
-                                <Link
-                                  to="/general-ledger"
-                                  search={{ accountCode: a.code } as any}
-                                  className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-                                  title="عرض حركة الحساب في الأستاذ العام"
-                                  aria-label={`فتح الأستاذ العام للحساب ${a.code}`}
+                              {a.children_count > 0 && (
+                                <Badge
+                                  variant="secondary"
+                                  className="shrink-0 rounded-full px-2 py-0.5 text-[10px] tabular-nums font-semibold"
                                 >
-                                  <FileText className="size-4" />
-                                </Link>
+                                  {a.children_count} فرعي
+                                </Badge>
                               )}
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/15 px-4 py-3 text-[11px] text-muted-foreground sm:px-5">
-                <span className="inline-flex items-center gap-1.5">
-                  <Lock className="size-3.5 text-blue-600" />
-                  حسابات النظام محمية من التعديل المباشر
-                </span>
-                <span>اضغط على رمز التوسيع لاستعراض الحسابات الفرعية التابعة</span>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+                              {a.is_system && (
+                                <span
+                                  title="حساب نظام محمي"
+                                  className="grid size-6 shrink-0 place-items-center rounded-md bg-blue-500/10 text-blue-600"
+                                >
+                                  <Lock className="size-3" />
+                                </span>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell>{getTypeBadge(a.account_type)}</TableCell>
+                          <TableCell className="text-center">
+                            <Badge
+                              variant="outline"
+                              className="rounded-md text-[10px] tabular-nums font-semibold"
+                            >
+                              {a.level}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            {a.is_postable ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                <CheckCircle2 className="size-3.5" />
+                                قابل للقيد
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                                <ShieldAlert className="size-3.5" />
+                                تجميعي
+                              </span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
+                            {a.total_debit > 0 ? money(a.total_debit) : "—"}
+                          </TableCell>
+                          <TableCell className="text-end font-mono text-xs tabular-nums text-muted-foreground">
+                            {a.total_credit > 0 ? money(a.total_credit) : "—"}
+                          </TableCell>
+                          <TableCell className="text-end font-mono text-xs font-bold tabular-nums text-foreground">
+                            {a.current_balance !== 0 ? money(a.current_balance) : "0.00"}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            {a.is_postable && (
+                              <Link
+                                to="/general-ledger"
+                                search={{ accountCode: a.code } as any}
+                                className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                                title="عرض حركة الحساب في الأستاذ العام"
+                                aria-label={`فتح الأستاذ العام للحساب ${a.code}`}
+                              >
+                                <FileText className="size-4" />
+                              </Link>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/15 px-4 py-3 text-[11px] text-muted-foreground sm:px-5">
+              <span className="inline-flex items-center gap-1.5">
+                <Lock className="size-3.5 text-blue-600" />
+                حسابات النظام محمية من التعديل المباشر
+              </span>
+              <span>اضغط على رمز التوسيع لاستعراض الحسابات الفرعية التابعة</span>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

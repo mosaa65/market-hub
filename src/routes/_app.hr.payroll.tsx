@@ -48,6 +48,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmployeeAdvanceModal } from "@/components/hr/employee-advance-modal";
+import { EmployeePicker } from "@/components/hr/employee-picker";
 import { LuxuryPrintPreviewModal } from "@/components/luxury-print-preview-modal";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
@@ -955,18 +956,12 @@ function PayrollPage() {
             <div className="mt-4 space-y-3.5">
               <div className="space-y-1.5">
                 <Label className="text-xs font-bold">{isRtl ? "الموظف" : "Employee"}</Label>
-                <Select value={adjEmployeeId} onValueChange={setAdjEmployeeId}>
-                  <SelectTrigger className="h-10 text-sm">
-                    <SelectValue placeholder={isRtl ? "اختر موظفاً" : "Select employee"} />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-64">
-                    {employees.map((emp) => (
-                      <SelectItem key={emp.id} value={emp.id}>
-                        {emp.full_name_ar}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <EmployeePicker
+                  employees={employees}
+                  value={adjEmployeeId}
+                  onChange={setAdjEmployeeId}
+                  placeholder={isRtl ? "اختر موظفاً" : "Select employee"}
+                />
               </div>
 
               <div className="space-y-1.5">
