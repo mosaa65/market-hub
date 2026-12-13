@@ -31,7 +31,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { SupplierPaymentVoucherDialog } from "@/components/suppliers/supplier-payment-voucher-dialog";
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
-import { VoucherDateStamp, VoucherListRow } from "@/components/vouchers/voucher-display";
+import {
+  VoucherDateStamp,
+  VoucherListRow,
+  VoucherRevisionBadge,
+} from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
@@ -89,6 +93,10 @@ interface SupplierPaymentRecord {
   cashbox_id: string | null;
   bank_account_id: string | null;
   created_at: string;
+  /** رقم النسخة — 1 أصلية، وتزيد بمرة مع كل تعديل/عكس. */
+  revision_count?: number | null;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
   suppliers?: {
     id: string;
     name: string;
@@ -184,6 +192,7 @@ function SupplierPaymentVouchersPage() {
             `
             id, voucher_number, supplier_id, amount, payment_method, account_code,
             payment_date, notes, cashbox_id, bank_account_id, created_at,
+            revision_count, last_edited_at, last_edit_reason,
             suppliers ( id, name, phone, balance )
           `,
           )
@@ -388,6 +397,7 @@ function SupplierPaymentVouchersPage() {
           bankAccountName: bankName,
           notes: v.notes,
           remainingBalance: v.suppliers?.balance,
+          revision: v.revision_count ?? null,
         },
         "فورتيكس ERP",
         currencySymbol,
@@ -536,6 +546,7 @@ function SupplierPaymentVouchersPage() {
                     <Copy className="h-3 w-3" />
                   )}
                 </button>
+                <VoucherRevisionBadge revision={v.revision_count} />
               </div>
               <VoucherDateStamp businessDate={v.payment_date} createdAt={v.created_at} size="sm" />
             </div>
@@ -848,6 +859,7 @@ function SupplierPaymentVouchersPage() {
                           <Copy className="h-3.5 w-3.5" />
                         )}
                       </button>
+                      <VoucherRevisionBadge revision={v.revision_count} size="md" />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <VoucherDateStamp
@@ -978,21 +990,24 @@ function SupplierPaymentVouchersPage() {
               amount={toSystemDigits(money(Number(v.amount) || 0))}
               amountLabel={isAr ? "المبلغ المصروف" : "Amount"}
               numberAddon={
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    copyVoucherNumber(vNo, v.id);
-                  }}
-                  className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-                  aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
-                >
-                  {copiedId === v.id ? (
-                    <Check className="h-3 w-3 text-emerald-500" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                </button>
+                <span className="inline-flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      copyVoucherNumber(vNo, v.id);
+                    }}
+                    className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                    aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
+                  >
+                    {copiedId === v.id ? (
+                      <Check className="h-3 w-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                  </button>
+                  <VoucherRevisionBadge revision={v.revision_count} />
+                </span>
               }
               meta={
                 <>

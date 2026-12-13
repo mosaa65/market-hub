@@ -19,6 +19,7 @@ import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { buildUnifiedContext, renderMessage } from "@/lib/communication";
 import { useCommunicationSettings } from "@/lib/communication/settings-store";
+import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
 
 export interface VortexTransaction {
   id: string;
@@ -34,6 +35,10 @@ export interface VortexTransaction {
   remainingBalance?: number;
   cashboxName?: string | null;
   bankAccountName?: string | null;
+  /** رقم نسخة السند (v1 الأصلية، v2 بعد أول تعديل/عكس…). */
+  revisionCount?: number | null;
+  lastEditedAt?: string | null;
+  lastEditReason?: string | null;
 }
 
 export interface VortexTransactionDetailSheetProps {
@@ -226,6 +231,7 @@ export function VortexTransactionDetailSheet({
           <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary border border-primary/20">
             #{toSystemDigits(transaction.referenceNumber || "—")}
           </span>
+          <VoucherRevisionBadge revision={transaction.revisionCount} />
         </div>
       }
       subtitle={transaction.title}
