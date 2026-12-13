@@ -1321,7 +1321,7 @@ export class TreasuryService {
   async reverseTreasuryVoucher(
     session: ServerSession,
     input: { voucherId?: string; reason?: string },
-  ): Promise<{ voucherId: string; reversalJournalEntryId?: string }> {
+  ): Promise<{ voucherId: string; reversalJournalEntryId?: string; revision: number }> {
     const voucherId = input.voucherId;
     if (!voucherId) throw new BusinessRuleError("معرف السند مطلوب");
     if (!input.reason || input.reason.trim() === "") {
@@ -1346,7 +1346,7 @@ export class TreasuryService {
       }
 
       const { rows } = await tx.query(
-        `SELECT id, voucher_number, status, journal_entry_id
+        `SELECT id, voucher_number, status, journal_entry_id, coalesce(revision_count, 1) AS revision_count
            FROM public.treasury_vouchers
           WHERE id = $1::uuid FOR UPDATE`,
         [voucherId],
@@ -1358,17 +1358,27 @@ export class TreasuryService {
         throw new BusinessRuleError("هذا السند ملغي ومعكوس مسبقاً");
       }
 
+      /*
+       * رقم النسخة: كل عكس/إلغاء يرفع نسخة السند بمرة واحدة (v1 ← v2 ← v3…)،
+       * فلا يبدو السند الملغى كما صدر أول مرة ولا يُفتح للمستخدم تفاهم خاطئ.
+       */
+      const nextRevision = Number(voucher.revision_count ?? 1) + 1;
+
       if (voucher.status === "DRAFT") {
         await tx.query(
           `UPDATE public.treasury_vouchers
               SET status = 'REVERSED',
                   reversal_reason = $2,
                   reversed_by = $3::uuid,
-                  reversed_at = now()
+                  reversed_at = now(),
+                  revision_count = $4,
+                  last_edited_at = now(),
+                  last_edited_by = $3::uuid,
+                  last_edit_reason = $2
             WHERE id = $1::uuid`,
-          [voucher.id, input.reason.trim(), session.userId],
+          [voucher.id, input.reason.trim(), session.userId, nextRevision],
         );
-        return { voucherId: voucher.id };
+        return { voucherId: voucher.id, revision: nextRevision };
       }
 
       // إذا كان السند مرحلاً وله قيد محاسبي، نقوم بعكس القيد محاسبياً
@@ -1386,12 +1396,16 @@ export class TreasuryService {
             SET status = 'REVERSED',
                 reversal_reason = $2,
                 reversed_by = $3::uuid,
-                reversed_at = now()
+                reversed_at = now(),
+                revision_count = $4,
+                last_edited_at = now(),
+                last_edited_by = $3::uuid,
+                last_edit_reason = $2
           WHERE id = $1::uuid`,
-        [voucher.id, input.reason.trim(), session.userId],
+        [voucher.id, input.reason.trim(), session.userId, nextRevision],
       );
 
-      return { voucherId: voucher.id, reversalJournalEntryId };
+      return { voucherId: voucher.id, reversalJournalEntryId, revision: nextRevision };
     });
   }
 

@@ -1,7 +1,9 @@
+import type { KeyboardEvent } from "react";
 import { Plus, Trash2, CheckCircle2, AlertCircle } from "lucide-react";
 import { AmountInput } from "@/components/ui/amount-input";
 import { cn } from "@/lib/utils";
 import { money } from "@/lib/format";
+import { moveFieldFocus } from "@/lib/keyboard/form-navigation";
 
 export interface SplitPaymentMethodOption {
   id: string;
@@ -50,6 +52,11 @@ export function SplitPaymentEditor({
   className,
 }: SplitPaymentEditorProps) {
   const isAr = lang === "ar";
+  const handleSelectEnter = (event: KeyboardEvent<HTMLSelectElement>) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    moveFieldFocus(event.currentTarget, event.shiftKey ? "previous" : "next");
+  };
   const rows = lines.map((line) => ({
     ...line,
     method: methods.find((method) => method.id === line.methodId),
@@ -120,6 +127,7 @@ export function SplitPaymentEditor({
               <select
                 value={row.methodId}
                 disabled={disabled}
+                onKeyDown={handleSelectEnter}
                 onChange={(event) => {
                   const method = methods.find((candidate) => candidate.id === event.target.value);
                   update(row.key, {
@@ -138,6 +146,7 @@ export function SplitPaymentEditor({
                   });
                 }}
                 aria-label={isAr ? "طريقة الدفع" : "Payment method"}
+                data-form-nav
                 className="h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-xs font-semibold outline-none focus:border-primary"
               >
                 {choices.map((method) => (
@@ -155,8 +164,12 @@ export function SplitPaymentEditor({
                     autoAmount: false,
                   })
                 }
+                disabled={disabled}
+                decimals={2}
+                min={0}
                 invalid={overpaid}
                 placeholder="0.00"
+                data-form-nav
                 className="h-10 rounded-lg"
               />
               <button
@@ -193,6 +206,7 @@ export function SplitPaymentEditor({
                           ? "Wallet"
                           : "Bank account"
                   }
+                  data-form-nav
                   className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
                 >
                   {accounts.map((account) => (
@@ -208,6 +222,7 @@ export function SplitPaymentEditor({
                   disabled={disabled}
                   onChange={(event) => update(row.key, { reference: event.target.value })}
                   placeholder={isAr ? "رقم المرجع / العملية" : "Reference number"}
+                  data-form-nav
                   className="h-9 rounded-lg border border-border bg-background px-3 text-xs outline-none focus:border-primary sm:col-span-3"
                 />
               )}

@@ -32,6 +32,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { VortexDrawerDialog } from "@/components/vortex-ui";
+import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { PosDatePicker } from "@/components/commerce/pos-date-picker";
 import {
@@ -42,7 +43,7 @@ import {
 import { toast } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { money } from "@/lib/format";
-import { toSystemDigits } from "@/lib/format-preferences";
+import { formatRevisionVersion, toSystemDigits } from "@/lib/format-preferences";
 import { todayKey } from "@/lib/time/business-date";
 import { cn } from "@/lib/utils";
 import {
@@ -313,8 +314,8 @@ export function VoucherEditDialog({
 
       toast.success(
         res.editKind === "financial"
-          ? `تم تعديل السند ${toSystemDigits(ctx.documentNumber)}: عُكس القيد الأصلي وأُعيد الترحيل (مراجعة ${toSystemDigits(String(res.revision))})`
-          : `تم حفظ تعديل بيانات السند ${toSystemDigits(ctx.documentNumber)} (مراجعة ${toSystemDigits(String(res.revision))})`,
+          ? `تم تعديل السند ${toSystemDigits(ctx.documentNumber)}: عُكس القيد الأصلي وأُعيد الترحيل — النسخة الحالية ${formatRevisionVersion(res.revision)}`
+          : `تم حفظ تعديل بيانات السند ${toSystemDigits(ctx.documentNumber)} — النسخة الحالية ${formatRevisionVersion(res.revision)}`,
       );
       for (const key of [
         "voucher-edit-context",
@@ -367,9 +368,14 @@ export function VoucherEditDialog({
               #{toSystemDigits(ctx.documentNumber)}
             </span>
           )}
+          {ctx && <VoucherRevisionBadge revision={ctx.revision} />}
         </div>
       }
-      subtitle="رقم السند لا يتغير، والتعديل المالي يعكس القيد ويعيد ترحيله"
+      subtitle={
+        ctx
+          ? `رقم السند لا يتغير، والتعديل المالي يعكس القيد ويعيد ترحيله — النسخة الحالية ${formatRevisionVersion(ctx.revision)}`
+          : "رقم السند لا يتغير، والتعديل المالي يعكس القيد ويعيد ترحيله"
+      }
       icon={
         <div
           className={cn(
@@ -416,7 +422,7 @@ export function VoucherEditDialog({
                       <User className="size-3" aria-hidden />
                       {isCustomer ? "العميل" : "المورد / المستفيد"}
                       <span aria-hidden>·</span>
-                      مراجعة {toSystemDigits(String(ctx.revision))}
+                      النسخة {formatRevisionVersion(ctx.revision)}
                     </span>
                   </div>
                 </div>
@@ -686,7 +692,7 @@ export function VoucherEditDialog({
                       <div key={r.id} className="rounded-xl bg-muted/50 p-2 text-[11px]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold">
-                            مراجعة {toSystemDigits(String(r.revision_number))} —{" "}
+                            النسخة {formatRevisionVersion(r.revision_number)} —{" "}
                             {r.edit_kind === "financial" ? "مالي (عكس وإعادة ترحيل)" : "وصفي"}
                           </span>
                           <span className="text-muted-foreground">

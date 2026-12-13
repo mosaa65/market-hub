@@ -35,7 +35,11 @@ import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { PartyPicker } from "@/components/commerce/party-picker";
 import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
-import { VoucherDateStamp, VoucherListRow } from "@/components/vouchers/voucher-display";
+import {
+  VoucherDateStamp,
+  VoucherListRow,
+  VoucherRevisionBadge,
+} from "@/components/vouchers/voucher-display";
 import { useVoucherRegister } from "@/components/vouchers/use-voucher-register";
 import { usePaymentMethods } from "@/hooks/use-payment-methods";
 import { RecordsView } from "@/components/ui/records-view";
@@ -101,6 +105,10 @@ interface CustomerPaymentRecord {
   payment_reference: string | null;
   receipt_number?: string | null;
   transaction_type?: "receipt" | "advance" | "refund" | null;
+  /** رقم النسخة — 1 أصلية، وتزيد بمرة مع كل تعديل/عكس. */
+  revision_count?: number | null;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
   customer_payment_allocations?: Array<{
     amount: number;
     sales_invoices?: { invoice_number: string | null } | null;
@@ -212,7 +220,10 @@ function CustomerReceiptsPage() {
         .from("customer_payments")
         .select(
           `
-          *,
+          id, customer_id, invoice_id, amount, payment_method, payment_date, note,
+          cashbox_id, bank_account_id, created_at,
+          receipt_number, payment_reference, transaction_type, revision_count,
+          last_edited_at, last_edit_reason,
           customers ( id, name, phone, balance ),
           sales_invoices ( id, invoice_number, total, paid )
         `,
@@ -232,6 +243,8 @@ function CustomerReceiptsPage() {
             `
             id, customer_id, invoice_id, amount, payment_method, payment_date, note,
             cashbox_id, bank_account_id, created_at,
+            receipt_number, payment_reference, transaction_type, revision_count,
+            last_edited_at, last_edit_reason,
             customers ( id, name, phone, balance ),
             sales_invoices ( id, invoice_number, total, paid )
           `,
@@ -617,6 +630,7 @@ function CustomerReceiptsPage() {
           invoiceNumber: p.sales_invoices?.invoice_number || null,
           notes: p.note,
           remainingBalance: p.customers?.balance ?? 0,
+          revision: p.revision_count ?? null,
         },
         "Vortex ERP",
         currencySymbol,
@@ -688,6 +702,9 @@ function CustomerReceiptsPage() {
         bankAccountName: p.bank_account_id ? destName : undefined,
         notes: p.note || undefined,
         remainingBalance: p.customers?.balance ?? undefined,
+        revisionCount: p.revision_count ?? 1,
+        lastEditedAt: p.last_edited_at ?? undefined,
+        lastEditReason: p.last_edit_reason ?? undefined,
       });
     },
     [getVoucherDisplayNumber, getDestinationName, resolveMethodLabel],
@@ -725,6 +742,7 @@ function CustomerReceiptsPage() {
                     <Copy className="h-3 w-3" />
                   )}
                 </button>
+                <VoucherRevisionBadge revision={p.revision_count} />
               </div>
               <VoucherDateStamp businessDate={p.payment_date} createdAt={p.created_at} size="sm" />
             </div>
@@ -1102,6 +1120,7 @@ function CustomerReceiptsPage() {
                           <Copy className="h-3.5 w-3.5" />
                         )}
                       </button>
+                      <VoucherRevisionBadge revision={p.revision_count} size="md" />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <VoucherDateStamp
@@ -1262,21 +1281,24 @@ function CustomerReceiptsPage() {
               amount={`${isRefund ? "−" : "+"}${toSystemDigits(money(Number(p.amount) || 0))}`}
               amountLabel={isAr ? "المبلغ المقبوض" : "Amount"}
               numberAddon={
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    copyVoucherNumber(voucherNo, p.id);
-                  }}
-                  className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
-                  aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
-                >
-                  {copiedId === p.id ? (
-                    <Check className="h-3 w-3 text-emerald-500" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                </button>
+                <span className="inline-flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      copyVoucherNumber(voucherNo, p.id);
+                    }}
+                    className="grid size-6 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground transition hover:bg-surface-2 hover:text-foreground"
+                    aria-label={isAr ? "نسخ رقم السند" : "Copy voucher number"}
+                  >
+                    {copiedId === p.id ? (
+                      <Check className="h-3 w-3 text-emerald-500" />
+                    ) : (
+                      <Copy className="h-3 w-3" />
+                    )}
+                  </button>
+                  <VoucherRevisionBadge revision={p.revision_count} />
+                </span>
               }
               meta={
                 <>

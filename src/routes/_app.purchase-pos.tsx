@@ -62,10 +62,10 @@ import { UniversalPrintPreview } from "@/components/universal-print-preview";
 import { getUnifiedPrintSettings, printUnifiedDocument, type PrintRequest } from "@/lib/printing";
 import { translateRpcError } from "@/lib/errors/rpc-errors";
 import { DynamicPaymentSelector } from "@/components/ui/payment-method/dynamic-payment-selector";
-import {
-  SplitPaymentEditor,
-  type SplitPaymentEditorLine,
-} from "@/components/payments/split-payment-editor";
+import { PaymentSplitCatalogDialog } from "@/components/ui/payment-method/payment-split-catalog-dialog";
+import type { SplitPaymentEditorLine } from "@/components/payments/split-payment-editor";
+import { useCashboxes } from "@/hooks/use-cashboxes";
+import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import type { PaymentSettlementSelection } from "@/lib/payments/treasury-types";
 import {
   toLegacyPaymentValue,
@@ -312,6 +312,13 @@ function PurchasePOSPage() {
   const { t, lang } = useI18n();
   const { config: catalogConfig } = useCatalogModules();
   const { methods: purchasePaymentMethods } = usePaymentMethodsForContext("purchases");
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
   const { roles } = useAuth();
   // Suppliers are RLS-restricted to owner/manager/accountant; cashiers must not
   // be shown an "add supplier" action they cannot complete.
@@ -371,6 +378,8 @@ function PurchasePOSPage() {
   const [discount, setDiscount] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<string>("cash");
   const [splitPaymentLines, setSplitPaymentLines] = useState<SplitPaymentEditorLine[]>([]);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitConfirmedRef = useRef(false);
   const selectedPurchasePaymentMethod = purchasePaymentMethods.find(
     (method) => method.id === paymentMethod,
   );
@@ -382,6 +391,7 @@ function PurchasePOSPage() {
       nameEn: method.nameEn,
       legacyValue: method.legacyValue,
       requiresReference: method.requiresReference,
+      ledgerKind: method.ledgerKind,
     }));
   const [paymentSelection, setPaymentSelection] = useState<PaymentSettlementSelection>({
     method: "cash",
@@ -2487,8 +2497,10 @@ function PurchasePOSPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      splitConfirmedRef.current = false;
                       setPaymentMethod("split");
                       setPaid("");
+                      setSplitEditorOpen(true);
                     }}
                     disabled={cart.length === 0 || splitPaymentMethods.length < 2}
                     aria-pressed={paymentMethod === "split"}
@@ -2652,7 +2664,10 @@ function PurchasePOSPage() {
                     onChange={(method) => {
                       const stored = method.legacyValue;
                       setPaymentMethod(stored);
-                      if (stored !== "split") setSplitPaymentLines([]);
+                      if (stored !== "split") {
+                        setSplitPaymentLines([]);
+                        setSplitEditorOpen(false);
+                      }
                       setPaid(stored === "credit" ? "0" : "");
                       setPaidManuallyEdited(false);
                       setPaymentSelection((s) => ({
@@ -2677,8 +2692,10 @@ function PurchasePOSPage() {
                       setPaymentSelection((s) => ({ ...s, reference: next.reference ?? "" }));
                     }}
                     onChooseSplit={() => {
+                      splitConfirmedRef.current = false;
                       setPaymentMethod("split");
                       setPaid("");
+                      setSplitEditorOpen(true);
                     }}
                     isSplitMode={paymentMethod === "split"}
                   />
@@ -2719,16 +2736,6 @@ function PurchasePOSPage() {
                   />
                 )}
               </div>
-
-              {paymentMethod === "split" && (
-                <SplitPaymentEditor
-                  total={total}
-                  lines={splitPaymentLines}
-                  methods={splitPaymentMethods}
-                  onChange={setSplitPaymentLines}
-                  lang={lang === "ar" ? "ar" : "en"}
-                />
-              )}
 
               <div>
                 <button
@@ -2898,6 +2905,57 @@ function PurchasePOSPage() {
               )}
             </div>
           </div>
+        </div>
+
+        <div ref={purchaseFormScopeRef} data-form-nav-scope>
+          <PaymentSplitCatalogDialog
+            open={splitEditorOpen}
+            onOpenChange={(open) => {
+              setSplitEditorOpen(open);
+              if (open) {
+                splitConfirmedRef.current = false;
+              } else {
+                if (!splitConfirmedRef.current && splitPaymentLines.length === 0) {
+                  setPaymentMethod("cash");
+                  setPaid("");
+                  setPaidManuallyEdited(false);
+                }
+                splitConfirmedRef.current = false;
+              }
+            }}
+            total={total}
+            context="purchases"
+            initialLines={splitPaymentLines}
+            accountOptions={{
+              cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+              banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+              wallets: companyWallets.map((account) => ({
+                id: account.id,
+                label: account.name_ar,
+              })),
+            }}
+            defaultCashboxId={defaultCashbox?.id}
+            defaultBankAccountId={defaultBank?.id}
+            defaultWalletAccountId={defaultWallet?.id}
+            disabled={loading}
+            onConfirm={(tenders) => {
+              splitConfirmedRef.current = true;
+              setSplitPaymentLines(
+                tenders.map((tender, index) => ({
+                  key: `${tender.payment_method_id}-${index}`,
+                  methodId: tender.payment_method_id,
+                  amount: String(tender.amount),
+                  reference: tender.reference,
+                  cashboxId: tender.cashboxId,
+                  bankAccountId: tender.bankAccountId,
+                  autoAmount: tender.autoAmount,
+                })),
+              );
+              setPaymentMethod("split");
+              setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
+              setPaidManuallyEdited(true);
+            }}
+          />
         </div>
 
         {/* New Supplier — the SAME form used by the Suppliers page. */}

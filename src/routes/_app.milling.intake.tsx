@@ -200,6 +200,8 @@ function MillingIntakePage() {
   const [paid, setPaid] = useState("");
   const [splitEditorOpen, setSplitEditorOpen] = useState(false);
   const [splitPayments, setSplitPayments] = useState<PaymentSplitTender[]>([]);
+  const splitConfirmedRef = useRef(false);
+  const millingSplitNavRef = useRef<HTMLDivElement | null>(null);
   /**
    * تعبئة تلقائية للمبلغ المستلم: يتبع صافي الفاتورة لحظياً حتى يعدّله المستخدم يدوياً،
    * ويعود للتبعية التلقائية عند بدء عملية جديدة أو التحول للطريقة الآجلة.
@@ -624,14 +626,14 @@ function MillingIntakePage() {
   const paymentSplits = splitPayments;
   const splitInitialLines = useMemo(
     () =>
-      splitPayments.map((s, idx) => ({
-        key: `${s.payment_method_id}-${idx}`,
-        methodId: s.payment_method_id,
-        amount: String(s.amount),
-        reference: s.reference,
-        cashboxId: s.cashboxId ?? undefined,
-        bankAccountId: s.bankAccountId ?? undefined,
-        autoAmount: s.autoAmount,
+      splitPayments.map((split, index) => ({
+        key: `${split.payment_method_id}-${index}`,
+        methodId: split.payment_method_id,
+        amount: String(split.amount),
+        reference: split.reference,
+        cashboxId: split.cashboxId ?? undefined,
+        bankAccountId: split.bankAccountId ?? undefined,
+        autoAmount: split.autoAmount,
       })),
     [splitPayments],
   );
@@ -646,10 +648,21 @@ function MillingIntakePage() {
   // المدفوع الفعلي = النقد المحصَّل + ما يُسوّى تلقائياً من الرصيد الدائن للعميل.
   // الخادم يستقبل النقد فقط ويطبّق الرصيد الدائن بنفسه (نفس عقد فاتورة المبيعات)،
   // وإلا قُيِّد الرصيد الدائن كأنه نقد دخل الصندوق.
-  const currentPaid = payment.paid;
-  const advanceApplied = payment.advanceApplied;
+  const splitCashPaid =
+    Math.round(
+      paymentSplits.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0) * 100,
+    ) / 100;
+  const splitPayment = usePaymentPanel({
+    total: grandTotal,
+    state: { method: "split", paidRaw: String(splitCashPaid), customerId },
+    customers: effectiveCustomers,
+    editBaseline,
+  });
+  const activePayment = paymentMethod === "split" ? splitPayment : payment;
+  const currentPaid = activePayment.paid;
+  const advanceApplied = activePayment.advanceApplied;
   const cashPaid = Math.max(0, Math.round((currentPaid - advanceApplied) * 100) / 100);
-  const remainingDue = payment.remaining;
+  const remainingDue = activePayment.remaining;
 
   // مساعدة سريعة لتسديد كامل المبلغ أو جعله آجلاً
   function handlePayFull() {
@@ -717,10 +730,10 @@ function MillingIntakePage() {
         paymentMethod: toLegacyPaymentValue(paymentMethod),
         cashboxId: settlement.cashboxId ?? null,
         bankAccountId: settlement.bankAccountId ?? null,
-        paymentMethodId: settlement.paymentMethodId ?? null,
+        paymentMethodId: paymentMethod === "split" ? null : (settlement.paymentMethodId ?? null),
         paymentReference: settlement.reference ?? null,
         paid: cashPaid,
-        paymentSplits: paymentSplits.length > 1 ? paymentSplits : null,
+        paymentSplits: paymentMethod === "split" ? paymentSplits : null,
         notes: notes.trim() || undefined,
         documentDate,
         editReason: editReason.trim(),
@@ -769,10 +782,10 @@ function MillingIntakePage() {
         paymentMethod: toLegacyPaymentValue(paymentMethod),
         cashboxId: settlement.cashboxId ?? null,
         bankAccountId: settlement.bankAccountId ?? null,
-        paymentMethodId: settlement.paymentMethodId ?? null,
+        paymentMethodId: paymentMethod === "split" ? null : (settlement.paymentMethodId ?? null),
         paymentReference: settlement.reference ?? null,
         paid: cashPaid,
-        paymentSplits: paymentSplits.length > 1 ? paymentSplits : null,
+        paymentSplits: paymentMethod === "split" ? paymentSplits : null,
         notes: notes.trim() || undefined,
         documentDate,
       });
@@ -1905,7 +1918,10 @@ function MillingIntakePage() {
                           includeCredit
                           onChange={(method) => {
                             setPaymentMethod(method);
-                            setSplitPayments([]);
+                            if (method !== "split") {
+                              setSplitPayments([]);
+                              setSplitEditorOpen(false);
+                            }
                             if (getPaymentMethodDefinition(method)?.isCreditTerm) {
                               setPaid("");
                             }
@@ -1913,7 +1929,11 @@ function MillingIntakePage() {
                           disabled={submit.isPending || editMutation.isPending || isEditBlocked}
                           className="min-w-0"
                           settlementClassName="w-full sm:w-[calc(150%+0.25rem)]"
-                          onChooseSplit={() => setSplitEditorOpen(true)}
+                          onChooseSplit={() => {
+                            splitConfirmedRef.current = false;
+                            setPaymentMethod("split");
+                            setSplitEditorOpen(true);
+                          }}
                           isSplitMode={paymentMethod === "split"}
                           splitSummary={
                             paymentMethod === "split"
@@ -2269,27 +2289,49 @@ function MillingIntakePage() {
           }
         />
 
-        <PaymentSplitCatalogDialog
-          open={splitEditorOpen}
-          onOpenChange={setSplitEditorOpen}
-          total={grandTotal}
-          context="sales"
-          initialLines={splitInitialLines}
-          accountOptions={{
-            cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
-            banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
-            wallets: companyWallets.map((account) => ({ id: account.id, label: account.name_ar })),
-          }}
-          defaultCashboxId={defaultCashbox?.id}
-          defaultBankAccountId={defaultBank?.id}
-          defaultWalletAccountId={defaultWallet?.id}
-          onConfirm={(splits) => {
-            setSplitPayments(splits);
-            setPaymentMethod(splits.length > 1 ? "split" : (splits[0]?.method ?? "credit"));
-            setPaid(String(splits.reduce((sum, line) => sum + line.amount, 0)));
-            setPaidAuto(false);
-          }}
-        />
+        <div ref={millingSplitNavRef} data-form-nav-scope>
+          <PaymentSplitCatalogDialog
+            open={splitEditorOpen}
+            onOpenChange={(open) => {
+              setSplitEditorOpen(open);
+              if (open) {
+                splitConfirmedRef.current = false;
+              } else {
+                if (!splitConfirmedRef.current && splitPayments.length === 0) {
+                  setPaymentMethod("cash");
+                }
+                splitConfirmedRef.current = false;
+              }
+            }}
+            total={grandTotal}
+            context="sales"
+            initialLines={splitInitialLines}
+            navScopeRef={millingSplitNavRef}
+            onEnterComplete={() => {
+              if (splitPayments.length === 0) setPaymentMethod("cash");
+              setSplitEditorOpen(false);
+            }}
+            disabled={submit.isPending || editMutation.isPending || isEditBlocked}
+            accountOptions={{
+              cashboxes: activeCashboxes.map((box) => ({ id: box.id, label: box.name_ar })),
+              banks: companyBanks.map((account) => ({ id: account.id, label: account.name_ar })),
+              wallets: companyWallets.map((account) => ({
+                id: account.id,
+                label: account.name_ar,
+              })),
+            }}
+            defaultCashboxId={defaultCashbox?.id}
+            defaultBankAccountId={defaultBank?.id}
+            defaultWalletAccountId={defaultWallet?.id}
+            onConfirm={(splits) => {
+              splitConfirmedRef.current = true;
+              setSplitPayments(splits);
+              setPaymentMethod(splits.length > 0 ? "split" : "credit");
+              setPaid(String(splits.reduce((sum, line) => sum + line.amount, 0)));
+              setPaidAuto(false);
+            }}
+          />
+        </div>
 
         {/* نافذة إضافة مستودع جديد سريعاً */}
         <WarehouseFormDialog

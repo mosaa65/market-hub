@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { Plus, Layers } from "lucide-react";
 import {
   Dialog,
@@ -16,6 +16,7 @@ import { usePaymentMethodsForContext } from "@/hooks/use-payment-methods";
 import { useI18n } from "@/lib/i18n";
 import type { PaymentContext } from "@/lib/payments/payment-methods";
 import { Button } from "@/components/ui/button";
+import { useFormNavigationScope } from "@/hooks/use-form-navigation";
 
 export interface PaymentSplitTender {
   method: string;
@@ -37,7 +38,10 @@ interface PaymentSplitCatalogDialogProps {
   defaultCashboxId?: string | null;
   defaultBankAccountId?: string | null;
   defaultWalletAccountId?: string | null;
+  disabled?: boolean;
+  navScopeRef?: RefObject<HTMLElement | null>;
   onConfirm: (lines: PaymentSplitTender[]) => void;
+  onEnterComplete?: () => void;
 }
 
 /** Split editor that keeps the tenant's configured method IDs and reference rules. */
@@ -51,10 +55,12 @@ export function PaymentSplitCatalogDialog({
   defaultCashboxId,
   defaultBankAccountId,
   defaultWalletAccountId,
+  disabled = false,
   onConfirm,
 }: PaymentSplitCatalogDialogProps) {
   const { lang } = useI18n();
   const isAr = lang === "ar";
+  const dialogScopeRef = useFormNavigationScope<HTMLDivElement>();
   const { methods } = usePaymentMethodsForContext(context, { includeCredit: false });
   const tenderMethods = useMemo(
     () =>
@@ -131,8 +137,14 @@ export function PaymentSplitCatalogDialog({
   ]);
 
   const paid = lines.reduce((sum, line) => sum + Math.max(0, Number(line.amount) || 0), 0);
+  const distinctTenderCount = new Set(
+    lines
+      .map((line) => tenderMethods.find((method) => method.id === line.methodId)?.legacyValue)
+      .filter((method) => method !== undefined),
+  ).size;
   const invalid =
-    lines.length === 0 ||
+    lines.length < 2 ||
+    distinctTenderCount < 2 ||
     lines.some((line) => {
       const method = tenderMethods.find((candidate) => candidate.id === line.methodId);
       return (
@@ -156,6 +168,8 @@ export function PaymentSplitCatalogDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={dialogScopeRef}
+        data-form-nav-scope
         className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
         dir={isAr ? "rtl" : "ltr"}
       >
@@ -171,12 +185,13 @@ export function PaymentSplitCatalogDialog({
           methods={editorMethods}
           accountOptions={accountOptions}
           onChange={setLines}
+          disabled={disabled}
           lang={isAr ? "ar" : "en"}
         />
         <button
           type="button"
           onClick={addLine}
-          disabled={lines.length >= tenderMethods.length}
+          disabled={disabled || lines.length >= tenderMethods.length}
           className="inline-flex min-h-9 items-center gap-2 self-start rounded-lg border border-border px-3 text-xs font-semibold text-foreground disabled:opacity-50"
         >
           <Plus className="size-3.5" />
@@ -188,12 +203,18 @@ export function PaymentSplitCatalogDialog({
             : "Any unallocated balance remains due from the customer."}
         </p>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => onOpenChange(false)}
+          >
             {isAr ? "إلغاء" : "Cancel"}
           </Button>
           <Button
             type="button"
-            disabled={!canConfirm}
+            data-form-nav
+            disabled={disabled || !canConfirm}
             onClick={() => {
               onConfirm(
                 lines.map((line) => {
