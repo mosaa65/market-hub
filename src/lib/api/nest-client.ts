@@ -251,6 +251,11 @@ export const nestApi = {
         method: "POST",
         body: JSON.stringify(dto),
       }),
+    setMillingMode: (mode: "none" | "simplified") =>
+      request<{ ok: true; mode: "none" | "simplified" }>("catalog/milling-mode", {
+        method: "POST",
+        body: JSON.stringify({ mode }),
+      }),
   },
 
   // Sales Domain

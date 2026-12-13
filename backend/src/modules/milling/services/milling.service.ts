@@ -44,7 +44,22 @@ export class MillingService {
     private readonly cacheService: CacheService,
   ) {}
 
+  private async assertMillingModeActive(tx: any): Promise<void> {
+    const { rows } = await tx.query(
+      `SELECT catalog_modules->>'millingMode' AS milling_mode
+         FROM public.company_settings
+        WHERE id = 1
+        LIMIT 1`,
+    );
+    if (rows[0]?.milling_mode === "none") {
+      throw new BusinessRuleError(
+        "وظائف المطحنة معطّلة حالياً لأن المنشأة مضبوطة على نمط (منشأة تجارية عامة)",
+      );
+    }
+  }
+
   private async assertMillingRole(session: ServerSession, tx: any): Promise<void> {
+    await this.assertMillingModeActive(tx);
     for (const r of ["owner", "manager", "warehouse", "cashier"]) {
       if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
     }
@@ -52,6 +67,7 @@ export class MillingService {
   }
 
   private async assertMillingEditRole(session: ServerSession, tx: any): Promise<void> {
+    await this.assertMillingModeActive(tx);
     for (const r of ["owner", "manager", "accountant"]) {
       if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
     }
@@ -61,6 +77,7 @@ export class MillingService {
   }
 
   private async assertMillingViewRole(session: ServerSession, tx: any): Promise<void> {
+    await this.assertMillingModeActive(tx);
     for (const r of ["owner", "manager", "accountant", "warehouse", "cashier"]) {
       if (await this.identityRepo.hasRole(tx, session.userId, r)) return;
     }

@@ -212,4 +212,68 @@ export class CatalogService {
       return updated[0];
     });
   }
+
+  async setMillingMode(
+    session: ServerSession,
+    mode: "none" | "simplified",
+  ): Promise<"none" | "simplified"> {
+    return this.txRunner.withTransaction(async (tx) => {
+      const isSuperadmin = await this.identityRepo.isPlatformSuperadmin(tx, session.userId);
+      if (!isSuperadmin) {
+        throw new AuthorizationError(
+          "تغيير نمط نشاط المنشأة وإدارة المطحنة متاح حصرياً لمدير النظام (Super Admin)",
+        );
+      }
+
+      const { rows } = await tx.query<{ id: number }>(
+        `UPDATE public.company_settings
+            SET catalog_modules = jsonb_set(
+              COALESCE(catalog_modules, '{}'::jsonb),
+              '{millingMode}',
+              to_jsonb($1::text),
+              true
+            )
+          WHERE id = 1
+          RETURNING id`,
+        [mode],
+      );
+
+      if (rows.length === 0) {
+        await tx.query(
+          `INSERT INTO public.company_settings (id, catalog_modules)
+           VALUES (1, jsonb_build_object('millingMode', $1::text))
+           ON CONFLICT (id) DO UPDATE
+             SET catalog_modules = jsonb_set(
+               COALESCE(public.company_settings.catalog_modules, '{}'::jsonb),
+               '{millingMode}',
+               to_jsonb($1::text),
+               true
+             )`,
+          [mode],
+        );
+      }
+
+      // Best-effort audit log
+      try {
+        await tx.query(
+          `INSERT INTO public.backup_logs (action_type, status, metadata)
+           VALUES ('settings', 'success', $1::jsonb)`,
+          [
+            JSON.stringify({
+              message: `Facility milling mode updated to: ${mode}`,
+              milling_mode: mode,
+              actor: session.userId,
+            }),
+          ],
+        );
+      } catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code !== "42P01" && code !== "42703") {
+          throw err;
+        }
+      }
+
+      return mode;
+    });
+  }
 }

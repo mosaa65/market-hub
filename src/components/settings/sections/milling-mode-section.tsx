@@ -1,31 +1,46 @@
-import React from "react";
+import React, { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Scale, CheckCircle2, ShieldCheck, Zap, Building2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "@/components/ui/sonner";
+import { useAuth } from "@/lib/auth";
 import { useMillingMode, MILLING_MODES, type MillingMode } from "@/lib/milling-mode";
 
 interface MillingModeSectionProps {
-  canEdit: boolean;
+  canEdit?: boolean;
   lang: string;
 }
 
-export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
+export function MillingModeSection({ lang }: MillingModeSectionProps) {
   const isAr = lang === "ar";
+  const { isPlatformSuperadmin } = useAuth();
   const { mode, setMode } = useMillingMode();
+  const queryClient = useQueryClient();
+  const [isSaving, setIsSaving] = useState(false);
 
-  const handleSelectMode = (newMode: MillingMode) => {
-    if (!canEdit) {
-      toast.error(
-        isAr
-          ? "عذراً، هذا الإجراء متاح فقط لمدير النظام (Super Admin)."
-          : "Only owners or managers can change this setting.",
+  if (!isPlatformSuperadmin) {
+    return null;
+  }
+
+  const handleSelectMode = async (newMode: MillingMode) => {
+    if (isSaving || newMode === mode) return;
+    setIsSaving(true);
+    try {
+      await setMode(newMode);
+      await queryClient.invalidateQueries();
+      toast.success(
+        isAr ? "تم تحديث نمط تشغيل المنشأة بنجاح." : "Operational mode updated successfully.",
       );
-      return;
+    } catch (err: any) {
+      toast.error(
+        err?.message ||
+          (isAr
+            ? "عذراً، هذا الإجراء متاح فقط لمدير النظام (Super Admin)."
+            : "Only Super Admin can change this setting."),
+      );
+    } finally {
+      setIsSaving(false);
     }
-    setMode(newMode);
-    toast.success(
-      isAr ? "تم تحديث نمط تشغيل المنشأة بنجاح." : "Operational mode updated successfully.",
-    );
   };
 
   const getModeIcon = (id: MillingMode) => {
@@ -72,12 +87,12 @@ export function MillingModeSection({ canEdit, lang }: MillingModeSectionProps) {
               return (
                 <div
                   key={item.id}
-                  onClick={() => handleSelectMode(item.id)}
+                  onClick={() => void handleSelectMode(item.id)}
                   className={`relative cursor-pointer rounded-2xl border-2 p-5 transition-all text-right flex flex-col justify-between ${
                     isSelected
                       ? "border-amber-500 bg-amber-500/10 shadow-md shadow-amber-500/10"
                       : "border-border/80 bg-surface/80 hover:bg-surface-2 hover:border-border"
-                  } ${!canEdit ? "opacity-60 cursor-not-allowed" : ""}`}
+                  } ${isSaving ? "opacity-60 pointer-events-none" : ""}`}
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">

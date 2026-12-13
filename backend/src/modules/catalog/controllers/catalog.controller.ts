@@ -8,6 +8,7 @@ import {
   SetDocumentNumberingDto,
   SetDocumentNumberingResponseDto,
 } from "../dto/set-document-numbering.dto";
+import { SetMillingModeDto, SetMillingModeResponseDto } from "../dto/set-milling-mode.dto";
 
 @ApiTags("Catalog")
 @ApiBearerAuth()
@@ -30,6 +31,22 @@ export class CatalogController {
   ): Promise<SetDocumentNumberingResponseDto> {
     const numbering = await this.catalogService.setDocumentNumbering(session, dto);
     return { ok: true, numbering };
+  }
+
+  @Post("milling-mode")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "تغيير نمط نشاط المنشأة وإدارة المطحنة (السوبر أدمن فقط)" })
+  @ApiResponse({
+    status: 200,
+    description: "تم تحديث نمط المنشأة بنجاح",
+    type: SetMillingModeResponseDto,
+  })
+  async setMillingMode(
+    @CurrentUser() session: ServerSession,
+    @Body() dto: SetMillingModeDto,
+  ): Promise<SetMillingModeResponseDto> {
+    const mode = await this.catalogService.setMillingMode(session, dto.mode);
+    return { ok: true, mode };
   }
 
   @Get("products")
