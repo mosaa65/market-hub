@@ -203,23 +203,23 @@ export function PurchaseLandedCostsSection({
   };
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="space-y-3 pb-4">
       {/* ─── الرأس وشريط الإجراءات السريعة ─── */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/[0.08] via-card to-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="grid size-11 place-items-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-sm">
-            <Truck className="size-5" />
+      <div className="flex flex-col gap-2.5 rounded-xl border border-amber-500/20 bg-gradient-to-br from-amber-500/[0.08] via-card to-card p-2.5 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:p-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="grid size-9 shrink-0 place-items-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400 shadow-sm">
+            <Truck className="size-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-foreground sm:text-base">
+              <h3 className="truncate text-sm font-bold text-foreground">
                 {isRtl ? "تكاليف ومصاريف الشراء الإضافية" : "Additional Landed Costs"}
               </h3>
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
                 {toSystemDigits(costs.length)} {isRtl ? "تكاليف" : "costs"}
               </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="mt-0.5 hidden text-[11px] text-muted-foreground sm:line-clamp-1">
               {isRtl
                 ? "أضف أجور الشحن، الرسوم الجمركية، والتخليص لتوزيعها ورسملتها آلياً على المخزون"
                 : "Add freight, customs, and clearance to automatically allocate and capitalize on inventory"}
@@ -227,13 +227,13 @@ export function PurchaseLandedCostsSection({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0 sm:items-center">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={onBackToItems}
-            className="gap-1.5 border-border/80 bg-background text-xs font-semibold"
+            className="h-8 gap-1.5 border-border/80 bg-background text-xs font-semibold"
           >
             {isRtl ? <ArrowRight className="size-3.5" /> : <ArrowLeft className="size-3.5" />}
             <span>{isRtl ? "العودة للأصناف" : "Back to Items"}</span>
@@ -242,7 +242,7 @@ export function PurchaseLandedCostsSection({
             type="button"
             size="sm"
             onClick={() => onAddCost()}
-            className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm"
+            className="h-8 gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm"
           >
             <Plus className="size-3.5" />
             <span>{isRtl ? "إضافة تكلفة شراء" : "Add Landed Cost"}</span>
@@ -251,8 +251,8 @@ export function PurchaseLandedCostsSection({
       </div>
 
       {/* ─── أزرار الإضافة السريعة للتكاليف الشائعة ─── */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-muted-foreground me-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] font-semibold text-muted-foreground me-0.5">
           {isRtl ? "إضافة سريعة:" : "Quick add:"}
         </span>
         <button
@@ -265,7 +265,7 @@ export function PurchaseLandedCostsSection({
               description: isRtl ? "أجور شحن ونقل بضاعة" : "Freight & Transport",
             });
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/25 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition active:scale-95"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 transition active:scale-95"
         >
           <Truck className="size-3.5" />
           <span>{isRtl ? "+ شحن ونقل" : "+ Freight"}</span>
@@ -281,7 +281,7 @@ export function PurchaseLandedCostsSection({
               description: isRtl ? "رسوم وضرائب جمركية" : "Customs & Duties",
             });
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition active:scale-95"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition active:scale-95"
         >
           <Building2 className="size-3.5" />
           <span>{isRtl ? "+ رسوم جمركية" : "+ Customs"}</span>
@@ -297,7 +297,7 @@ export function PurchaseLandedCostsSection({
               description: isRtl ? "أتعاب تخليص جمركي وميناء" : "Customs Clearance",
             });
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition active:scale-95"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition active:scale-95"
         >
           <FileText className="size-3.5" />
           <span>{isRtl ? "+ تخليص جمركي" : "+ Clearance"}</span>
@@ -313,7 +313,7 @@ export function PurchaseLandedCostsSection({
               description: isRtl ? "مصاريف تحميل وتنزيل وعمالة" : "Handling & Labor",
             });
           }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-purple-500/25 bg-purple-500/10 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 transition active:scale-95"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-purple-500/25 bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 transition active:scale-95"
         >
           <Boxes className="size-3.5" />
           <span>{isRtl ? "+ تحميل وتنزيل" : "+ Handling"}</span>
@@ -322,11 +322,11 @@ export function PurchaseLandedCostsSection({
 
       {/* ─── قائمة بنود التكاليف الإضافية ─── */}
       {costs.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border/80 bg-surface/40 p-8 text-center">
-          <div className="grid size-12 place-items-center rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
-            <Truck className="size-6" />
+        <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border/80 bg-surface/40 p-4 text-center sm:p-5">
+          <div className="grid size-10 place-items-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <Truck className="size-5" />
           </div>
-          <h4 className="mt-3 text-sm font-bold text-foreground">
+          <h4 className="mt-2 text-sm font-bold text-foreground">
             {isRtl ? "لا توجد تكاليف إضافية مضافة لهذه الفاتورة" : "No Landed Costs Added Yet"}
           </h4>
           <p className="mt-1 max-w-sm text-xs text-muted-foreground">
@@ -338,24 +338,24 @@ export function PurchaseLandedCostsSection({
             type="button"
             size="sm"
             onClick={() => onAddCost()}
-            className="mt-4 gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+            className="mt-3 h-8 gap-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
           >
             <Plus className="size-3.5" />
             <span>{isRtl ? "إضافة أول تكلفة شراء" : "Add First Landed Cost"}</span>
           </Button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2">
           {costs.map((cost, index) => {
             const selectedType = costTypes.find((t) => t.id === cost.costTypeId);
             return (
               <div
                 key={cost.id}
-                className="group relative rounded-2xl border border-border/80 bg-card p-3.5 shadow-xs transition hover:border-amber-500/40 hover:shadow-sm sm:p-4"
+                className="group relative rounded-xl border border-border/80 bg-card p-2.5 shadow-xs transition hover:border-amber-500/40 hover:shadow-sm sm:p-3"
               >
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-center">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:items-start lg:grid-cols-12">
                   {/* نوع التكلفة */}
-                  <div className="sm:col-span-3">
+                  <div className="lg:col-span-3">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "نوع التكلفة" : "Cost Type"}
                     </label>
@@ -398,7 +398,7 @@ export function PurchaseLandedCostsSection({
                   </div>
 
                   {/* البيان / الوصف */}
-                  <div className="sm:col-span-3">
+                  <div className="lg:col-span-3">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "البيان / الوصف" : "Description"}
                     </label>
@@ -413,7 +413,7 @@ export function PurchaseLandedCostsSection({
                   </div>
 
                   {/* طريقة الدفع لهذا البند (المنتقي الموحد) */}
-                  <div className="sm:col-span-3">
+                  <div className="lg:col-span-3">
                     <label className="mb-1 block text-[11px] font-semibold text-muted-foreground">
                       {isRtl ? "طريقة الدفع" : "Payment Method"}
                     </label>
@@ -421,6 +421,7 @@ export function PurchaseLandedCostsSection({
                       context="purchases"
                       methods={paymentMethods}
                       loading={paymentMethodsLoading}
+                      triggerClassName="h-9 rounded-lg"
                       // البنود القديمة المسجلة آجلًا تبقى ظاهرة كما هي، والجديدة بلا آجل.
                       includeCredit={cost.paymentMethod === "credit"}
                       value={
@@ -454,7 +455,7 @@ export function PurchaseLandedCostsSection({
                   </div>
 
                   {/* المبلغ وزر الحذف */}
-                  <div className="sm:col-span-3 flex items-end gap-2">
+                  <div className="flex items-end gap-2 lg:col-span-3">
                     <div className="flex-1 min-w-0">
                       <label className="mb-1 block text-[11px] font-bold text-amber-700 dark:text-amber-400">
                         {isRtl ? "المبلغ (ر.ي)" : "Amount"}
@@ -485,14 +486,14 @@ export function PurchaseLandedCostsSection({
       )}
 
       {/* ─── خيارات طريقة التوزيع (Split Method) ─── */}
-      <div className="rounded-2xl border border-border/80 bg-card p-4 shadow-xs">
+      <div className="rounded-xl border border-border/80 bg-card p-2.5 shadow-xs sm:p-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h4 className="text-xs font-bold text-foreground flex items-center gap-1.5">
               <Scale className="size-3.5 text-primary" />
               <span>{isRtl ? "طريقة توزيع التكاليف على الأصناف:" : "Cost Allocation Method:"}</span>
             </h4>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
+            <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
               {splitMethod === "BY_VALUE" &&
                 (isRtl
                   ? "حسب القيمة (المعيار المحاسبي الموصى به): الصنف الأغلى يتحمل نسبة أكبر من التكلفة."
@@ -508,25 +509,25 @@ export function PurchaseLandedCostsSection({
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl border border-border/80 bg-muted/50 p-1 shrink-0">
+          <div className="grid w-full grid-cols-3 rounded-lg border border-border/80 bg-muted/50 p-0.5 sm:inline-grid sm:w-auto sm:shrink-0">
             <button
               type="button"
               onClick={() => onSplitMethodChange("BY_VALUE")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition",
+                "flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-bold transition sm:px-3",
                 splitMethod === "BY_VALUE"
                   ? "bg-background text-foreground shadow-xs border border-border/60"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
               <Coins className="size-3" />
-              <span>{isRtl ? "حسب القيمة (افتراضي)" : "By Value"}</span>
+              <span>{isRtl ? "حسب القيمة" : "By Value"}</span>
             </button>
             <button
               type="button"
               onClick={() => onSplitMethodChange("BY_QUANTITY")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition",
+                "flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-bold transition sm:px-3",
                 splitMethod === "BY_QUANTITY"
                   ? "bg-background text-foreground shadow-xs border border-border/60"
                   : "text-muted-foreground hover:text-foreground",
@@ -539,7 +540,7 @@ export function PurchaseLandedCostsSection({
               type="button"
               onClick={() => onSplitMethodChange("BY_WEIGHT")}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition",
+                "flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-bold transition sm:px-3",
                 splitMethod === "BY_WEIGHT"
                   ? "bg-background text-foreground shadow-xs border border-border/60"
                   : "text-muted-foreground hover:text-foreground",
@@ -554,8 +555,8 @@ export function PurchaseLandedCostsSection({
 
       {/* ─── بطاقة المعاينة والتحليل المباشر لتأثير التكاليف على الأصناف ─── */}
       {totalLandedCost > 0 && items.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.04] via-card to-card shadow-xs">
-          <div className="border-b border-emerald-500/20 bg-emerald-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="overflow-hidden rounded-xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.04] via-card to-card shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400" />
               <h4 className="text-xs font-bold text-foreground">
@@ -564,7 +565,7 @@ export function PurchaseLandedCostsSection({
                   : "Live Cost Capitalization Preview"}
               </h4>
             </div>
-            <div className="flex items-center gap-3 text-xs font-mono font-bold">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono font-bold">
               <span className="text-muted-foreground">
                 {isRtl ? "قيمة البضاعة:" : "Items:"}{" "}
                 <strong className="text-foreground">{toSystemDigits(money(subtotal))}</strong>
