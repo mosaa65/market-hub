@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ShieldAlert } from "lucide-react";
 import { canAccessRoute } from "@/lib/route-access";
+import { useMillingMode, isRouteVisibleByMillingMode } from "@/lib/milling-mode";
 import { useEffect } from "react";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
@@ -25,6 +26,7 @@ function AppLayout() {
   const pathname = useRouterState({ select: (st) => st.location.pathname });
   const routeSearch = useRouterState({ select: (st) => st.location.search });
   const { t } = useI18n();
+  const { mode: millingMode } = useMillingMode();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -72,7 +74,8 @@ function AppLayout() {
 
   return (
     <AppShell>
-      {canAccessRoute(
+      {isRouteVisibleByMillingMode(pathname, millingMode) &&
+      canAccessRoute(
         pathname,
         { roles, isPlatformAdmin, isPlatformSuperadmin, isActive },
         routeSearch as unknown as Record<string, unknown>,
