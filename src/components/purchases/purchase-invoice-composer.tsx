@@ -884,7 +884,7 @@ export function PurchaseInvoiceComposer({
           (isRtl ? "شحن ونقل" : "Freight"),
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
-        paymentMethod: initial?.paymentMethod || "credit",
+        paymentMethod: initial?.paymentMethod || "cash",
       };
       setLandedCosts((prev) => [...prev, newCost]);
     },

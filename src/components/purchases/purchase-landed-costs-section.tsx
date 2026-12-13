@@ -1,4 +1,3 @@
-import { paymentMethodLabel } from "@/lib/payments/payment-methods";
 import * as React from "react";
 import {
   Truck,
@@ -415,54 +414,6 @@ export function PurchaseLandedCostsSection({
                   </div>
                 </div>
 
-                {/* شريط طريقة السداد الفرعي للبند */}
-                <div className="mt-2.5 pt-2 border-t border-border/50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex items-center gap-1.5 text-muted-foreground">
-                    <span>{isRtl ? "طريقة تسوية التكلفة:" : "Settlement:"}</span>
-                    <div className="inline-flex rounded-lg border border-border/60 bg-muted/40 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => onUpdateCost(index, { paymentMethod: "credit" })}
-                        className={cn(
-                          "px-2 py-0.5 rounded text-[10px] font-semibold transition",
-                          cost.paymentMethod === "credit" || !cost.paymentMethod
-                            ? "bg-background text-foreground shadow-xs font-bold"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {isRtl ? "آجل (ذمة مورد)" : "Credit (AP)"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateCost(index, { paymentMethod: "cash" })}
-                        className={cn(
-                          "px-2 py-0.5 rounded text-[10px] font-semibold transition",
-                          cost.paymentMethod === "cash"
-                            ? "bg-emerald-600 text-white shadow-xs font-bold"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {isRtl ? "نقد فوري" : "Cash"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUpdateCost(index, { paymentMethod: "bank" })}
-                        className={cn(
-                          "px-2 py-0.5 rounded text-[10px] font-semibold transition",
-                          cost.paymentMethod === "bank"
-                            ? "bg-primary text-primary-foreground shadow-xs font-bold"
-                            : "text-muted-foreground hover:text-foreground",
-                        )}
-                      >
-                        {paymentMethodLabel("bank_transfer", isRtl ? "ar" : "en")}
-                      </button>
-                    </div>
-                  </div>
-
-                  <span className="font-mono text-xs font-bold text-foreground">
-                    {toSystemDigits(money(Number(cost.amount) || 0))}
-                  </span>
-                </div>
               </div>
             );
           })}
