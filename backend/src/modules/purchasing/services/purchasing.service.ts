@@ -377,17 +377,25 @@ export class PurchasingService {
             createdAt: input.invoiceDate ?? null,
           });
           await this.purchasingRepo.addSupplierBalance(tx, cost.supplierId, cAmount);
-        } else if (pMethod === "bank") {
-          journalLines.push({
-            account_code: "1103",
-            credit: cAmount,
-            memo: `سداد بنكي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
-          });
         } else {
+          // نفس منطق مسار التعديل: الصندوق/البنك المختار لكل بند يحدد حساب الدائن،
+          // وعند غيابه نعود للحساب العام حسب نوع التسوية.
+          const lcAccount =
+            cost.cashboxId || cost.bankAccountId
+              ? await this.purchasingRepo.resolveVesselAccountCode(tx, {
+                  bankAccountId: cost.bankAccountId,
+                  cashboxId: cost.cashboxId,
+                })
+              : pMethod === "bank"
+                ? "1103"
+                : "1101";
           journalLines.push({
-            account_code: "1101",
+            account_code: lcAccount,
             credit: cAmount,
-            memo: `سداد نقدي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
+            memo:
+              pMethod === "bank"
+                ? `سداد بنكي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`
+                : `سداد نقدي لتكاليف مشتريات (${cost.description}) — ${invoiceNumber}`,
           });
         }
       }

@@ -578,6 +578,47 @@ export function SalesPage() {
     ],
   );
 
+  /*
+   * المفتاح الأساسي لنفس القائمة بدون الفلتر السريع (تبويب الحالة/بيع نقدي).
+   *
+   * شاشة المنتجات والمخزون تجلب القائمة مرة واحدة وتطبّق الفلتر السريع على
+   * الصفوف المحمّلة في الذاكرة، لذلك يظهر التبويب الجديد فوراً. هنا كل تبويب
+   * استعلام مستقل على الخادم (حتى يرجع كل الفواتير المطابقة وليس الصفحة
+   * المحمّلة فقط)، وكان التبديل يعرض صفوف التبويب السابق ثم يصفّيها محلياً
+   * بالتبويب الجديد فتظهر «لا توجد بيانات» إلى أن يصل الرد.
+   *
+   * الحل: أثناء جلب التبويب الجديد نعرض صفوف القائمة الأساسية المخزّنة
+   * (مجموعة شاملة لكل التبويبات) مصفّاة محلياً بنفس منطق الفلتر الموحد، ثم
+   * يستبدلها رد الخادم الكامل دون وميض.
+   */
+  const baseListQueryKey = useMemo(
+    () =>
+      salesKeys.list({
+        customerId: searchCustomerId ?? null,
+        search: serverSearch,
+        matchedCustomerIds: serverSearch ? matchedSearchCustomerIds : [],
+        pm: activePmFilter || null,
+        wh: activeWhFilter || null,
+        from: fromDateStr || null,
+        to: toDateStr || null,
+        statusTab: "all",
+        effectiveStatus: null,
+        sort: serverSortDescriptor,
+        cashIds: undefined,
+        statusIdCount: undefined,
+      }),
+    [
+      searchCustomerId,
+      serverSearch,
+      matchedSearchCustomerIds,
+      activePmFilter,
+      activeWhFilter,
+      fromDateStr,
+      toDateStr,
+      serverSortDescriptor,
+    ],
+  );
+
   // ─── Server-filtered, paginated infinite stream ───
   const {
     data: invoicePages,
@@ -586,6 +627,7 @@ export function SalesPage() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isPlaceholderData: listIsPlaceholder,
     refetch: load,
   } = useInfiniteQuery({
     queryKey: listQueryKey,
@@ -724,7 +766,10 @@ export function SalesPage() {
       (!needsSummaryIds || summaryFetched),
     getNextPageParam: (lastPage, pages) => (lastPage.hasMore ? pages.length : undefined),
     initialPageParam: 0,
-    placeholderData: keepPreviousData,
+    // القائمة الأساسية المخزّنة أولاً (تصفّى محلياً بالتبويب فوراً)، وإلا
+    // البيانات السابقة كما كان — والفلتر المحلي يطبّق نفس الشروط عليها.
+    placeholderData: (previousData) =>
+      (qc.getQueryData(baseListQueryKey) as typeof previousData | undefined) ?? previousData,
     staleTime: 30_000,
   });
 
@@ -1776,7 +1821,9 @@ export function SalesPage() {
           rows={filteredRows}
           getRowId={(inv) => inv.id}
           viewMode={viewMode}
-          loading={loading}
+          // لا نعرض «لا توجد فواتير» من بيانات مؤقتة: إن لم تطابق الصفوف
+          // المخزّنة التبويب الجديد ننتظر رد الخادم بحالة التحميل.
+          loading={loading || (listIsPlaceholder && listFetching && filteredRows.length === 0)}
           refreshing={
             isFilterPending ||
             ((listFetching || summaryFetching) && !loading && !isFetchingNextPage)
@@ -1785,9 +1832,9 @@ export function SalesPage() {
           sort={sort}
           onSortChange={setSort}
           infinite
-          hasMore={Boolean(hasNextPage)}
+          hasMore={Boolean(hasNextPage) && !listIsPlaceholder}
           onLoadMore={() => {
-            if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+            if (hasNextPage && !isFetchingNextPage && !listIsPlaceholder) void fetchNextPage();
           }}
           loadingMore={isFetchingNextPage}
           pageSize={INVOICES_PAGE_SIZE}

@@ -638,6 +638,7 @@ export function PurchaseInvoiceComposer({
             amount: String(cost.amount),
             taxRate: Number(cost.taxRate || 0),
             paymentMethod: pm,
+            paymentMethodId: null,
             cashboxId: cost.cashboxId,
             bankAccountId: cost.bankAccountId,
             paymentReference: cost.paymentReference,
@@ -884,10 +885,9 @@ export function PurchaseInvoiceComposer({
           initial?.description ||
           (isRtl ? defaultType?.name_ar : defaultType?.name) ||
           (isRtl ? "شحن ونقل" : "Freight"),
-        supplierId: initial?.supplierId ?? "",
         amount: initial?.amount ?? "",
         taxRate: initial?.taxRate ?? 0,
-        paymentMethod: initial?.paymentMethod || "credit",
+        paymentMethod: initial?.paymentMethod || "cash",
       };
       setLandedCosts((prev) => [...prev, newCost]);
     },
@@ -1803,9 +1803,6 @@ export function PurchaseInvoiceComposer({
                 <PurchaseLandedCostsSection
                   isRtl={isRtl}
                   costTypes={costTypes}
-                  suppliers={suppliers}
-                  invoiceSupplierId={supplierId}
-                  invoiceSupplierName={selectedSupplier?.name}
                   items={cart}
                   subtotal={subtotal}
                   costs={landedCosts}

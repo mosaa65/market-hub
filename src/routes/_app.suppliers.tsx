@@ -862,7 +862,7 @@ function SuppliersPage() {
         rows={filtered}
         getRowId={(r) => r.id}
         viewMode={viewMode}
-        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5 gap-2.5 sm:gap-4"
+        cardsGridClassName="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4"
         loading={loading}
         refreshing={isFetching && !loading}
         error={loadError}
