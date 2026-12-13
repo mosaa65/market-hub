@@ -76,7 +76,8 @@ export function EmployeeAdvanceModal({
     open && activeEmployeeId ? activeEmployeeId : undefined,
   );
   const { data: employeeLoans = [] } = useHrLoans(
-    open && activeEmployeeId ? { employee_id: activeEmployeeId } : {},
+    activeEmployeeId ? { employee_id: activeEmployeeId } : {},
+    { enabled: Boolean(open && activeEmployeeId) },
   );
 
   const [formDate, setFormDate] = useState(todayKey);
@@ -113,7 +114,9 @@ export function EmployeeAdvanceModal({
   const salaryStats = useMemo(() => {
     const contracts = employeeDetail?.contracts ?? [];
     const activeContract = contracts.find((c) => c.status === "ACTIVE") ?? contracts[0] ?? null;
-    const monthlySalary = Number(activeContract?.basic_salary ?? 0);
+    const monthlySalary = Number(
+      activeContract?.basic_salary ?? resolvedEmployee?.basic_salary ?? 0,
+    );
     const activeLoans = employeeLoans.filter((l) => l.status === "ACTIVE");
     const withdrawnTotal = activeLoans.reduce((sum, l) => sum + (Number(l.outstanding) || 0), 0);
     const remainingSalary = Math.max(0, Math.round((monthlySalary - withdrawnTotal) * 100) / 100);
@@ -123,7 +126,7 @@ export function EmployeeAdvanceModal({
       remainingSalary,
       canViewSalary: employeeDetail?.canViewSalary ?? false,
     };
-  }, [employeeDetail, employeeLoans]);
+  }, [employeeDetail, employeeLoans, resolvedEmployee?.basic_salary]);
 
   const openPeriods = useMemo(() => {
     return [...periods]
@@ -420,10 +423,7 @@ export function EmployeeAdvanceModal({
             <div className="mt-5 space-y-4">
               <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 text-sm">
                 <Row label={t("hr.advance.employee")} value={receipt.employeeName} />
-                <Row
-                  label={t("hr.advance.amount")}
-                  value={`${toSystemDigits(money(receipt.amount))} ${currencySymbol}`}
-                />
+                <Row label={t("hr.advance.amount")} value={toSystemDigits(money(receipt.amount))} />
                 <Row
                   label={t("hr.advance.account")}
                   value={`${receipt.methodLabel} — ${receipt.vesselName}`}
@@ -512,7 +512,7 @@ export function EmployeeAdvanceModal({
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-bold text-foreground tabular-nums">
                       {salaryStats.canViewSalary
-                        ? `${toSystemDigits(money(salaryStats.monthlySalary))} ${currencySymbol}`
+                        ? toSystemDigits(money(salaryStats.monthlySalary))
                         : "•••"}
                     </span>
                   </div>
@@ -521,7 +521,7 @@ export function EmployeeAdvanceModal({
                       {isRtl ? "المسحوب / السلف" : "Withdrawn"}
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-bold text-rose-500 tabular-nums">
-                      {toSystemDigits(money(salaryStats.withdrawnTotal))} {currencySymbol}
+                      {toSystemDigits(money(salaryStats.withdrawnTotal))}
                     </span>
                   </div>
                   <div>
@@ -530,7 +530,7 @@ export function EmployeeAdvanceModal({
                     </span>
                     <span className="font-mono text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
                       {salaryStats.canViewSalary
-                        ? `${toSystemDigits(money(salaryStats.remainingSalary))} ${currencySymbol}`
+                        ? toSystemDigits(money(salaryStats.remainingSalary))
                         : "•••"}
                     </span>
                   </div>

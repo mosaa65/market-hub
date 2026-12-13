@@ -72,9 +72,11 @@ export class PayrollRunListDto extends createZodDto(payrollRunListSchema) {}
 export const upsertAdjustmentSchema = z.object({
   id: z.string().uuid().optional(),
   employee_id: z.string().uuid({ message: "الموظف مطلوب" }),
-  component_id: z.string().uuid({ message: "المكوّن مطلوب" }),
+  component_id: z.string().uuid({ message: "المكوّن مطلوب" }).optional(),
+  kind: z.enum(["BONUS", "DEDUCTION"]).optional(),
   run_id: z.string().uuid().nullable().optional(),
   amount: z.number().refine((v) => v !== 0, { message: "المبلغ لا يمكن أن يكون صفراً" }),
   reason: z.string().trim().min(1, { message: "السبب مطلوب" }).max(1000),
+  entry_date: isoDate.optional(),
 });
 export class UpsertAdjustmentDto extends createZodDto(upsertAdjustmentSchema) {}
