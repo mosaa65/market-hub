@@ -1,3 +1,4 @@
+import * as React from "react";
 import { lazy, useState, useEffect, useMemo } from "react";
 import {
   Area,
@@ -21,6 +22,7 @@ import { paymentMethodLabel as paymentMethodLabelFromCatalog } from "@/lib/payme
 import { useModules } from "@/lib/modules";
 import { useAuth } from "@/lib/auth";
 import { money, num } from "@/lib/format";
+import { PartyAvatar } from "@/components/commerce/party-picker";
 import { VortexMetricCard } from "@/components/vortex-ui/finance/vortex-metric-card";
 import {
   ArrowUpRight,
@@ -329,6 +331,7 @@ function DashboardPage() {
   });
 
   const paymentPie = Object.entries(data?.paySplit ?? {}).map(([name, value]) => ({ name, value }));
+  const paymentTotal = paymentPie.reduce((sum, p) => sum + Number(p.value || 0), 0);
 
   const GreetingIcon = greeting.icon;
 
@@ -1191,305 +1194,468 @@ function DashboardPage() {
           </div>
         </div>
 
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm">
-          <h3 className="text-sm font-semibold">
-            {lang === "ar" ? "توزيع طرق الدفع" : "Payment mix"}
-          </h3>
-          <p className="text-xs text-muted-foreground">{t("dash.last_30_days")}</p>
-          <div className="mt-4 h-52">
-            {paymentPie.length === 0 ? (
-              <div className="grid h-full place-items-center text-xs text-muted-foreground">
-                {t("common.no_data")}
-              </div>
-            ) : (
-              <ResponsiveContainer>
-                <PieChart>
-                  <Pie
-                    data={paymentPie}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={50}
-                    outerRadius={80}
-                    strokeWidth={0}
-                  >
-                    {paymentPie.map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    itemStyle={TOOLTIP_ITEM_STYLE}
-                    labelStyle={TOOLTIP_LABEL_STYLE}
-                    formatter={(val: any, itemName: any) => [
-                      money(Number(val)),
-                      String(itemName ?? ""),
-                    ]}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-          <div className="mt-2 space-y-1.5">
-            {paymentPie.map((p, i) => (
-              <div key={p.name} className="flex items-center justify-between text-xs">
-                <span className="flex items-center gap-2 text-muted-foreground">
-                  <span
-                    className="h-2 w-2 rounded-full"
-                    style={{ background: CHART_COLORS[i % CHART_COLORS.length] }}
-                  />
-                  {p.name}
-                </span>
-                <span className="font-mono">{money(p.value)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Top products & Recent sales */}
-      <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Card: Top Selling Products */}
-        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-surface-2/40 p-5 sm:p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="grid size-9 place-items-center rounded-xl bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                <Trophy className="size-4.5" />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-bold flex items-center gap-1.5 text-foreground">
-                  {t("dash.top_products")}
-                </h3>
-                <p className="text-[11px] text-muted-foreground font-medium">
-                  {t("dash.last_30_days")}
-                </p>
-              </div>
-            </div>
-            <span className="rounded-full bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400 border border-amber-500/20">
-              {data?.topProducts?.length ?? 0} {isAr ? "منتجات متصدرة" : "top items"}
-            </span>
-          </div>
-
-          {(data?.topProducts.length ?? 0) === 0 ? (
-            <div className="grid place-items-center py-12 text-xs text-muted-foreground">
+        <div className="panel-elevated flex flex-col rounded-3xl border border-border/80 p-4 shadow-sm sm:p-5">
+          <DashCardHeader
+            icon={<Wallet className="size-4" />}
+            tone="sky"
+            title={isAr ? "توزيع طرق الدفع" : "Payment mix"}
+            subtitle={t("dash.last_30_days")}
+            badge={paymentPie.length ? toSystemDigits(paymentPie.length) : undefined}
+          />
+          {paymentPie.length === 0 ? (
+            <div className="grid flex-1 place-items-center py-10 text-xs text-muted-foreground">
               {t("common.no_data")}
             </div>
           ) : (
-            <div className="space-y-3.5">
-              {data!.topProducts.map((tp, i) => {
-                const max = data!.topProducts[0].total || 1;
-                const pct = Math.min(100, Math.max(5, (tp.total / max) * 100));
-                const name =
-                  lang === "ar"
-                    ? tp.product?.name_ar || tp.product?.name
-                    : tp.product?.name || tp.product?.name_ar;
-
-                const rankBadges = [
-                  "bg-gradient-to-r from-amber-400 to-amber-600 text-white shadow-xs font-black ring-1 ring-amber-400/40",
-                  "bg-gradient-to-r from-slate-300 to-slate-400 text-slate-900 shadow-xs font-black ring-1 ring-slate-300/40",
-                  "bg-gradient-to-r from-amber-700 to-amber-800 text-white shadow-xs font-black ring-1 ring-amber-700/40",
-                ];
-                const badgeClass =
-                  i < 3 ? rankBadges[i] : "bg-surface-2 text-muted-foreground font-bold";
-
-                return (
-                  <div
-                    key={i}
-                    className="group rounded-2xl border border-border/50 bg-surface/50 p-3 hover:bg-surface-2/60 transition-all"
-                  >
-                    <div className="mb-2 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                          className={`grid size-6 place-items-center rounded-lg text-[11px] shrink-0 ${badgeClass}`}
-                        >
-                          {i + 1}
+            <>
+              <div className="relative mx-auto mt-1 h-36 w-36 shrink-0">
+                <ResponsiveContainer>
+                  <PieChart>
+                    <Pie
+                      data={paymentPie}
+                      dataKey="value"
+                      nameKey="name"
+                      innerRadius={46}
+                      outerRadius={66}
+                      paddingAngle={paymentPie.length > 1 ? 2 : 0}
+                      cornerRadius={6}
+                      strokeWidth={0}
+                    >
+                      {paymentPie.map((_, i) => (
+                        <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={TOOLTIP_STYLE}
+                      itemStyle={TOOLTIP_ITEM_STYLE}
+                      labelStyle={TOOLTIP_LABEL_STYLE}
+                      formatter={(val: any, itemName: any) => [
+                        money(Number(val)),
+                        String(itemName ?? ""),
+                      ]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
+                  <div>
+                    <span className="block text-[9px] font-bold text-muted-foreground">
+                      {isAr ? "الإجمالي" : "Total"}
+                    </span>
+                    <span className="block font-mono text-xs font-black tabular-nums text-foreground">
+                      {money(paymentTotal)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <ul className="custom-scrollbar mt-3 max-h-40 space-y-2 overflow-y-auto pe-0.5">
+                {paymentPie.map((p, i) => {
+                  const pct = paymentTotal > 0 ? (p.value / paymentTotal) * 100 : 0;
+                  const color = CHART_COLORS[i % CHART_COLORS.length];
+                  return (
+                    <li key={p.name} className="text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="size-2.5 shrink-0 rounded-full ring-2 ring-background"
+                            style={{ background: color }}
+                          />
+                          <span className="truncate font-semibold text-foreground">{p.name}</span>
                         </span>
-                        <span className="truncate font-bold text-foreground text-xs sm:text-sm">
-                          {name}
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono font-bold tabular-nums text-foreground">
+                            {money(p.value)}
+                          </span>
+                          <span className="w-10 rounded-full bg-surface-2 px-1.5 py-0.5 text-center font-mono text-[10px] font-bold tabular-nums text-muted-foreground">
+                            {toSystemDigits(Math.round(pct))}%
+                          </span>
                         </span>
                       </div>
-                      <div className="text-end shrink-0 ms-2">
-                        <span className="font-mono font-black text-foreground text-xs sm:text-sm">
-                          {money(tp.total)}
-                        </span>
-                        <span className="block text-[10px] text-muted-foreground font-semibold">
-                          {num(tp.qty)} {isAr ? "مباع" : "sold"}
-                        </span>
+                      <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2">
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{ width: `${Math.max(3, pct)}%`, background: color }}
+                        />
                       </div>
-                    </div>
-                    {/* Modern Multi-tone progress capsule */}
-                    <div className="h-1.5 overflow-hidden rounded-full bg-surface-2">
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* أفضل المنتجات • أحدث المبيعات — قوائم مدمجة بارتفاع محدود */}
+      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <DashListCard
+          icon={<Trophy className="size-4" />}
+          tone="amber"
+          title={t("dash.top_products")}
+          subtitle={t("dash.last_30_days")}
+          badge={data?.topProducts?.length ? toSystemDigits(data.topProducts.length) : undefined}
+          empty={(data?.topProducts.length ?? 0) === 0}
+          emptyLabel={t("common.no_data")}
+        >
+          {(data?.topProducts ?? []).map((tp, i) => {
+            const max = data!.topProducts[0].total || 1;
+            const pct = Math.min(100, Math.max(4, (tp.total / max) * 100));
+            const name =
+              (lang === "ar"
+                ? tp.product?.name_ar || tp.product?.name
+                : tp.product?.name || tp.product?.name_ar) || "—";
+            return (
+              <li key={i} className="flex items-center gap-2.5 px-1 py-2">
+                <RankBadge rank={i + 1} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-foreground sm:text-[13px]">
+                      {name}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs font-black tabular-nums text-foreground">
+                      {money(tp.total)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <div className="h-1 flex-1 overflow-hidden rounded-full bg-surface-2">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-amber-500 via-emerald-500 to-teal-400 transition-all duration-500"
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          i === 0
+                            ? "bg-gradient-to-l from-amber-400 to-amber-600"
+                            : i === 1
+                              ? "bg-gradient-to-l from-slate-300 to-slate-500"
+                              : i === 2
+                                ? "bg-gradient-to-l from-orange-500 to-amber-800"
+                                : "bg-primary/60"
+                        }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Card: Recent Sales Transaction Stream */}
-        <div className="relative overflow-hidden rounded-3xl border border-border/80 bg-gradient-to-br from-card via-card to-surface-2/40 p-5 sm:p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="grid size-9 place-items-center rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
-                <Receipt className="size-4.5" />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-bold flex items-center gap-1.5 text-foreground">
-                  {t("dash.recent_sales")}
-                </h3>
-                <p className="text-[11px] text-muted-foreground font-medium">
-                  {isAr ? "أحدث حركات الفواتير المسجلة" : "Latest invoice activity"}
-                </p>
-              </div>
-            </div>
-            <Link
-              to="/sales"
-              className="text-xs font-bold text-amber-500 hover:text-amber-600 dark:hover:text-amber-400 hover:underline flex items-center gap-0.5"
-            >
-              {lang === "ar" ? "عرض السجل كامل" : "Full log"}{" "}
-              <ChevronLeft className="size-3.5 rtl:rotate-0 rotate-180" />
-            </Link>
-          </div>
-
-          {(data?.recent.length ?? 0) === 0 ? (
-            <div className="grid place-items-center py-12 text-xs text-muted-foreground">
-              {t("dash.no_invoices_hint")}
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {(data?.recent ?? []).map((r: any) => {
-                const isPaid = r.status === "paid";
-                const isPartial = r.status === "partial";
-                const statusCls = isPaid
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
-                  : isPartial
-                    ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20"
-                    : "bg-surface-2 text-muted-foreground border-border/60";
-
-                const statusLabel = isPaid
-                  ? isAr
-                    ? "مدفوعة"
-                    : "Paid"
-                  : isPartial
-                    ? isAr
-                      ? "جزئي"
-                      : "Partial"
-                    : isAr
-                      ? "معلقة"
-                      : "Pending";
-
-                return (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between rounded-2xl border border-border/50 bg-surface/50 p-3 hover:bg-surface-2/60 transition-all text-sm group"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-zinc-800/10 dark:bg-zinc-800/50 border border-border/60 text-muted-foreground group-hover:border-amber-500/30 transition-colors">
-                        <UserCheck className="size-4 text-foreground/70" />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="truncate font-bold text-foreground text-xs sm:text-sm">
-                          {r.customers?.name ?? (lang === "ar" ? "عميل نقدي" : "Walk-in")}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5">
-                          <span>{r.invoice_number}</span>
-                          <span>•</span>
-                          <span>{formatFormalDate(r.created_at, { isRtl: isAr })}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-end shrink-0 ms-2">
-                      <div className="font-black font-mono text-foreground text-xs sm:text-sm">
-                        {money(Number(r.total))}
-                      </div>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${statusCls}`}
-                      >
-                        <span
-                          className={`size-1 rounded-full ${isPaid ? "bg-emerald-500" : isPartial ? "bg-amber-500" : "bg-muted-foreground"}`}
-                        />
-                        {statusLabel}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-      {/* Low stock & Top debtors */}
-      <div className="mt-6 grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm">
-          <h3 className="text-sm font-semibold flex items-center gap-1.5">
-            <Boxes className="h-4 w-4 text-warning" />{" "}
-            {lang === "ar" ? "منتجات على وشك النفاد" : "Low stock alerts"}
-          </h3>
-          <p className="text-xs text-muted-foreground mb-4">
-            {lang === "ar" ? "المنتجات تحت الحد الأدنى" : "Products below minimum"}
-          </p>
-          {(data?.lowStock.length ?? 0) === 0 ? (
-            <div className="grid place-items-center py-10 text-xs text-emerald-500">
-              ✓ {lang === "ar" ? "المخزون بحالة جيدة" : "All stock is healthy"}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {data!.lowStock.map((p: any) => {
-                const name = lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar;
-                return (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between rounded-xl border border-warning/20 bg-warning/5 px-3 py-2 text-sm"
-                  >
-                    <span className="truncate">{name}</span>
-                    <span className="font-mono text-warning">
-                      {p.stock} / {p.min_stock}
+                    <span className="shrink-0 text-[10px] font-semibold text-muted-foreground">
+                      {num(tp.qty)} {isAr ? "مباع" : "sold"}
                     </span>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                </div>
+              </li>
+            );
+          })}
+        </DashListCard>
 
-        <div className="panel-elevated p-5 rounded-3xl border border-border/80 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-sm font-semibold flex items-center gap-1.5">
-              <Users className="h-4 w-4 text-chart-3" />{" "}
-              {lang === "ar" ? "أعلى الديون" : "Top debtors"}
-            </h3>
+        <DashListCard
+          icon={<Receipt className="size-4" />}
+          tone="emerald"
+          title={t("dash.recent_sales")}
+          subtitle={isAr ? "أحدث حركات الفواتير المسجلة" : "Latest invoice activity"}
+          action={
+            <Link
+              to="/sales"
+              className="flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold text-primary transition hover:bg-primary/10"
+            >
+              {isAr ? "السجل كامل" : "Full log"}
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
+            </Link>
+          }
+          empty={(data?.recent.length ?? 0) === 0}
+          emptyLabel={t("dash.no_invoices_hint")}
+        >
+          {(data?.recent ?? []).map((r: any) => {
+            const isPaid = r.status === "paid";
+            const isPartial = r.status === "partial";
+            const customerName = r.customers?.name ?? (isAr ? "عميل نقدي" : "Walk-in");
+            const statusCls = isPaid
+              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+              : isPartial
+                ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                : "bg-surface-2 text-muted-foreground";
+            const statusLabel = isPaid
+              ? isAr
+                ? "مدفوعة"
+                : "Paid"
+              : isPartial
+                ? isAr
+                  ? "جزئي"
+                  : "Partial"
+                : isAr
+                  ? "معلقة"
+                  : "Pending";
+            return (
+              <li key={r.id} className="flex items-center gap-2.5 px-1 py-2">
+                <PartyAvatar name={customerName} className="size-8 text-xs" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-bold text-foreground sm:text-[13px]">
+                    {customerName}
+                  </div>
+                  <div className="flex items-center gap-1.5 truncate font-mono text-[10px] text-muted-foreground">
+                    <span>{toSystemDigits(r.invoice_number ?? "")}</span>
+                    <span className="opacity-50">•</span>
+                    <span>{formatFormalDate(r.created_at, { isRtl: isAr })}</span>
+                  </div>
+                </div>
+                <div className="shrink-0 text-end">
+                  <div className="font-mono text-xs font-black tabular-nums text-foreground">
+                    {money(Number(r.total))}
+                  </div>
+                  <span
+                    className={`mt-0.5 inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[9px] font-bold ${statusCls}`}
+                  >
+                    <span
+                      className={`size-1 rounded-full ${isPaid ? "bg-emerald-500" : isPartial ? "bg-amber-500" : "bg-muted-foreground"}`}
+                    />
+                    {statusLabel}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </DashListCard>
+      </div>
+
+      {/* منتجات على وشك النفاد • أعلى الديون */}
+      <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <DashListCard
+          icon={<Boxes className="size-4" />}
+          tone="rose"
+          title={isAr ? "منتجات على وشك النفاد" : "Low stock alerts"}
+          subtitle={isAr ? "المنتجات تحت الحد الأدنى" : "Products below minimum"}
+          badge={data?.lowStock.length ? toSystemDigits(data.lowStock.length) : undefined}
+          action={
+            <Link
+              to="/products"
+              search={{ barcode: undefined }}
+              className="flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold text-primary transition hover:bg-primary/10"
+            >
+              {isAr ? "الكل" : "All"}
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
+            </Link>
+          }
+          empty={(data?.lowStock.length ?? 0) === 0}
+          emptyLabel={`✓ ${isAr ? "المخزون بحالة جيدة" : "All stock is healthy"}`}
+          emptyTone="good"
+        >
+          {(data?.lowStock ?? []).map((p: any) => {
+            const name = (isAr ? p.name_ar || p.name : p.name || p.name_ar) || "—";
+            const stock = Number(p.stock ?? 0);
+            const min = Number(p.min_stock ?? 0);
+            const ratio = min > 0 ? Math.max(0, Math.min(1, stock / min)) : 0;
+            const out = stock <= 0;
+            return (
+              <li key={p.id} className="flex items-center gap-2.5 px-1 py-2">
+                <span
+                  className={`grid size-8 shrink-0 place-items-center rounded-full ${
+                    out
+                      ? "bg-rose-500/12 text-rose-600 dark:text-rose-400"
+                      : "bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                  }`}
+                >
+                  <Package className="size-3.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-foreground sm:text-[13px]">
+                      {name}
+                    </span>
+                    <span
+                      className={`shrink-0 font-mono text-[11px] font-black tabular-nums ${
+                        out
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-amber-600 dark:text-amber-400"
+                      }`}
+                    >
+                      {toSystemDigits(num(stock))}
+                      <span className="font-semibold text-muted-foreground">
+                        {" "}
+                        / {toSystemDigits(num(min))}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className={`h-full rounded-full ${out ? "bg-rose-500" : "bg-amber-500"}`}
+                      style={{ width: `${Math.max(3, ratio * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </DashListCard>
+
+        <DashListCard
+          icon={<Users className="size-4" />}
+          tone="violet"
+          title={isAr ? "أعلى الديون" : "Top debtors"}
+          subtitle={isAr ? "أعلى أرصدة العملاء المستحقة" : "Largest customer balances"}
+          action={
             <Link
               to="/debts"
-              className="text-[11px] text-primary hover:underline flex items-center gap-0.5"
+              className="flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-bold text-primary transition hover:bg-primary/10"
             >
-              {lang === "ar" ? "الكل" : "All"} <ArrowRight className="h-3 w-3" />
+              {isAr ? "الكل" : "All"}
+              <ChevronLeft className="size-3.5 ltr:rotate-180" />
             </Link>
-          </div>
-          {(data?.topDebtors.length ?? 0) === 0 ? (
-            <div className="grid place-items-center py-10 text-xs text-emerald-500">
-              ✓ {lang === "ar" ? "لا توجد ذمم" : "No outstanding balances"}
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {data!.topDebtors.map((c: any) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between rounded-xl border border-border bg-surface px-3 py-2 text-sm"
-                >
-                  <span className="truncate">{c.name}</span>
-                  <span className="font-mono text-rose-500">{money(Number(c.balance))}</span>
+          }
+          empty={(data?.topDebtors.length ?? 0) === 0}
+          emptyLabel={`✓ ${isAr ? "لا توجد ذمم" : "No outstanding balances"}`}
+          emptyTone="good"
+        >
+          {(data?.topDebtors ?? []).map((c: any) => {
+            const maxDebt = Number(data?.topDebtors?.[0]?.balance ?? 0) || 1;
+            const pct = Math.min(100, Math.max(4, (Number(c.balance) / maxDebt) * 100));
+            return (
+              <li key={c.id} className="flex items-center gap-2.5 px-1 py-2">
+                <PartyAvatar name={c.name ?? "—"} className="size-8 text-xs" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold text-foreground sm:text-[13px]">
+                      {c.name}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs font-black tabular-nums text-rose-600 dark:text-rose-400">
+                      {money(Number(c.balance))}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-2">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-l from-rose-400 to-rose-600"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
                 </div>
-              ))}
-            </div>
+              </li>
+            );
+          })}
+        </DashListCard>
+      </div>
+    </>
+  );
+}
+
+type DashTone = "amber" | "emerald" | "rose" | "violet" | "sky";
+
+const DASH_TONES: Record<DashTone, string> = {
+  amber: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+  emerald: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+  rose: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20",
+  violet: "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20",
+  sky: "bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20",
+};
+
+/** ترويسة بطاقة موحّدة: أيقونة دائرية + عنوان + وصف + شارة/إجراء. */
+function DashCardHeader({
+  icon,
+  tone,
+  title,
+  subtitle,
+  badge,
+  action,
+}: {
+  icon: React.ReactNode;
+  tone: DashTone;
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  badge?: React.ReactNode;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span
+          className={`grid size-8 shrink-0 place-items-center rounded-full border ${DASH_TONES[tone]}`}
+        >
+          {icon}
+        </span>
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 truncate text-sm font-bold text-foreground">
+            {title}
+            {badge != null && (
+              <span className="rounded-full bg-surface-2 px-1.5 py-px font-mono text-[10px] font-bold text-muted-foreground">
+                {badge}
+              </span>
+            )}
+          </h3>
+          {subtitle && (
+            <p className="truncate text-[11px] font-medium text-muted-foreground">{subtitle}</p>
           )}
         </div>
       </div>
-    </>
+      {action}
+    </div>
+  );
+}
+
+/** بطاقة قائمة مدمجة: صفوف رفيعة بفواصل، وارتفاع أقصى مع تمرير داخلي. */
+function DashListCard({
+  icon,
+  tone,
+  title,
+  subtitle,
+  badge,
+  action,
+  empty,
+  emptyLabel,
+  emptyTone = "muted",
+  children,
+}: {
+  icon: React.ReactNode;
+  tone: DashTone;
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  badge?: React.ReactNode;
+  action?: React.ReactNode;
+  empty: boolean;
+  emptyLabel: React.ReactNode;
+  emptyTone?: "muted" | "good";
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col rounded-3xl border border-border/80 bg-card p-3.5 shadow-sm sm:p-4">
+      <DashCardHeader
+        icon={icon}
+        tone={tone}
+        title={title}
+        subtitle={subtitle}
+        badge={badge}
+        action={action}
+      />
+      {empty ? (
+        <div
+          className={`grid place-items-center py-8 text-xs ${
+            emptyTone === "good" ? "text-emerald-500" : "text-muted-foreground"
+          }`}
+        >
+          {emptyLabel}
+        </div>
+      ) : (
+        <ul className="custom-scrollbar -mx-1 max-h-[296px] divide-y divide-border/50 overflow-y-auto px-1">
+          {children}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** رقم الترتيب: دائرة — ذهبية/فضية/برونزية للثلاثة الأوائل. */
+function RankBadge({ rank }: { rank: number }) {
+  const medal =
+    rank === 1
+      ? "bg-gradient-to-br from-amber-300 to-amber-600 text-white ring-amber-400/40 shadow-amber-500/30"
+      : rank === 2
+        ? "bg-gradient-to-br from-slate-200 to-slate-400 text-slate-800 ring-slate-300/50 shadow-slate-400/30"
+        : rank === 3
+          ? "bg-gradient-to-br from-orange-400 to-amber-800 text-white ring-orange-500/40 shadow-orange-700/30"
+          : "bg-surface-2 text-muted-foreground ring-border/60";
+  return (
+    <span
+      className={`grid size-8 shrink-0 place-items-center rounded-full font-mono text-xs font-black shadow-sm ring-1 ${medal}`}
+      aria-label={`#${rank}`}
+    >
+      {rank <= 3 ? (
+        <span className="flex flex-col items-center leading-none">
+          <Crown className="mb-px size-2.5" />
+          {toSystemDigits(rank)}
+        </span>
+      ) : (
+        toSystemDigits(rank)
+      )}
+    </span>
   );
 }
 

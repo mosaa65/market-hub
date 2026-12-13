@@ -65,7 +65,10 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
   const { roles, isPlatformAdmin, isPlatformSuperadmin } = useAuth();
   const { mode: millingMode } = useMillingMode();
   const breakpoint = useBreakpoint();
-  const isMobile = breakpoint === "xs" || breakpoint === "sm";
+  // الجوال فقط (< 640px) يعرض أيقونة بحث؛ من مقاس iPad (mini) وأكبر يظهر حقل كامل.
+  const isMobile = breakpoint === "xs";
+  // مقاس الأجهزة اللوحية: حقل مدمج بنص أقصر ونتائج تملأ عرض الشاشة.
+  const isTablet = breakpoint === "sm" || breakpoint === "md";
 
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
@@ -374,7 +377,11 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
       ref={containerRef}
       className={cn(
         "relative min-w-0 max-w-none",
-        isMobile && !isOpen ? "w-10 flex-none" : "w-full flex-1",
+        isMobile && !isOpen
+          ? "w-10 flex-none"
+          : isTablet
+            ? "w-full min-w-[180px] flex-1"
+            : "w-full flex-1 lg:max-w-2xl",
       )}
     >
       {/* Search Input Bar in Header */}
@@ -433,9 +440,13 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
                 ? isAr
                   ? "بحث..."
                   : "Search..."
-                : isAr
-                  ? "ابحث عن فاتورة، عميل، منتج، مورد..."
-                  : "Search invoices, products, customers..."
+                : isTablet
+                  ? isAr
+                    ? "ابحث: فاتورة، عميل، منتج..."
+                    : "Search invoice, customer..."
+                  : isAr
+                    ? "ابحث عن فاتورة، عميل، منتج، مورد..."
+                    : "Search invoices, products, customers..."
             }
             className="h-full flex-1 min-w-0 bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground/75 placeholder:truncate focus:outline-none"
           />
@@ -475,7 +486,7 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
                   setTimeout(() => inputRef.current?.focus(), 50);
                 }}
                 title={isAr ? "اختصار البحث: Ctrl + K" : "Search shortcut: Ctrl + K"}
-                className="hidden md:inline-flex select-none cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-surface-2/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-surface-2 hover:text-foreground shadow-2xs"
+                className="hidden lg:inline-flex select-none cursor-pointer items-center gap-1 rounded-md border border-border/80 bg-surface-2/90 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground transition-all hover:border-primary/50 hover:bg-surface-2 hover:text-foreground shadow-2xs"
               >
                 <span className="text-[10px] opacity-80">Ctrl</span>
                 <span className="text-[10px] font-bold">K</span>
@@ -489,8 +500,8 @@ export const VortexHeaderOmnisearch = memo(function VortexHeaderOmnisearch({
       {isOpen && (
         <div
           className={cn(
-            "fixed inset-x-2.5 top-[calc(4rem+env(safe-area-inset-top,0px)+4px)] z-[70] max-h-[75dvh] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 shadow-2xl backdrop-blur-2xl transition-all animate-in fade-in-0 zoom-in-95 sm:absolute sm:top-full sm:inset-x-auto sm:mt-2 sm:w-[580px] md:w-[680px] lg:w-[760px]",
-            isAr ? "sm:right-0" : "sm:left-0",
+            "fixed inset-x-2.5 top-[calc(4rem+env(safe-area-inset-top,0px)+4px)] z-[70] max-h-[75dvh] overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 shadow-2xl backdrop-blur-2xl transition-all animate-in fade-in-0 zoom-in-95 lg:absolute lg:top-full lg:inset-x-auto lg:mt-2 lg:w-[760px]",
+            isAr ? "lg:right-0" : "lg:left-0",
           )}
         >
           {/* Header indicator */}
