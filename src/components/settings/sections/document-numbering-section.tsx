@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
+import { useMillingMode } from "@/lib/milling-mode";
 import {
   NUMBERING_PRESETS,
   NUMBERING_TOKENS,
@@ -493,6 +494,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
   const [reloadKey, setReloadKey] = useState(0);
   const [savingTypes, setSavingTypes] = useState<Set<string>>(new Set());
   const [savingAll, setSavingAll] = useState(false);
+  const { isMillingActive } = useMillingMode();
   const [activeType, setActiveType] = useState<string>("sales_invoice");
   const [search, setSearch] = useState("");
   const [customBuilderOpen, setCustomBuilderOpen] = useState(false);
@@ -750,8 +752,9 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
 
   const filteredGrouped = useMemo(() => {
     const terms = normalizeSearchText(search).split(" ").filter(Boolean);
+    const visibleRows = isMillingActive ? rows : rows.filter((r) => r.section !== "milling");
     const matching = terms.length
-      ? rows.filter((r) => {
+      ? visibleRows.filter((r) => {
           const hay = normalizeSearchText(
             [
               r.label_ar,
@@ -764,7 +767,7 @@ export function DocumentNumberingSection({ canEdit, lang }: DocumentNumberingSec
           );
           return terms.every((term) => hay.includes(term));
         })
-      : rows;
+      : visibleRows;
 
     const map = new Map<string, DocumentNumberingRow[]>();
     for (const r of matching) {
