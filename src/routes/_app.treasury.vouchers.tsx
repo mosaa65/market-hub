@@ -32,7 +32,11 @@ import { useI18n } from "@/lib/i18n";
 import { useCashboxes } from "@/hooks/use-cashboxes";
 import { useCompanyBankAccounts } from "@/hooks/use-company-bank-accounts";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { formatSystemNumber, toSystemDigits } from "@/lib/format-preferences";
+import {
+  formatRevisionVersion,
+  formatSystemNumber,
+  toSystemDigits,
+} from "@/lib/format-preferences";
 import { defaultVesselLabel, paymentMethodLabel } from "@/lib/payments/payment-methods";
 import {
   TableToolbar,
@@ -49,7 +53,11 @@ import { cn } from "@/lib/utils";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePersistedViewMode } from "@/hooks/use-persisted-view-mode";
 import { VortexMetricCard } from "@/components/vortex-ui";
-import { VoucherDateStamp, VoucherListRow } from "@/components/vouchers/voucher-display";
+import {
+  VoucherDateStamp,
+  VoucherListRow,
+  VoucherRevisionBadge,
+} from "@/components/vouchers/voucher-display";
 import { PaymentMethodChip } from "@/components/ui/payment-method";
 import { todayKey } from "@/lib/time/business-date";
 import { Button } from "@/components/ui/button";
@@ -332,11 +340,11 @@ export function TreasuryVouchersPage() {
       toast.success(
         res.editKind === "financial"
           ? isRtl
-            ? `تم تعديل السند ${res.voucherNumber}: عُكس القيد الأصلي وأُعيد الترحيل (مراجعة ${res.revision})`
-            : `Voucher ${res.voucherNumber} updated & re-posted (revision ${res.revision})`
+            ? `تم تعديل السند ${res.voucherNumber}: عُكس القيد الأصلي وأُعيد الترحيل — النسخة الحالية ${formatRevisionVersion(res.revision)}`
+            : `Voucher ${res.voucherNumber} updated & re-posted — now ${formatRevisionVersion(res.revision)}`
           : isRtl
-            ? `تم حفظ تعديل بيانات السند ${res.voucherNumber} (مراجعة ${res.revision})`
-            : `Voucher ${res.voucherNumber} details updated`,
+            ? `تم حفظ تعديل بيانات السند ${res.voucherNumber} — النسخة الحالية ${formatRevisionVersion(res.revision)}`
+            : `Voucher ${res.voucherNumber} details updated — now ${formatRevisionVersion(res.revision)}`,
       );
       setIsFormOpen(false);
       setPostedEdit(null);
@@ -468,8 +476,12 @@ export function TreasuryVouchersPage() {
       if (!reversalReason.trim()) throw new Error("يجب تحديد سبب الإلغاء والعكس");
       return reverseVoucher(reversingVoucher.id, reversalReason);
     },
-    onSuccess: () => {
-      toast.success(isRtl ? "تم إلغاء وعكس السند بنجاح" : "Voucher reversed successfully");
+    onSuccess: (res) => {
+      toast.success(
+        isRtl
+          ? `تم إلغاء وعكس السند بنجاح — النسخة الحالية ${formatRevisionVersion(res?.revision)}`
+          : `Voucher reversed — now ${formatRevisionVersion(res?.revision)}`,
+      );
       setReversingVoucher(null);
       setReversalReason("");
       queryClient.invalidateQueries({ queryKey: ["treasury-vouchers"] });
@@ -615,8 +627,11 @@ export function TreasuryVouchersPage() {
         width: "w-[170px]",
         cell: (v) => (
           <div className="flex flex-col py-0.5">
-            <span className="truncate font-mono text-xs font-bold text-primary">
-              #{toSystemDigits(v.voucher_number)}
+            <span className="flex items-center gap-1">
+              <span className="truncate font-mono text-xs font-bold text-primary">
+                #{toSystemDigits(v.voucher_number)}
+              </span>
+              <VoucherRevisionBadge revision={v.revision_count} />
             </span>
             <VoucherDateStamp businessDate={v.voucher_date} createdAt={v.created_at} size="sm" />
           </div>
@@ -1067,9 +1082,17 @@ export function TreasuryVouchersPage() {
               <Input
                 value={formVoucherNumber}
                 onChange={(e) => setFormVoucherNumber(e.target.value)}
+                disabled={!!postedEdit || !!editingVoucherId}
                 placeholder={activeTab === "RECEIPT" ? "RV-2026-0001" : "PV-2026-0001"}
                 className="font-mono text-sm"
               />
+              {postedEdit && (
+                <p className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                  رقم السند ثابت — التعديل يرفع نسخته من
+                  <VoucherRevisionBadge revision={postedEdit.revision} />
+                  إلى <VoucherRevisionBadge revision={postedEdit.revision + 1} />
+                </p>
+              )}
             </div>
 
             {/* تاريخ السند */}
@@ -1605,6 +1628,7 @@ export function TreasuryVouchersPage() {
                       <span className="truncate font-mono text-sm font-bold text-foreground transition group-hover:text-primary">
                         #{toSystemDigits(v.voucher_number)}
                       </span>
+                      <VoucherRevisionBadge revision={v.revision_count} size="md" />
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <VoucherDateStamp
@@ -1712,8 +1736,9 @@ export function TreasuryVouchersPage() {
                     : "Payment Voucher Details"}
               </span>
             </DialogTitle>
-            <DialogDescription className="font-mono text-xs">
-              {viewingVoucher?.voucher_number}
+            <DialogDescription className="flex items-center gap-2 font-mono text-xs">
+              <span>{viewingVoucher?.voucher_number}</span>
+              <VoucherRevisionBadge revision={viewingVoucher?.revision_count} />
             </DialogDescription>
           </DialogHeader>
 
@@ -1892,6 +1917,9 @@ export function TreasuryVouchersPage() {
                 <div>
                   <span className="font-bold">رقم السند: </span>
                   {printingVoucher.voucher_number}
+                  <span className="ms-2 rounded border border-black/30 px-1 text-[10px] font-bold">
+                    {formatRevisionVersion(printingVoucher.revision_count)}
+                  </span>
                 </div>
                 <div>
                   <span className="font-bold">التاريخ: </span>

@@ -38,6 +38,10 @@ export interface TreasuryVoucher {
   posted_at: string | null;
   reversed_by: string | null;
   reversed_at: string | null;
+  /** رقم النسخة — 1 أصلية، وتزيد بمرة مع كل تعديل/عكس. */
+  revision_count?: number | null;
+  last_edited_at?: string | null;
+  last_edit_reason?: string | null;
   cashbox?: { name_ar: string } | null;
   bank_account?: { name_ar: string; kind?: string } | null;
   counter_account?: { code: string; name_ar: string } | null;
@@ -247,12 +251,12 @@ export async function postVoucher(
 export async function reverseVoucher(
   voucherId: string,
   reason: string,
-): Promise<{ voucherId: string }> {
+): Promise<{ voucherId: string; revision?: number }> {
   try {
     const res = await reverseTreasuryVoucherFn({
       data: { voucherId, reason },
     });
-    return { voucherId: res.voucherId };
+    return { voucherId: res.voucherId, revision: (res as { revision?: number }).revision };
   } catch (err) {
     const { error } = await db
       .from("treasury_vouchers")
