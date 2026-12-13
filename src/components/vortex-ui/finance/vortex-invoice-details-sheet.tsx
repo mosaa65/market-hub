@@ -41,7 +41,11 @@ import { Button } from "@/components/ui/button";
 import { VortexDateBadge } from "../display/vortex-date-badge";
 import { WhatsAppIcon } from "@/components/whatsapp-icon";
 import { useCompanyCurrency } from "@/hooks/use-company-currency";
-import { toSystemDigits, formatSystemNumber } from "@/lib/format-preferences";
+import {
+  toSystemDigits,
+  formatSystemNumber,
+  formatRevisionVersion,
+} from "@/lib/format-preferences";
 import {
   CATALOG_BY_LEGACY_VALUE,
   isPaymentMethodValue,
@@ -310,8 +314,8 @@ export function VortexInvoiceDetailsSheet({
                     <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
                       <History className="size-3" />
                       {isRtl
-                        ? `معدّلة v${toSystemDigits(invoice.revision_count ?? 1)}`
-                        : `Edited v${invoice.revision_count}`}
+                        ? `نسخة معدّلة ${formatRevisionVersion(invoice.revision_count)}`
+                        : `Edited ${formatRevisionVersion(invoice.revision_count)}`}
                     </span>
                   )}
                   <Button

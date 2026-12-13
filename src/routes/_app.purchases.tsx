@@ -34,11 +34,11 @@ import {
   AlertCircle,
   Truck,
   Pencil,
-  History,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
+import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
 import { useI18n } from "@/lib/i18n";
 import { money } from "@/lib/format";
 import { todayKey } from "@/lib/time/business-date";
@@ -751,11 +751,10 @@ function PurchasesPage() {
           <div className="flex flex-col py-0.5">
             <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-foreground">
               <span>{inv.invoice_number}</span>
-              {(inv.revision_count ?? 1) > 1 && (
-                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0 font-mono text-[9px] font-bold text-amber-600 dark:text-amber-400">
-                  v{toSystemDigits(inv.revision_count ?? 1)}
-                </span>
-              )}
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+              />
               <button
                 type="button"
                 onClick={(e) => {
@@ -920,16 +919,10 @@ function PurchasesPage() {
                 <Pencil className="h-4 w-4" />
               </button>
             )}
-            {(inv.revision_count ?? 1) > 1 && (
-              <button
-                type="button"
-                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
-                className="rounded-lg p-1.5 text-muted-foreground hover:bg-surface-2 hover:text-foreground transition"
-                title={isRtl ? "سجل التعديلات" : "Revision history"}
-              >
-                <History className="h-4 w-4" />
-              </button>
-            )}
+            <VoucherRevisionBadge
+              revision={inv.revision_count}
+              onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+            />
             <button
               type="button"
               disabled={!inv.suppliers?.phone}
@@ -1288,23 +1281,16 @@ function PurchasesPage() {
                                     showTime
                                   />
                                   <div className="shrink-0">{statusBadge(inv.status)}</div>
-                                  {(inv.revision_count ?? 1) > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setRevisionsTarget({
-                                          id: inv.id,
-                                          number: inv.invoice_number,
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                                      title={isRtl ? "سجل التعديلات" : "View revisions"}
-                                    >
-                                      <History className="size-2.5" />
-                                      <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
-                                    </button>
-                                  )}
+                                  <VoucherRevisionBadge
+                                    revision={inv.revision_count}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setRevisionsTarget({
+                                        id: inv.id,
+                                        number: inv.invoice_number,
+                                      });
+                                    }}
+                                  />
                                 </div>
                               </div>
                             </div>
@@ -1511,22 +1497,16 @@ function PurchasesPage() {
                                   {inv.invoice_number}
                                 </span>
                                 <div className="shrink-0">{statusBadge(inv.status)}</div>
-                                {(inv.revision_count ?? 1) > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setRevisionsTarget({
-                                        id: inv.id,
-                                        number: inv.invoice_number,
-                                      });
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                                  >
-                                    <History className="size-2.5" />
-                                    <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
-                                  </button>
-                                )}
+                                <VoucherRevisionBadge
+                                  revision={inv.revision_count}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRevisionsTarget({
+                                      id: inv.id,
+                                      number: inv.invoice_number,
+                                    });
+                                  }}
+                                />
                                 <div className="inline-flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                                   <span className="truncate">{pmLabel(inv.payment_method)}</span>
                                   {resolveInvoiceVessel(inv) && (
@@ -2199,10 +2179,6 @@ function CreateDialog({
   onDone,
   hasMultiWarehouse,
 }: {
-  const [splitPaymentLines, setSplitPaymentLines] = useState<SplitPaymentEditorLine[]>([]);
-  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
-  const splitConfirmedRef = useRef(false);
-  const splitPreviousMethodRef = useRef(paymentMethod);
   onClose: () => void;
   onDone: () => void;
   hasMultiWarehouse?: boolean;
@@ -2210,19 +2186,6 @@ function CreateDialog({
   const { t, lang } = useI18n();
   const [products, setProducts] = useState<Product[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
-  const { activeCashboxes, defaultCashbox } = useCashboxes();
-  const {
-    banks: companyBanks,
-    wallets: companyWallets,
-    defaultBank,
-    defaultWallet,
-  } = useCompanyBankAccounts();
-  const { methods: purchaseMethods } = usePaymentMethodsForContext("purchases", {
-    includeCredit: false,
-  });
-  const splitPaymentMethods = purchaseMethods.filter(
-    (method) => !method.isCreditTerm && method.legacyValue !== "split",
-  );
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [supplierId, setSupplierId] = useState("");
@@ -2236,6 +2199,10 @@ function CreateDialog({
   const [paid, setPaid] = useState("");
   const [discount, setDiscount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
+  const [splitPaymentLines, setSplitPaymentLines] = useState<SplitPaymentEditorLine[]>([]);
+  const [splitEditorOpen, setSplitEditorOpen] = useState(false);
+  const splitConfirmedRef = useRef(false);
+  const splitPreviousMethodRef = useRef(paymentMethod);
   const [paymentSelection, setPaymentSelection] = useState<PaymentSettlementSelection>({
     method: "bank_transfer",
   });
@@ -2243,6 +2210,19 @@ function CreateDialog({
   const [note, setNote] = useState("");
   const [loading, setLoading] = useState(false);
   const [landedCostDialogOpen, setLandedCostDialogOpen] = useState(false);
+  const { activeCashboxes, defaultCashbox } = useCashboxes();
+  const {
+    banks: companyBanks,
+    wallets: companyWallets,
+    defaultBank,
+    defaultWallet,
+  } = useCompanyBankAccounts();
+  const { methods: purchaseMethods } = usePaymentMethodsForContext("purchases", {
+    includeCredit: false,
+  });
+  const splitPaymentMethods = purchaseMethods.filter(
+    (method) => !method.isCreditTerm && method.legacyValue !== "split",
+  );
   const productLabel = (p?: Pick<Product, "name" | "name_ar"> | null) =>
     !p ? "—" : lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar || "—";
   const lowStockSuggestions = useMemo(
@@ -2572,6 +2552,26 @@ function CreateDialog({
         ) > 1e-8 ||
         !Number.isFinite(line.unit_cost) ||
         line.unit_cost < 0 ||
+        !Number.isFinite(line.tax_rate) ||
+        line.tax_rate < 0,
+    );
+    if (invalidLine) {
+      return toast.error(
+        lang === "ar"
+          ? "يجب أن تكون الكمية والسعر والضريبة أرقامًا صحيحة وموجبة"
+          : "Quantity, cost, and tax must be valid positive numbers.",
+      );
+    }
+    const missingBatch = cart.find(
+      (line) => line.tracking === "BATCH" && !line.batch_number.trim(),
+    );
+    if (missingBatch) {
+      return toast.error(
+        lang === "ar"
+          ? `أدخل رقم الدفعة للصنف: ${missingBatch.name}`
+          : `Enter a batch number for: ${missingBatch.name}`,
+      );
+    }
     if (paymentMethod === "split") {
       if (
         purchaseSplits.length < 2 ||
@@ -2596,26 +2596,6 @@ function CreateDialog({
           lang === "ar" ? "مجموع الدفع يتجاوز الإجمالي" : "Tender total exceeds the invoice total",
         );
       }
-    }
-        !Number.isFinite(line.tax_rate) ||
-        line.tax_rate < 0,
-    );
-    if (invalidLine) {
-      return toast.error(
-        lang === "ar"
-          ? "يجب أن تكون الكمية والسعر والضريبة أرقامًا صحيحة وموجبة"
-          : "Quantity, cost, and tax must be valid positive numbers.",
-      );
-    }
-    const missingBatch = cart.find(
-      (line) => line.tracking === "BATCH" && !line.batch_number.trim(),
-    );
-    if (missingBatch) {
-      return toast.error(
-        lang === "ar"
-          ? `أدخل رقم الدفعة للصنف: ${missingBatch.name}`
-          : `Enter a batch number for: ${missingBatch.name}`,
-      );
     }
 
     setLoading(true);
@@ -3030,28 +3010,12 @@ function CreateDialog({
                     )}
                   </div>
                 ))
-                if (method !== "split") {
-                  setSplitPaymentLines([]);
-                  setSplitEditorOpen(false);
-                }
               )}
             </div>
           </div>
         </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm">
-              onChooseSplit={() => {
-                splitPreviousMethodRef.current = paymentMethod;
-                splitConfirmedRef.current = false;
-                setPaymentMethod("split");
-                setSplitEditorOpen(true);
-              }}
-              isSplitMode={paymentMethod === "split"}
-              splitSummary={
-                paymentMethod === "split"
-                  ? `${splitPaymentLines.length} ${lang === "ar" ? "طرق" : "methods"}`
-                  : undefined
-              }
           <div className="space-y-2">
             {/*
               طريقة دفع المشتريات — المكوّن الموحّد.
@@ -3066,12 +3030,28 @@ function CreateDialog({
               value={paymentMethod}
               onChange={(method) => {
                 setPaymentMethod(method);
+                if (method !== "split") {
+                  setSplitPaymentLines([]);
+                  setSplitEditorOpen(false);
+                }
                 const definition = getPaymentMethodDefinition(method);
                 if (definition?.isCreditTerm) setPaid("0");
               }}
               settlement={paymentSelection}
               onSettlementChange={setPaymentSelection}
               includeCredit={true}
+              onChooseSplit={() => {
+                splitPreviousMethodRef.current = paymentMethod;
+                splitConfirmedRef.current = false;
+                setPaymentMethod("split");
+                setSplitEditorOpen(true);
+              }}
+              isSplitMode={paymentMethod === "split"}
+              splitSummary={
+                paymentMethod === "split"
+                  ? `${splitPaymentLines.length} ${lang === "ar" ? "طرق" : "methods"}`
+                  : undefined
+              }
             />
             {paymentMethod === "split" ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.04] px-3 py-2 text-xs font-semibold text-primary">
@@ -3121,6 +3101,26 @@ function CreateDialog({
               <AmountInput
                 min={0}
                 value={toNumberOrNull(discount)}
+                onValueChange={(v) => setDiscount(v == null ? "" : String(v))}
+                placeholder="0"
+                aria-label={t("common.discount")}
+                hideClear
+                wordsClassName="text-[10px] leading-3"
+                containerClassName="w-24 shrink-0 [&_input]:h-7 [&_input]:rounded [&_input]:text-xs"
+              />
+            </div>
+            <Row label={t("common.total")} value={money(total)} bold />
+            <button
+              onClick={submit}
+              disabled={loading || cart.length === 0}
+              className="mt-1 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            >
+              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+              {t("purchases.save")}
+            </button>
+          </div>
+        </div>
+
         <PaymentSplitCatalogDialog
           open={splitEditorOpen}
           onOpenChange={(open) => {
@@ -3163,26 +3163,6 @@ function CreateDialog({
             setPaid(String(tenders.reduce((sum, tender) => sum + tender.amount, 0)));
           }}
         />
-                onValueChange={(v) => setDiscount(v == null ? "" : String(v))}
-                placeholder="0"
-                aria-label={t("common.discount")}
-                hideClear
-                wordsClassName="text-[10px] leading-3"
-                containerClassName="w-24 shrink-0 [&_input]:h-7 [&_input]:rounded [&_input]:text-xs"
-              />
-            </div>
-            <Row label={t("common.total")} value={money(total)} bold />
-            <button
-              onClick={submit}
-              disabled={loading || cart.length === 0}
-              className="mt-1 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t("purchases.save")}
-            </button>
-          </div>
-        </div>
-
         {landedCostDialogOpen && (
           <LandedCostVoucherDialog
             open={landedCostDialogOpen}

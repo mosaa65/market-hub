@@ -40,10 +40,10 @@ import {
   Scale,
   ShoppingBag,
   Pencil,
-  History,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { VoucherRevisionBadge } from "@/components/vouchers/voucher-display";
 import { InvoiceRevisionsDrawer } from "@/components/invoices/invoice-revisions-drawer";
 import { PageHeader } from "@/components/page-header";
 import { SectionSideNav } from "@/components/navigation/section-side-nav";
@@ -903,11 +903,10 @@ export function SalesPage() {
               <span className="truncate font-mono text-xs font-bold text-foreground">
                 {inv.invoice_number}
               </span>
-              {(inv.revision_count ?? 1) > 1 && (
-                <span className="shrink-0 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-0 font-mono text-[9px] font-bold text-amber-600 dark:text-amber-400">
-                  v{toSystemDigits(inv.revision_count ?? 1)}
-                </span>
-              )}
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={() => setRevisionsTarget({ id: inv.id, number: inv.invoice_number })}
+              />
             </div>
             <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
           </div>
@@ -1068,20 +1067,13 @@ export function SalesPage() {
                   }}
                 />
               )}
-              {(inv.revision_count ?? 1) > 1 && (
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  tooltip
-                  ariaLabel={isRtl ? "سجل التعديلات" : "Revision history"}
-                  icon={<History />}
-                  round
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
-                  }}
-                />
-              )}
+              <VoucherRevisionBadge
+                revision={inv.revision_count}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                }}
+              />
               {remaining > 0 && inv.status !== "cancelled" && (
                 <IconButton
                   size="sm"
@@ -1589,20 +1581,13 @@ export function SalesPage() {
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
                         <div className="shrink-0">{statusBadge(inv.status)}</div>
-                        {(inv.revision_count ?? 1) > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
-                            }}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                            title={isRtl ? "عرض سجل التعديلات" : "View revisions"}
-                          >
-                            <History className="size-2.5" />
-                            <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
-                          </button>
-                        )}
+                        <VoucherRevisionBadge
+                          revision={inv.revision_count}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                          }}
+                        />
                       </div>
                     </div>
                   </div>
@@ -1810,19 +1795,13 @@ export function SalesPage() {
                         {inv.invoice_number}
                       </span>
                       <div className="shrink-0">{statusBadge(inv.status)}</div>
-                      {(inv.revision_count ?? 1) > 1 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition"
-                        >
-                          <History className="size-2.5" />
-                          <span>v{toSystemDigits(inv.revision_count ?? 1)}</span>
-                        </button>
-                      )}
+                      <VoucherRevisionBadge
+                        revision={inv.revision_count}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setRevisionsTarget({ id: inv.id, number: inv.invoice_number });
+                        }}
+                      />
                       {pmChip(
                         inv.payment_method,
                         inv.note,
