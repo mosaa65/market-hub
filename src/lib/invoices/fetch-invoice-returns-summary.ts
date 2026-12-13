@@ -26,9 +26,7 @@ export async function fetchInvoiceReturnsAndSummary(
   const returnTable = kind === "sales" ? "sales_returns" : "purchase_returns";
   const itemTable = kind === "sales" ? "sales_return_items" : "purchase_return_items";
   const itemSelect =
-    kind === "sales"
-      ? "return_id,invoice_item_id,product_id,quantity,entered_quantity,uom_conversion_factor,total,line_type"
-      : "return_id,invoice_item_id,product_id,quantity,entered_quantity,uom_conversion_factor,total";
+    "return_id,invoice_item_id,product_id,quantity,entered_quantity,uom_conversion_factor,total";
 
   const { data: returnsData, error: retError } = await (supabase.from(returnTable) as any)
     .select("id,return_number,total,refund_method,created_at")
