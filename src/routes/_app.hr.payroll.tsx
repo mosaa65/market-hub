@@ -26,7 +26,7 @@ import { useHrPayrollAdjustmentMutations, useHrPayrollAdjustments } from "@/hook
 import { useHrLoanMutations, useHrLoans } from "@/hooks/use-hr-phase7";
 import { useHrEmployees, useHrSalaryComponents } from "@/hooks/use-hr-employees";
 import type { HrLoan, HrPayrollAdjustment } from "@/lib/hr/types";
-import { VortexMetricCard, VortexDateBadge } from "@/components/vortex-ui";
+import { VortexMetricCard, VortexDateBadge, VortexDrawerDialog } from "@/components/vortex-ui";
 import { PartyAvatar } from "@/components/commerce/party-picker";
 import { RecordsView } from "@/components/ui/records-view";
 import { RecordsViewToggle } from "@/components/ui/records-view-toggle";
@@ -728,202 +728,196 @@ function PayrollPage() {
       />
 
       {/* ─── نافذة تفاصيل السجل الموحدة — مطابقة لتفاصيل فاتورة المبيعات ─── */}
-      {viewingRecord && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-5 overflow-y-auto"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setViewingRecord(null);
-          }}
-        >
-          <div className="w-full max-w-2xl rounded-3xl border border-border/70 bg-card p-5 sm:p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200 my-auto max-h-[94vh] overflow-y-auto">
-            {(() => {
-              const meta = KIND_META[viewingRecord.kind];
-              return (
-                <>
-                  <div className="flex items-start justify-between gap-3 pb-4 border-b border-border/60">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <PartyAvatar
-                        name={viewingRecord.employeeName}
-                        className="size-12 shrink-0 text-base"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base sm:text-lg font-black text-foreground truncate">
-                            {viewingRecord.employeeName}
-                          </h3>
-                          <StatusBadge tone={meta.tone}>
-                            {isRtl ? meta.labelAr : meta.labelEn}
-                          </StatusBadge>
-                        </div>
-                        <p className="font-mono text-xs text-muted-foreground mt-0.5">
-                          {viewingRecord.number} · {viewingRecord.periodLabel}
-                        </p>
+      {/* ─── لوحة تفاصيل السجل الجانبية — من اليسار مثل تفاصيل الفواتير ─── */}
+      <VortexDrawerDialog
+        open={Boolean(viewingRecord)}
+        onOpenChange={(o) => {
+          if (!o) setViewingRecord(null);
+        }}
+        desktopSide="left"
+        size="lg"
+        title={viewingRecord?.employeeName ?? ""}
+        subtitle={
+          viewingRecord ? `${viewingRecord.number} · ${viewingRecord.periodLabel}` : undefined
+        }
+        eyebrow={isRtl ? "سند رواتب" : "Payroll voucher"}
+        icon={<Banknote className="size-5" />}
+      >
+        <div className="space-y-4">
+          {(() => {
+            if (!viewingRecord) return null;
+            const meta = KIND_META[viewingRecord.kind];
+            return (
+              <>
+                <div className="flex items-start justify-between gap-3 pb-4 border-b border-border/60">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <PartyAvatar
+                      name={viewingRecord.employeeName}
+                      className="size-12 shrink-0 text-base"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base sm:text-lg font-black text-foreground truncate">
+                          {viewingRecord.employeeName}
+                        </h3>
+                        <StatusBadge tone={meta.tone}>
+                          {isRtl ? meta.labelAr : meta.labelEn}
+                        </StatusBadge>
                       </div>
+                      <p className="font-mono text-xs text-muted-foreground mt-0.5">
+                        {viewingRecord.number} · {viewingRecord.periodLabel}
+                      </p>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setViewingRecord(null)}
-                      className="rounded-full"
+                  </div>
+                </div>
+
+                {/* بطاقات ملخص السجل */}
+                <div className="mt-4 grid grid-cols-3 gap-2.5">
+                  <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3">
+                    <p className="text-[11px] text-muted-foreground">
+                      {isRtl ? "المبلغ" : "Amount"}
+                    </p>
+                    <p
+                      className={`mt-1 font-mono text-base font-black tabular-nums ${meta.amountClass}`}
                     >
-                      <X className="size-5" />
+                      {toSystemDigits(money(viewingRecord.amount))} {currencySymbol}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3">
+                    <p className="text-[11px] text-muted-foreground">
+                      {isRtl ? "المتبقي / الحالة" : "Remaining / Status"}
+                    </p>
+                    <p className="mt-1 font-mono text-sm font-bold text-foreground">
+                      {viewingRecord.kind === "advance"
+                        ? `${toSystemDigits(money(viewingRecord.remaining))} ${currencySymbol}`
+                        : viewingRecord.status}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3">
+                    <p className="text-[11px] text-muted-foreground">
+                      {isRtl ? "التاريخ والوقت" : "Date"}
+                    </p>
+                    <div className="mt-1">
+                      <VortexDateBadge date={viewingRecord.createdAt} variant="subtle" size="sm" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* التفقيط والبيان والملاحظات */}
+                <div className="mt-4 space-y-2.5 rounded-2xl border border-border/60 bg-muted/20 p-4 text-xs">
+                  <div className="flex justify-between gap-3 border-b border-border/40 pb-2">
+                    <span className="text-muted-foreground">{isRtl ? "التفقيط" : "In Words"}</span>
+                    <span className="font-semibold text-primary text-end">
+                      {tafqit(viewingRecord.amount)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-3 border-b border-border/40 pb-2">
+                    <span className="text-muted-foreground">{isRtl ? "البيان" : "Reason"}</span>
+                    <span className="font-medium text-foreground text-end">
+                      {viewingRecord.reason}
+                    </span>
+                  </div>
+                  {viewingRecord.notes && (
+                    <div className="flex justify-between gap-3 border-b border-border/40 pb-2">
+                      <span className="text-muted-foreground">{isRtl ? "ملاحظات" : "Notes"}</span>
+                      <span className="font-medium text-foreground text-end">
+                        {viewingRecord.notes}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-3">
+                    <span className="text-muted-foreground">{isRtl ? "التاريخ" : "Date"}</span>
+                    <span className="font-medium text-foreground">
+                      {formatFormalDate(viewingRecord.createdAt)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* شريط أزرار الإجراءات — طباعة، واتساب، ملف الموظف، حذف */}
+                <div className="mt-5 pt-4 border-t border-border/60 flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const empId = viewingRecord.employeeId;
+                        setViewingRecord(null);
+                        void navigate({
+                          to: "/hr/employees/$employeeId",
+                          params: { employeeId: empId },
+                        });
+                      }}
+                      className="gap-1.5"
+                    >
+                      <User className="size-3.5" />
+                      <span>{isRtl ? "ملف الموظف" : "Profile"}</span>
+                    </Button>
+                    {viewingRecord.source === "adjustment" &&
+                      viewingRecord.status === "PENDING" &&
+                      viewingRecord.rawAdjustment && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={removeAdjustment.isPending}
+                          onClick={async () => {
+                            await removeAdjustment.mutateAsync(viewingRecord.rawAdjustment!.id);
+                            setViewingRecord(null);
+                          }}
+                          className="gap-1.5 text-rose-600 border-rose-500/30 hover:bg-rose-500/10"
+                        >
+                          <Trash2 className="size-3.5" />
+                          <span>{t("common.delete")}</span>
+                        </Button>
+                      )}
+                    {viewingRecord.source === "loan" &&
+                      viewingRecord.status === "DRAFT" &&
+                      viewingRecord.rawLoan && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          loading={cancelLoan.isPending}
+                          onClick={async () => {
+                            await cancelLoan.mutateAsync({ id: viewingRecord.rawLoan!.id });
+                            setViewingRecord(null);
+                          }}
+                          className="gap-1.5 text-rose-600 border-rose-500/30 hover:bg-rose-500/10"
+                        >
+                          <Clock className="size-3.5" />
+                          <span>{t("common.cancel")}</span>
+                        </Button>
+                      )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => shareWhatsApp(viewingRecord)}
+                      className="gap-1.5 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10"
+                    >
+                      <WhatsAppIcon className="size-4" />
+                      <span>{isRtl ? "واتساب" : "WhatsApp"}</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setPrintingRecord(viewingRecord)}
+                      className="gap-1.5 font-semibold"
+                    >
+                      <Printer className="size-4" />
+                      <span>{isRtl ? "طباعة السند الموحد" : "Print"}</span>
                     </Button>
                   </div>
-
-                  {/* بطاقات ملخص السجل */}
-                  <div className="mt-4 grid grid-cols-3 gap-2.5">
-                    <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3">
-                      <p className="text-[11px] text-muted-foreground">
-                        {isRtl ? "المبلغ" : "Amount"}
-                      </p>
-                      <p
-                        className={`mt-1 font-mono text-base font-black tabular-nums ${meta.amountClass}`}
-                      >
-                        {toSystemDigits(money(viewingRecord.amount))} {currencySymbol}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3">
-                      <p className="text-[11px] text-muted-foreground">
-                        {isRtl ? "المتبقي / الحالة" : "Remaining / Status"}
-                      </p>
-                      <p className="mt-1 font-mono text-sm font-bold text-foreground">
-                        {viewingRecord.kind === "advance"
-                          ? `${toSystemDigits(money(viewingRecord.remaining))} ${currencySymbol}`
-                          : viewingRecord.status}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-border/70 bg-surface-2/40 p-3">
-                      <p className="text-[11px] text-muted-foreground">
-                        {isRtl ? "التاريخ والوقت" : "Date"}
-                      </p>
-                      <div className="mt-1">
-                        <VortexDateBadge
-                          date={viewingRecord.createdAt}
-                          variant="subtle"
-                          size="sm"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* التفقيط والبيان والملاحظات */}
-                  <div className="mt-4 space-y-2.5 rounded-2xl border border-border/60 bg-muted/20 p-4 text-xs">
-                    <div className="flex justify-between gap-3 border-b border-border/40 pb-2">
-                      <span className="text-muted-foreground">
-                        {isRtl ? "التفقيط" : "In Words"}
-                      </span>
-                      <span className="font-semibold text-primary text-end">
-                        {tafqit(viewingRecord.amount)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between gap-3 border-b border-border/40 pb-2">
-                      <span className="text-muted-foreground">{isRtl ? "البيان" : "Reason"}</span>
-                      <span className="font-medium text-foreground text-end">
-                        {viewingRecord.reason}
-                      </span>
-                    </div>
-                    {viewingRecord.notes && (
-                      <div className="flex justify-between gap-3 border-b border-border/40 pb-2">
-                        <span className="text-muted-foreground">{isRtl ? "ملاحظات" : "Notes"}</span>
-                        <span className="font-medium text-foreground text-end">
-                          {viewingRecord.notes}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between gap-3">
-                      <span className="text-muted-foreground">{isRtl ? "التاريخ" : "Date"}</span>
-                      <span className="font-medium text-foreground">
-                        {formatFormalDate(viewingRecord.createdAt)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* شريط أزرار الإجراءات — طباعة، واتساب، ملف الموظف، حذف */}
-                  <div className="mt-5 pt-4 border-t border-border/60 flex items-center justify-between flex-wrap gap-2">
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          const empId = viewingRecord.employeeId;
-                          setViewingRecord(null);
-                          void navigate({
-                            to: "/hr/employees/$employeeId",
-                            params: { employeeId: empId },
-                          });
-                        }}
-                        className="gap-1.5"
-                      >
-                        <User className="size-3.5" />
-                        <span>{isRtl ? "ملف الموظف" : "Profile"}</span>
-                      </Button>
-                      {viewingRecord.source === "adjustment" &&
-                        viewingRecord.status === "PENDING" &&
-                        viewingRecord.rawAdjustment && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            loading={removeAdjustment.isPending}
-                            onClick={async () => {
-                              await removeAdjustment.mutateAsync(viewingRecord.rawAdjustment!.id);
-                              setViewingRecord(null);
-                            }}
-                            className="gap-1.5 text-rose-600 border-rose-500/30 hover:bg-rose-500/10"
-                          >
-                            <Trash2 className="size-3.5" />
-                            <span>{t("common.delete")}</span>
-                          </Button>
-                        )}
-                      {viewingRecord.source === "loan" &&
-                        viewingRecord.status === "DRAFT" &&
-                        viewingRecord.rawLoan && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            loading={cancelLoan.isPending}
-                            onClick={async () => {
-                              await cancelLoan.mutateAsync({ id: viewingRecord.rawLoan!.id });
-                              setViewingRecord(null);
-                            }}
-                            className="gap-1.5 text-rose-600 border-rose-500/30 hover:bg-rose-500/10"
-                          >
-                            <Clock className="size-3.5" />
-                            <span>{t("common.cancel")}</span>
-                          </Button>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => shareWhatsApp(viewingRecord)}
-                        className="gap-1.5 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/10"
-                      >
-                        <WhatsAppIcon className="size-4" />
-                        <span>{isRtl ? "واتساب" : "WhatsApp"}</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => setPrintingRecord(viewingRecord)}
-                        className="gap-1.5 font-semibold"
-                      >
-                        <Printer className="size-4" />
-                        <span>{isRtl ? "طباعة السند الموحد" : "Print"}</span>
-                      </Button>
-                    </div>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
+                </div>
+              </>
+            );
+          })()}
         </div>
-      )}
+      </VortexDrawerDialog>
 
       {/* ─── نافذة مكافأة / خصم لموظف ─── */}
       {adjustOpen && (
