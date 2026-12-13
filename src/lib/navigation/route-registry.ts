@@ -1533,18 +1533,6 @@ export const ROUTE_REGISTRY: RouteSearchEntry[] = [
     requiredRoles: ["owner", "manager", "warehouse"],
   },
   {
-    id: "hr-reports",
-    path: "/hr/reports",
-    titleAr: "تقارير الموارد البشرية",
-    titleEn: "HR Reports",
-    descriptionAr: "سجل الرواتب، الحضور، القروض، الالتزامات والمطابقة",
-    descriptionEn: "Payroll register, attendance, loans, statutory and reconciliation",
-    keywords: ["تقارير", "رواتب", "حضور", "مطابقة", "reports"],
-    category: "hr",
-    moduleId: "hr",
-    requiredRoles: FINANCE,
-  },
-  {
     id: "hr-settings",
     path: "/hr/settings",
     titleAr: "إعدادات الموارد البشرية",

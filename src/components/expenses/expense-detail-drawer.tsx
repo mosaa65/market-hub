@@ -47,8 +47,8 @@ import {
   Clock,
   Copy,
   FileText,
-  Lock,
   Package,
+  Pencil,
   Printer,
   Receipt,
   RotateCcw,
@@ -605,249 +605,275 @@ export function ExpenseDetailDrawer({
             )}
           </div>
 
-          {/* ─── Luxury Footer Actions ─── */}
+          {/* ─── Footer actions (matching Invoice Details footer style) ─── */}
           {entry ? (
-            <div className="shrink-0 border-t border-border/60 bg-muted/20 p-4 sm:px-6 flex w-full flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                {entry.status === "DRAFT" || entry.status === "REJECTED" ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!entry.can_submit || mutations.isBusy}
-                    onClick={() =>
-                      void run(() =>
-                        mutations.submit.mutateAsync({ id: entry.id, version: entry.version }),
-                      )
-                    }
-                  >
-                    <Send className="size-3.5" />
-                    {t("expenses.submit")}
-                  </Button>
-                ) : null}
-
-                {entry.status === "SUBMITTED" ? (
-                  <>
-                    <Button
-                      size="sm"
-                      disabled={!canApprove || mutations.isBusy}
-                      onClick={() =>
-                        void run(() =>
-                          mutations.decide.mutateAsync({
-                            id: entry.id,
-                            approve: true,
-                            version: entry.version,
-                          }),
-                        )
-                      }
-                    >
-                      <Check className="size-3.5" />
-                      {t("expenses.approve")}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!canApprove || mutations.isBusy}
-                      onClick={() => setRejectOpen(true)}
-                    >
-                      <X className="size-3.5" />
-                      {t("expenses.reject")}
-                    </Button>
-                  </>
-                ) : null}
-
-                {entry.status === "APPROVED" ? (
-                  <>
-                    <Button
-                      size="sm"
-                      className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                      disabled={!entry.can_post || mutations.isBusy}
-                      onClick={() => setPayOpen(true)}
-                    >
-                      <CircleDollarSign className="size-3.5" />
-                      {ar ? "سداد المصروف الآن" : "Pay Expense Now"}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!entry.can_post || mutations.isBusy}
-                      onClick={() =>
-                        void run(() =>
-                          mutations.post.mutateAsync({
-                            id: entry.id,
-                            version: entry.version,
-                            payNow: false,
-                          }),
-                        )
-                      }
-                    >
-                      <Clock className="size-3.5" />
-                      {ar ? "ترحيل كمستحق (آجل)" : "Post as payable"}
-                    </Button>
-                  </>
-                ) : null}
-
-                {entry.status === "DRAFT" ? (
-                  <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                    <Lock className="size-3" />
-                    {ar ? "مسودة: تنتظر الإرسال والاعتماد" : "Draft: awaiting submit & approval"}
-                  </span>
-                ) : null}
-
-                {entry.status === "POSTED" || entry.status === "PARTIALLY_PAID" ? (
-                  <Button
-                    size="sm"
-                    disabled={!entry.can_pay || mutations.isBusy}
-                    onClick={() => setPayOpen(true)}
-                  >
-                    <CircleDollarSign className="size-3.5" />
-                    {t("expenses.pay")}
-                  </Button>
-                ) : null}
-
-                {entry.status === "PAID" ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!entry.can_post || mutations.isBusy}
-                    onClick={() => void run(() => mutations.close.mutateAsync({ id: entry.id }))}
-                  >
-                    <Check className="size-3.5" />
-                    {t("expenses.close")}
-                  </Button>
-                ) : null}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const doc: InvoiceDoc = {
-                      title: ar ? "سند مصروف" : "Expense Voucher",
-                      number: entry.reference,
-                      date: entry.expense_date,
-                      partyLabel: ar ? "الجهة" : "Payee",
-                      partyName:
-                        entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—",
-                      payment: entry.status,
-                      status: entry.status,
-                      lines: (data?.lines ?? []).map((line) => ({
-                        product:
-                          line.description ||
-                          (ar ? line.category_name_ar || line.category_name : line.category_name) ||
-                          "—",
-                        qty: Number(line.quantity),
-                        price: Number(line.unit_price),
-                        total: Number(line.gross_amount),
-                      })),
-                      subtotal: Number(entry.total_amount),
-                      tax: 0,
-                      discount: 0,
-                      total: Number(entry.total_amount),
-                      paid: Number(entry.paid_amount),
-                      notes: entry.description ?? undefined,
-                      currency: entry.currency_symbol,
-                    };
-                    printInvoice(
-                      doc,
-                      "standard",
-                      {
-                        invoice: ar ? "سند مصروف" : "Expense Voucher",
-                        date: t("common.date"),
-                        billTo: ar ? "الجهة" : "Payee",
-                        warehouse: t("common.warehouse"),
-                        payment: ar ? "طريقة السداد" : "Payment",
-                        status: t("common.status"),
-                        product: ar ? "البيان" : "Description",
-                        qty: t("common.qty"),
-                        price: t("common.price"),
-                        total: t("common.total"),
-                        subtotal: ar ? "الإجمالي الفرعي" : "Subtotal",
-                        tax: t("common.tax"),
-                        discount: ar ? "الخصم" : "Discount",
-                        paid: t("common.paid"),
-                        remaining: t("expenses.remaining"),
-                        notes: t("common.note"),
-                      } as any,
-                      ar,
-                    );
-                  }}
-                >
-                  <Printer className="size-3.5" />
-                  {ar ? "طباعة" : "Print"}
-                </Button>
-
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    const rendered = renderMessage(
-                      buildUnifiedContext({
-                        event: "expense_voucher_share",
-                        language: ar ? "ar" : "en",
-                        expense: {
-                          id: entry.id,
-                          reference: entry.reference,
-                          date: entry.expense_date,
-                          payeeName:
-                            entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? null,
-                          categoryName:
-                            (ar
-                              ? data?.lines?.[0]?.category_name_ar ||
-                                data?.lines?.[0]?.category_name
-                              : data?.lines?.[0]?.category_name) ?? null,
-                          total: entry.total_amount,
-                          paid: entry.paid_amount,
-                          remaining: entry.remaining_amount,
-                          method: data?.payments?.[0]?.payment_method ?? null,
-                          description: entry.description ?? null,
-                        },
-                      }),
-                    );
-                    if (typeof navigator !== "undefined" && navigator.share) {
-                      void navigator
-                        .share({ title: entry.reference, text: rendered.text })
-                        .catch(() => undefined);
-                    } else if (typeof navigator !== "undefined" && navigator.clipboard) {
-                      void navigator.clipboard.writeText(rendered.text);
-                    }
-                  }}
-                >
-                  <Share2 className="size-3.5" />
-                  {ar ? "مشاركة" : "Share"}
-                </Button>
-
-                {entry.can_edit && onEdit ? (
+            <div className="shrink-0 p-4 border-t border-border/60 bg-muted/20">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                {/* المجموعة الأولى: الطباعة والمشاركة */}
+                <div className="grid grid-cols-3 sm:flex items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      onEdit(data as ExpenseDetail);
-                      onOpenChange(false);
+                      const doc: InvoiceDoc = {
+                        title: ar ? "سند مصروف" : "Expense Voucher",
+                        number: entry.reference,
+                        date: entry.expense_date,
+                        partyLabel: ar ? "الجهة" : "Payee",
+                        partyName:
+                          entry.supplier_name ?? entry.employee_name ?? entry.payee_name ?? "—",
+                        payment: entry.status,
+                        status: entry.status,
+                        lines: (data?.lines ?? []).map((line) => ({
+                          product:
+                            line.description ||
+                            (ar
+                              ? line.category_name_ar || line.category_name
+                              : line.category_name) ||
+                            "—",
+                          qty: Number(line.quantity),
+                          price: Number(line.unit_price),
+                          total: Number(line.gross_amount),
+                        })),
+                        subtotal: Number(entry.total_amount),
+                        tax: 0,
+                        discount: 0,
+                        total: Number(entry.total_amount),
+                        paid: Number(entry.paid_amount),
+                        notes: entry.description ?? undefined,
+                        currency: entry.currency_symbol,
+                      };
+                      printInvoice(
+                        doc,
+                        "standard",
+                        {
+                          invoice: ar ? "سند مصروف" : "Expense Voucher",
+                          date: t("common.date"),
+                          billTo: ar ? "الجهة" : "Payee",
+                          warehouse: t("common.warehouse"),
+                          payment: ar ? "طريقة السداد" : "Payment",
+                          status: t("common.status"),
+                          product: ar ? "البيان" : "Description",
+                          qty: t("common.qty"),
+                          price: t("common.price"),
+                          total: t("common.total"),
+                          subtotal: ar ? "الإجمالي الفرعي" : "Subtotal",
+                          tax: t("common.tax"),
+                          discount: ar ? "الخصم" : "Discount",
+                          paid: t("common.paid"),
+                          remaining: t("expenses.remaining"),
+                          notes: t("common.note"),
+                        } as any,
+                        ar,
+                      );
                     }}
+                    className="rounded-xl h-9 gap-1.5 text-xs"
                   >
-                    {t("common.edit")}
+                    <Printer className="size-3.5 shrink-0 text-primary" />
+                    <span>{ar ? "طباعة" : "Print"}</span>
                   </Button>
-                ) : null}
 
-                {entry.can_reverse ? (
-                  <Button variant="ghost" size="sm" onClick={() => setReverseOpen(true)}>
-                    <RotateCcw className="size-3.5" />
-                    {t("expenses.reverse")}
-                  </Button>
-                ) : null}
-
-                {entry.can_cancel ? (
                   <Button
-                    variant="ghost"
+                    variant="outline"
                     size="sm"
-                    className="text-destructive hover:bg-destructive/10"
-                    onClick={() => setCancelOpen(true)}
+                    onClick={() => {
+                      const rendered = renderMessage(
+                        buildUnifiedContext({
+                          event: "expense_voucher_share",
+                          language: ar ? "ar" : "en",
+                          expense: {
+                            id: entry.id,
+                            reference: entry.reference,
+                            date: entry.expense_date,
+                            payeeName:
+                              entry.supplier_name ??
+                              entry.employee_name ??
+                              entry.payee_name ??
+                              null,
+                            categoryName:
+                              (ar
+                                ? data?.lines?.[0]?.category_name_ar ||
+                                  data?.lines?.[0]?.category_name
+                                : data?.lines?.[0]?.category_name) ?? null,
+                            total: entry.total_amount,
+                            paid: entry.paid_amount,
+                            remaining: entry.remaining_amount,
+                            method: data?.payments?.[0]?.payment_method ?? null,
+                            description: entry.description ?? null,
+                          },
+                        }),
+                      );
+                      if (typeof navigator !== "undefined" && navigator.share) {
+                        void navigator
+                          .share({ title: entry.reference, text: rendered.text })
+                          .catch(() => undefined);
+                      } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+                        void navigator.clipboard.writeText(rendered.text);
+                      }
+                    }}
+                    className="rounded-xl h-9 gap-1.5 text-xs border-blue-500/30 text-blue-600 hover:bg-blue-500/10"
                   >
-                    <Ban className="size-3.5" />
-                    {t("expenses.cancel_expense")}
+                    <Share2 className="size-3.5 shrink-0" />
+                    <span>{ar ? "مشاركة" : "Share"}</span>
                   </Button>
-                ) : null}
+                </div>
+
+                {/* المجموعة الثانية: إجراءات سير العمل + الإغلاق */}
+                <div className="flex flex-wrap items-center gap-2 justify-end">
+                  {entry.status === "DRAFT" || entry.status === "REJECTED" ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!entry.can_submit || mutations.isBusy}
+                      onClick={() =>
+                        void run(() =>
+                          mutations.submit.mutateAsync({ id: entry.id, version: entry.version }),
+                        )
+                      }
+                      className="rounded-xl h-9 gap-1.5 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10"
+                    >
+                      <Send className="size-3.5 shrink-0" />
+                      <span>{t("expenses.submit")}</span>
+                    </Button>
+                  ) : null}
+
+                  {entry.status === "SUBMITTED" ? (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={!canApprove || mutations.isBusy}
+                        onClick={() =>
+                          void run(() =>
+                            mutations.decide.mutateAsync({
+                              id: entry.id,
+                              approve: true,
+                              version: entry.version,
+                            }),
+                          )
+                        }
+                        className="rounded-xl h-9 gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white"
+                      >
+                        <Check className="size-3.5 shrink-0" />
+                        <span>{t("expenses.approve")}</span>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!canApprove || mutations.isBusy}
+                        onClick={() => setRejectOpen(true)}
+                        className="rounded-xl h-9 gap-1.5 text-xs font-bold border-rose-500/35 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10"
+                      >
+                        <X className="size-3.5 shrink-0" />
+                        <span>{t("expenses.reject")}</span>
+                      </Button>
+                    </>
+                  ) : null}
+
+                  {entry.status === "APPROVED" ? (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={!entry.can_post || mutations.isBusy}
+                        onClick={() => setPayOpen(true)}
+                        className="rounded-xl h-9 gap-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white flex-1 sm:flex-initial"
+                      >
+                        <CircleDollarSign className="size-3.5 shrink-0" />
+                        <span>{ar ? "سداد المصروف الآن" : "Pay Expense Now"}</span>
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!entry.can_post || mutations.isBusy}
+                        onClick={() =>
+                          void run(() =>
+                            mutations.post.mutateAsync({
+                              id: entry.id,
+                              version: entry.version,
+                              payNow: false,
+                            }),
+                          )
+                        }
+                        className="rounded-xl h-9 gap-1.5 text-xs"
+                      >
+                        <Clock className="size-3.5 shrink-0" />
+                        <span>{ar ? "ترحيل كمستحق (آجل)" : "Post as payable"}</span>
+                      </Button>
+                    </>
+                  ) : null}
+
+                  {entry.status === "POSTED" || entry.status === "PARTIALLY_PAID" ? (
+                    <Button
+                      size="sm"
+                      disabled={!entry.can_pay || mutations.isBusy}
+                      onClick={() => setPayOpen(true)}
+                      className="rounded-xl h-9 gap-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white flex-1 sm:flex-initial"
+                    >
+                      <CircleDollarSign className="size-3.5 shrink-0" />
+                      <span>{t("expenses.pay")}</span>
+                    </Button>
+                  ) : null}
+
+                  {entry.status === "PAID" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!entry.can_post || mutations.isBusy}
+                      onClick={() => void run(() => mutations.close.mutateAsync({ id: entry.id }))}
+                      className="rounded-xl h-9 gap-1.5 text-xs"
+                    >
+                      <Check className="size-3.5 shrink-0" />
+                      <span>{t("expenses.close")}</span>
+                    </Button>
+                  ) : null}
+
+                  {entry.can_edit && onEdit ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        onEdit(data as ExpenseDetail);
+                        onOpenChange(false);
+                      }}
+                      className="rounded-xl h-9 gap-1.5 text-xs font-bold border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                    >
+                      <Pencil className="size-3.5 shrink-0" />
+                      <span>{t("common.edit")}</span>
+                    </Button>
+                  ) : null}
+
+                  {entry.can_reverse ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setReverseOpen(true)}
+                      className="rounded-xl h-9 gap-1.5 text-xs"
+                    >
+                      <RotateCcw className="size-3.5 shrink-0" />
+                      <span>{t("expenses.reverse")}</span>
+                    </Button>
+                  ) : null}
+
+                  {entry.can_cancel ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="rounded-xl h-9 gap-1.5 text-xs text-destructive hover:bg-destructive/10"
+                      onClick={() => setCancelOpen(true)}
+                    >
+                      <Ban className="size-3.5 shrink-0" />
+                      <span>{t("expenses.cancel_expense")}</span>
+                    </Button>
+                  ) : null}
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onOpenChange(false)}
+                    className="rounded-xl h-9 text-xs"
+                  >
+                    {t("common.close") || (ar ? "إغلاق" : "Close")}
+                  </Button>
+                </div>
               </div>
             </div>
           ) : null}

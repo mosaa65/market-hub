@@ -27,7 +27,6 @@ import {
   type HrCapability,
   type HrSettings,
 } from "@/lib/hr/types";
-import { useCompanyCurrency } from "@/hooks/use-company-currency";
 import { todayKey } from "@/lib/time/business-date";
 import { useHrComplexityMode } from "@/lib/hr/complexity-mode";
 
@@ -53,7 +52,6 @@ const WEEK_DAYS = [
 function HrSettingsPage() {
   const { t, lang } = useI18n();
   const isRtl = lang === "ar";
-  const { currencySymbol } = useCompanyCurrency();
   const { data: settings, isLoading, error } = useHrSettings();
   const save = useHrSettingsMutation();
   const hrMode = useHrComplexityMode();
@@ -165,26 +163,19 @@ function HrSettingsPage() {
           </CardHeader>
           <CardContent className="space-y-6">
             {!hrMode.isAdvanced ? (
-              <div className="space-y-5">
-                <div className="rounded-xl border border-primary/20 bg-primary/5 p-3.5 text-xs leading-relaxed text-foreground/90">
-                  {isRtl
-                    ? `الشهر المحاسبي للرواتب يُحدَّد تلقائياً حسب تاريخ النظام الموحد (الشهر الحالي: ${currentMonthCode}) بدون الحاجة لإعداد فترات أو مسيرات يدوياً.`
-                    : `Payroll month is automatically derived from the unified system date (Current: ${currentMonthCode}) without manual period setup.`}
+              <div className="space-y-4">
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-xs leading-relaxed text-foreground/90 space-y-1.5">
+                  <p className="font-bold text-primary">
+                    {isRtl
+                      ? "إعدادات تلقائية مرتبطة بالنظام الموحد:"
+                      : "Automatic System-Linked Settings:"}
+                  </p>
+                  <p>
+                    {isRtl
+                      ? `• العملة: تُؤخذ تلقائياً من عملة النظام الموحدة في إعدادات المنشأة.\n• الشهر وأيام العمل: تُحتسب تلقائياً حسب الشهر والتاريخ في النظام (الشهر الحالي: ${currentMonthCode}) وبداية كل شهر جديد تلقائياً.`
+                      : `• Currency: inherited automatically from System Settings.\n• Month & Working Days: derived automatically from the system calendar (Current: ${currentMonthCode}).`}
+                  </p>
                 </div>
-                <FormGrid cols={2}>
-                  <FormField label={isRtl ? "عملة الراتب الافتراضية" : "Salary Currency"}>
-                    <Input value={currencySymbol} readOnly />
-                  </FormField>
-                  <FormField label={t("hr.settings.working_days")}>
-                    <QuantityInput
-                      value={draft.working_days}
-                      onValueChange={(v) => patch({ working_days: v ?? 30 })}
-                      decimals={0}
-                      min={1}
-                      max={31}
-                    />
-                  </FormField>
-                </FormGrid>
                 <ToggleRow
                   label={t("hr.settings.owner_self_approval")}
                   checked={draft.allow_owner_self_approval}

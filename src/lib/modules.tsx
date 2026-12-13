@@ -305,7 +305,6 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/hr/terminations",
       "/hr/documents",
       "/hr/assets",
-      "/hr/reports",
       "/hr/settings",
     ],
     routes: [
@@ -328,7 +327,6 @@ export const SYSTEM_MODULES: PlatformModule[] = [
       "/_app/hr/terminations",
       "/_app/hr/documents",
       "/_app/hr/assets",
-      "/_app/hr/reports",
       "/_app/hr/settings",
     ],
   },
