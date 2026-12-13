@@ -34,6 +34,7 @@ import {
   AlertCircle,
   Truck,
   Pencil,
+  Layers,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
@@ -2221,8 +2222,16 @@ function CreateDialog({
     includeCredit: false,
   });
   const splitPaymentMethods = purchaseMethods.filter(
-    (method) => !method.isCreditTerm && method.legacyValue !== "split",
+    (method) =>
+      !method.isCreditTerm &&
+      ["cash", "bank_transfer", "mobile_money"].includes(method.legacyValue),
   );
+  const chooseSplitPayment = () => {
+    splitPreviousMethodRef.current = paymentMethod;
+    splitConfirmedRef.current = false;
+    setPaymentMethod("split");
+    setSplitEditorOpen(true);
+  };
   const productLabel = (p?: Pick<Product, "name" | "name_ar"> | null) =>
     !p ? "—" : lang === "ar" ? p.name_ar || p.name : p.name || p.name_ar || "—";
   const lowStockSuggestions = useMemo(
@@ -3040,12 +3049,7 @@ function CreateDialog({
               settlement={paymentSelection}
               onSettlementChange={setPaymentSelection}
               includeCredit={true}
-              onChooseSplit={() => {
-                splitPreviousMethodRef.current = paymentMethod;
-                splitConfirmedRef.current = false;
-                setPaymentMethod("split");
-                setSplitEditorOpen(true);
-              }}
+              onChooseSplit={chooseSplitPayment}
               isSplitMode={paymentMethod === "split"}
               splitSummary={
                 paymentMethod === "split"
@@ -3053,6 +3057,17 @@ function CreateDialog({
                   : undefined
               }
             />
+            {paymentMethod !== "split" && (
+              <button
+                type="button"
+                onClick={chooseSplitPayment}
+                disabled={splitPaymentMethods.length < 2}
+                className="flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.04] px-3 text-xs font-semibold text-primary transition hover:bg-primary/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Layers className="size-4" />
+                {lang === "ar" ? "الدفع بأكثر من طريقة (مجزأ)" : "Split payment"}
+              </button>
+            )}
             {paymentMethod === "split" ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.04] px-3 py-2 text-xs font-semibold text-primary">
                 <span>
