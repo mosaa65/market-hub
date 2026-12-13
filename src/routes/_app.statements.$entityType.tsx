@@ -834,7 +834,7 @@ export function StatementPage() {
           )}
         </div>
 
-        {/* شريط الأدوات الموحد: البحث + الفرز + الفلاتر + الأعمدة */}
+        {/* شريط الأدوات القديم؛ الشريط الفعلي موحد أدناه ضمن RecordsView. */}
         {false && (
           <div className="hidden flex-wrap items-center justify-between gap-2.5">
             <div className="flex-1 min-w-[220px] max-w-md">
@@ -1030,7 +1030,7 @@ export function StatementPage() {
           </div>
         )}
 
-        {/* ═══ الجدول الموحد لكشف الحساب ═══ */}
+        {/* ═══ جدول الكشف القديم؛ جدول RecordsView هو المعروض فعلياً أدناه. ═══ */}
         {false && (
           <div className="hidden panel-elevated p-0 overflow-hidden rounded-2xl border border-border/70 shadow-sm">
             <div className="p-3.5 flex flex-wrap items-center justify-between gap-2 border-b border-border/60">
