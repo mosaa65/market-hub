@@ -619,7 +619,9 @@ export class MillingService {
         // 1. فاتورة المبيعات لخدمة الطحن (تُنشأ أولاً — sales_invoice_id NOT NULL في المستند)
         const resolvedMethod = await resolveWritablePaymentMethod(
           tx,
-          input.paymentMethodId ?? input.paymentMethod,
+          input.paymentMethod === "split"
+            ? "split"
+            : (input.paymentMethodId ?? input.paymentMethod),
           "sales",
         );
         const invoiceId = await this.salesRepo.insertSalesInvoice(tx, {
@@ -1152,7 +1154,9 @@ export class MillingService {
 
         const resolvedMethod = await resolveWritablePaymentMethod(
           tx,
-          input.paymentMethodId ?? input.paymentMethod,
+          input.paymentMethod === "split"
+            ? "split"
+            : (input.paymentMethodId ?? input.paymentMethod),
           "sales",
         );
 

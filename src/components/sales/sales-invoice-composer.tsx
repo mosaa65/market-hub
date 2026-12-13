@@ -1247,7 +1247,7 @@ export function SalesInvoiceComposer({
         lines,
         cashboxId: settlement.cashboxId || null,
         bankAccountId: settlement.bankAccountId || null,
-        paymentMethodId: settlement.paymentMethodId || null,
+        paymentMethodId: paymentMethod === "split" ? null : settlement.paymentMethodId || null,
         paymentReference: settlement.reference || null,
         chequeNumber: settlement.chequeNumber || null,
         chequeBank: settlement.chequeBank || null,

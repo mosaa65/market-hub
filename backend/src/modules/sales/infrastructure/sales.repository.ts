@@ -102,7 +102,7 @@ export class SalesRepository {
     // (مُشغّل trg_four_payment_methods_sales_invoice يقارن ويرفض عدم التطابق).
     const paymentMethod = await resolveWritablePaymentMethod(
       tx,
-      a.paymentMethodId ?? a.paymentMethod,
+      a.paymentMethod === "split" ? "split" : (a.paymentMethodId ?? a.paymentMethod),
       "sales",
     );
     const { rows } = await tx.query<{ id: string }>(
@@ -121,7 +121,7 @@ export class SalesRepository {
         paymentMethod,
         a.cashboxId,
         a.bankAccountId,
-        a.paymentMethodId,
+        a.paymentMethod === "split" ? null : a.paymentMethodId,
         String(a.subtotal),
         String(a.tax),
         String(a.discount),
@@ -982,7 +982,7 @@ export class SalesRepository {
   ): Promise<void> {
     const paymentMethod = await resolveWritablePaymentMethod(
       tx,
-      args.paymentMethodId ?? args.paymentMethod,
+      args.paymentMethod === "split" ? "split" : (args.paymentMethodId ?? args.paymentMethod),
       "sales",
     );
     const effectivePaid = round2(args.paid + args.advanceApplied);
@@ -1018,7 +1018,7 @@ export class SalesRepository {
         paymentMethod,
         args.cashboxId,
         args.bankAccountId,
-        args.paymentMethodId,
+        args.paymentMethod === "split" ? null : args.paymentMethodId,
         args.paymentReference,
         String(args.subtotal),
         String(args.tax),
