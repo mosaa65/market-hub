@@ -76,6 +76,7 @@ type SettlementRow = {
   total_cost: number | null;
   reference: string | null;
   reference_type: string | null;
+  source_type: string | null;
   source_id: string | null;
   products: { id: string; name: string; name_ar: string | null; sku: string | null } | null;
   warehouses: { id: string; name: string; name_ar: string | null; code: string | null } | null;
@@ -375,7 +376,7 @@ function SettlementsPage() {
       const { data, error } = await supabase
         .from("stock_movements")
         .select(
-          "id, movement_type, quantity, note, created_at, product_id, warehouse_id, created_by, unit_cost, total_cost, reference, reference_type, source_id, products(id,name,name_ar,sku), warehouses(id,name,name_ar,code)",
+          "id, movement_type, quantity, note, created_at, product_id, warehouse_id, created_by, unit_cost, total_cost, reference, reference_type, source_type, source_id, products(id,name,name_ar,sku), warehouses(id,name,name_ar,code)",
         )
         .order("created_at", { ascending: false })
         .limit(300);
@@ -384,26 +385,31 @@ function SettlementsPage() {
       const rows = data ?? [];
 
       /*
-       * الرقم المرجعي الحقيقي: الحقل reference في stock_movements يخزن
-       * "sourceType:sourceId" (uuid داخلي) من المحرك — نستبدله برقم المستند
-       * الفعلي (INV-… / PUR-… / سند) بمطابقة source_id مع المستندات المرتبطة.
+       * الرقم المرجعي الحقيقي (ترقيم المستندات المعتمد): الحقل source_type في
+       * stock_movements هو المصدر الموثوق لنوع المستند المولّد للحركة، وsource_id
+       * يمسك مفتاح المستند. نستبدله برقم المستند الفعلي (ADJ-… / INV-… / PUR-… / سند)
+       * المولّد من محرك الترقيم الموحد بمطابقته مع جدول المستند المرتبط.
        */
       const docNumberBySourceId = new Map<string, string>();
       const byType = new Map<string, string[]>();
       for (const row of rows) {
         if (!row.source_id) continue;
-        const list = byType.get(row.reference_type ?? "") ?? [];
+        const docType = row.source_type ?? row.reference_type ?? "";
+        if (!docType) continue;
+        const list = byType.get(docType) ?? [];
         list.push(row.source_id);
-        byType.set(row.reference_type ?? "", list);
+        byType.set(docType, list);
       }
       const tableByType: Record<string, string> = {
         sales_invoice: "sales_invoices",
         purchase: "purchase_invoices",
+        purchase_invoice: "purchase_invoices",
         purchase_return: "purchase_returns",
         stock_adjustment: "stock_adjustments",
         stock_opening: "stock_adjustments",
         stock_transfer: "stock_transfers",
         production: "production_orders",
+        production_order: "production_orders",
       };
       await Promise.all(
         Object.entries(byType).map(([type, ids]) => {
@@ -454,7 +460,7 @@ function SettlementsPage() {
       return rows.map((row) => ({
         ...row,
         resolvedDocumentNumber:
-          (row.source_id ? docNumberBySourceId.get(row.source_id) : null) ?? null,
+          (row.source_id ? (docNumberBySourceId.get(row.source_id) ?? null) : null) ?? null,
         profiles: row.created_by ? (profilesByUser[row.created_by] ?? null) : null,
       }));
     },
