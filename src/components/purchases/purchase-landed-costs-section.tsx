@@ -559,72 +559,71 @@ export function PurchaseLandedCostsSection({
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-emerald-500/20 bg-emerald-500/10 px-3 py-2">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-emerald-600 dark:text-emerald-400" />
-              <h4 className="text-xs font-bold text-foreground">
-                {isRtl
-                  ? "معاينة التوزيع المباشر ورسملة التكلفة على المخزون"
-                  : "Live Cost Capitalization Preview"}
+              <h4 className="whitespace-nowrap text-xs font-bold text-foreground">
+                {isRtl ? "معاينة التوزيع" : "Allocation Preview"}
               </h4>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono font-bold">
-              <span className="text-muted-foreground">
-                {isRtl ? "قيمة البضاعة:" : "Items:"}{" "}
+              <span className="whitespace-nowrap text-muted-foreground">
+                {isRtl ? "البضاعة:" : "Items:"}{" "}
                 <strong className="text-foreground">{toSystemDigits(money(subtotal))}</strong>
               </span>
-              <span className="text-amber-600 dark:text-amber-400">
-                {isRtl ? "+ تكاليف الشراء:" : "+ Landed:"}{" "}
+              <span className="whitespace-nowrap text-amber-600 dark:text-amber-400">
+                {isRtl ? "+ التكاليف:" : "+ Costs:"}{" "}
                 <strong>{toSystemDigits(money(totalLandedCost))}</strong>
               </span>
               <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-emerald-700 dark:text-emerald-300">
-                +{costPercentage.toFixed(1)}% {isRtl ? "زيادة بالتكلفة" : "cost surge"}
+                +{toSystemDigits(costPercentage.toFixed(1))}%
               </span>
             </div>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-right text-xs">
+            <table className="w-full min-w-[520px] whitespace-nowrap text-start text-xs">
               <thead>
-                <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
-                  <th className="px-3 py-2">{isRtl ? "الصنف" : "Product"}</th>
-                  <th className="px-2 py-2 text-center">{isRtl ? "الكمية" : "Qty"}</th>
-                  <th className="px-2 py-2 text-end">{isRtl ? "سعر الشراء" : "Original Cost"}</th>
-                  <th className="px-2 py-2 text-end text-amber-600 dark:text-amber-400">
-                    {isRtl ? "نصيب الوحدة من الشحن" : "+ Cost/Unit"}
+                <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground [&>th]:whitespace-nowrap">
+                  <th className="px-3 py-1.5 text-start">{isRtl ? "الصنف" : "Product"}</th>
+                  <th className="px-2 py-1.5 text-center">{isRtl ? "الكمية" : "Qty"}</th>
+                  <th className="px-2 py-1.5 text-end">{isRtl ? "السعر" : "Cost"}</th>
+                  <th className="px-2 py-1.5 text-end text-amber-600 dark:text-amber-400">
+                    {isRtl ? "+ للوحدة" : "+ /Unit"}
                   </th>
-                  <th className="px-2 py-2 text-end font-bold text-emerald-600 dark:text-emerald-400">
-                    {isRtl ? "التكلفة الفعلية المحملة" : "New Unit Cost"}
+                  <th className="px-2 py-1.5 text-end font-bold text-emerald-600 dark:text-emerald-400">
+                    {isRtl ? "التكلفة الفعلية" : "Unit Cost"}
                   </th>
-                  <th className="px-3 py-2 text-end">
-                    {isRtl ? "إجمالي قيمة المخزون" : "Total Landed"}
-                  </th>
+                  <th className="px-3 py-1.5 text-end">{isRtl ? "الإجمالي" : "Total"}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
                 {allocationPreview.map((line) => (
                   <tr key={line.lineKey} className="hover:bg-muted/30 transition-colors">
-                    <td className="px-3 py-2 font-medium text-foreground">
+                    <td
+                      className="max-w-[180px] truncate px-3 py-1.5 font-medium text-foreground sm:max-w-[260px]"
+                      title={line.sku ? `${line.productName} (${line.sku})` : line.productName}
+                    >
                       <span>{line.productName}</span>
                       {line.sku && (
-                        <span className="ms-1.5 font-mono text-[10px] text-muted-foreground">
+                        <span className="ms-1.5 hidden font-mono text-[10px] text-muted-foreground md:inline">
                           ({line.sku})
                         </span>
                       )}
                     </td>
-                    <td className="px-2 py-2 text-center font-mono">
+                    <td className="px-2 py-1.5 text-center font-mono">
                       {toSystemDigits(String(line.quantity))}{" "}
                       <span className="text-[10px] text-muted-foreground">
                         {line.uomLabel || ""}
                       </span>
                     </td>
-                    <td className="px-2 py-2 text-end font-mono text-muted-foreground">
+                    <td className="px-2 py-1.5 text-end font-mono text-muted-foreground">
                       {toSystemDigits(money(line.originalUnitCost))}
                     </td>
-                    <td className="px-2 py-2 text-end font-mono font-semibold text-amber-600 dark:text-amber-400">
+                    <td className="px-2 py-1.5 text-end font-mono font-semibold text-amber-600 dark:text-amber-400">
                       +{toSystemDigits(money(line.allocatedPerUnit))}
                     </td>
-                    <td className="px-2 py-2 text-end font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    <td className="px-2 py-1.5 text-end font-mono font-bold text-emerald-600 dark:text-emerald-400">
                       {toSystemDigits(money(line.effectiveUnitCost))}
                     </td>
-                    <td className="px-3 py-2 text-end font-mono font-bold text-foreground">
+                    <td className="px-3 py-1.5 text-end font-mono font-bold text-foreground">
                       {toSystemDigits(money(line.lineTotalLanded))}
                     </td>
                   </tr>
