@@ -52,13 +52,20 @@ export const EMPTY_EXPENSE_FILTERS: ExpenseListFilters = {
 
 /**
  * Counts how many filters are actually narrowing the result. The filter button
- * shows this number, and it must not count the defaults — otherwise the badge
- * would read "1" on a freshly opened screen and look broken.
+ * shows this number, and it must not count the defaults or the search box —
+ * otherwise the badge would look active while typing or on initial queue load.
  */
-export function activeExpenseFilterCount(filters: ExpenseListFilters): number {
+export function activeExpenseFilterCount(
+  filters: ExpenseListFilters,
+  options?: { defaultStatuses?: ExpenseStatus[] },
+): number {
   let count = 0;
-  if (filters.search.trim()) count += 1;
-  if (filters.status.length) count += 1;
+  const defaultStatuses = options?.defaultStatuses;
+  const isDefaultStatus =
+    Boolean(defaultStatuses?.length) &&
+    filters.status.length === defaultStatuses!.length &&
+    defaultStatuses!.every((s, idx) => filters.status[idx] === s);
+  if (filters.status.length && !isDefaultStatus) count += 1;
   if (filters.categoryId) count += 1;
   if (filters.warehouseId) count += 1;
   if (filters.costCenterId) count += 1;

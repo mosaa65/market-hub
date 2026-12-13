@@ -6,7 +6,7 @@ export const Route = createFileRoute("/_app/expenses/new")({
   validateSearch: (search: Record<string, unknown>): { categoryId?: string } => ({
     categoryId: typeof search.categoryId === "string" ? search.categoryId : undefined,
   }),
-  head: () => ({ meta: [{ title: "تسجيل مصروف جديد — فورتكس ERP" }] }),
+  head: () => ({ meta: [{ title: "إنشاء مصروف — فورتكس ERP" }] }),
   component: ExpenseNewRoute,
 });
 

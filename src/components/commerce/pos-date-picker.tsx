@@ -37,6 +37,8 @@ export interface PosDatePickerProps {
    * (يوم/شهر/سنة) ينقل إلى الحقل التالي في النموذج.
    */
   navField?: boolean;
+  /** Allows empty date values ("") without defaulting to today — used in filter sheets. */
+  allowEmpty?: boolean;
 }
 
 function parseDate(value: string): Date | undefined {
@@ -47,6 +49,7 @@ function parseDate(value: string): Date | undefined {
 }
 
 function formatDate(value: string, lang: string): string {
+  if (!value) return lang.startsWith("ar") ? "غير محدد" : "Not set";
   const formatted = formatFormalDate(value, { isRtl: lang.startsWith("ar") });
   return formatted === "—" ? value : formatted;
 }
@@ -103,6 +106,7 @@ export function PosDatePicker({
   compactMobile = true,
   responsive = false,
   navField = false,
+  allowEmpty = false,
 }: PosDatePickerProps) {
   const [open, setOpen] = useState(false);
   const resolvedLang = (lang ?? "ar").toLowerCase();
@@ -127,6 +131,9 @@ export function PosDatePicker({
       const [y, m, d] = isoDate.split("-");
       return { d, m, y };
     }
+    if (allowEmpty) {
+      return { d: "", m: "", y: "" };
+    }
     const today = new Date();
     return {
       d: String(today.getDate()).padStart(2, "0"),
@@ -147,8 +154,12 @@ export function PosDatePicker({
       setYear(y);
       setMonth(m);
       setDay(d);
+    } else if (allowEmpty && !value) {
+      setYear("");
+      setMonth("");
+      setDay("");
     }
-  }, [value]);
+  }, [value, allowEmpty]);
 
   // اعتماد التاريخ وإرساله للأب بصيغة YYYY-MM-DD
   const commit = (dStr: string, mStr: string, yStr: string) => {
@@ -472,6 +483,24 @@ export function PosDatePicker({
               />
             </div>
 
+            {/* زر مسح سريع عند تفعيل allowEmpty */}
+            {allowEmpty && value && !disabled ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDay("");
+                  setMonth("");
+                  setYear("");
+                  onChange("");
+                }}
+                aria-label={isArabic ? "مسح التاريخ" : "Clear date"}
+                title={isArabic ? "مسح" : "Clear"}
+                className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground/70 transition hover:bg-muted hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            ) : null}
+
             {/* أيقونة التقويم المدمجة داخل الحقل (تفتح النافذة المنبثقة) */}
             <button
               type="button"
@@ -591,6 +620,21 @@ export function PosDatePicker({
               {isArabic ? shortcut.ar : shortcut.en}
             </button>
           ))}
+          {allowEmpty && value ? (
+            <button
+              type="button"
+              className="h-8 rounded-full border border-border/70 bg-card px-2.5 text-[11px] font-semibold text-muted-foreground transition hover:border-destructive/35 hover:text-destructive active:scale-[0.98]"
+              onClick={() => {
+                setYear("");
+                setMonth("");
+                setDay("");
+                onChange("");
+                setOpen(false);
+              }}
+            >
+              {isArabic ? "مسح" : "Clear"}
+            </button>
+          ) : null}
         </div>
       </PopoverContent>
     </Popover>
