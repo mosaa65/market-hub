@@ -72,11 +72,24 @@ import {
   parseLocalDateEnd,
   parseLocalDateStart,
   resolveSalesDisplayStatus,
+  resolveSalesStatusBreakdown,
   sanitizePostgrestSearch,
   type SalesStatusTab,
   type SalesSummaryPartitions,
   type SalesSummaryRow,
 } from "@/lib/sales/sales-filters";
+import {
+  getDocumentStatusMeta,
+  getPaymentStatusMeta,
+  type InvoiceReturnQuantitiesSummary,
+  type LinkedReturnSummaryRow,
+} from "@/lib/invoices/invoice-status";
+import { fetchInvoiceReturnsAndSummary } from "@/lib/invoices/fetch-invoice-returns-summary";
+import {
+  InvoiceDocumentStatusBadge,
+  InvoiceDualStatusBadges,
+  InvoicePaymentStatusBadge,
+} from "@/components/invoices/invoice-status-badges";
 import {
   defaultVesselLabel,
   isSplitPaymentValue,
@@ -142,6 +155,7 @@ interface Invoice {
   last_edit_reason?: string | null;
   customers: CustomerInfo | null;
   warehouses: { name: string; name_ar: string | null } | null;
+  sales_returns?: LinkedReturnSummaryRow[] | LinkedReturnSummaryRow | null;
   milling_service_documents?:
     | { id: string; document_number: string; status: string }
     | Array<{ id: string; document_number: string; status: string }>
@@ -150,11 +164,13 @@ interface Invoice {
 
 interface Line {
   id: string;
+  product_id?: string | null;
   quantity: number;
   entered_quantity?: number | null;
   entered_unit_price?: number | null;
   uom_id?: string | null;
   uom_conversion_factor?: number | null;
+  uom_quantity_increment?: number | null;
   uom?: { name: string; name_ar?: string | null } | null;
   unit_price: number;
   tax: number;
@@ -174,7 +190,7 @@ const INVOICES_PAGE_SIZE = 50;
 const SUMMARY_BATCH_SIZE = 1000;
 const ID_IN_CHUNK = 80;
 const SALES_INVOICE_SELECT =
-  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status)";
+  "id,invoice_number,status,payment_status,subtotal,discount,tax,total,paid,payment_method,note,created_at,customer_id,warehouse_id,cashbox_id,bank_account_id,revision_count,last_edited_at,last_edit_reason,customers(id,name,phone,balance,is_system),warehouses(name,name_ar),milling_service_documents(id,document_number,status),sales_returns(id,return_number,total,refund_method,created_at)";
 
 const EMPTY_SUMMARY_PARTITIONS: SalesSummaryPartitions = {
   metrics: {
@@ -243,6 +259,9 @@ export function SalesPage() {
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [loadingLines, setLoadingLines] = useState(false);
+  const [selectedReturns, setSelectedReturns] = useState<LinkedReturnSummaryRow[]>([]);
+  const [selectedReturnSummary, setSelectedReturnSummary] =
+    useState<InvoiceReturnQuantitiesSummary | null>(null);
   const [printDoc, setPrintDoc] = useState<InvoiceDoc | null>(null);
   const [copiedInvoiceId, setCopiedInvoiceId] = useState<string | null>(null);
   const [revisionsTarget, setRevisionsTarget] = useState<{
@@ -263,17 +282,15 @@ export function SalesPage() {
   const isRtl = lang === "ar";
 
   const canEditInvoiceRow = useCallback(
-    (inv: Invoice) =>
-      canEditInvoices &&
-      inv.status !== "draft" &&
-      inv.status !== "cancelled" &&
-      inv.status !== "returned",
+    (inv: Invoice) => canEditInvoices && resolveSalesStatusBreakdown(inv).canEdit,
     [canEditInvoices],
   );
 
-  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=)
-  const canReturnInvoiceRow = (inv: { status?: string | null }) =>
-    isModuleEnabled("returns") && !["draft", "cancelled", "returned"].includes(inv.status ?? "");
+  // زر «مرتجع» — يفتح شاشة المرتجع على الفاتورة مباشرة (?invoiceId=) ويُمنع عند الإرجاع الكامل
+  const canReturnInvoiceRow = useCallback(
+    (inv: Invoice) => isModuleEnabled("returns") && resolveSalesStatusBreakdown(inv).canReturn,
+    [isModuleEnabled],
+  );
   const openReturnForInvoice = (inv: { id: string }) => {
     void navigate({ to: "/sales-returns/new", search: { invoiceId: inv.id } });
   };
@@ -474,7 +491,7 @@ export function SalesPage() {
       for (let batch = 0; batch < 20; batch++) {
         let q = supabase
           .from("sales_invoices")
-          .select("id,status,payment_status,total,paid,customer_id");
+          .select("id,status,payment_status,total,paid,customer_id,sales_returns(id,total)");
         q = applyBaseServerFilters(q, { includeCashTab: false });
         const { data, error } = await q
           .order("created_at", { ascending: false })
@@ -493,7 +510,11 @@ export function SalesPage() {
     staleTime: 30_000,
   });
 
-  const needsSummaryIds = effectiveStatus === "paid" || effectiveStatus === "partial";
+  const needsSummaryIds =
+    effectiveStatus === "paid" ||
+    effectiveStatus === "partial" ||
+    effectiveStatus === "unpaid" ||
+    effectiveStatus === "partial_return";
   const serverSortDescriptor = useMemo(() => {
     if (sort) {
       return { key: sort.key, dir: sort.direction };
@@ -518,7 +539,11 @@ export function SalesPage() {
         statusIdCount: needsSummaryIds
           ? effectiveStatus === "paid"
             ? summaryPartitions.paidIds.length
-            : summaryPartitions.partialIds.length
+            : effectiveStatus === "partial"
+              ? summaryPartitions.partialIds.length
+              : effectiveStatus === "unpaid"
+                ? summaryPartitions.unpaidIds.length
+                : summaryPartitions.partialReturnIds.length
           : undefined,
       }),
     [
@@ -536,6 +561,8 @@ export function SalesPage() {
       needsSummaryIds,
       summaryPartitions.paidIds.length,
       summaryPartitions.partialIds.length,
+      summaryPartitions.unpaidIds.length,
+      summaryPartitions.partialReturnIds.length,
     ],
   );
 
@@ -595,10 +622,21 @@ export function SalesPage() {
         }
       };
 
-      // Handle derived settlement statuses ("paid" / "partial") without false zeros
-      if (effectiveStatus === "paid" || effectiveStatus === "partial") {
+      // Handle derived settlement & partial_return statuses via precomputed ID partitions
+      if (
+        effectiveStatus === "paid" ||
+        effectiveStatus === "partial" ||
+        effectiveStatus === "unpaid" ||
+        effectiveStatus === "partial_return"
+      ) {
         const targetIds =
-          effectiveStatus === "paid" ? summaryPartitions.paidIds : summaryPartitions.partialIds;
+          effectiveStatus === "paid"
+            ? summaryPartitions.paidIds
+            : effectiveStatus === "partial"
+              ? summaryPartitions.partialIds
+              : effectiveStatus === "unpaid"
+                ? summaryPartitions.unpaidIds
+                : summaryPartitions.partialReturnIds;
         if (targetIds.length === 0) {
           return { rows: [] as Invoice[], hasMore: false };
         }
@@ -649,9 +687,7 @@ export function SalesPage() {
       let query = supabase.from("sales_invoices").select(SALES_INVOICE_SELECT);
       query = applyBaseServerFilters(query, { includeCashTab: true });
 
-      if (effectiveStatus === "unpaid") {
-        query = query.eq("status", "confirmed").lte("paid", 0.005);
-      } else if (
+      if (
         effectiveStatus === "cancelled" ||
         effectiveStatus === "returned" ||
         effectiveStatus === "draft"
@@ -691,17 +727,27 @@ export function SalesPage() {
   async function openInvoice(inv: Invoice) {
     setSelected(inv);
     setLoadingLines(true);
+    setSelectedReturns([]);
+    setSelectedReturnSummary(null);
     try {
       const { data, error } = await supabase
         .from("sales_invoice_items")
         .select(
-          "id,quantity,unit_price,tax,total,line_type,stock_effect,entered_quantity,entered_unit_price,uom_id,uom_conversion_factor,products(name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar)",
+          "id,product_id,quantity,unit_price,tax,total,line_type,stock_effect,entered_quantity,entered_unit_price,uom_id,uom_conversion_factor,uom_quantity_increment,products(name,name_ar,sku),uom:units!sales_invoice_items_uom_id_fkey(name,name_ar)",
         )
         .eq("invoice_id", inv.id);
 
+      const loadedLines = !error ? ((data ?? []) as any as Line[]) : [];
       if (!error) {
-        setLines((data ?? []) as any);
+        setLines(loadedLines);
       }
+      const { returns, returnSummary } = await fetchInvoiceReturnsAndSummary(
+        "sales",
+        inv.id,
+        loadedLines,
+      );
+      setSelectedReturns(returns);
+      setSelectedReturnSummary(returnSummary);
     } finally {
       setLoadingLines(false);
     }
@@ -805,11 +851,13 @@ export function SalesPage() {
     const labels: Record<string, string> = {
       draft: isRtl ? "مسودة" : "Draft",
       confirmed: isRtl ? "مؤكدة" : "Confirmed",
+      partial_return: isRtl ? "مرتجع جزئي" : "Partial Return",
       paid: isRtl ? "مدفوعة بالكامل" : "Paid",
       partial: isRtl ? "دفع جزئي" : "Partial",
-      unpaid: isRtl ? "غير مدفوعة (آجل)" : "Unpaid",
+      unpaid: isRtl ? "غير مسددة (آجل)" : "Unpaid",
+      closed_by_return: isRtl ? "مغلقة بالمرتجع" : "Closed by Return",
       cancelled: isRtl ? "ملغاة" : "Cancelled",
-      returned: isRtl ? "مرتجعة" : "Returned",
+      returned: isRtl ? "مرتجعة بالكامل" : "Fully Returned",
       received: isRtl ? "مستلمة" : "Received",
       completed: isRtl ? "مكتملة" : "Completed",
     };
@@ -821,6 +869,10 @@ export function SalesPage() {
       confirmed: {
         badge: "border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400",
         bar: "bg-sky-500",
+      },
+      partial_return: {
+        badge: "border-orange-500/35 bg-orange-500/10 text-orange-600 dark:text-orange-400",
+        bar: "bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.45)]",
       },
       paid: {
         badge: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
@@ -834,12 +886,16 @@ export function SalesPage() {
         badge: "border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400",
         bar: "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.5)]",
       },
+      closed_by_return: {
+        badge: "border-slate-500/30 bg-slate-500/10 text-slate-700 dark:text-slate-300",
+        bar: "bg-violet-500",
+      },
       cancelled: {
         badge: "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400",
         bar: "bg-red-500",
       },
       returned: {
-        badge: "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-400",
+        badge: "border-violet-500/35 bg-violet-500/10 text-violet-600 dark:text-violet-400",
         bar: "bg-violet-500",
       },
       received: {
@@ -867,9 +923,9 @@ export function SalesPage() {
     const Icon =
       status === "paid" || status === "completed" || status === "received"
         ? CheckCircle2
-        : status === "partial" || status === "confirmed"
+        : status === "partial" || status === "confirmed" || status === "partial_return"
           ? Clock
-          : status === "cancelled" || status === "returned"
+          : status === "cancelled" || status === "returned" || status === "closed_by_return"
             ? XCircle
             : status === "unpaid"
               ? AlertCircle
@@ -981,21 +1037,19 @@ export function SalesPage() {
     );
   };
 
-  // Quick Collect trigger مع الحماية الصارمة من السداد المزدوج
+  // Quick Collect trigger مع الحماية الصارمة من السداد المزدوج أو التحصيل على فاتورة مرتجعة بالكامل
   const triggerQuickCollect = (inv: Invoice) => {
-    const remaining = Math.max(0, Number(inv.total) - Number(inv.paid));
-    const displayStatus = resolveSalesDisplayStatus(inv);
-    if (
-      remaining <= 0.005 ||
-      displayStatus === "paid" ||
-      displayStatus === "cancelled" ||
-      displayStatus === "returned" ||
-      displayStatus === "draft"
-    ) {
+    const breakdown = resolveSalesStatusBreakdown(inv);
+    const remaining = breakdown.financials.remainingDue;
+    if (!breakdown.canCollect) {
       toast.info(
-        isRtl
-          ? "هذه الفاتورة مسددة بالكامل ولا تحتاج إلى أي تحصيل إضافي."
-          : "Invoice is fully settled and requires no additional collection.",
+        breakdown.documentStatus === "fully_returned"
+          ? isRtl
+            ? "الفاتورة مرتجعة بالكامل ولا يمكن التحصيل عليها."
+            : "Invoice is fully returned and cannot be collected."
+          : isRtl
+            ? "هذه الفاتورة مسددة بالكامل ولا تحتاج إلى أي تحصيل إضافي."
+            : "Invoice is fully settled and requires no additional collection.",
       );
       return;
     }
@@ -1016,6 +1070,10 @@ export function SalesPage() {
   ): Promise<InvoiceDoc | null> {
     if (!invoice) return null;
     const { data: cs } = await supabase.from("company_settings").select("*").limit(1).maybeSingle();
+    const breakdown = resolveSalesStatusBreakdown(invoice);
+    const langCode = isRtl ? "ar" : "en";
+    const docStatusLabel = getDocumentStatusMeta(breakdown.documentStatus, langCode).label;
+    const payStatusLabel = getPaymentStatusMeta(breakdown.paymentStatus, langCode).label;
     return {
       title: isRtl ? "فاتورة مبيعات ضريبية" : "Tax Sales Invoice",
       number: invoice.invoice_number,
@@ -1024,7 +1082,7 @@ export function SalesPage() {
       partyName: party(invoice).name,
       warehouse: hasMultiWarehouse ? (whName(invoice.warehouses) ?? undefined) : undefined,
       payment: pmLabel(invoice.payment_method, invoice.note),
-      status: statusLabel(resolveSalesDisplayStatus(invoice)),
+      status: breakdown.hasReturns ? `${docStatusLabel} — ${payStatusLabel}` : payStatusLabel,
       lines: invoiceLines.map((l) => ({
         product: l.products?.name_ar || l.products?.name || "—",
         qty: Number(l.entered_quantity ?? l.quantity),
@@ -1083,13 +1141,14 @@ export function SalesPage() {
       },
       {
         key: "status",
-        label: isRtl ? "حالة السداد" : "Payment Status",
+        label: isRtl ? "حالة الفاتورة والسداد" : "Invoice & Payment Status",
         type: "select",
         options: [
           { value: "paid", label: isRtl ? "مسددة بالكامل" : "Fully Paid" },
           { value: "partial", label: isRtl ? "دفع جزئي" : "Partial Payment" },
           { value: "unpaid", label: isRtl ? "غير مسددة (آجل)" : "Unpaid" },
-          { value: "returned", label: isRtl ? "مرتجعة" : "Returned" },
+          { value: "partial_return", label: isRtl ? "مرتجع جزئي" : "Partial Return" },
+          { value: "returned", label: isRtl ? "مرتجعة بالكامل" : "Fully Returned" },
           { value: "cancelled", label: isRtl ? "ملغاة" : "Cancelled" },
           { value: "draft", label: isRtl ? "مسودة" : "Draft" },
         ],
@@ -1260,45 +1319,79 @@ export function SalesPage() {
         },
       },
       {
-        key: "status",
-        header: t("common.status"),
+        key: "document_status",
+        header: isRtl ? "حالة الفاتورة / المرتجع" : "Document / Return",
         sortable: true,
-        width: "w-[140px]",
-        sortValue: (inv) => resolveSalesDisplayStatus(inv),
-        cell: (inv) => statusBadge(resolveSalesDisplayStatus(inv)),
-      },
-      {
-        key: "total",
-        header: isRtl ? "الإجمالي" : "Total",
-        align: "end",
-        sortable: true,
-        width: "w-[124px]",
-        sortValue: (inv) => Number(inv.total) || 0,
+        width: "w-[155px]",
+        sortValue: (inv) => resolveSalesStatusBreakdown(inv).documentStatus,
         cell: (inv) => (
-          <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-            {toSystemDigits(money(Number(inv.total) || 0))}
-          </span>
+          <InvoiceDocumentStatusBadge
+            status={resolveSalesStatusBreakdown(inv).documentStatus}
+            lang={isRtl ? "ar" : "en"}
+            size="sm"
+          />
         ),
       },
       {
-        key: "paid",
-        header: isRtl ? "المدفوع / المتبقي" : "Paid / Due",
+        key: "payment_status",
+        header: isRtl ? "حالة السداد" : "Payment Status",
+        sortable: true,
+        width: "w-[155px]",
+        sortValue: (inv) => resolveSalesStatusBreakdown(inv).paymentStatus,
+        cell: (inv) => (
+          <InvoicePaymentStatusBadge
+            status={resolveSalesStatusBreakdown(inv).paymentStatus}
+            lang={isRtl ? "ar" : "en"}
+            size="sm"
+          />
+        ),
+      },
+      {
+        key: "total",
+        header: isRtl ? "الإجمالي / الصافي" : "Total / Net",
         align: "end",
         sortable: true,
-        width: "w-[140px]",
+        width: "w-[144px]",
+        sortValue: (inv) => Number(inv.total) || 0,
+        cell: (inv) => {
+          const bd = resolveSalesStatusBreakdown(inv);
+          return (
+            <div className="flex flex-col py-0.5">
+              <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                {toSystemDigits(money(bd.financials.originalTotal))}
+              </span>
+              {bd.hasReturns && (
+                <span className="font-mono text-[10px] font-medium tabular-nums text-orange-600 dark:text-orange-400">
+                  {isRtl ? "صافي: " : "Net: "}
+                  {toSystemDigits(money(bd.financials.netAfterReturn))}
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        key: "paid",
+        header: isRtl ? "المسدد / المستحق" : "Settled / Due",
+        align: "end",
+        sortable: true,
+        width: "w-[146px]",
         sortValue: (inv) => Number(inv.paid) || 0,
         cell: (inv) => {
-          const total = Number(inv.total) || 0;
-          const paid = Number(inv.paid) || 0;
-          const remaining = Math.max(0, total - paid);
+          const bd = resolveSalesStatusBreakdown(inv);
+          const { netSettled, remainingDue } = bd.financials;
           return (
             <div className="flex flex-col py-0.5">
               <span className="font-mono text-xs font-medium tabular-nums text-emerald-500">
-                {toSystemDigits(money(paid))}
+                {toSystemDigits(money(netSettled))}
               </span>
-              {remaining > 0 ? (
+              {bd.documentStatus === "fully_returned" ? (
+                <span className="text-[10px] text-violet-600 dark:text-violet-400">
+                  {isRtl ? "مغلقة بالمرتجع" : "Closed by Return"}
+                </span>
+              ) : remainingDue > 0 ? (
                 <span className="font-mono text-[10px] font-semibold tabular-nums text-rose-500">
-                  {toSystemDigits(money(remaining))}
+                  {toSystemDigits(money(remainingDue))}
                 </span>
               ) : (
                 <span className="text-[10px] text-muted-foreground">
@@ -1315,17 +1408,10 @@ export function SalesPage() {
         align: "end",
         width: "w-[144px]",
         cell: (inv) => {
-          const total = Number(inv.total) || 0;
-          const paid = Number(inv.paid) || 0;
-          const remaining = Math.max(0, total - paid);
-          const canCollect =
-            remaining > 0.005 &&
-            inv.status !== "cancelled" &&
-            inv.status !== "returned" &&
-            inv.status !== "draft";
+          const bd = resolveSalesStatusBreakdown(inv);
           return (
             <div className="inline-flex items-center gap-1.5 pe-2">
-              {canEditInvoiceRow(inv) && (
+              {canEditInvoices && bd.canEdit && (
                 <IconButton
                   size="sm"
                   variant="ghost"
@@ -1353,7 +1439,7 @@ export function SalesPage() {
                   }}
                 />
               )}
-              {canCollect && (
+              {bd.canCollect && (
                 <IconButton
                   size="sm"
                   variant="outline"
@@ -1414,6 +1500,7 @@ export function SalesPage() {
     if (effectiveStatus === "paid") return metrics.paidCount;
     if (effectiveStatus === "partial") return metrics.partialCount;
     if (effectiveStatus === "unpaid") return metrics.unpaidCount;
+    if (effectiveStatus === "partial_return") return metrics.partialReturnCount;
     if (effectiveStatus === "cancelled") return metrics.cancelledCount;
     if (effectiveStatus === "returned") return metrics.returnedCount;
     if (effectiveStatus === "draft") return metrics.draftCount;
@@ -1599,6 +1686,18 @@ export function SalesPage() {
                     tone: "danger",
                   },
                   {
+                    id: "partial_return",
+                    label: isRtl ? "مرتجع جزئي" : "Partial Return",
+                    count: metrics.partialReturnCount,
+                    tone: "warning",
+                  },
+                  {
+                    id: "returned",
+                    label: isRtl ? "مرتجعة بالكامل" : "Fully Returned",
+                    count: metrics.returnedCount,
+                    tone: "info",
+                  },
+                  {
                     id: "cancelled",
                     label: isRtl ? "ملغاة" : "Cancelled",
                     count: metrics.cancelledCount,
@@ -1650,9 +1749,9 @@ export function SalesPage() {
             ),
           }}
           renderCard={(inv) => {
-            const total = Number(inv.total) || 0;
-            const paid = Number(inv.paid) || 0;
-            const remaining = Math.max(0, total - paid);
+            const bd = resolveSalesStatusBreakdown(inv);
+            const { originalTotal, returnsTotal, netAfterReturn, netSettled, remainingDue } =
+              bd.financials;
             const { name: customerName, isCash } = party(inv);
 
             return (
@@ -1684,11 +1783,14 @@ export function SalesPage() {
                           )}
                         </button>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <VortexDateBadge date={inv.created_at} variant="subtle" size="sm" />
-                        <div className="shrink-0">
-                          {statusBadge(resolveSalesDisplayStatus(inv))}
-                        </div>
+                        <InvoiceDualStatusBadges
+                          breakdown={bd}
+                          lang={isRtl ? "ar" : "en"}
+                          size="sm"
+                          showConfirmedDocumentBadge={false}
+                        />
                         {(inv.revision_count ?? 1) > 1 && (
                           <button
                             type="button"
@@ -1767,20 +1869,48 @@ export function SalesPage() {
                         {isRtl ? "إجمالي الفاتورة" : "Total"}
                       </span>
                       <span className="truncate font-mono text-sm font-bold text-foreground">
-                        {toSystemDigits(money(total))}
+                        {toSystemDigits(money(originalTotal))}
                       </span>
                     </div>
+                    {bd.hasReturns && (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            {isRtl ? "مبلغ المرتجعات" : "Returns"}
+                          </span>
+                          <span className="truncate font-mono font-medium text-orange-600 dark:text-orange-400">
+                            −{toSystemDigits(money(returnsTotal))}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            {isRtl ? "الصافي بعد المرتجع" : "Net After Return"}
+                          </span>
+                          <span className="truncate font-mono font-semibold text-foreground">
+                            {toSystemDigits(money(netAfterReturn))}
+                          </span>
+                        </div>
+                      </>
+                    )}
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-muted-foreground">{isRtl ? "المدفوع" : "Paid"}</span>
+                      <span className="text-muted-foreground">
+                        {bd.hasReturns
+                          ? isRtl
+                            ? "صافي المسدد"
+                            : "Net Settled"
+                          : isRtl
+                            ? "المدفوع"
+                            : "Paid"}
+                      </span>
                       <span className="truncate font-mono font-medium text-emerald-500">
-                        {toSystemDigits(money(paid))}
+                        {toSystemDigits(money(netSettled))}
                       </span>
                     </div>
-                    {remaining > 0 && (
+                    {bd.documentStatus !== "fully_returned" && remainingDue > 0 && (
                       <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-1.5 font-semibold text-rose-500">
-                        <span>{isRtl ? "المتبقي (آجل)" : "Remaining Due"}</span>
+                        <span>{isRtl ? "المتبقي المستحق" : "Remaining Due"}</span>
                         <span className="truncate font-mono">
-                          {toSystemDigits(money(remaining))}
+                          {toSystemDigits(money(remainingDue))}
                         </span>
                       </div>
                     )}
@@ -1862,10 +1992,7 @@ export function SalesPage() {
                     )}
                   </div>
 
-                  {remaining > 0.005 &&
-                  inv.status !== "cancelled" &&
-                  inv.status !== "returned" &&
-                  inv.status !== "draft" ? (
+                  {bd.canCollect ? (
                     <button
                       type="button"
                       onClick={() => triggerQuickCollect(inv)}
@@ -1891,12 +2018,16 @@ export function SalesPage() {
             );
           }}
           renderListRow={(inv) => {
-            const total = Number(inv.total) || 0;
-            const paid = Number(inv.paid) || 0;
-            const remaining = Math.max(0, total - paid);
+            const bd = resolveSalesStatusBreakdown(inv);
+            const { originalTotal, returnsTotal, netAfterReturn, remainingDue } = bd.financials;
             const { name: customerName, isCash } = party(inv);
-            const displayStatus = resolveSalesDisplayStatus(inv);
-            const barColor = invoiceStatusMeta(displayStatus).bar;
+            const barKey =
+              bd.documentStatus === "fully_returned"
+                ? "returned"
+                : bd.documentStatus === "partial_return"
+                  ? "partial_return"
+                  : bd.legacyDisplayStatus;
+            const barColor = invoiceStatusMeta(barKey).bar;
 
             return (
               <div className="card-mullak group relative flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-3.5 transition-all duration-200 hover:border-primary/50 hover:shadow-md sm:flex-row sm:items-center sm:p-4">
@@ -1913,7 +2044,12 @@ export function SalesPage() {
                       <span className="truncate font-mono text-sm font-bold text-foreground transition-colors group-hover:text-primary sm:text-base">
                         {inv.invoice_number}
                       </span>
-                      <div className="shrink-0">{statusBadge(displayStatus)}</div>
+                      <InvoiceDualStatusBadges
+                        breakdown={bd}
+                        lang={isRtl ? "ar" : "en"}
+                        size="sm"
+                        showConfirmedDocumentBadge={false}
+                      />
                       {(inv.revision_count ?? 1) > 1 && (
                         <button
                           type="button"
@@ -1960,21 +2096,32 @@ export function SalesPage() {
                 </div>
 
                 <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-2 sm:justify-end sm:border-t-0 sm:pt-0">
-                  <div className="min-w-0 text-start sm:min-w-[120px] sm:text-end">
+                  <div className="min-w-0 text-start sm:min-w-[140px] sm:text-end">
                     <div className="text-[10px] text-muted-foreground">
                       {isRtl ? "الإجمالي:" : "Total:"}
                     </div>
                     <div className="truncate font-mono text-sm font-bold text-foreground sm:text-base">
-                      {toSystemDigits(money(total))}
+                      {toSystemDigits(money(originalTotal))}
                     </div>
-                    {remaining > 0 ? (
+                    {bd.hasReturns && (
+                      <div className="truncate font-mono text-[10px] font-medium text-orange-600 dark:text-orange-400">
+                        {isRtl ? "مرتجع: " : "Ret: "}
+                        {toSystemDigits(money(returnsTotal))} • {isRtl ? "صافي: " : "Net: "}
+                        {toSystemDigits(money(netAfterReturn))}
+                      </div>
+                    )}
+                    {bd.documentStatus === "fully_returned" ? (
+                      <div className="text-[10px] font-medium text-violet-600 dark:text-violet-400">
+                        {isRtl ? "مغلقة بالمرتجع" : "Closed by Return"}
+                      </div>
+                    ) : remainingDue > 0 ? (
                       <div className="truncate font-mono text-[10px] font-semibold text-rose-500">
-                        {isRtl ? "متبقي: " : "Due: "}
-                        {toSystemDigits(money(remaining))}
+                        {isRtl ? "مستحق: " : "Due: "}
+                        {toSystemDigits(money(remainingDue))}
                       </div>
                     ) : (
                       <div className="text-[10px] font-medium text-emerald-500">
-                        {isRtl ? "مدفوعة بالكامل" : "Fully paid"}
+                        {isRtl ? "مسددة بالكامل" : "Fully paid"}
                       </div>
                     )}
                   </div>
@@ -1983,10 +2130,7 @@ export function SalesPage() {
                     className="flex items-center gap-1 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {remaining > 0.005 &&
-                    inv.status !== "cancelled" &&
-                    inv.status !== "returned" &&
-                    inv.status !== "draft" ? (
+                    {bd.canCollect ? (
                       <button
                         type="button"
                         onClick={() => triggerQuickCollect(inv)}
@@ -2078,7 +2222,11 @@ export function SalesPage() {
         <VortexInvoiceDetailsSheet
           open={Boolean(selected)}
           onOpenChange={(isOpen) => {
-            if (!isOpen) setSelected(null);
+            if (!isOpen) {
+              setSelected(null);
+              setSelectedReturns([]);
+              setSelectedReturnSummary(null);
+            }
           }}
           type="sale"
           invoice={
@@ -2087,7 +2235,8 @@ export function SalesPage() {
                   id: selected.id,
                   invoice_number: selected.invoice_number,
                   created_at: selected.created_at,
-                  status: resolveSalesDisplayStatus(selected),
+                  status: selected.status,
+                  payment_status: selected.payment_status,
                   subtotal: selected.subtotal,
                   discount: selected.discount,
                   tax: selected.tax,
@@ -2100,9 +2249,26 @@ export function SalesPage() {
                   revision_count: selected.revision_count,
                   last_edited_at: selected.last_edited_at,
                   last_edit_reason: selected.last_edit_reason,
+                  returns:
+                    selectedReturns.length > 0 ? selectedReturns : (selected.sales_returns ?? []),
                 }
               : null
           }
+          returnSummary={selectedReturnSummary}
+          onNavigateToReturns={(returnId) => {
+            if (!selected) return;
+            const targetInvoiceId = selected.id;
+            setSelected(null);
+            setSelectedReturns([]);
+            setSelectedReturnSummary(null);
+            void navigate({
+              to: "/sales-returns",
+              search: {
+                invoiceId: targetInvoiceId,
+                ...(returnId ? { returnId } : {}),
+              } as any,
+            });
+          }}
           party={{
             name: selected?.customers?.name ?? (isRtl ? "عميل نقدي" : "Walk-in"),
             phone: selected?.customers?.phone,
@@ -2135,12 +2301,14 @@ export function SalesPage() {
             if (selected) shareInvoiceSms(selected);
           }}
           onPdf={doPDF}
-          onQuickCollect={() => {
-            if (selected) {
-              triggerQuickCollect(selected);
-              setSelected(null);
-            }
-          }}
+          onQuickCollect={
+            selected && resolveSalesStatusBreakdown(selected).canCollect
+              ? () => {
+                  triggerQuickCollect(selected);
+                  setSelected(null);
+                }
+              : undefined
+          }
           onEditInvoice={
             selected && canEditInvoiceRow(selected)
               ? () => {
@@ -2151,7 +2319,10 @@ export function SalesPage() {
               : undefined
           }
           onReturnInvoice={
-            selected && canReturnInvoiceRow(selected)
+            selected &&
+            canReturnInvoiceRow(selected) &&
+            (!selectedReturnSummary?.hasExactQuantities ||
+              selectedReturnSummary.remainingReturnableQuantity > 0.0001)
               ? () => openReturnForInvoice(selected)
               : undefined
           }
