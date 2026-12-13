@@ -34,6 +34,7 @@ import { recordCustomerPaymentSplitsFn } from "@/functions/treasury/record-custo
 import { QuickFilterBar } from "@/components/ui/quick-filter-bar";
 import { RecordsToolbar } from "@/components/ui/records-toolbar";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import { InvoicePicker } from "@/components/commerce/invoice-picker";
 import { VortexCollectionSheet } from "@/components/vortex-ui/finance/vortex-collection-sheet";
 import {
   VoucherDateStamp,
@@ -578,7 +579,7 @@ function CustomerReceiptsPage() {
 
       // Show luxury success modal with direct print and WhatsApp options
       const custObj = customers.find((c) => c.id === selectedCustomerId);
-      const remainingCustBal = Number(custObj?.balance ?? 0) - numAmount;
+      const remainingCustBal = Number(res.newBalance);
 
       setSuccessReceipt({
         id: res.paymentId,
@@ -1442,23 +1443,20 @@ function CustomerReceiptsPage() {
               <label className="text-xs font-bold text-foreground block">
                 {isAr ? "تخصيص على فاتورة محددة (اختياري)" : "Link to Invoice (Optional)"}
               </label>
-              <select
+              <InvoicePicker
+                lang={isAr ? "ar" : "en"}
+                label={isAr ? "الفاتورة المرتبطة" : "Linked invoice"}
+                emptyLabel={isAr ? "تحصيل عام على الحساب" : "General on-account collection"}
                 value={selectedInvoiceId}
-                onChange={(e) => setSelectedInvoiceId(e.target.value)}
-                className="w-full h-10 rounded-xl border border-border/80 bg-card px-3 text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-              >
-                <option value="">
-                  {isAr ? "— تحصيل عام على الحساب —" : "— General On-Account —"}
-                </option>
-                {customerInvoices.map((inv) => {
-                  const rem = Math.max(0, (Number(inv.total) || 0) - (Number(inv.paid) || 0));
-                  return (
-                    <option key={inv.id} value={inv.id}>
-                      #{inv.invoice_number} — {isAr ? "المتبقي:" : "Remaining:"} {money(rem)}
-                    </option>
-                  );
-                })}
-              </select>
+                onChange={setSelectedInvoiceId}
+                options={customerInvoices.map((inv) => ({
+                  id: inv.id,
+                  invoiceNumber: inv.invoice_number,
+                  total: inv.total,
+                  paid: inv.paid,
+                  date: inv.created_at,
+                }))}
+              />
             </div>
           ) : null
         }

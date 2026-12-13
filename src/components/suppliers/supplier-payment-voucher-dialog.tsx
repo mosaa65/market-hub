@@ -4,6 +4,7 @@ import { toast } from "@/components/ui/sonner";
 
 import { VortexDrawerDialog } from "@/components/vortex-ui";
 import { PartyPicker } from "@/components/commerce/party-picker";
+import { InvoicePicker } from "@/components/commerce/invoice-picker";
 import {
   PartyVoucherForm,
   toNumberOrNull,
@@ -172,7 +173,10 @@ export function SupplierPaymentVoucherDialog({
     [effectiveInvoices, selectedInvoiceId],
   );
   const selectedInvoiceRemaining = selectedInvoice
-    ? Math.max(0, Math.round((Number(selectedInvoice.total) - Number(selectedInvoice.paid)) * 100) / 100)
+    ? Math.max(
+        0,
+        Math.round((Number(selectedInvoice.total) - Number(selectedInvoice.paid)) * 100) / 100,
+      )
     : 0;
 
   const resolveVoucherVessel = (input: {
@@ -230,9 +234,11 @@ export function SupplierPaymentVoucherDialog({
     }
 
     if (selectedInvoice && numAmount > selectedInvoiceRemaining + 0.001) {
-      toast.error(isAr
-        ? `المبلغ يتجاوز متبقي الفاتورة (${selectedInvoiceRemaining}). للتسديد الأكبر اختر سداد عام.`
-        : `Amount exceeds invoice remaining (${selectedInvoiceRemaining}). Choose a general payment for a larger amount.`);
+      toast.error(
+        isAr
+          ? `المبلغ يتجاوز متبقي الفاتورة (${selectedInvoiceRemaining}). للتسديد الأكبر اختر سداد عام.`
+          : `Amount exceeds invoice remaining (${selectedInvoiceRemaining}). Choose a general payment for a larger amount.`,
+      );
       return;
     }
 
@@ -255,7 +261,11 @@ export function SupplierPaymentVoucherDialog({
 
       const generatedVoucherNumber = res.voucherNumber;
       if (!generatedVoucherNumber?.trim()) {
-        throw new Error(isAr ? "لم يعُد الخادم رقم السند الرسمي" : "The server did not return the official voucher number");
+        throw new Error(
+          isAr
+            ? "لم يعُد الخادم رقم السند الرسمي"
+            : "The server did not return the official voucher number",
+        );
       }
       toast.success(
         isAr
@@ -265,7 +275,7 @@ export function SupplierPaymentVoucherDialog({
 
       await qc.invalidateQueries({ queryKey: supplierKeys.all });
 
-      const remainingBal = Number(currentSupplier?.balance ?? 0) - numAmount;
+      const remainingBal = Number(res.newBalance);
       const { cashboxName, bankName } = resolveVoucherVessel({
         cashbox_id: settlement.cashboxId || null,
         bank_account_id: settlement.bankAccountId || null,
@@ -347,27 +357,28 @@ export function SupplierPaymentVoucherDialog({
                   <label className="block text-xs font-bold text-foreground">
                     {isAr ? "فاتورة محددة (اختياري)" : "Specific invoice (optional)"}
                   </label>
-                  <select
+                  <InvoicePicker
+                    lang={isAr ? "ar" : "en"}
+                    label={isAr ? "الفاتورة المحددة" : "Specific invoice"}
+                    emptyLabel={
+                      isAr ? "سداد عام — الأقدم أولًا" : "General payment — FIFO oldest first"
+                    }
                     value={selectedInvoiceId}
-                    onChange={(event) => {
-                      setSelectedInvoiceId(event.target.value);
+                    onChange={(next) => {
+                      setSelectedInvoiceId(next);
                       setAmount("");
                     }}
-                    className="h-10 w-full rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground"
-                  >
-                    <option value="">{isAr ? "سداد عام — الترتيب الأقدم أولًا" : "General payment — FIFO oldest first"}</option>
-                    {effectiveInvoices.map((invoice) => {
-                      const remaining = Math.max(0, Number(invoice.total) - Number(invoice.paid));
-                      return (
-                        <option key={invoice.id} value={invoice.id}>
-                          #{invoice.invoiceNumber} — {isAr ? "المتبقي" : "Remaining"}: {remaining}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    options={effectiveInvoices.map((invoice) => ({
+                      id: invoice.id,
+                      invoiceNumber: invoice.invoiceNumber,
+                      total: invoice.total,
+                      paid: invoice.paid,
+                    }))}
+                  />
                   {selectedInvoice && (
                     <p className="text-[11px] text-muted-foreground">
-                      {isAr ? "متبقي الفاتورة المحددة:" : "Selected invoice remaining:"} {selectedInvoiceRemaining}
+                      {isAr ? "متبقي الفاتورة المحددة:" : "Selected invoice remaining:"}{" "}
+                      {selectedInvoiceRemaining}
                     </p>
                   )}
                 </div>
